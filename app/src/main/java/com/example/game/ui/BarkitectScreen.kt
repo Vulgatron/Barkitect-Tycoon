@@ -438,6 +438,8 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                     ActiveEventBanner(event = state.activePark.weatherState.activeEvent)
                     OnboardingTooltipBanner(
                         step = state.franchise.onboardingStep,
+                        cash = state.franchise.cash,
+                        onAdvance = viewModel::advanceOnboardingStep,
                         onDismiss = viewModel::dismissOnboarding
                     )
                     state.statusToast?.let { toast ->
@@ -519,7 +521,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                 onZoomOut = { viewModel.zoomCamera(0.82f) },
                 onRotateItem = viewModel::rotatePlacementItem,
                 onCancelTool = { viewModel.setTool(BuildTool.Inspect) },
-                modifier = if (useSideRail) {
+                modifier = (if (useSideRail) {
                     Modifier
                         .align(Alignment.TopEnd)
                         .statusBarsPadding()
@@ -530,7 +532,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                         .align(Alignment.CenterStart)
                         .displayCutoutPadding()
                         .padding(start = if (isCompact) 6.dp else 10.dp)
-                }
+                }).tutorialSpotlight(state.franchise.onboardingStep == 1, RoundedCornerShape(16.dp))
             )
 
             // Right-side Floating Inspector Card
@@ -686,7 +688,8 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                     onManualSave = { viewModel.saveNow(silent = false) },
                     onExportJson = viewModel::exportSaveJson,
                     onImportJson = viewModel::importSaveJson,
-                    onResetNewGame = viewModel::resetNewGame
+                    onResetNewGame = viewModel::resetNewGame,
+                    onReplayTutorial = viewModel::replayTutorial
                 )
             }
         }

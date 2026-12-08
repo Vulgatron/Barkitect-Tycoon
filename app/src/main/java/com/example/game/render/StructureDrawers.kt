@@ -191,7 +191,8 @@ object StructureDrawers {
             isMoving = false,
             isRiding = true,
             castShadow = false,
-            perkedEars = (rider.dogBreed.hashCode() and 1) == 0
+            perkedEars = (rider.dogBreed.hashCode() and 1) == 0,
+            breed = rider.dogBreed
         )
     }
 

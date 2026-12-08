@@ -29,8 +29,8 @@ import kotlin.math.hypot
 
 data class GameUiState(
     val franchise: FranchiseState,
-    val activeTab: BuildTab = BuildTab.FENCES,
-    val dockExpanded: Boolean = true,
+    val activeTab: BuildTab = BuildTab.PATHS,
+    val dockExpanded: Boolean = false,
     val activeTool: BuildTool = BuildTool.Inspect,
     val itemRotation: Int = 0,
     val ghost: GhostPreviewState = GhostPreviewState(),
@@ -115,8 +115,14 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                             is InspectorTarget.Paddock -> if (nextFranchise.activePark.paddocks.any { it.id == target.paddockId }) target else null
                             else -> target
                         }
+                        val autoStepFranchise = if (
+                            nextFranchise.onboardingStep == 0 &&
+                            (nextFranchise.cash >= 8 || nextFranchise.activePark.finances.todayAdmission >= 8)
+                        ) {
+                            nextFranchise.copy(onboardingStep = 1)
+                        } else nextFranchise
                         st.copy(
-                            franchise = nextFranchise,
+                            franchise = autoStepFranchise,
                             inspectorTarget = validInspector,
                             pendingAutoSnapshot = queuedMoment ?: st.pendingAutoSnapshot
                         )
@@ -392,7 +398,32 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun dismissOnboarding() {
-        _uiState.update { it.copy(franchise = it.franchise.copy(onboardingStep = 5)) }
+        _uiState.update { it.copy(franchise = it.franchise.copy(onboardingStep = 7)) }
+        saveNow(silent = true)
+    }
+
+    fun advanceOnboardingStep() {
+        var finished = false
+        _uiState.update { st ->
+            val next = (st.franchise.onboardingStep + 1).coerceAtMost(7)
+            finished = next == 7
+            st.copy(franchise = st.franchise.copy(onboardingStep = next))
+        }
+        if (finished) {
+            synth.playUpgrade()
+            showToast("Tutorial complete! Grow your dog park into a 5-star paradise!")
+        }
+    }
+
+    fun replayTutorial() {
+        _uiState.update { st ->
+            st.copy(
+                franchise = st.franchise.copy(onboardingStep = 0),
+                dockExpanded = false,
+                activeTool = BuildTool.Inspect
+            )
+        }
+        showToast("Tutorial restarted!")
     }
 
     // --- Photo Mode & Visitor Camera Focus ---
@@ -722,10 +753,18 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun rotateCameraDegrees(deltaDegrees: Float) {
-        updateActivePark { park ->
+        _uiState.update { st ->
+            val park = st.activePark
             val cam = park.camera
             val next = ((cam.rotationDegrees + deltaDegrees) % 360f + 360f) % 360f
-            park.copy(camera = cam.copy(rotationDegrees = next))
+            val nextPark = park.copy(camera = cam.copy(rotationDegrees = next))
+            val nextOnb = if (st.franchise.onboardingStep == 1 && abs(deltaDegrees) >= 3f) 2 else st.franchise.onboardingStep
+            st.copy(
+                franchise = st.franchise.copy(
+                    parks = st.franchise.parks + (park.parkId to nextPark),
+                    onboardingStep = nextOnb
+                )
+            )
         }
     }
 
@@ -735,18 +774,34 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun tiltCameraDegrees(deltaDegrees: Float) {
-        updateActivePark { park ->
+        _uiState.update { st ->
+            val park = st.activePark
             val cam = park.camera
             val next = (cam.pitchDegrees + deltaDegrees).coerceIn(IsoMath.MIN_PITCH, IsoMath.MAX_PITCH)
-            park.copy(camera = cam.copy(pitchDegrees = next))
+            val nextPark = park.copy(camera = cam.copy(pitchDegrees = next))
+            val nextOnb = if (st.franchise.onboardingStep == 1 && abs(deltaDegrees) >= 2f) 2 else st.franchise.onboardingStep
+            st.copy(
+                franchise = st.franchise.copy(
+                    parks = st.franchise.parks + (park.parkId to nextPark),
+                    onboardingStep = nextOnb
+                )
+            )
         }
     }
 
     fun toggleEyeLevelView() {
-        updateActivePark { park ->
+        _uiState.update { st ->
+            val park = st.activePark
             val cam = park.camera
             val nextPitch = if (cam.clampedPitch <= 24f) IsoMath.DEFAULT_PITCH else IsoMath.EYE_LEVEL_PITCH
-            park.copy(camera = cam.copy(pitchDegrees = nextPitch))
+            val nextPark = park.copy(camera = cam.copy(pitchDegrees = nextPitch))
+            val nextOnb = if (st.franchise.onboardingStep == 1) 2 else st.franchise.onboardingStep
+            st.copy(
+                franchise = st.franchise.copy(
+                    parks = st.franchise.parks + (park.parkId to nextPark),
+                    onboardingStep = nextOnb
+                )
+            )
         }
         synth.playPlace()
     }
@@ -954,9 +1009,11 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 pathTiles = updatedPaths,
                 finances = p.finances.copy(todayConstruction = p.finances.todayConstruction + spec.cost)
             )
+            val nextOnb = if (cur.franchise.onboardingStep <= 2) 3 else cur.franchise.onboardingStep
             val nextFranchise = cur.franchise.copy(
                 cash = cur.franchise.cash - spec.cost,
-                parks = cur.franchise.parks + (p.parkId to nextPark)
+                parks = cur.franchise.parks + (p.parkId to nextPark),
+                onboardingStep = nextOnb
             )
             cur.copy(franchise = nextFranchise)
         }
@@ -995,7 +1052,7 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 paddocks = nextPaddocks,
                 finances = p.finances.copy(todayConstruction = p.finances.todayConstruction + cost)
             )
-            val nextOnboarding = if (cur.franchise.onboardingStep == 0 && nextPaddocks.isNotEmpty()) 1 else cur.franchise.onboardingStep
+            val nextOnboarding = if (cur.franchise.onboardingStep == 4 && (nextPaddocks.isNotEmpty() || nextFences.size >= 3)) 5 else cur.franchise.onboardingStep
             cur.copy(
                 franchise = cur.franchise.copy(
                     cash = cur.franchise.cash - cost,
@@ -1076,8 +1133,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 finances = updatedFinances
             )
             var nextOnb = cur.franchise.onboardingStep
-            if (nextOnb <= 1 && type == StructureType.WATER_BOWL) nextOnb = 2
-            else if (nextOnb <= 2 && type.category == StructureCategory.DOG_ATTRACTION && type != StructureType.WATER_BOWL) nextOnb = 3
+            if (nextOnb <= 3 && type == StructureType.WATER_BOWL) nextOnb = 4
+            else if (nextOnb <= 5 && type.category == StructureCategory.DOG_ATTRACTION && type != StructureType.WATER_BOWL) nextOnb = 6
             cur.copy(
                 franchise = cur.franchise.copy(
                     cash = cur.franchise.cash - cost,
@@ -1421,7 +1478,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 )
             )
-            val nextOnb = if (cur.franchise.onboardingStep <= 3 && (role == StaffRole.CLEANER || role == StaffRole.SCOOPER)) 4 else cur.franchise.onboardingStep
+            val completedTutorial = cur.franchise.onboardingStep <= 6
+            val nextOnb = if (completedTutorial) 7 else cur.franchise.onboardingStep
             cur.copy(
                 franchise = cur.franchise.copy(
                     cash = cur.franchise.cash - role.hireCost,

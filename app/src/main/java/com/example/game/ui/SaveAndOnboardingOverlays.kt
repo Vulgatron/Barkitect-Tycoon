@@ -1,5 +1,10 @@
 package com.example.game.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,17 +17,44 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.*
+
+/**
+ * Animated warm-amber pulsing spotlight ring applied to the exact HUD button, side-rail tab,
+ * or build dock control that the active tutorial step directs the player to use.
+ */
+fun Modifier.tutorialSpotlight(
+    highlighted: Boolean,
+    shape: Shape = RoundedCornerShape(12.dp)
+): Modifier = composed {
+    if (!highlighted) return@composed this
+    val transition = rememberInfiniteTransition(label = "tutorial_spotlight")
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 750),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "spotlight_alpha"
+    )
+    this
+        .border(2.5.dp, WarmGold.copy(alpha = pulse), shape)
+        .background(WarmGold.copy(alpha = 0.14f * pulse), shape)
+}
 
 /**
  * Displayed cleanly whenever the viewport is in portrait orientation,
@@ -99,59 +131,160 @@ fun PortraitRotateOverlay(
     }
 }
 
+private data class TutorialStepSpec(
+    val title: String,
+    val instruction: String,
+    val targetCashGoal: Int? = null
+)
+
 /**
- * Compact onboarding ribbon guiding players through their first Neighborhood Meadow park.
+ * Interactive 7-step guided spotlight tutorial card tailored to starting with an empty park and $0.
+ * Shows step progress, live cash progress bar when saving for a build, Next, and Skip actions.
  */
 @Composable
 fun OnboardingTooltipBanner(
     step: Int,
+    cash: Int,
+    onAdvance: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (step >= 5) return
-    val (badge, tip) = when (step) {
-        0 -> "Step 1/4" to "Open Fences, drag a fenced yard around grass tiles, and snap a Gate onto one edge to form a Dog Paddock!"
-        1 -> "Step 2/4" to "Awesome paddock! Now open Attractions and place a Water Bowl so visiting pups stay hydrated."
-        2 -> "Step 3/4" to "Place an Agility A-Frame or Weave Poles inside your paddock to boost Dog Fun and Star Rating!"
-        3 -> "Step 4/4" to "Open Staff and hire a Park Ranger or Scoop Crew to keep attractions repaired and grass spotless."
-        else -> "Pro Tip" to "Drag with one finger in Inspect mode to orbit 360°, pinch to zoom in close, or open Park Hub (≡) for your Inventory!"
+    if (step >= 7) return
+    val spec = when (step) {
+        0 -> TutorialStepSpec(
+            title = "Open for Business",
+            instruction = "Welcome to your empty meadow! You start at \$0—neighborhood dog walkers pay \$8 gate admission right away. Tap 2x or 3x speed to earn faster!",
+            targetCashGoal = 8
+        )
+        1 -> TutorialStepSpec(
+            title = "Explore in 3D",
+            instruction = "Drag with one finger to orbit 360° around your park and tilt down to dog eye-level, or tap the glowing 3D Compass controls."
+        )
+        2 -> TutorialStepSpec(
+            title = "Lay Your First Path",
+            instruction = "Open the highlighted Paths tab, pick Dirt Trail (\$10), and tap or drag a walkway inside from the entrance gate.",
+            targetCashGoal = 10
+        )
+        3 -> TutorialStepSpec(
+            title = "Hydrate Visiting Pups",
+            instruction = "Save up from gate admissions, open the highlighted Attractions tab, and place a Water Bowl (\$90) so dogs stay refreshed.",
+            targetCashGoal = 90
+        )
+        4 -> TutorialStepSpec(
+            title = "Fence a Dog Paddock",
+            instruction = "Open the highlighted Fences tab to enclose a grassy yard and snap a Gate onto one edge to form an off-leash Dog Paddock!"
+        )
+        5 -> TutorialStepSpec(
+            title = "Build Your First Attraction",
+            instruction = "Open Attractions and place an Agility A-Frame (\$220) or Weave Poles to boost Dog Fun, Star Rating, and visitor crowds!",
+            targetCashGoal = 220
+        )
+        else -> TutorialStepSpec(
+            title = "Hire Park Staff",
+            instruction = "Open the highlighted Staff tab and hire a Scoop Crew or Park Ranger to keep lawns spotless and attractions maintained!",
+            targetCashGoal = 180
+        )
     }
+
+    val goal = spec.targetCashGoal
+    val progress = if (goal != null && goal > 0) (cash.toFloat() / goal.toFloat()).coerceIn(0f, 1f) else null
 
     Surface(
         color = HudScrimDark,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(15.dp),
+        shadowElevation = 8.dp,
         modifier = modifier
-            .border(1.dp, WarmGold.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .border(1.5.dp, WarmGold.copy(alpha = 0.85f), RoundedCornerShape(15.dp))
             .widthIn(max = 460.dp)
             .testTag("onboarding_banner")
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Surface(color = WarmGold, shape = RoundedCornerShape(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Surface(color = WarmGold, shape = RoundedCornerShape(8.dp)) {
+                    Text(
+                        text = "STEP ${step + 1}/7",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = ForestDeep,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
                 Text(
-                    text = badge,
+                    text = spec.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = WarmGold,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    color = MeadowAccent.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(7.dp),
+                    modifier = Modifier
+                        .border(1.dp, MeadowAccent.copy(alpha = 0.7f), RoundedCornerShape(7.dp))
+                        .clickable(onClick = onAdvance)
+                        .testTag("tutorial_next_btn")
+                ) {
+                    Text(
+                        text = if (step == 6) "Finish" else "Next",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MeadowAccent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                Text(
+                    text = "Skip",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ForestDeep,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    color = HudTextSecondary,
+                    modifier = Modifier
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                        .testTag("tutorial_skip_btn")
                 )
             }
+
             Text(
-                text = tip,
+                text = spec.instruction,
                 style = MaterialTheme.typography.bodySmall,
-                color = HudTextPrimary,
-                modifier = Modifier.weight(1f)
+                color = HudTextPrimary
             )
-            Icon(
-                imageVector = Icons.Filled.Close,
-                contentDescription = "Dismiss guide",
-                tint = HudTextSecondary,
-                modifier = Modifier
-                    .size(18.dp)
-                    .clickable(onClick = onDismiss)
-            )
+
+            if (goal != null && progress != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(ForestDeep)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(progress)
+                                .clip(CircleShape)
+                                .background(if (cash >= goal) MeadowAccent else WarmGold)
+                        )
+                    }
+                    Text(
+                        text = if (cash >= goal) "Ready (\$$cash)" else "\$$cash / \$$goal",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (cash >= goal) MeadowAccent else WarmGold
+                    )
+                }
+            }
         }
     }
 }
@@ -162,7 +295,8 @@ fun SaveBackupDialog(
     onManualSave: () -> Unit,
     onExportJson: () -> String,
     onImportJson: (String) -> Boolean,
-    onResetNewGame: () -> Unit
+    onResetNewGame: () -> Unit,
+    onReplayTutorial: () -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var importText by remember { mutableStateOf("") }
@@ -177,16 +311,28 @@ fun SaveBackupDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.Save, contentDescription = null, tint = WarmGold)
-                Text("Franchise Save & Backup", style = MaterialTheme.typography.titleMedium)
+                Text("Franchise Save & Tutorial", style = MaterialTheme.typography.titleMedium)
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Your multi-park franchise auto-saves locally every 15 seconds. Export or import JSON backups anytime.",
+                    "Your multi-park franchise auto-saves locally every 15 seconds. Replay the interactive tutorial or manage JSON backups anytime.",
                     style = MaterialTheme.typography.bodySmall,
                     color = HudTextSecondary
                 )
+
+                OutlinedButton(
+                    onClick = {
+                        onReplayTutorial()
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("replay_tutorial_btn")
+                ) {
+                    Icon(Icons.Filled.School, contentDescription = null, tint = WarmGold, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Replay Interactive Tutorial", color = WarmGold, style = MaterialTheme.typography.labelLarge)
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
@@ -241,7 +387,7 @@ fun SaveBackupDialog(
                                 onDismiss()
                             } else {
                                 confirmReset = true
-                                feedback = "Tap 'Confirm Reset' again to start fresh."
+                                feedback = "Tap 'Confirm Reset' again to start fresh at \$0."
                             }
                         },
                         modifier = Modifier.weight(1f).testTag("reset_game_btn")

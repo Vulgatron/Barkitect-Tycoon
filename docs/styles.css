@@ -517,6 +517,128 @@ button.chip {
   color: var(--coral);
 }
 
+/* ---------- INTERACTIVE SPOTLIGHT TUTORIAL ---------- */
+@keyframes tutorialPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(244, 185, 66, 0.95), 0 0 14px rgba(244, 185, 66, 0.55);
+    border-color: #f4b942;
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(244, 185, 66, 0.55), 0 0 22px rgba(244, 185, 66, 0.85);
+    border-color: #fde68a;
+  }
+}
+
+.tutorial-spotlight {
+  animation: tutorialPulse 1.3s ease-in-out infinite !important;
+  position: relative;
+  z-index: 28;
+}
+
+.tutorial-card {
+  pointer-events: auto;
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 12px;
+  border-radius: 15px;
+  background: rgba(13, 30, 22, 0.92);
+  border: 1.5px solid rgba(244, 185, 66, 0.85);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+  max-width: 450px;
+  width: min(450px, 100%);
+}
+
+.tutorial-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tutorial-badge {
+  background: var(--gold);
+  color: var(--forest-deep);
+  font-size: 10px;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 7px;
+  letter-spacing: 0.3px;
+  flex-shrink: 0;
+}
+
+.tutorial-title {
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 800;
+  flex: 1;
+}
+
+.tutorial-next-btn {
+  border: 1px solid rgba(74, 222, 128, 0.72);
+  background: rgba(74, 222, 128, 0.2);
+  color: var(--meadow);
+  border-radius: 7px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.tutorial-skip-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 5px;
+  cursor: pointer;
+}
+
+.tutorial-body {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--text-primary);
+}
+
+.tutorial-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tutorial-progress-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(7, 20, 14, 0.9);
+  overflow: hidden;
+}
+
+.tutorial-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gold);
+  transition: width 0.25s ease;
+}
+
+.tutorial-progress-fill.ready {
+  background: var(--meadow);
+}
+
+.tutorial-progress-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--gold);
+  white-space: nowrap;
+}
+
+.tutorial-progress-lbl.ready {
+  color: var(--meadow);
+}
+
 /* ---------- COMPASS & ZOOM CLUSTER ---------- */
 .compass-cluster {
   position: fixed;

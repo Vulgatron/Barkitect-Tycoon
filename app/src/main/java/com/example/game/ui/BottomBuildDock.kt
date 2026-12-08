@@ -62,6 +62,7 @@ fun BottomBuildDock(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (!state.dockExpanded) {
+            val shouldHighlightExpand = franchise.onboardingStep in 2..6
             // Minimized unobtrusive pill so players can admire their full park
             Surface(
                 color = HudScrimDark,
@@ -69,6 +70,7 @@ fun BottomBuildDock(
                 shadowElevation = 6.dp,
                 modifier = Modifier
                     .border(1.dp, HudBorder, RoundedCornerShape(22.dp))
+                    .tutorialSpotlight(shouldHighlightExpand, RoundedCornerShape(22.dp))
                     .clickable(onClick = onToggleDock)
                     .testTag("expand_dock_pill")
             ) {
@@ -103,12 +105,20 @@ fun BottomBuildDock(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        val tutorialTargetTab = when (franchise.onboardingStep) {
+                            2 -> BuildTab.PATHS
+                            3, 5 -> BuildTab.ATTRACTIONS
+                            4 -> BuildTab.FENCES
+                            6 -> BuildTab.STAFF
+                            else -> null
+                        }
                         for (tab in BuildTab.entries) {
                             val selected = state.activeTab == tab
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (selected) MeadowAccent else ForestSurface)
+                                    .tutorialSpotlight(tutorialTargetTab == tab, RoundedCornerShape(10.dp))
                                     .clickable { onSelectTab(tab) }
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                                     .testTag("dock_tab_${tab.name.lowercase()}")

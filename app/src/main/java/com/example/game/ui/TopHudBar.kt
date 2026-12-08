@@ -117,6 +117,7 @@ fun FloatingTopHud(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(ForestPrimary)
+                        .tutorialSpotlight(franchise.onboardingStep == 0, RoundedCornerShape(10.dp))
                         .padding(horizontal = chipHPad, vertical = chipVPad)
                         .testTag("hud_cash_display"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -348,6 +349,7 @@ fun FloatingTopHud(
                         .clip(RoundedCornerShape(10.dp))
                         .background(ForestDeep)
                         .border(1.dp, HudBorder, RoundedCornerShape(10.dp))
+                        .tutorialSpotlight(franchise.onboardingStep == 0, RoundedCornerShape(10.dp))
                         .padding(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(1.dp)

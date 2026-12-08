@@ -336,7 +336,7 @@ data class FenceTierSpec(
 object GameCatalog {
     const val WORLD_SIZE = 36
     const val PLOT_SIZE = 12
-    const val STARTING_CASH = 1500
+    const val STARTING_CASH = 0
     const val REFUND_RATE = 0.60f
 
     val parkThemes: Map<ParkId, ParkThemeSpec> = mapOf(

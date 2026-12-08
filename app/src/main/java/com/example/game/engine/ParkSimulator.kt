@@ -74,7 +74,8 @@ object ParkSimulator {
             funScore = 10f,
             weatherState = buildInitialWeatherState(parkId, startDay = 1),
             socialFeed = SocialFeedGenerator.createWelcomePosts(parkId, dayNumber = 1),
-            unreadSocialCount = 2
+            unreadSocialCount = 2,
+            spawnAccumulator = if (unlocked) 2.25f else 0f
         )
     }
 
@@ -344,12 +345,13 @@ object ParkSimulator {
             )
         }
 
+        val earlyMeadowBoost = if (attractionCount == 0 && visitors.size < 6) 0.24f else 0f
         var spawnAcc = park.spawnAccumulator +
-            dt * (0.28f + park.rating * 0.14f + attractionCount * 0.06f) *
+            dt * (0.30f + earlyMeadowBoost + park.rating * 0.14f + attractionCount * 0.06f) *
             weather.visitorSpawnMult * activeEvent.visitorSpawnMult
         if (spawnAcc >= 2.6f && visitors.size < maxVisitors) {
             spawnAcc = 0f
-            val fairAdmission = ((4f + park.rating * 4.2f + attractionCount * 1.4f) * theme.admissionToleranceMultiplier)
+            val fairAdmission = ((4.5f + park.rating * 4.2f + attractionCount * 1.4f) * theme.admissionToleranceMultiplier)
             val isTooExpensive = park.admissionFee > fairAdmission * 1.35f && park.admissionFee > 2
             val newPair = spawnVisitorPair(park, theme, isTooExpensive, activeEvent)
             if (isTooExpensive) {

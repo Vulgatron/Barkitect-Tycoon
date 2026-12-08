@@ -107,52 +107,42 @@
   const uid = (p) => `${p}_${Date.now().toString(36)}_${uidCounter++}`;
 
   function createPark(parkId, unlocked) {
-    const startStructures = unlocked && parkId === 'NEIGHBORHOOD_MEADOW'
-      ? [
-          { id: uid('st'), type: 'WATER_BOWL', x: 16, y: 18, rotation: 0, tier: 1, condition: 100, isBroken: false, price: 0, assignedAttendantId: null, usesToday: 0, revToday: 0 },
-          { id: uid('st'), type: 'PUPPY_SLIDE', x: 19, y: 15, rotation: 0, tier: 1, condition: 100, isBroken: false, price: 11, assignedAttendantId: null, usesToday: 0, revToday: 0 },
-          { id: uid('st'), type: 'BENCH', x: 14, y: 16, rotation: 0, tier: 1, condition: 100, isBroken: false, price: 0, assignedAttendantId: null, usesToday: 0, revToday: 0 }
-        ]
-      : [];
-    const pathTiles = {};
-    if (unlocked && parkId === 'NEIGHBORHOOD_MEADOW') {
-      for (let y = 17; y <= 23; y++) pathTiles[IsoMath.tileKey(17, y)] = 2;
-      for (let x = 15; x <= 20; x++) pathTiles[IsoMath.tileKey(x, 18)] = 2;
-    }
-    const staff = unlocked && parkId === 'NEIGHBORHOOD_MEADOW'
-      ? [
-          { id: uid('emp'), name: 'Amara', role: 'ATTENDANT', level: 1, duty: 'FLOATING', fx: 18.5, fy: 18.5, path: [], animPhase: 0, assignedStructureId: null, skinToneIndex: 0, hairStyleIndex: 0 },
-          { id: uid('emp'), name: 'Mateo', role: 'SCOOPER', level: 1, duty: 'CLEANING', fx: 16.5, fy: 20.5, path: [], animPhase: 0, assignedStructureId: null, skinToneIndex: 4, hairStyleIndex: 2 }
-        ]
-      : [];
-
     const park = {
       parkId,
       unlocked,
       ownedPlots: [{ px: 1, py: 1 }],
       entranceTile: { x: 17, y: 23 },
       admissionFee: 8,
-      rating: 1.6,
+      rating: 1.0,
       weather: 'SUNNY',
       forecast: ['SUNNY', 'CLOUDY', 'SUNNY'],
       activeEvent: null,
-      pathTiles,
+      pathTiles: {},
       fences: {},
       paddocks: [],
-      structures: startStructures,
-      staff,
+      structures: [],
+      staff: [],
       visitors: [],
       litter: [],
       popups: [],
       socialFeed: [
-        { id: uid('post'), author: 'Amara & Astro', text: 'Just spotted the new Spiral Puppy Slide — Astro refuses to leave!', likes: 14, liked: false, day: 1, photoData: null }
+        {
+          id: uid('post'),
+          author: 'Amara & Astro',
+          text: 'Heard the brand-new dog park just opened its gates! Astro is already doing happy tippy-taps at the entrance.',
+          likes: 12,
+          liked: false,
+          day: 1,
+          photoData: null
+        }
       ],
       unreadSocial: 1,
       blockedStructureIds: [],
       todayIncome: { admission: 0, rides: 0, shops: 0 },
       todayExpense: { wages: 0, upkeep: 0, builds: 0 },
       payrollLog: [],
-      history: [{ day: 1, revenue: 120, expense: 65, guests: 8, rating: 1.6 }],
+      history: [{ day: 1, revenue: 0, expense: 0, guests: 0, rating: 1.0 }],
+      spawnAccumulator: unlocked ? 2.2 : 0,
       camera: { centerIsoX: 0, centerIsoY: 0, zoom: 1.05, rotationDegrees: 0, pitchDegrees: IsoMath.DEFAULT_PITCH }
     };
     return park;
@@ -160,7 +150,7 @@
 
   function createInitialState() {
     return {
-      cash: 3800,
+      cash: 0,
       dayNumber: 1,
       dayProgress: 0,
       simSpeed: 1,
@@ -171,9 +161,10 @@
       invertRotation: false,
       oneFingerMode: 'ROTATE',
       muted: false,
-      activeTab: 'attractions',
+      activeTab: 'paths',
       dockExpanded: false,
       railCollapsed: false,
+      tutorialStep: 0,
       tool: { kind: 'inspect' },
       itemRotation: 0,
       ghost: null,
@@ -222,6 +213,22 @@
           post.text = (post.text || '').replace(/Biscuit/g, 'Astro');
         }
       }
+      if (typeof pk.spawnAccumulator !== 'number') pk.spawnAccumulator = 0;
+    }
+    if (typeof loaded.tutorialStep !== 'number') loaded.tutorialStep = 7;
+    // If an untouched legacy starter save was auto-created before the empty-$0 update, start fresh cleanly
+    const meadow = loaded.parks.NEIGHBORHOOD_MEADOW;
+    if (
+      loaded.dayNumber === 1 &&
+      meadow &&
+      (meadow.todayExpense?.builds || 0) === 0 &&
+      (meadow.structures || []).length === 3 &&
+      meadow.structures.some((s) => s.type === 'PUPPY_SLIDE' && s.x === 19 && s.y === 15) &&
+      (meadow.staff || []).length === 2 &&
+      meadow.staff.some((e) => e.name === 'Amara') &&
+      meadow.staff.some((e) => e.name === 'Mateo')
+    ) {
+      return createInitialState();
     }
     return loaded;
   }
@@ -318,6 +325,10 @@
     state.cash += fee;
     park.todayIncome.admission += fee;
     addPopup(park, ex, ey, `+$${fee}`, '#86efac');
+    if (state.tutorialStep === 0 && state.cash >= 8) {
+      state.tutorialStep = 1;
+      updateTutorialUI();
+    }
 
     park.visitors.push({
       id: uid('vis'),
@@ -471,8 +482,11 @@
       onNewDay(park);
     }
 
-    // Spawn visitors periodically
-    if (Math.random() < simDt * (0.28 + park.rating * 0.08)) {
+    // Spawn visitors smoothly (prompt neighborhood walkers even in a brand-new $0 empty park)
+    const earlyBoost = park.structures.length === 0 && park.visitors.length < 6 ? 0.34 : 0;
+    park.spawnAccumulator = (park.spawnAccumulator || 0) + simDt * (0.34 + earlyBoost + park.rating * 0.14 + park.structures.length * 0.05);
+    if (park.spawnAccumulator >= 2.6) {
+      park.spawnAccumulator = 0;
       spawnVisitor(park);
     }
 
@@ -811,6 +825,7 @@
       park.todayExpense.builds += spec.cost;
       park.pathTiles[tk] = tool.tier;
       addPopup(park, tx + 0.5, ty + 0.5, `-$${spec.cost}`, '#e85d56');
+      if (state.tutorialStep <= 2) state.tutorialStep = 3;
       rebuildNav();
       updateHud();
       return;
@@ -826,6 +841,9 @@
       park.todayExpense.builds += cost;
       park.fences[ek] = { ...edge, tier: tool.tier, isGate: tool.isGate };
       rebuildNav();
+      if (state.tutorialStep === 4 && (Object.keys(park.fences).length >= 3 || (park.paddocks && park.paddocks.length > 0))) {
+        state.tutorialStep = 5;
+      }
       showToast(tool.isGate ? 'Placed Fence Gate!' : 'Placed Fence!');
       updateHud();
       return;
@@ -855,6 +873,8 @@
         revToday: 0
       };
       park.structures.push(s);
+      if (state.tutorialStep <= 3 && tool.type === 'WATER_BOWL') state.tutorialStep = 4;
+      else if (state.tutorialStep <= 5 && def.isPlay) state.tutorialStep = 6;
       addPopup(park, tx + 0.5, ty + 0.5, `-$${def.cost}`, '#e85d56');
       rebuildNav();
       showToast(`Built ${def.name}!`);
@@ -1038,6 +1058,90 @@
     document.getElementById('compact-install-btn').classList.toggle('hidden', isStandalone);
 
     renderDockStrip();
+    updateTutorialUI();
+  }
+
+  const TUTORIAL_STEPS = [
+    {
+      title: 'Open for Business',
+      body: 'Welcome to your empty meadow! You start at $0—neighborhood dog walkers pay $8 gate admission right away. Tap 2x or 3x speed to earn faster!',
+      goal: 8,
+      targets: ['#hud-cash', '#hud-speed-group']
+    },
+    {
+      title: 'Explore in 3D',
+      body: 'Drag with one finger to orbit 360° around your park and tilt down to dog eye-level, or use the glowing 3D Compass controls.',
+      goal: null,
+      targets: ['#compass-cluster']
+    },
+    {
+      title: 'Lay Your First Path',
+      body: 'Once you have $8, open the highlighted Paths tab, choose Dirt Trail, and drag a walkway inside from the entrance gate.',
+      goal: 8,
+      targets: ['#side-rail [data-tab="paths"]', '#dock-expand-pill', '[data-compact-tab="paths"]']
+    },
+    {
+      title: 'Hydrate Visiting Pups',
+      body: 'Save up from gate admissions, open the highlighted Shops/Amenities tab, and place a Water Bowl ($85) so pups stay refreshed.',
+      goal: 85,
+      targets: ['#side-rail [data-tab="amenities"]', '#dock-expand-pill', '[data-compact-tab="amenities"]']
+    },
+    {
+      title: 'Fence a Dog Paddock',
+      body: 'Open the highlighted Fences tab to enclose a grassy yard and snap a Gate onto one edge to create an off-leash Dog Paddock!',
+      goal: null,
+      targets: ['#side-rail [data-tab="fences"]', '#dock-expand-pill', '[data-compact-tab="fences"]']
+    },
+    {
+      title: 'Build Your First Attraction',
+      body: 'Open the highlighted Rides tab and place Weave Poles ($160) or an Agility Ramp to boost Dog Fun, Star Rating, and visitor crowds!',
+      goal: 160,
+      targets: ['#side-rail [data-tab="attractions"]', '#dock-expand-pill', '[data-compact-tab="attractions"]']
+    },
+    {
+      title: 'Hire Park Staff',
+      body: 'Open the highlighted Hire tab and recruit a Scoop Crew ($150) or Park Ranger to keep lawns spotless and attractions maintained!',
+      goal: 150,
+      targets: ['#side-rail [data-tab="staff"]', '#dock-expand-pill', '[data-compact-tab="staff"]']
+    }
+  ];
+
+  function updateTutorialUI() {
+    document.querySelectorAll('.tutorial-spotlight').forEach((el) => el.classList.remove('tutorial-spotlight'));
+    const card = document.getElementById('tutorial-card');
+    if (!card) return;
+    const step = typeof state.tutorialStep === 'number' ? state.tutorialStep : 7;
+    if (step >= TUTORIAL_STEPS.length || state.isPhotoMode) {
+      card.classList.add('hidden');
+      return;
+    }
+    const spec = TUTORIAL_STEPS[step];
+    card.classList.remove('hidden');
+    document.getElementById('tutorial-badge').textContent = `STEP ${step + 1}/7`;
+    document.getElementById('tutorial-title').textContent = spec.title;
+    document.getElementById('tutorial-body').textContent = spec.body;
+    document.getElementById('tutorial-next-btn').textContent = step === TUTORIAL_STEPS.length - 1 ? 'Finish' : 'Next';
+
+    const progRow = document.getElementById('tutorial-progress-row');
+    if (spec.goal) {
+      progRow.classList.remove('hidden');
+      const pct = Math.min(100, Math.max(0, (state.cash / spec.goal) * 100));
+      const ready = state.cash >= spec.goal;
+      const fill = document.getElementById('tutorial-progress-fill');
+      const lbl = document.getElementById('tutorial-progress-lbl');
+      fill.style.width = `${pct.toFixed(1)}%`;
+      fill.classList.toggle('ready', ready);
+      lbl.textContent = ready ? `Ready ($${state.cash})` : `$${state.cash} / $${spec.goal}`;
+      lbl.classList.toggle('ready', ready);
+    } else {
+      progRow.classList.add('hidden');
+    }
+
+    for (const sel of spec.targets) {
+      document.querySelectorAll(sel).forEach((el) => {
+        if (!el.classList.contains('hidden')) el.classList.add('tutorial-spotlight');
+      });
+    }
   }
 
   function renderDockStrip() {
@@ -1188,7 +1292,12 @@
       hairStyleIndex: Math.floor(Math.random() * 5)
     });
     assignAttendants(park);
-    showToast(`Hired ${def.name}!`);
+    if (state.tutorialStep <= 6) {
+      state.tutorialStep = 7;
+      showToast('Tutorial complete! Grow your park into a 5-star dog paradise!');
+    } else {
+      showToast(`Hired ${def.name}!`);
+    }
     updateHud();
     if (state.activeModal === 'staffRoster') openModal('staffRoster');
   }
@@ -1586,12 +1695,13 @@
           </div>
         </div>
         <div class="ui-card">
-          <strong>Save Backup (JSON)</strong>
+          <strong>Tutorial &amp; Save Backup (JSON)</strong>
           <div class="ui-row">
-            <button class="ui-btn primary" id="btn-save-now">💾 Save Now</button>
-            <button class="ui-btn" id="btn-export-json">📤 Export JSON</button>
-            <button class="ui-btn" id="btn-import-json">📥 Import JSON</button>
-            <button class="ui-btn coral" id="btn-reset-game">Reset New Park</button>
+            <button class="ui-btn gold" id="btn-replay-tutorial">Replay Interactive Tutorial</button>
+            <button class="ui-btn primary" id="btn-save-now">Save Now</button>
+            <button class="ui-btn" id="btn-export-json">Export JSON</button>
+            <button class="ui-btn" id="btn-import-json">Import JSON</button>
+            <button class="ui-btn coral" id="btn-reset-game">Reset New Park ($0)</button>
           </div>
           <textarea id="save-json-box" class="textarea-json" placeholder="Click Export JSON or paste a backup here..."></textarea>
         </div>`;
@@ -1601,6 +1711,14 @@
       document.getElementById('set-1f-pan').onclick = () => { state.oneFingerMode = 'PAN'; openModal('settings'); };
       document.getElementById('set-inv-rot').onclick = () => { state.invertRotation = !state.invertRotation; openModal('settings'); };
       document.getElementById('set-golden').onclick = () => { state.goldenHour = !state.goldenHour; openModal('settings'); };
+      document.getElementById('btn-replay-tutorial').onclick = () => {
+        state.tutorialStep = 0;
+        state.dockExpanded = false;
+        setTool({ kind: 'inspect' });
+        closeModal();
+        updateHud();
+        showToast('Tutorial restarted!');
+      };
       document.getElementById('btn-save-now').onclick = () => saveState(false);
       document.getElementById('btn-export-json').onclick = () => {
         document.getElementById('save-json-box').value = JSON.stringify({ ...state, ghost: null, activeModal: null });
@@ -1618,7 +1736,7 @@
       document.getElementById('btn-reset-game').onclick = () => {
         localStorage.removeItem(SAVE_KEY);
         state = createInitialState();
-        rebuildNav(); closeModal(); updateHud(); showToast('Started fresh park!');
+        rebuildNav(); closeModal(); updateHud(); showToast('Started fresh empty park at $0!');
       };
     }
   }
@@ -1778,6 +1896,7 @@
             if (state.oneFingerMode === 'ROTATE') {
               cam.rotationDegrees += dx * 0.35 * (state.invertRotation ? -1 : 1);
               cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + dy * 0.20);
+              if (state.tutorialStep === 1 && moved > 24) state.tutorialStep = 2;
             } else {
               const sinP = Math.max(0.32, Math.sin((IsoMath.clampPitch(cam.pitchDegrees) * Math.PI) / 180));
               cam.centerIsoX -= dx / cam.zoom;
@@ -1878,22 +1997,36 @@
       cam.pitchDegrees = IsoMath.DEFAULT_PITCH;
       updateHud();
     };
-    document.getElementById('cam-rot-ccw').onclick = () => { activePark().camera.rotationDegrees -= 45; updateHud(); };
-    document.getElementById('cam-rot-cw').onclick = () => { activePark().camera.rotationDegrees += 45; updateHud(); };
+    document.getElementById('cam-rot-ccw').onclick = () => { activePark().camera.rotationDegrees -= 45; if (state.tutorialStep === 1) state.tutorialStep = 2; updateHud(); };
+    document.getElementById('cam-rot-cw').onclick = () => { activePark().camera.rotationDegrees += 45; if (state.tutorialStep === 1) state.tutorialStep = 2; updateHud(); };
     document.getElementById('cam-tilt-up').onclick = () => {
       const cam = activePark().camera;
       cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + 8);
+      if (state.tutorialStep === 1) state.tutorialStep = 2;
       updateHud();
     };
     document.getElementById('cam-tilt-down').onclick = () => {
       const cam = activePark().camera;
       cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) - 8);
+      if (state.tutorialStep === 1) state.tutorialStep = 2;
       updateHud();
     };
     document.getElementById('cam-eye-toggle').onclick = () => {
       const cam = activePark().camera;
       const cur = IsoMath.clampPitch(cam.pitchDegrees);
       cam.pitchDegrees = cur <= 24 ? IsoMath.DEFAULT_PITCH : IsoMath.EYE_LEVEL_PITCH;
+      if (state.tutorialStep === 1) state.tutorialStep = 2;
+      updateHud();
+    };
+    document.getElementById('tutorial-next-btn').onclick = () => {
+      state.tutorialStep = Math.min(7, (state.tutorialStep || 0) + 1);
+      if (state.tutorialStep >= 7) showToast('Tutorial complete! Grow your park into a 5-star dog paradise!');
+      saveState(true);
+      updateHud();
+    };
+    document.getElementById('tutorial-skip-btn').onclick = () => {
+      state.tutorialStep = 7;
+      saveState(true);
       updateHud();
     };
     document.getElementById('cam-zoom-in').onclick = () => { activePark().camera.zoom = Math.min(3.5, activePark().camera.zoom * 1.2); updateHud(); };
@@ -1954,10 +2087,6 @@
     const canvas = document.getElementById('park-canvas');
     const ctx = canvas.getContext('2d');
     rebuildNav();
-    const p = activePark();
-    if (p.visitors.length === 0) {
-      for (let i = 0; i < 4; i++) spawnVisitor(p);
-    }
     initCanvasInput(canvas);
     wireControls();
     updateHud();
@@ -2015,6 +2144,7 @@
         const ratingFill = document.getElementById('hud-rating-fill');
         if (ratingFill) ratingFill.style.width = `${Math.min(100, Math.max(4, (pk.rating / 5) * 100)).toFixed(1)}%`;
         document.getElementById('badge-guests').textContent = String(pk.visitors.length);
+        updateTutorialUI();
       }
       requestAnimationFrame(frame);
     }

@@ -1126,60 +1126,230 @@
 
   function renderHorizonSky(ctx, W, H, state, catalog) {
     const park = state.parks[state.activeParkId];
-    const theme = catalog.PARKS[park.parkId];
     const cam = park.camera;
     const elapsed = state.elapsedSec;
     const golden = !!state.goldenHour;
-    const hzY = IsoMath.horizonY ? IsoMath.horizonY(cam, H) : H * 0.25;
+    const parkId = park.parkId || 'NEIGHBORHOOD_MEADOW';
+    const rawHz = IsoMath.horizonY ? IsoMath.horizonY(cam, H) : H * 0.22;
+    const hY = Math.max(H * 0.08, Math.min(H * 0.78, rawHz));
+    const hzFrac = Math.max(0.10, Math.min(0.78, hY / Math.max(1, H)));
 
-    // 1. Multi-stop 3D sky gradient tracking pitch horizon
+    // 1. Physically inspired Rayleigh sky gradient tracking park & golden hour
+    const topCol = golden
+      ? '#282047'
+      : parkId === 'LAKESIDE_RETREAT'
+        ? '#1e5f9e'
+        : parkId === 'DOWNTOWN_ROOFTOP'
+          ? '#2b6cb0'
+          : '#2d7dd2';
+    const midCol = golden
+      ? '#d97757'
+      : parkId === 'LAKESIDE_RETREAT'
+        ? '#7bc4e8'
+        : parkId === 'DOWNTOWN_ROOFTOP'
+          ? '#8cc5e8'
+          : '#87ceeb';
+    const hzCol = golden
+      ? '#fde68a'
+      : parkId === 'LAKESIDE_RETREAT'
+        ? '#ddf3fa'
+        : parkId === 'DOWNTOWN_ROOFTOP'
+          ? '#e6eef6'
+          : '#e6f6e8';
+    const groundCol = golden
+      ? (parkId === 'LAKESIDE_RETREAT' ? '#1d3e53' : parkId === 'DOWNTOWN_ROOFTOP' ? '#1e1b30' : '#253528')
+      : (parkId === 'LAKESIDE_RETREAT' ? '#1b5e7a' : parkId === 'DOWNTOWN_ROOFTOP' ? '#334155' : '#3b6b3f');
+
     const grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, golden ? theme.skyGoldenTop : theme.skyDayTop);
-    const hzStop = Math.max(0.12, Math.min(0.75, hzY / Math.max(1, H)));
-    grad.addColorStop(hzStop, golden ? theme.skyGoldenBottom : theme.skyDayBottom);
-    grad.addColorStop(1, golden ? '#2a1c36' : (park.parkId === 'DOWNTOWN_ROOFTOP' ? '#1e293b' : '#1b3a2b'));
+    grad.addColorStop(0, topCol);
+    grad.addColorStop(Math.max(0.05, Math.min(0.50, hzFrac * 0.55)), midCol);
+    grad.addColorStop(hzFrac, hzCol);
+    grad.addColorStop(Math.min(1, hzFrac + 0.24), groundCol);
+    grad.addColorStop(1, groundCol);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
-    // 2. Soft low-poly sunlit clouds drifting above horizon
-    const yawShift = (((cam.rotationDegrees % 360) + 360) % 360) / 360;
-    const cloudCol = golden ? 'rgba(255,214,153,0.42)' : 'rgba(255,255,255,0.52)';
-    for (let i = 0; i < 6; i++) {
-      const cx = (((i * 0.21 + elapsed * 0.004 - yawShift * 0.65) % 1.3 + 1.3) % 1.3 - 0.15) * W;
-      const cy = Math.max(24, hzY - 40 - (i % 3) * 34);
-      const cw = 54 + (i % 3) * 24;
+    const yawFrac = (((cam.rotationDegrees % 360) + 360) % 360) / 360;
+    const yawOffset = -yawFrac * W * 1.6;
+
+    // 2. Visible Sun Disc + Atmospheric Corona + Diagonal Volumetric Sunbeams
+    const sunX = W * 0.82 + Math.sin(yawFrac * Math.PI * 2) * W * 0.14;
+    const sunY = Math.max(H * 0.06, Math.min(H * 0.34, hY - H * 0.14));
+    const coronaR = W * 0.30;
+    const sg = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, coronaR);
+    if (golden) {
+      sg.addColorStop(0, 'rgba(255,247,204,0.62)');
+      sg.addColorStop(0.35, 'rgba(251,191,36,0.28)');
+      sg.addColorStop(0.68, 'rgba(249,115,22,0.10)');
+      sg.addColorStop(1, 'rgba(249,115,22,0)');
+    } else {
+      sg.addColorStop(0, 'rgba(255,253,240,0.55)');
+      sg.addColorStop(0.35, 'rgba(254,240,138,0.22)');
+      sg.addColorStop(0.68, 'rgba(255,255,255,0.08)');
+      sg.addColorStop(1, 'rgba(255,255,255,0)');
+    }
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, coronaR, 0, Math.PI * 2);
+    ctx.fill();
+    drawCircle(ctx, sunX, sunY, golden ? 20 : 15, golden ? 'rgba(254,243,199,0.92)' : 'rgba(255,251,235,0.88)');
+
+    // Volumetric sunbeam shafts
+    const beamCol = golden ? 'rgba(252,211,77,0.11)' : 'rgba(255,251,235,0.08)';
+    for (let b = 0; b < 3; b++) {
+      const bx0 = sunX + (b - 1) * 12;
+      const bx1 = sunX - W * (0.28 + b * 0.14);
+      const by1 = Math.min(H, hY + 95);
       drawPoly(ctx, [
-        { x: cx - cw * 0.5, y: cy + 8 },
-        { x: cx - cw * 0.28, y: cy - 12 },
-        { x: cx + cw * 0.05, y: cy - 16 },
-        { x: cx + cw * 0.36, y: cy - 6 },
-        { x: cx + cw * 0.5, y: cy + 8 }
-      ], cloudCol);
+        { x: bx0 - 14, y: sunY },
+        { x: bx0 + 20, y: sunY },
+        { x: bx1 + 66, y: by1 },
+        { x: bx1 - 24, y: by1 }
+      ], beamCol);
     }
 
-    // 3. Rotating low-poly distant hills / skyline silhouette along 3D horizon
-    const baseY = Math.max(H * 0.14, Math.min(H * 0.78, hzY + 28));
-    const ridge1 = golden ? 'rgba(84,46,72,0.55)' : (park.parkId === 'DOWNTOWN_ROOFTOP' ? 'rgba(51,65,85,0.55)' : 'rgba(38,94,74,0.45)');
-    const ridge2 = golden ? 'rgba(58,32,58,0.72)' : (park.parkId === 'DOWNTOWN_ROOFTOP' ? 'rgba(30,41,59,0.72)' : 'rgba(22,64,47,0.62)');
+    // 3. Volumetric Multi-Puff Cumulus Clouds (sunlit cream top + cool shaded belly)
+    const cloudTop = golden ? 'rgba(255,232,194,0.80)' : 'rgba(255,255,255,0.82)';
+    const cloudShade = golden ? 'rgba(212,140,120,0.52)' : 'rgba(184,207,224,0.48)';
+    const span = W + 280;
+    for (let i = 0; i < 6; i++) {
+      const rawX = i * 230 + elapsed * (5.5 + (i % 3) * 1.8) + yawOffset * 0.45;
+      const cx = ((rawX % span) + span) % span - 140;
+      const cy = Math.max(22, Math.min(Math.max(22, hY - 14), hY - 38 - (i % 3) * 34));
+      const sc = 0.85 + (i % 3) * 0.24;
+      drawOval(ctx, cx, cy + 5 * sc, 46 * sc, 9.5 * sc, cloudShade);
+      drawCircle(ctx, cx - 22 * sc, cy - 2 * sc, 17 * sc, cloudTop);
+      drawCircle(ctx, cx + 2 * sc, cy - 10 * sc, 23 * sc, cloudTop);
+      drawCircle(ctx, cx + 26 * sc, cy - 1 * sc, 16 * sc, cloudTop);
+      drawCircle(ctx, cx - 34 * sc, cy + 3 * sc, 13 * sc, cloudTop);
+    }
 
-    const drawRidge = (peaks, amp, offsetMul, fill) => {
+    // 4. Park-Specific 360-Degree Distant Horizon Vista (matches Android 1-to-1)
+    if (parkId === 'LAKESIDE_RETREAT') {
+      const farMtn = golden ? 'rgba(107,78,110,0.56)' : 'rgba(79,122,154,0.52)';
+      const nearMtn = golden ? 'rgba(76,58,82,0.72)' : 'rgba(43,91,110,0.68)';
+      ctx.beginPath();
+      ctx.moveTo(0, hY + 26);
+      for (let i = 0; i <= 12; i++) {
+        const u = i / 12;
+        const a = (u + yawFrac * 0.8) * Math.PI * 2;
+        const peak = Math.abs(Math.sin(a * 2)) * 44 + Math.abs(Math.cos(a * 3 + 0.9)) * 28 + 14;
+        ctx.lineTo(u * W, hY + 6 - peak);
+      }
+      ctx.lineTo(W, hY + 26);
+      ctx.closePath();
+      ctx.fillStyle = farMtn;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(0, hY + 28);
+      for (let i = 0; i <= 14; i++) {
+        const u = i / 14;
+        const a = (u + yawFrac * 1.15) * Math.PI * 2;
+        const peak = Math.abs(Math.sin(a * 3 + 1.4)) * 26 + Math.abs(Math.cos(a * 5)) * 12 + 8;
+        ctx.lineTo(u * W, hY + 12 - peak);
+      }
+      ctx.lineTo(W, hY + 28);
+      ctx.closePath();
+      ctx.fillStyle = nearMtn;
+      ctx.fill();
+
+      // Shimmering wide distant mountain lake band
+      const lakeGrad = ctx.createLinearGradient(0, hY + 8, 0, Math.min(H, hY + 185));
+      lakeGrad.addColorStop(0, golden ? '#3e6a85' : '#2a85a8');
+      lakeGrad.addColorStop(1, golden ? '#1d3e53' : '#165b78');
+      ctx.fillStyle = lakeGrad;
+      ctx.fillRect(0, hY + 8, W, Math.max(0, H - (hY + 8)));
+
+      // Animated sun-glint lake sparkles
+      ctx.strokeStyle = golden ? 'rgba(253,230,138,0.40)' : 'rgba(224,247,255,0.34)';
+      ctx.lineWidth = 1.6;
+      for (let r = 0; r < 14; r++) {
+        const ry = hY + 16 + r * 9.5;
+        if (ry > H) break;
+        const drift = Math.sin(elapsed * 1.8 + r * 1.3) * 14;
+        const rx = Math.max(20, Math.min(W - 20, sunX + ((r % 5) - 2) * 38 + drift));
+        const halfLen = (16 + (r % 4) * 10) * (1 - r * 0.03);
+        ctx.beginPath();
+        ctx.moveTo(rx - halfLen, ry);
+        ctx.lineTo(rx + halfLen, ry);
+        ctx.stroke();
+      }
+    } else if (parkId === 'DOWNTOWN_ROOFTOP') {
+      const farSky = golden ? 'rgba(71,51,87,0.65)' : 'rgba(90,115,142,0.56)';
+      const nearSky = golden ? 'rgba(45,34,60,0.82)' : 'rgba(51,71,91,0.78)';
+      const winGlow = golden ? 'rgba(253,230,138,0.52)' : 'rgba(203,232,255,0.28)';
+      const count = 18;
+      const slotW = W / (count - 2);
+      for (let layer = 0; layer < 2; layer++) {
+        const col = layer === 0 ? farSky : nearSky;
+        const parallax = layer === 0 ? 0.75 : 1.25;
+        const baseY = hY + 26 + layer * 10;
+        const wrap = W + slotW * 2;
+        for (let i = 0; i < count; i++) {
+          const rawIdx = i + layer * 37;
+          const sx = (((i * slotW + yawOffset * parallax * 0.55) % wrap) + wrap) % wrap - slotW;
+          const bw = slotW * (0.58 + ((rawIdx * 17) % 5) * 0.09);
+          const bh = (layer === 0 ? 32 : 22) + ((rawIdx * 29) % 7) * (layer === 0 ? 11 : 9);
+          ctx.fillStyle = col;
+          ctx.fillRect(sx, baseY - bh, bw, bh + 120);
+          ctx.strokeStyle = winGlow;
+          ctx.lineWidth = 1.4;
+          for (let wy = baseY - bh + 8; wy < baseY - 6; wy += 8.5) {
+            ctx.beginPath();
+            ctx.moveTo(sx + 4, wy);
+            ctx.lineTo(sx + bw - 4, wy);
+            ctx.stroke();
+          }
+        }
+      }
+    } else {
+      // NEIGHBORHOOD_MEADOW: rolling sunlit hills & distant suburban gabled cottages
+      const farHill = golden ? 'rgba(107,83,68,0.48)' : 'rgba(75,139,92,0.46)';
+      const nearHill = golden ? 'rgba(68,57,44,0.68)' : 'rgba(45,106,66,0.62)';
       ctx.beginPath();
       ctx.moveTo(0, H);
-      for (let i = 0; i <= peaks; i++) {
-        const u = i / peaks;
-        const ang = (u + yawShift * offsetMul) * Math.PI * 2;
-        const h = (Math.sin(ang * 2) * 0.5 + Math.cos(ang * 3 + 1.1) * 0.35 + 0.65) * amp;
-        ctx.lineTo(u * W, baseY - h);
+      for (let i = 0; i <= 12; i++) {
+        const u = i / 12;
+        const a = (u + yawFrac * 0.75) * Math.PI * 2;
+        const h = Math.sin(a * 2) * 18 + Math.cos(a * 3 + 0.8) * 11 + 24;
+        ctx.lineTo(u * W, hY + 14 - h);
       }
       ctx.lineTo(W, H);
       ctx.closePath();
-      ctx.fillStyle = fill;
+      ctx.fillStyle = farHill;
       ctx.fill();
-    };
-    drawRidge(12, 46, 0.9, ridge1);
-    drawRidge(10, 26, 1.35, ridge2);
 
-    // 4. Weather sky tint
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      for (let i = 0; i <= 14; i++) {
+        const u = i / 14;
+        const a = (u + yawFrac * 1.1) * Math.PI * 2;
+        const h = Math.cos(a * 2 + 0.5) * 14 + Math.sin(a * 4) * 7 + 16;
+        ctx.lineTo(u * W, hY + 24 - h);
+      }
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fillStyle = nearHill;
+      ctx.fill();
+
+      const cottageWall = golden ? 'rgba(140,98,74,0.62)' : 'rgba(203,213,192,0.62)';
+      const cottageRoof = golden ? 'rgba(90,50,41,0.68)' : 'rgba(127,75,60,0.68)';
+      const cSpan = W + 160;
+      for (let i = 0; i < 7; i++) {
+        const hx = (((i * 185 + yawOffset * 0.85) % cSpan) + cSpan) % cSpan - 80;
+        const hy = hY + 8 + (i % 3) * 4;
+        ctx.fillStyle = cottageWall;
+        ctx.fillRect(hx - 10, hy - 9, 20, 11);
+        drawPoly(ctx, [
+          { x: hx - 13, y: hy - 9 },
+          { x: hx, y: hy - 18 },
+          { x: hx + 13, y: hy - 9 }
+        ], cottageRoof);
+      }
+    }
+
+    // 5. Weather sky tint
     if (park.weather === 'RAINY') {
       ctx.fillStyle = 'rgba(30, 58, 95, 0.28)';
       ctx.fillRect(0, 0, W, H);
@@ -1237,8 +1407,24 @@
       }
     }
 
-    // Selected visitor / staff highlight ring + drinking water ripples
+    // Curved slack leashes, selected visitor highlight ring & drinking water ripples
     for (const v of park.visitors) {
+      if (v.activity !== 'PLAYING') {
+        const hand = IsoMath.worldToScreen(v.ownerFx, v.ownerFy, 0.38, cam, W, H);
+        const collar = IsoMath.worldToScreen(v.fx, v.fy, 0.24, cam, W, H);
+        const dist = Math.hypot(hand.x - collar.x, hand.y - collar.y);
+        if (dist < 110 * Math.max(0.8, z)) {
+          const midX = (hand.x + collar.x) * 0.5;
+          const midY = (hand.y + collar.y) * 0.5 + Math.min(14 * z, dist * 0.22);
+          ctx.beginPath();
+          ctx.moveTo(hand.x, hand.y);
+          ctx.quadraticCurveTo(midX, midY, collar.x, collar.y);
+          ctx.strokeStyle = 'rgba(75,54,33,0.86)';
+          ctx.lineWidth = Math.max(1.1, Math.min(3.0, 1.55 * z));
+          ctx.lineCap = 'round';
+          ctx.stroke();
+        }
+      }
       if (sel && sel.kind === 'visitor' && sel.id === v.id) {
         const p = IsoMath.worldToScreen(v.fx, v.fy, 0.08, cam, W, H);
         drawCircle(ctx, p.x, p.y, 15 * Math.min(1.6, z), null, '#f4b942', 2.4);

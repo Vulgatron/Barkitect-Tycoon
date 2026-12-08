@@ -199,6 +199,13 @@ fun ParkSideRail(
 
                     // --- SECTION 2: ALL 7 BUILD CATEGORIES ---
                     RailSectionHeader("BUILD")
+                    val tutorialTargetTab = when (state.franchise.onboardingStep) {
+                        2 -> BuildTab.PATHS
+                        3, 5 -> BuildTab.ATTRACTIONS
+                        4 -> BuildTab.FENCES
+                        6 -> BuildTab.STAFF
+                        else -> null
+                    }
                     for (tab in BuildTab.entries) {
                         val active = state.dockExpanded && state.activeTab == tab
                         RailItemButton(
@@ -206,6 +213,7 @@ fun ParkSideRail(
                             label = buildTabShortLabel(tab),
                             active = active,
                             accent = MeadowAccent,
+                            highlighted = tutorialTargetTab == tab,
                             testTag = "rail_tab_${tab.name.lowercase()}",
                             onClick = { onSelectBuildTab(tab) }
                         )
@@ -320,6 +328,7 @@ private fun RailItemButton(
     label: String,
     active: Boolean,
     accent: Color,
+    highlighted: Boolean = false,
     badge: String? = null,
     badgeAlert: Boolean = false,
     testTag: String,
@@ -336,6 +345,7 @@ private fun RailItemButton(
                 color = if (active) accent else HudBorder.copy(alpha = 0.65f),
                 shape = RoundedCornerShape(12.dp)
             )
+            .tutorialSpotlight(highlighted, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 3.dp, vertical = 5.dp)
             .testTag(testTag),

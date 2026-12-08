@@ -61,14 +61,17 @@ object IsoParkRenderer {
         val elapsed = franchise.totalElapsedSec
         val rotDeg = camera.rotationDegrees
 
-        // 1. Full 3D Horizon Sky Atmosphere, Distant Low-Poly Hills & Clouds + Weather Sky Tint
+        // 1. Full 3D Horizon Sky Atmosphere, Sunbeams, Cumulus Clouds & Park-Specific 360° Vistas
         with(LowPoly3D) {
-            draw3DHorizonSky(theme, camera, franchise.goldenHour, elapsed)
+            draw3DHorizonSky(theme, camera, franchise.goldenHour, elapsed, park.parkId)
         }
         drawWeatherSkyTint(park.weatherState.current)
 
+        // 1B. Park-Specific Real-Life 3D Surrounding World (visible even in default 38° isometric view!)
+        drawParkSurroundingWorld(park, camera, franchise.goldenHour, elapsed)
+
         // 2. Render Locked Adjacent Expansion Plots
-        drawLockedExpansionParcels(park, theme, camera, showExpansionOverlay)
+        drawLockedExpansionParcels(park, theme, camera, showExpansionOverlay, elapsed)
 
         // 3. Render Owned Terrain Tiles + Grass Tufts, Wildflowers & Detailed 5-Tier Paths
         val paddockLookup = HashMap<GridCoord, PaddockRule>()
@@ -229,11 +232,261 @@ object IsoParkRenderer {
         drawPopupsAndBubbles(park, camera)
     }
 
+    private fun DrawScope.drawParkSurroundingWorld(
+        park: ParkState,
+        camera: CameraState,
+        goldenHour: Boolean,
+        elapsed: Float
+    ) {
+        val envBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+
+        fun addGroundQuad(x0: Float, y0: Float, x1: Float, y1: Float, z: Float, col: Color) {
+            envBuf.addPoly(
+                verts = listOf(
+                    LowPoly3D.Vec3(x0, y0, z),
+                    LowPoly3D.Vec3(x1, y0, z),
+                    LowPoly3D.Vec3(x1, y1, z),
+                    LowPoly3D.Vec3(x0, y1, z)
+                ),
+                baseColor = col,
+                cullBackFace = false,
+                flatColor = false,
+                strokeAlpha = 0f,
+                depthBias = 1.6f
+            )
+        }
+
+        when (park.parkId) {
+            ParkId.LAKESIDE_RETREAT -> {
+                // Vast shimmering alpine lake wrapping North, West, and East around the lakeside park
+                val waterDeep = if (goldenHour) Color(0xFF1F5D78) else Color(0xFF1A7FA6)
+                val waterMid = if (goldenHour) Color(0xFF2C7591) else Color(0xFF2896BE)
+                val waterShore = if (goldenHour) Color(0xFF4794AB) else Color(0xFF45B3D4)
+                val sandCol = if (goldenHour) Color(0xFFD6B588) else Color(0xFFE3CEA8)
+
+                // Large lake expanse
+                addGroundQuad(-24f, -24f, 60f, 1.5f, -0.18f, waterDeep)
+                addGroundQuad(-24f, 1.5f, 1.2f, 44f, -0.18f, waterDeep)
+                addGroundQuad(34.8f, 1.5f, 60f, 44f, -0.18f, waterMid)
+                addGroundQuad(-24f, 35f, 60f, 54f, -0.22f, Color(0xFF3E6B47)) // South pine forest approach
+
+                // Turquoise shallow water + warm sandy shore rim bordering the park peninsula
+                addGroundQuad(-4.5f, -4.5f, 40.5f, 0.2f, -0.15f, waterShore)
+                addGroundQuad(-4.5f, 0.2f, 0.2f, 36.2f, -0.15f, waterShore)
+                addGroundQuad(35.8f, 0.2f, 40.5f, 36.2f, -0.15f, waterShore)
+                addGroundQuad(-1.8f, -1.8f, 37.8f, 0.4f, -0.12f, sandCol)
+                addGroundQuad(-1.8f, 0.4f, 0.4f, 36.2f, -0.12f, sandCol)
+                addGroundQuad(35.6f, 0.4f, 37.8f, 36.2f, -0.12f, sandCol)
+
+                // Animated sunlit wave shimmer ribbons on the lake
+                val glintCol = if (goldenHour) Color(0x99FDE68A) else Color(0x88E0F7FF)
+                val waveCoords = listOf(
+                    4f to -7f, 14f to -12f, 26f to -8f, 33f to -14f,
+                    -9f to 6f, -12f to 19f, -7f to 29f,
+                    43f to 8f, 46f to 22f, 42f to 31f
+                )
+                for ((idx, pt) in waveCoords.withIndex()) {
+                    val drift = sin((elapsed * 1.4f + idx * 1.2f).toDouble()).toFloat() * 0.65f
+                    val wx = pt.first + drift
+                    val wy = pt.second
+                    envBuf.addPoly(
+                        verts = listOf(
+                            LowPoly3D.Vec3(wx - 1.5f, wy - 0.16f, -0.13f),
+                            LowPoly3D.Vec3(wx + 1.5f, wy - 0.16f, -0.13f),
+                            LowPoly3D.Vec3(wx + 1.5f, wy + 0.16f, -0.13f),
+                            LowPoly3D.Vec3(wx - 1.5f, wy + 0.16f, -0.13f)
+                        ),
+                        baseColor = glintCol,
+                        cullBackFace = false,
+                        flatColor = true,
+                        strokeAlpha = 0f,
+                        depthBias = 1.4f
+                    )
+                }
+
+                // Weathered Cedar Wooden Lakeside Pier / Dock jutting north into the lake
+                val woodDeck = Color(0xFF9C6B3B)
+                val woodPost = Color(0xFF6B4423)
+                envBuf.addBox(17.5f, -4.6f, -0.05f, 3.0f, 8.8f, 0.18f, woodDeck, topColor = Color(0xFFB5824E), strokeAlpha = 0.12f)
+                envBuf.addBox(17.5f, -9.2f, -0.05f, 5.2f, 2.2f, 0.18f, woodDeck, topColor = Color(0xFFB5824E), strokeAlpha = 0.12f)
+                for (py in listOf(-1.5f, -4.5f, -7.5f, -9.8f)) {
+                    envBuf.addCylinder(16.2f, py, -0.35f, 0.14f, 0.13f, 0.85f, 6, woodPost, woodDeck)
+                    envBuf.addCylinder(18.8f, py, -0.35f, 0.14f, 0.13f, 0.85f, 6, woodPost, woodDeck)
+                }
+
+                // Gently Bobbing 3D Sailboats out on the lake!
+                val boats = listOf(
+                    Triple(7.5f, -9.5f, Color(0xFFEF4444)),
+                    Triple(27.5f, -11.0f, Color(0xFF2563EB)),
+                    Triple(-9.5f, 14.0f, Color(0xFFF59E0B)),
+                    Triple(44.0f, 15.5f, Color(0xFF0EA5E9))
+                )
+                for ((idx, b) in boats.withIndex()) {
+                    val bob = sin((elapsed * 1.8f + idx * 1.7f).toDouble()).toFloat() * 0.08f
+                    val bx = b.first + sin((elapsed * 0.25f + idx).toDouble()).toFloat() * 0.6f
+                    val by = b.second
+                    val yaw = idx * 0.7f - 0.3f
+                    // Hull + cabin
+                    envBuf.addBox(bx, by, -0.12f + bob, 2.2f, 0.86f, 0.34f, Color(0xFFF8FAFC), yawRad = yaw, topColor = b.third, strokeAlpha = 0.12f)
+                    // Mast
+                    envBuf.addCylinder(bx, by, 0.20f + bob, 0.05f, 0.04f, 2.35f, 5, Color(0xFF78350F))
+                    // Crisp white triangular mainsail
+                    envBuf.addPoly(
+                        verts = listOf(
+                            LowPoly3D.Vec3(bx - 0.1f, by, 0.45f + bob),
+                            LowPoly3D.Vec3(bx + 1.25f, by + 0.18f, 0.48f + bob),
+                            LowPoly3D.Vec3(bx, by, 2.48f + bob)
+                        ),
+                        baseColor = Color(0xFFFAF8F5),
+                        cullBackFace = false,
+                        strokeAlpha = 0.10f
+                    )
+                    // Accent jib sail
+                    envBuf.addPoly(
+                        verts = listOf(
+                            LowPoly3D.Vec3(bx - 0.12f, by, 0.52f + bob),
+                            LowPoly3D.Vec3(bx - 0.95f, by - 0.14f, 0.48f + bob),
+                            LowPoly3D.Vec3(bx, by, 2.18f + bob)
+                        ),
+                        baseColor = b.third.copy(alpha = 0.92f),
+                        cullBackFace = false,
+                        strokeAlpha = 0.10f
+                    )
+                }
+
+                // Shoreline Evergreen Pine Groves framing the south-west & south-east headlands
+                val pinePts = listOf(
+                    -3.5f to 38.5f, 4.5f to 39.5f, 11.5f to 40.5f, 24.5f to 39.8f,
+                    31.5f to 39.0f, 38.5f to 38.2f, -3.2f to 34.0f, 38.2f to 33.5f
+                )
+                for ((i, pt) in pinePts.withIndex()) {
+                    val sw = sin((elapsed * 1.2f + i * 1.4f).toDouble()).toFloat()
+                    envBuf.addLowPolyTree(pt.first, pt.second, scale = 1.25f + (i % 3) * 0.18f, foliageColor = Color(0xFF156B45), sway = sw, deciduous = false)
+                }
+            }
+
+            ParkId.DOWNTOWN_ROOFTOP -> {
+                // Deep city canyon street base far below the rooftop terrace
+                addGroundQuad(-26f, -26f, 62f, 62f, -7.2f, Color(0xFF1E293B))
+                // Architectural concrete rooftop terrace deck apron + safety glass parapet around the park perimeter
+                addGroundQuad(-1.8f, -1.8f, 37.8f, 37.8f, -0.14f, Color(0xFF64748B))
+                val parapetCol = Color(0xFF94A3B8)
+                val glassCol = Color(0x887DD3FC)
+                // North, South, West, East rooftop parapet ledges + glass guardrails
+                envBuf.addBox(18f, -1.5f, -0.14f, 39.4f, 0.55f, 0.52f, parapetCol, topColor = Color(0xFFCBD5E1), strokeAlpha = 0.10f)
+                envBuf.addBox(18f, 37.5f, -0.14f, 39.4f, 0.55f, 0.52f, parapetCol, topColor = Color(0xFFCBD5E1), strokeAlpha = 0.10f)
+                envBuf.addBox(-1.5f, 18f, -0.14f, 0.55f, 39.4f, 0.52f, parapetCol, topColor = Color(0xFFCBD5E1), strokeAlpha = 0.10f)
+                envBuf.addBox(37.5f, 18f, -0.14f, 0.55f, 39.4f, 0.52f, parapetCol, topColor = Color(0xFFCBD5E1), strokeAlpha = 0.10f)
+                envBuf.addBox(18f, -1.5f, 0.38f, 39.0f, 0.12f, 0.52f, glassCol, alpha = 0.55f, strokeAlpha = 0.08f)
+                envBuf.addBox(18f, 37.5f, 0.38f, 39.0f, 0.12f, 0.52f, glassCol, alpha = 0.55f, strokeAlpha = 0.08f)
+                envBuf.addBox(-1.5f, 18f, 0.38f, 0.12f, 39.0f, 0.52f, glassCol, alpha = 0.55f, strokeAlpha = 0.08f)
+                envBuf.addBox(37.5f, 18f, 0.38f, 0.12f, 39.0f, 0.52f, glassCol, alpha = 0.55f, strokeAlpha = 0.08f)
+
+                // Towering neighboring 3D glass & brick skyscrapers surrounding the rooftop!
+                data class Tower(val x: Float, val y: Float, val w: Float, val d: Float, val topZ: Float, val col: Color, val winCol: Color, val hasWaterTower: Boolean)
+                val glassBlue = if (goldenHour) Color(0xFF4C5F7A) else Color(0xFF4E7896)
+                val glassTeal = if (goldenHour) Color(0xFF475569) else Color(0xFF3E6B84)
+                val brickWarm = if (goldenHour) Color(0xFF8C4A3B) else Color(0xFF9C5544)
+                val stoneGray = if (goldenHour) Color(0xFF6B6570) else Color(0xFF7B8591)
+                val winSun = if (goldenHour) Color(0xFFFDE68A) else Color(0xFFB8E2F8)
+                val towers = listOf(
+                    Tower(3f, -10.5f, 7.5f, 6.8f, 7.8f, glassBlue, winSun, false),
+                    Tower(14f, -12.0f, 8.2f, 7.2f, 10.6f, glassTeal, winSun, false),
+                    Tower(25.5f, -10.0f, 6.8f, 6.4f, 5.4f, brickWarm, winSun, true),
+                    Tower(35.5f, -11.5f, 7.8f, 7.0f, 8.8f, stoneGray, winSun, false),
+                    Tower(-10.5f, 5.5f, 6.6f, 8.0f, 6.4f, brickWarm, winSun, true),
+                    Tower(-11.5f, 19.5f, 7.4f, 8.8f, 9.4f, glassBlue, winSun, false),
+                    Tower(-9.5f, 32.5f, 6.4f, 7.2f, 4.6f, stoneGray, winSun, true),
+                    Tower(46.0f, 6.5f, 7.2f, 8.2f, 8.2f, glassTeal, winSun, false),
+                    Tower(47.0f, 20.5f, 6.8f, 7.8f, 5.8f, brickWarm, winSun, true),
+                    Tower(45.5f, 33.5f, 7.6f, 7.4f, 7.0f, glassBlue, winSun, false)
+                )
+                for (t in towers) {
+                    val baseZ = -7.0f
+                    envBuf.addBox(t.x, t.y, baseZ, t.w, t.d, t.topZ - baseZ, t.col, topColor = Color(0xFF475569), strokeAlpha = 0.14f)
+                    // Reflective horizontal window bands near upper stories
+                    var wz = 0.6f
+                    while (wz < t.topZ - 0.8f) {
+                        envBuf.addBox(t.x, t.y, wz, t.w + 0.08f, t.d + 0.08f, 0.36f, t.winCol, alpha = 0.72f, strokeAlpha = 0f)
+                        wz += 1.45f
+                    }
+                    // Mechanical penthouse or classic NYC wooden rooftop water tower
+                    if (t.hasWaterTower) {
+                        envBuf.addCylinder(t.x + 1.2f, t.y - 0.8f, t.topZ, 0.12f, 0.12f, 0.95f, 4, Color(0xFF334155))
+                        envBuf.addCylinder(t.x + 1.2f, t.y - 0.8f, t.topZ + 0.90f, 0.82f, 0.78f, 1.35f, 8, Color(0xFF8C5A34), Color(0xFF784A28))
+                        envBuf.addCone(t.x + 1.2f, t.y - 0.8f, t.topZ + 2.25f, 0.92f, 0.68f, 8, Color(0xFF5A371E))
+                    } else {
+                        envBuf.addBox(t.x, t.y, t.topZ, t.w * 0.55f, t.d * 0.52f, 1.1f, Color(0xFF334155), topColor = Color(0xFF64748B), strokeAlpha = 0.12f)
+                        if (t.topZ > 8.5f) {
+                            envBuf.addCylinder(t.x, t.y, t.topZ + 1.1f, 0.08f, 0.03f, 2.4f, 5, Color(0xFFCBD5E1))
+                        }
+                    }
+                }
+            }
+
+            ParkId.NEIGHBORHOOD_MEADOW -> {
+                // Extended sunlit suburban meadow lawn surrounding the park
+                val meadowOuter = if (goldenHour) Color(0xFF567343) else Color(0xFF5B9949)
+                val meadowBorder = if (goldenHour) Color(0xFF65854D) else Color(0xFF6BA857)
+                addGroundQuad(-24f, -24f, 60f, 58f, -0.22f, meadowOuter)
+                addGroundQuad(-6f, -6f, 42f, 42f, -0.18f, meadowBorder)
+
+                // Quiet suburban neighborhood street & concrete sidewalk along the south approach
+                addGroundQuad(-22f, 38.2f, 58f, 40.0f, -0.15f, Color(0xFFCBD5E1)) // Concrete sidewalk
+                addGroundQuad(-22f, 40.0f, 58f, 44.6f, -0.16f, Color(0xFF475569)) // Asphalt street
+                for (dx in -18..54 step 5) {
+                    addGroundQuad(dx.toFloat(), 42.1f, dx + 2.4f, 42.45f, -0.14f, Color(0xFFFDE68A))
+                }
+
+                // Charming 3D Suburban Neighborhood Cottages with pitched roofs, windows & chimneys
+                data class House(val x: Float, val y: Float, val w: Float, val d: Float, val wall: Color, val roof: Color, val yaw: Float)
+                val houses = listOf(
+                    House(6f, -6.5f, 4.2f, 3.4f, Color(0xFFF5EFE6), Color(0xFF9A3412), 0f),
+                    House(18f, -7.2f, 4.6f, 3.6f, Color(0xFFE0ECDE), Color(0xFF475569), 0f),
+                    House(30f, -6.4f, 4.0f, 3.3f, Color(0xFFFEF3C7), Color(0xFF7C2D12), 0f),
+                    House(-7.2f, 7.5f, 3.6f, 4.4f, Color(0xFFE2E8F0), Color(0xFF6B3E26), 0f),
+                    House(-7.5f, 23.0f, 3.8f, 4.2f, Color(0xFFFDE8D7), Color(0xFF334155), 0f),
+                    House(43.2f, 8.5f, 3.8f, 4.4f, Color(0xFFF5EFE6), Color(0xFF883C2C), 0f),
+                    House(43.5f, 25.0f, 3.6f, 4.2f, Color(0xFFDBEAFE), Color(0xFF475569), 0f)
+                )
+                for (h in houses) {
+                    envBuf.addCastShadow(h.x, h.y, h.w * 0.62f, h.d * 0.62f, 0.24f)
+                    // Main cottage body
+                    envBuf.addBox(h.x, h.y, -0.16f, h.w, h.d, 2.05f, h.wall, yawRad = h.yaw, strokeAlpha = 0.12f)
+                    // Pitched shingled hip roof
+                    envBuf.addCone(h.x, h.y, 1.88f, maxOf(h.w, h.d) * 0.72f, 1.45f, 4, h.roof, yawOffset = (Math.PI * 0.25).toFloat(), strokeAlpha = 0.14f)
+                    // Brick chimney
+                    envBuf.addBox(h.x + h.w * 0.24f, h.y - h.d * 0.16f, 2.1f, 0.55f, 0.55f, 1.25f, Color(0xFF991B1B), strokeAlpha = 0.12f)
+                    // Warm sunlit windows & wooden front door
+                    val winCol = if (goldenHour) Color(0xFFFDE047) else Color(0xFF93C5FD)
+                    envBuf.addBox(h.x - h.w * 0.24f, h.y + h.d * 0.50f, 0.65f, 0.72f, 0.08f, 0.72f, winCol, strokeAlpha = 0.10f)
+                    envBuf.addBox(h.x + h.w * 0.24f, h.y + h.d * 0.50f, 0.65f, 0.72f, 0.08f, 0.72f, winCol, strokeAlpha = 0.10f)
+                    envBuf.addBox(h.x, h.y + h.d * 0.50f, -0.14f, 0.68f, 0.09f, 1.22f, Color(0xFF78350F), strokeAlpha = 0.10f)
+                }
+
+                // Neighborhood Oak & Maple Trees framing the yards around the meadow
+                val oakPts = listOf(
+                    -3.5f to -3.8f, 12.2f to -4.8f, 24.0f to -4.6f, 38.8f to -3.5f,
+                    -4.2f to 15.2f, -4.4f to 31.0f, 39.6f to 16.5f, 39.4f to 32.0f,
+                    5.5f to 36.8f, 30.5f to 36.8f
+                )
+                for ((i, pt) in oakPts.withIndex()) {
+                    val sw = sin((elapsed * 1.15f + i * 1.3f).toDouble()).toFloat()
+                    val fol = if (i % 3 == 0) Color(0xFF3E8948) else if (i % 3 == 1) Color(0xFF2D7A43) else Color(0xFF569C44)
+                    envBuf.addLowPolyTree(pt.first, pt.second, scale = 1.18f + (i % 3) * 0.16f, foliageColor = fol, sway = sw, deciduous = true)
+                }
+            }
+        }
+
+        envBuf.flush(this)
+    }
+
     private fun DrawScope.drawLockedExpansionParcels(
         park: ParkState,
         theme: ParkThemeSpec,
         camera: CameraState,
-        highlightExpandable: Boolean
+        highlightExpandable: Boolean,
+        elapsed: Float
     ) {
         val ps = GameCatalog.PLOT_SIZE
         for (px in 0..2) {
@@ -263,14 +516,18 @@ object IsoParkRenderer {
                 val borderCol = if (highlightExpandable && adjacent) Color(0xFFF4B942) else Color(0x55FFFFFF)
                 drawPath(poly, borderCol, style = Stroke(width = if (highlightExpandable && adjacent) 2.4f else 1.2f))
 
-                // Stylized 3D low-poly perimeter trees framing the diorama island on adjacent locked plots
+                // Lifelike 3D perimeter trees & flowering shrubs framing the park on adjacent locked plots
                 if (adjacent && park.parkId != ParkId.DOWNTOWN_ROOFTOP) {
                     val treeBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour = false)
-                    val sway = sin(px * 1.7f + py * 2.3f)
-                    val treeCol = if (park.parkId == ParkId.LAKESIDE_RETREAT) Color(0xFF15803D) else Color(0xFF2D7A4D)
-                    treeBuf.addLowPolyTree(x0 + 2.2f, y0 + 2.4f, scale = 1.05f, foliageColor = treeCol, sway = sway)
-                    treeBuf.addLowPolyTree(x0 + 9.4f, y0 + 3.1f, scale = 0.88f, foliageColor = Color(0xFF3A8F5C), sway = -sway)
-                    treeBuf.addLowPolyTree(x0 + 5.8f, y0 + 8.9f, scale = 1.12f, foliageColor = treeCol, sway = sway * 0.6f)
+                    val sway = sin(elapsed * 1.3f + px * 1.7f + py * 2.3f)
+                    val isPine = park.parkId == ParkId.LAKESIDE_RETREAT
+                    val treeCol = if (isPine) Color(0xFF1A6F46) else Color(0xFF2F8046)
+                    val altCol = if (isPine) Color(0xFF238252) else Color(0xFF47964A)
+                    treeBuf.addLowPolyTree(x0 + 2.2f, y0 + 2.4f, scale = 1.08f, foliageColor = treeCol, sway = sway, deciduous = !isPine)
+                    treeBuf.addLowPolyTree(x0 + 9.4f, y0 + 3.1f, scale = 0.92f, foliageColor = altCol, sway = -sway, deciduous = !isPine)
+                    treeBuf.addLowPolyTree(x0 + 5.8f, y0 + 8.9f, scale = 1.15f, foliageColor = treeCol, sway = sway * 0.6f, deciduous = !isPine)
+                    treeBuf.addParkShrub(x0 + 3.8f, y0 + 3.4f, scale = 0.95f, flowerColor = Color(0xFFFDE047))
+                    treeBuf.addParkShrub(x0 + 7.6f, y0 + 7.9f, scale = 0.85f, flowerColor = Color(0xFFF9A8D4))
                     treeBuf.flush(this)
                 }
             }
@@ -351,9 +608,21 @@ object IsoParkRenderer {
                     val pathTier = park.pathTiles[coord]
                     val tileColor = when {
                         pathTier != null -> GameCatalog.pathTiers[pathTier - 1].topColor
-                        park.parkId == ParkId.LAKESIDE_RETREAT && (coord.x + coord.y) % 5 == 0 -> theme.grassDark
-                        (coord.x + coord.y) % 2 == 0 -> theme.grassLight
-                        else -> theme.grassDark
+                        park.parkId == ParkId.DOWNTOWN_ROOFTOP -> {
+                            if ((coord.x + coord.y) % 2 == 0) theme.grassLight else theme.grassDark
+                        }
+                        else -> {
+                            // Natural mowed park lawn bands + subtle organic turf variation (no harsh checkerboard)
+                            val stripe = (coord.x / 2) % 2 == 0
+                            val base = if (stripe) theme.grassLight else theme.grassDark
+                            val jitter = (((tileHash shr 5) and 7) - 3.5f) * 0.008f
+                            Color(
+                                (base.red + jitter).coerceIn(0f, 1f),
+                                (base.green + jitter * 1.2f).coerceIn(0f, 1f),
+                                (base.blue + jitter * 0.5f).coerceIn(0f, 1f),
+                                1f
+                            )
+                        }
                     }
                     drawPath(diamond, tileColor)
 
@@ -502,15 +771,23 @@ object IsoParkRenderer {
             camera
         ).coerceIn(0.45f, 4.5f)
 
-        if (!ownerOnly && (v.activity == VisitorActivity.ENTERING || v.activity == VisitorActivity.LEAVING)) {
+        if (!ownerOnly && v.activity != VisitorActivity.PLAYING) {
             val ownerHand = IsoMath.worldToScreen(v.ownerFx, v.ownerFy, 0.36f, camera, size.width, size.height)
             val dogCollar = IsoMath.worldToScreen(v.fx, v.fy, 0.24f, camera, size.width, size.height)
-            drawLine(
-                Color(0xCC475569),
-                ownerHand,
-                dogCollar,
-                strokeWidth = 1.25f * zPersp
-            )
+            val dist = kotlin.math.hypot((ownerHand.x - dogCollar.x).toDouble(), (ownerHand.y - dogCollar.y).toDouble()).toFloat()
+            if (dist < 110f * zPersp) {
+                val midX = (ownerHand.x + dogCollar.x) * 0.5f
+                val midY = (ownerHand.y + dogCollar.y) * 0.5f + (dist * 0.22f).coerceAtMost(14f * zPersp)
+                val leashPath = Path().apply {
+                    moveTo(ownerHand.x, ownerHand.y)
+                    quadraticBezierTo(midX, midY, dogCollar.x, dogCollar.y)
+                }
+                drawPath(
+                    path = leashPath,
+                    color = Color(0xDD4B3621),
+                    style = Stroke(width = (1.55f * zPersp).coerceIn(1.0f, 3.2f), cap = StrokeCap.Round)
+                )
+            }
         }
 
         if (selected) {
@@ -578,7 +855,8 @@ object IsoParkRenderer {
                 isMoving = isMoving,
                 isRiding = false,
                 castShadow = true,
-                perkedEars = (v.dogBreed.hashCode() and 1) == 0
+                perkedEars = (v.dogBreed.hashCode() and 1) == 0,
+                breed = v.dogBreed
             )
         }
 

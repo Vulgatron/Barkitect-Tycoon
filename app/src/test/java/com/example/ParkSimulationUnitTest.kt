@@ -660,4 +660,28 @@ class ParkSimulationUnitTest {
             assertTrue("hairStyleIndex in 0..4", v.hairStyleIndex in 0..4)
         }
     }
+
+    @Test
+    fun `new franchise starts at zero cash with empty park and earns early gate admission`() {
+        val fresh = ParkSimulator.createNewFranchise()
+        val park = fresh.activePark
+
+        assertEquals("New franchise must start with $0", 0, fresh.cash)
+        assertEquals("New franchise must start at tutorial step 0", 0, fresh.onboardingStep)
+        assertTrue("New park must have zero pre-built structures", park.structures.isEmpty())
+        assertTrue("New park must have zero pre-hired staff", park.staff.isEmpty())
+        assertTrue("New park must have zero pre-built paths", park.pathTiles.isEmpty())
+        assertTrue("New park must have zero pre-built fences", park.fences.isEmpty())
+        assertEquals("New park must start with only the central meadow plot", 1, park.ownedPlots.size)
+
+        var sim = fresh
+        repeat(24) {
+            sim = ParkSimulator.stepFranchise(sim, rawDt = 0.2f).first
+        }
+        assertTrue(
+            "Early visitors should walk into the empty park and pay gate admission",
+            sim.cash >= park.admissionFee && sim.activePark.visitors.isNotEmpty()
+        )
+    }
 }
+

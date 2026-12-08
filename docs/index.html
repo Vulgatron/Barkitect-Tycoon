@@ -146,10 +146,10 @@
       <div class="top-hud-row">
         <!-- Top-Left Status Pill -->
         <div class="hud-pill hud-left-pill">
-          <div class="chip chip-cash" id="hud-cash" title="Franchise Cash">$3,800</div>
+          <div class="chip chip-cash" id="hud-cash" title="Franchise Cash">$ 0</div>
           <div class="chip chip-star" title="Park Star Rating">
-            <span id="hud-rating">★ 1.6</span>
-            <span class="star-bar"><span id="hud-rating-fill" class="star-bar-fill" style="width:32%"></span></span>
+            <span id="hud-rating">★ 1.0</span>
+            <span class="star-bar"><span id="hud-rating-fill" class="star-bar-fill" style="width:20%"></span></span>
           </div>
           <div class="park-switcher-wrap">
             <button id="park-switcher-btn" class="chip chip-park" title="Switch Park">
@@ -167,7 +167,7 @@
 
         <!-- Top-Right Speed & Compact Controls Pill -->
         <div class="hud-pill hud-right-pill">
-          <div class="speed-group" role="group" aria-label="Simulation Speed">
+          <div id="hud-speed-group" class="speed-group" role="group" aria-label="Simulation Speed">
             <button class="speed-btn" data-speed="0">II</button>
             <button class="speed-btn active" data-speed="1">1x</button>
             <button class="speed-btn" data-speed="2">2x</button>
@@ -180,13 +180,26 @@
         </div>
       </div>
 
-      <!-- Move Mode / Event / Toast Sub-Banners -->
+      <!-- Move Mode / Event / Tutorial / Toast Sub-Banners -->
       <div id="move-banner" class="banner banner-gold hidden">
         <span id="move-banner-text">MOVE MODE (Auto-Paused) — Tap a Structure or Entrance Gate</span>
         <button id="move-rotate-btn" class="banner-btn gold hidden">Rotate 0°</button>
         <button id="move-done-btn" class="banner-btn coral">Done</button>
       </div>
       <div id="event-banner" class="banner banner-event hidden"></div>
+      <div id="tutorial-card" class="tutorial-card hidden" role="status" aria-live="polite">
+        <div class="tutorial-top">
+          <span id="tutorial-badge" class="tutorial-badge">STEP 1/7</span>
+          <strong id="tutorial-title" class="tutorial-title">Open for Business</strong>
+          <button id="tutorial-next-btn" class="tutorial-next-btn">Next</button>
+          <button id="tutorial-skip-btn" class="tutorial-skip-btn">Skip</button>
+        </div>
+        <div id="tutorial-body" class="tutorial-body"></div>
+        <div id="tutorial-progress-row" class="tutorial-progress-row hidden">
+          <div class="tutorial-progress-track"><div id="tutorial-progress-fill" class="tutorial-progress-fill" style="width:0%"></div></div>
+          <span id="tutorial-progress-lbl" class="tutorial-progress-lbl">$0 / $8</span>
+        </div>
+      </div>
       <div id="toast-banner" class="banner banner-toast hidden"></div>
     </header>
 

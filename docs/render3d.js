@@ -95,72 +95,72 @@
       ctx.fillRect(0, 0, S, S);
     });
 
-    // 1: GRASS_A (sunlit organic turf + delicate blades)
+    // 1: GRASS_A (natural sunlit organic turf with fine grass blades & soft clover variation)
     fillCell(MAT.GRASS_A, (ctx, S) => {
-      ctx.fillStyle = '#f2f7ec';
+      ctx.fillStyle = '#f3f8ed';
       ctx.fillRect(0, 0, S, S);
       const r = rng(101);
-      for (let i = 0; i < 420; i++) {
-        const x = r() * S, y = r() * S, rad = 3 + r() * 14;
-        ctx.fillStyle = r() > 0.5 ? 'rgba(255,255,235,0.14)' : 'rgba(40,95,45,0.09)';
+      for (let i = 0; i < 480; i++) {
+        const x = r() * S, y = r() * S, rad = 3 + r() * 13;
+        ctx.fillStyle = r() > 0.5 ? 'rgba(255,255,232,0.16)' : 'rgba(38,94,42,0.09)';
         ctx.beginPath();
         ctx.arc(x, y, rad, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.strokeStyle = 'rgba(35,88,38,0.22)';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 55; i++) {
-        const x = 10 + r() * (S - 20), y = 16 + r() * (S - 22);
+      ctx.strokeStyle = 'rgba(32,86,36,0.22)';
+      ctx.lineWidth = 1.8;
+      for (let i = 0; i < 72; i++) {
+        const x = 8 + r() * (S - 16), y = 14 + r() * (S - 20);
         ctx.beginPath();
         ctx.moveTo(x, y);
         ctx.lineTo(x - 3, y - 9);
         ctx.moveTo(x, y);
-        ctx.lineTo(x + 3.5, y - 8);
+        ctx.lineTo(x + 3.2, y - 8);
         ctx.stroke();
       }
-      ctx.strokeStyle = 'rgba(20,55,25,0.12)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(1.5, 1.5, S - 3, S - 3);
+      ctx.strokeStyle = 'rgba(20,55,25,0.05)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, S - 2, S - 2);
     });
 
-    // 2: GRASS_B (meadow turf + subtle wildflowers & blades)
+    // 2: GRASS_B (lush meadow turf with swaying blades, clover & delicate wildflowers)
     fillCell(MAT.GRASS_B, (ctx, S) => {
-      ctx.fillStyle = '#e7f1e0';
+      ctx.fillStyle = '#ebf4e3';
       ctx.fillRect(0, 0, S, S);
       const r = rng(202);
-      for (let i = 0; i < 380; i++) {
+      for (let i = 0; i < 440; i++) {
         const x = r() * S, y = r() * S, rad = 4 + r() * 14;
-        ctx.fillStyle = r() > 0.5 ? 'rgba(255,255,240,0.12)' : 'rgba(30,80,35,0.10)';
+        ctx.fillStyle = r() > 0.5 ? 'rgba(255,255,238,0.13)' : 'rgba(28,78,34,0.10)';
         ctx.beginPath();
         ctx.arc(x, y, rad, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.strokeStyle = 'rgba(30,82,34,0.24)';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 65; i++) {
-        const x = 10 + r() * (S - 20), y = 16 + r() * (S - 22);
+      ctx.strokeStyle = 'rgba(28,80,32,0.24)';
+      ctx.lineWidth = 1.8;
+      for (let i = 0; i < 82; i++) {
+        const x = 8 + r() * (S - 16), y = 14 + r() * (S - 20);
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x - 2.5, y - 10);
+        ctx.lineTo(x - 2.6, y - 10);
         ctx.moveTo(x, y);
         ctx.lineTo(x + 3, y - 8);
         ctx.stroke();
       }
-      // Subtle daisy & buttercup blossoms
+      // Delicate meadow daisy & buttercup blossoms
       for (let i = 0; i < 6; i++) {
         const x = 24 + r() * (S - 48), y = 24 + r() * (S - 48);
         ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.85)' : 'rgba(254,240,138,0.85)';
         ctx.beginPath();
-        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.arc(x, y, 4.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = 'rgba(245,158,11,0.9)';
         ctx.beginPath();
-        ctx.arc(x, y, 1.8, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.7, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.strokeStyle = 'rgba(20,55,25,0.12)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(1.5, 1.5, S - 3, S - 3);
+      ctx.strokeStyle = 'rgba(20,55,25,0.05)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, S - 2, S - 2);
     });
 
     // 3: DIRT TRAIL (compacted earth + warm pebbles)
@@ -294,7 +294,7 @@
       ctx.fillRect(140, 165, 84, 10);
     });
 
-    // 9: WOOD (warm cedar planks with grain lines)
+    // 9: WOOD (weathered natural cedar planks with grain fibers & subtle knots)
     fillCell(MAT.WOOD, (ctx, S) => {
       ctx.fillStyle = '#f5e7d5';
       ctx.fillRect(0, 0, S, S);
@@ -302,19 +302,26 @@
       const ph = S / planks;
       const r = rng(909);
       for (let i = 0; i < planks; i++) {
-        const shade = 225 + Math.floor(r() * 26);
-        ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.95)},${Math.round(shade * 0.88)})`;
+        const shade = 222 + Math.floor(r() * 30);
+        ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.94)},${Math.round(shade * 0.86)})`;
         ctx.fillRect(0, i * ph + 2, S, ph - 3);
-        ctx.strokeStyle = 'rgba(92,52,20,0.16)';
+        ctx.strokeStyle = 'rgba(92,52,20,0.18)';
         ctx.lineWidth = 1.5;
-        for (let k = 0; k < 4; k++) {
-          const gy = i * ph + 6 + k * (ph / 4.5);
+        for (let k = 0; k < 5; k++) {
+          const gy = i * ph + 5 + k * (ph / 5.2);
           ctx.beginPath();
           ctx.moveTo(0, gy);
-          ctx.bezierCurveTo(S * 0.33, gy + (r() - 0.5) * 4, S * 0.66, gy + (r() - 0.5) * 4, S, gy);
+          ctx.bezierCurveTo(S * 0.33, gy + (r() - 0.5) * 5, S * 0.66, gy + (r() - 0.5) * 5, S, gy);
           ctx.stroke();
         }
-        ctx.fillStyle = 'rgba(65,36,12,0.28)';
+        if (i % 2 === 1) {
+          ctx.strokeStyle = 'rgba(82,45,16,0.28)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.ellipse(45 + r() * (S - 90), i * ph + ph * 0.5, 9, 4.5, 0.1, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(65,36,12,0.32)';
         ctx.fillRect(0, i * ph, S, 2.5);
       }
     });
@@ -571,20 +578,64 @@
       }
     }
 
-    addTree(cx, cy, scale, foliageHex, sway, transBatch) {
-      if (transBatch) transBatch.addCastShadow(cx + 0.18 * scale, cy + 0.14 * scale, 0.72 * scale, 0.56 * scale, 0.22);
-      const trunkH = 0.65 * scale;
-      this.addCylinder(cx, cy, 0, 0.15 * scale, 0.10 * scale, trunkH, 6, '#784826', '#6b3e1f', 0, 1, MAT.WOOD);
-      const swX = sway * 0.05 * scale;
-      this.addCone(cx + swX * 0.5, cy, trunkH * 0.85, 0.76 * scale, 0.92 * scale, 7, foliageHex, '#236640', 0.2);
-      this.addCone(cx + swX, cy, trunkH + 0.45 * scale, 0.58 * scale, 0.82 * scale, 7, '#3da166', foliageHex, 0.7);
-      this.addCone(cx + swX * 1.4, cy, trunkH + 0.94 * scale, 0.36 * scale, 0.62 * scale, 6, '#56bd7c', '#3da166', 1.2);
+    addTree(cx, cy, scale, foliageHex, sway, transBatch, deciduous = true) {
+      const sw = sway * 0.048 * scale;
+      if (deciduous) {
+        if (transBatch) transBatch.addCastShadow(cx + 0.16 * scale, cy + 0.12 * scale, 0.66 * scale, 0.54 * scale, 0.23);
+        // Flared root collar, textured bark trunk & branching boughs
+        this.addCylinder(cx, cy, 0, 0.17 * scale, 0.11 * scale, 0.28 * scale, 6, '#693d1f', '#5c341a', 0, 1, MAT.WOOD);
+        this.addCylinder(cx, cy, 0.26 * scale, 0.11 * scale, 0.08 * scale, 0.50 * scale, 6, '#784826', '#6b3e1f', 0, 1, MAT.WOOD);
+        this.addBox(cx + 0.10 * scale, cy - 0.04 * scale, 0.62 * scale, 0.24 * scale, 0.06 * scale, 0.07 * scale, '#6b3e1f', { yaw: 0.45, tilt: -0.35, mat: MAT.WOOD });
+        this.addBox(cx - 0.09 * scale, cy + 0.06 * scale, 0.64 * scale, 0.22 * scale, 0.06 * scale, 0.07 * scale, '#6b3e1f', { yaw: -0.65, tilt: 0.35, mat: MAT.WOOD });
+        // Layered deciduous oak/maple foliage clusters swaying softly in the breeze
+        this.addCylinder(cx - 0.24 * scale + sw * 0.7, cy + 0.16 * scale, 0.62 * scale, 0.34 * scale, 0.26 * scale, 0.40 * scale, 7, '#225e37', foliageHex, 0.2);
+        this.addCylinder(cx + 0.25 * scale + sw * 0.85, cy - 0.14 * scale, 0.65 * scale, 0.32 * scale, 0.24 * scale, 0.38 * scale, 7, foliageHex, '#52b068', 0.6);
+        this.addCylinder(cx + sw, cy, 0.70 * scale, 0.44 * scale, 0.34 * scale, 0.46 * scale, 8, foliageHex, '#5cc272', 0.4);
+        this.addCone(cx + sw * 1.2, cy - 0.04 * scale, 1.06 * scale, 0.38 * scale, 0.38 * scale, 7, '#64c978', foliageHex, 0.9);
+      } else {
+        if (transBatch) transBatch.addCastShadow(cx + 0.18 * scale, cy + 0.14 * scale, 0.58 * scale, 0.48 * scale, 0.23);
+        const trunkH = 0.56 * scale;
+        this.addCylinder(cx, cy, 0, 0.14 * scale, 0.09 * scale, trunkH, 6, '#6b3e1f', '#5c341a', 0, 1, MAT.WOOD);
+        this.addCone(cx + sw * 0.4, cy, trunkH * 0.78, 0.64 * scale, 0.72 * scale, 7, '#185436', foliageHex, 0.2);
+        this.addCone(cx + sw * 0.8, cy, trunkH + 0.34 * scale, 0.50 * scale, 0.64 * scale, 7, foliageHex, '#2b8a54', 0.7);
+        this.addCone(cx + sw * 1.15, cy, trunkH + 0.72 * scale, 0.36 * scale, 0.54 * scale, 7, '#3da166', foliageHex, 1.1);
+        this.addCone(cx + sw * 1.45, cy, trunkH + 1.06 * scale, 0.22 * scale, 0.40 * scale, 6, '#56bd7c', '#3da166', 1.5);
+      }
     }
 
-    addDog(fx, fy, zBase, yaw, coatHex, accentHex, scale, animPhase, elapsed, isMoving, isRiding, perkedEars, transBatch) {
+    addShrub(cx, cy, scale, flowerHex, transBatch) {
+      const s = scale || 1;
+      if (transBatch) transBatch.addCastShadow(cx, cy, 0.30 * s, 0.25 * s, 0.18);
+      this.addCylinder(cx, cy, 0, 0.26 * s, 0.20 * s, 0.24 * s, 7, '#276e3c', '#3d9952');
+      this.addCylinder(cx + 0.11 * s, cy - 0.07 * s, 0.04 * s, 0.17 * s, 0.12 * s, 0.22 * s, 6, '#388e4c', '#4fb364');
+      if (flowerHex) {
+        this.addBox(cx - 0.09 * s, cy + 0.06 * s, 0.23 * s, 0.075 * s, 0.075 * s, 0.055 * s, flowerHex);
+        this.addBox(cx + 0.10 * s, cy - 0.03 * s, 0.24 * s, 0.065 * s, 0.065 * s, 0.055 * s, flowerHex);
+        this.addBox(cx, cy - 0.09 * s, 0.21 * s, 0.065 * s, 0.065 * s, 0.055 * s, flowerHex);
+      }
+    }
+
+    addDog(fx, fy, zBase, yaw, coatHex, accentHex, scale, animPhase, elapsed, isMoving, isRiding, perkedEars, transBatch, breed = '') {
       const s = scale;
+      const bUp = String(breed || '').toUpperCase();
+      const isLongLow = bUp.includes('CORGI') || bUp.includes('DACHSHUND');
+      const isSpitz = bUp.includes('HUSKY') || bUp.includes('SHIBA') || bUp.includes('SAMOYED') || bUp.includes('POMERANIAN');
+      const isPoodle = bUp.includes('POODLE') || bUp.includes('BICHON');
+      const isBulldog = bUp.includes('FRENCH') || bUp.includes('BULLDOG') || bUp.includes('PUG');
+      const usePerked =
+        (bUp.includes('CORGI') || isSpitz || bUp.includes('SHEPHERD') || bUp.includes('FRENCH') || bUp.includes('TERRIER'))
+          ? true
+          : (bUp.includes('DACHSHUND') || bUp.includes('RETRIEVER') || bUp.includes('LABRADOR') || bUp.includes('BEAGLE') || isPoodle || bUp.includes('SPANIEL'))
+            ? false
+            : !!perkedEars;
+
+      const bodyLenMul = isLongLow ? 1.28 : isBulldog ? 0.85 : 1.0;
+      const bodyWidMul = isBulldog ? 1.18 : isPoodle ? 0.90 : 1.0;
+      const legHMul = isLongLow ? 0.65 : isPoodle ? 1.18 : isBulldog ? 0.82 : 1.0;
+      const snoutLenMul = isBulldog ? 0.56 : (isPoodle || bUp.includes('SHEPHERD') || bUp.includes('COLLIE')) ? 1.16 : 1.0;
+
       if (!isRiding && transBatch) {
-        transBatch.addCastShadow(fx, fy, 0.24 * s, 0.17 * s, 0.24);
+        transBatch.addCastShadow(fx, fy, 0.25 * s * bodyLenMul, 0.17 * s * bodyWidMul, 0.25);
       }
       const stride = isMoving ? Math.sin(animPhase * 1.8) : 0;
       const bounce = isMoving ? Math.abs(Math.sin(animPhase * 1.8)) * 0.05 * s : 0;
@@ -592,67 +643,94 @@
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const pt = (lx, ly) => [fx + lx * cy - ly * sy, fy + lx * sy + ly * cy];
 
-      // 4 articulated trotting legs + dark paws
-      const legH = 0.16 * s;
-      const legW = 0.058 * s;
+      // 4 articulated trotting legs + darker paws
+      const legH = 0.16 * s * legHMul;
+      const legW = 0.056 * s;
+      const legX = 0.14 * s * bodyLenMul;
+      const legY = 0.075 * s * bodyWidMul;
       const legs = [
-        [0.14 * s, -0.075 * s, stride * 0.045 * s],
-        [0.14 * s,  0.075 * s, -stride * 0.045 * s],
-        [-0.14 * s, -0.075 * s, -stride * 0.045 * s],
-        [-0.14 * s,  0.075 * s, stride * 0.045 * s]
+        [legX, -legY, stride * 0.045 * s],
+        [legX,  legY, -stride * 0.045 * s],
+        [-legX, -legY, -stride * 0.045 * s],
+        [-legX,  legY, stride * 0.045 * s]
       ];
       for (const [lx, ly, dStep] of legs) {
         const [wx, wy] = pt(lx + dStep, ly);
-        this.addBox(wx, wy, z, legW, legW, legH, coatHex, { yaw });
+        this.addBox(wx, wy, z, legW * 1.1, legW * 1.1, 0.036 * s, '#2f241c', { yaw });
+        this.addBox(wx, wy, z + 0.032 * s, legW, legW, Math.max(0.05 * s, legH - 0.025 * s), coatHex, { yaw });
       }
 
-      // Sculpted torso, chest ruff & saddle patch
-      this.addBox(fx, fy, z + legH * 0.84, 0.42 * s, 0.21 * s, 0.19 * s, coatHex, { yaw });
-      const [px, py] = pt(-0.02 * s, 0);
-      this.addBox(px, py, z + legH * 0.88 + 0.16 * s, 0.21 * s, 0.18 * s, 0.045 * s, accentHex, { yaw });
-      const [chx, chy] = pt(0.16 * s, 0);
-      this.addBox(chx, chy, z + legH * 0.86, 0.12 * s, 0.18 * s, 0.16 * s, accentHex, { yaw });
+      // Sculpted torso, sunlit fur ridge, chest ruff & saddle patch
+      const bodyLen = 0.42 * s * bodyLenMul;
+      const bodyWid = 0.21 * s * bodyWidMul;
+      this.addBox(fx, fy, z + legH * 0.84, bodyLen, bodyWid, 0.19 * s, coatHex, { yaw });
+      const [px, py] = pt(-0.02 * s * bodyLenMul, 0);
+      this.addBox(px, py, z + legH * 0.88 + 0.16 * s, 0.21 * s * bodyLenMul, bodyWid * 0.85, 0.042 * s, accentHex, { yaw });
+      const [chx, chy] = pt(0.16 * s * bodyLenMul, 0);
+      this.addBox(chx, chy, z + legH * 0.86, (isSpitz ? 0.15 : 0.12) * s, bodyWid * 0.92, 0.16 * s, accentHex, { yaw });
 
       // Collar + brass ID tag
-      const [clx, cly] = pt(0.18 * s, 0);
-      this.addBox(clx, cly, z + legH + 0.11 * s, 0.07 * s, 0.22 * s, 0.065 * s, s < 0.95 ? '#38bdf8' : '#ef4444', { yaw });
-      const [tgx, tgy] = pt(0.22 * s, 0);
+      const [clx, cly] = pt(0.18 * s * bodyLenMul, 0);
+      this.addBox(clx, cly, z + legH + 0.11 * s, 0.07 * s, bodyWid * 1.02, 0.065 * s, s < 0.95 ? '#0ea5e9' : '#ef4444', { yaw });
+      const [tgx, tgy] = pt(0.22 * s * bodyLenMul, 0);
       this.addBox(tgx, tgy, z + legH + 0.08 * s, 0.04 * s, 0.04 * s, 0.04 * s, '#f4b942', { yaw });
 
-      // Head, sculpted snout, black nose, bright eyes & happy tongue
-      const [hx, hy] = pt(0.24 * s, 0);
+      // Head, breed-proportioned snout, black nose, glossy eyes with catchlights & happy tongue
+      const headFwd = 0.24 * s * bodyLenMul;
+      const [hx, hy] = pt(headFwd, 0);
       const headZ = z + legH + 0.15 * s;
-      this.addBox(hx, hy, headZ, 0.20 * s, 0.19 * s, 0.19 * s, coatHex, { yaw });
-      const [sx, sy2] = pt(0.35 * s, 0);
-      this.addBox(sx, sy2, headZ + 0.025 * s, 0.11 * s, 0.11 * s, 0.095 * s, accentHex, { yaw });
-      const [nx, ny] = pt(0.41 * s, 0);
-      this.addBox(nx, ny, headZ + 0.08 * s, 0.045 * s, 0.055 * s, 0.045 * s, '#1f2937', { yaw });
-      // Happy pink tongue when playing or riding
-      if (isRiding || isMoving) {
-        const [tnx, tny] = pt(0.38 * s, 0);
-        this.addBox(tnx, tny, headZ + 0.005 * s, 0.05 * s, 0.04 * s, 0.03 * s, '#fb7185', { yaw });
-      }
-      // Eyes
-      for (const side of [-0.065, 0.065]) {
-        const [ex, ey] = pt(0.33 * s, side * s);
-        this.addBox(ex, ey, headZ + 0.11 * s, 0.03 * s, 0.03 * s, 0.035 * s, '#111827', { yaw });
+      const headWid = (isBulldog ? 0.215 : 0.19) * s;
+      this.addBox(hx, hy, headZ, 0.20 * s, headWid, 0.19 * s, coatHex, { yaw });
+      if (isPoodle) {
+        this.addCylinder(hx, hy, headZ + 0.17 * s, 0.105 * s, 0.09 * s, 0.09 * s, 7, coatHex, coatHex);
       }
 
-      // Perked triangular or soft floppy ears
+      const snoutFwd = headFwd + (0.11 * snoutLenMul) * s;
+      const [sx, sy2] = pt(snoutFwd, 0);
+      this.addBox(sx, sy2, headZ + 0.025 * s, 0.11 * s * snoutLenMul, (isBulldog ? 0.14 : 0.11) * s, 0.095 * s, accentHex, { yaw });
+      const [nx, ny] = pt(snoutFwd + 0.055 * s * snoutLenMul, 0);
+      this.addBox(nx, ny, headZ + 0.08 * s, 0.045 * s, 0.055 * s, 0.045 * s, '#1f2937', { yaw });
+      if (isRiding || isMoving) {
+        const [tnx, tny] = pt(snoutFwd + 0.03 * s * snoutLenMul, 0);
+        this.addBox(tnx, tny, headZ + 0.005 * s, 0.05 * s, 0.04 * s, 0.03 * s, '#fb7185', { yaw });
+      }
+      // Glossy dark eyes + crisp white catchlight specks
+      for (const side of [-0.065, 0.065]) {
+        const [ex, ey] = pt(headFwd + 0.09 * s, side * s);
+        this.addBox(ex, ey, headZ + 0.11 * s, 0.032 * s, 0.032 * s, 0.035 * s, '#111827', { yaw });
+        const [gx, gy] = pt(headFwd + 0.105 * s, side * 1.08 * s);
+        this.addBox(gx, gy, headZ + 0.132 * s, 0.013 * s, 0.013 * s, 0.013 * s, '#ffffff', { yaw });
+      }
+
+      // Breed-matched Perked Triangular, Bat, or Floppy/Curly ears
       const earBob = Math.sin(elapsed * 12 + fx) * 0.015 * s;
       for (const side of [-0.085, 0.085]) {
-        const [ex, ey] = pt(0.20 * s, side * s);
-        if (perkedEars) {
-          this.addCone(ex, ey, headZ + 0.18 * s + earBob, 0.048 * s, 0.11 * s, 4, accentHex, coatHex, yaw);
+        const [ex, ey] = pt(headFwd - 0.04 * s, side * (isBulldog ? 1.12 : 1.0) * s);
+        if (usePerked) {
+          const earH = (bUp.includes('CORGI') || bUp.includes('FRENCH')) ? 0.135 * s : 0.11 * s;
+          this.addCone(ex, ey, headZ + 0.18 * s + earBob, 0.048 * s, earH, 4, accentHex, coatHex, yaw);
         } else {
-          this.addBox(ex, ey, headZ + 0.04 * s + earBob, 0.065 * s, 0.045 * s, 0.13 * s, accentHex, { yaw });
+          const earDrop = (bUp.includes('DACHSHUND') || bUp.includes('BEAGLE') || isPoodle) ? 0.155 * s : 0.13 * s;
+          this.addBox(ex, ey, headZ + 0.03 * s + earBob, 0.068 * s, 0.048 * s, earDrop, accentHex, { yaw });
         }
       }
 
-      // Fast-wagging tail
+      // Breed-matched Tail (curled Spitz tail, stubby Corgi/Frenchie nub, Poodle pom-pom, or wagging feathered tail)
       const wag = Math.sin(elapsed * (isRiding ? 18 : 11) + fy) * 0.45;
-      const [tx, ty] = pt(-0.24 * s, 0);
-      this.addBox(tx, ty, z + legH + 0.14 * s, 0.055 * s, 0.055 * s, 0.18 * s, coatHex, { yaw: yaw + wag, tilt: -0.58 });
+      const [tx, ty] = pt(-0.24 * s * bodyLenMul, 0);
+      if (isSpitz) {
+        this.addBox(tx, ty, z + legH + 0.15 * s, 0.072 * s, 0.072 * s, 0.18 * s, accentHex, { yaw: yaw + wag * 0.45, tilt: 0.48 });
+        const [tipX, tipY] = pt(-0.17 * s * bodyLenMul, 0);
+        this.addBox(tipX, tipY, z + legH + 0.28 * s, 0.082 * s, 0.082 * s, 0.075 * s, accentHex, { yaw });
+      } else if (isBulldog || bUp.includes('CORGI')) {
+        this.addBox(tx, ty, z + legH + 0.12 * s, 0.068 * s, 0.068 * s, 0.075 * s, accentHex, { yaw: yaw + wag * 0.5 });
+      } else {
+        this.addBox(tx, ty, z + legH + 0.14 * s, 0.055 * s, 0.055 * s, 0.18 * s, coatHex, { yaw: yaw + wag, tilt: -0.58 });
+        if (isPoodle) {
+          const [pomX, pomY] = pt(-0.29 * s * bodyLenMul, 0);
+          this.addCylinder(pomX, pomY, z + legH + 0.27 * s, 0.056 * s, 0.056 * s, 0.065 * s, 6, coatHex, coatHex);
+        }
+      }
     }
 
     addPerson(fx, fy, yaw, shirtHex, pantsHex, skinIdx, hairColIdx, hairStyleIdx, animPhase, elapsed, isCheering, staffRole, transBatch) {
@@ -747,13 +825,16 @@
       vec3 n = normalize(aNorm);
       float ndotl = max(dot(n, uSunDir), 0.0);
       float hemi = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
+      // Natural sky-to-ground hemisphere color bounce + subtle ground-contact AO
+      vec3 hemiCol = mix(vec3(1.02, 0.97, 0.88), vec3(0.95, 0.99, 1.06), hemi);
       float rim = pow(max(0.0, 1.0 - abs(n.z)), 2.0) * 0.08;
-      float light = 0.46 + hemi * 0.20 + ndotl * 0.46 + rim;
-      // Subtle sun specular sheen on top/angled surfaces
+      float groundAo = mix(0.92, 1.0, clamp((aPos.z + 0.02) * 1.8, 0.0, 1.0));
+      float light = (0.45 + hemi * 0.22 + ndotl * 0.47 + rim) * groundAo;
+      // Sunlit specular sheen on top/angled surfaces
       vec3 halfVec = normalize(uSunDir + vec3(0.0, 0.45, 0.89));
-      vSpec = pow(max(dot(n, halfVec), 0.0), 22.0) * 0.16;
+      vSpec = pow(max(dot(n, halfVec), 0.0), 24.0) * 0.17;
       vUv = aUv;
-      vCol = vec4(clamp(aCol.rgb * light * uWarmTint, 0.0, 1.0), aCol.a);
+      vCol = vec4(clamp(aCol.rgb * light * hemiCol * uWarmTint, 0.0, 1.0), aCol.a);
       gl_Position = uViewProj * vec4(aPos, 1.0);
     }
   `;
@@ -867,7 +948,7 @@
         const coat = DOG_COATS[rider.coatIdx % DOG_COATS.length];
         const accent = DOG_ACCENTS[rider.coatIdx % DOG_ACCENTS.length];
         const sc = (rider.dogSize === 'SMALL' ? 0.84 : 1.14) * scaleMul;
-        batch.addDog(fx, fy, zBase, yaw, coat, accent, sc, rider.animPhase || 0, elapsed, false, true, !!rider.perkedEars, null);
+        batch.addDog(fx, fy, zBase, yaw, coat, accent, sc, rider.animPhase || 0, elapsed, false, true, !!rider.perkedEars, null, rider.dogBreed || '');
       };
 
       switch (s.type) {
@@ -1218,6 +1299,199 @@
       }
     }
 
+    addParkSurroundingWorld(batch, trans, parkId, goldenHour, elapsed) {
+      const groundQuad = (x0, y0, x1, y1, z, hex, matIdx = MAT.PLAIN, alpha = 1) => {
+        const rgb = hexToRgb(hex);
+        const target = alpha < 0.99 ? trans : batch;
+        target.pushQuad([x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], rgb, alpha, matIdx);
+      };
+
+      if (parkId === 'LAKESIDE_RETREAT') {
+        const waterDeep = goldenHour ? '#1f5d78' : '#1a7fa6';
+        const waterMid = goldenHour ? '#2c7591' : '#2896be';
+        const waterShore = goldenHour ? '#4794ab' : '#45b3d4';
+        const sandCol = goldenHour ? '#d6b588' : '#e3cea8';
+
+        // Vast shimmering textured alpine lake wrapping North, West, and East around the peninsula
+        for (let gx = -24; gx < 60; gx += 12) {
+          for (let gy = -24; gy < 2; gy += 12) {
+            groundQuad(gx, gy, gx + 12, Math.min(1.5, gy + 12), -0.18, waterDeep, MAT.WATER);
+          }
+        }
+        for (let gx = -24; gx < 2; gx += 12) {
+          for (let gy = 1.5; gy < 44; gy += 12) {
+            groundQuad(gx, gy, Math.min(1.2, gx + 12), gy + 12, -0.18, waterDeep, MAT.WATER);
+          }
+        }
+        for (let gx = 34.8; gx < 60; gx += 12) {
+          for (let gy = 1.5; gy < 44; gy += 12) {
+            groundQuad(gx, gy, gx + 12, gy + 12, -0.18, waterMid, MAT.WATER);
+          }
+        }
+        groundQuad(-24, 35, 60, 54, -0.22, '#3e6b47', MAT.GRASS_B);
+
+        // Shallow turquoise water + warm sandy shore rim
+        groundQuad(-4.5, -4.5, 40.5, 0.2, -0.15, waterShore, MAT.WATER);
+        groundQuad(-4.5, 0.2, 0.2, 36.2, -0.15, waterShore, MAT.WATER);
+        groundQuad(35.8, 0.2, 40.5, 36.2, -0.15, waterShore, MAT.WATER);
+        groundQuad(-1.8, -1.8, 37.8, 0.4, -0.12, sandCol, MAT.DIRT);
+        groundQuad(-1.8, 0.4, 0.4, 36.2, -0.12, sandCol, MAT.DIRT);
+        groundQuad(35.6, 0.4, 37.8, 36.2, -0.12, sandCol, MAT.DIRT);
+
+        // Animated sunlit wave glints across the lake
+        const glintRgb = hexToRgb(goldenHour ? '#fde68a' : '#e0f7ff');
+        const waves = [
+          [4, -7], [14, -12], [26, -8], [33, -14],
+          [-9, 6], [-12, 19], [-7, 29],
+          [43, 8], [46, 22], [42, 31]
+        ];
+        waves.forEach(([wx0, wy], idx) => {
+          const wx = wx0 + Math.sin(elapsed * 1.4 + idx * 1.2) * 0.65;
+          trans.pushQuad([wx - 1.5, wy - 0.16, -0.13], [wx + 1.5, wy - 0.16, -0.13], [wx + 1.5, wy + 0.16, -0.13], [wx - 1.5, wy + 0.16, -0.13], glintRgb, 0.56, MAT.PLAIN);
+        });
+
+        // Cedar wooden lakeside pier / dock jutting north into the lake
+        batch.addBox(17.5, -4.6, -0.05, 3.0, 8.8, 0.18, '#9c6b3b', { topColor: '#b5824e', mat: MAT.WOOD });
+        batch.addBox(17.5, -9.2, -0.05, 5.2, 2.2, 0.18, '#9c6b3b', { topColor: '#b5824e', mat: MAT.WOOD });
+        for (const py of [-1.5, -4.5, -7.5, -9.8]) {
+          batch.addCylinder(16.2, py, -0.35, 0.14, 0.13, 0.85, 6, '#6b4423', '#9c6b3b', 0, 1, MAT.WOOD);
+          batch.addCylinder(18.8, py, -0.35, 0.14, 0.13, 0.85, 6, '#6b4423', '#9c6b3b', 0, 1, MAT.WOOD);
+        }
+
+        // Gently bobbing 3D sailboats on the lake!
+        const boats = [
+          [7.5, -9.5, '#ef4444'],
+          [27.5, -11.0, '#2563eb'],
+          [-9.5, 14.0, '#f59e0b'],
+          [44.0, 15.5, '#0ea5e9']
+        ];
+        const sailWhite = hexToRgb('#faf8f5');
+        const uvPlain = matUV(MAT.PLAIN);
+        const uv0 = [uvPlain[0], uvPlain[1]], uv1 = [uvPlain[2], uvPlain[1]], uv2 = [uvPlain[0], uvPlain[3]];
+        boats.forEach(([bx0, by, accent], idx) => {
+          const bob = Math.sin(elapsed * 1.8 + idx * 1.7) * 0.08;
+          const bx = bx0 + Math.sin(elapsed * 0.25 + idx) * 0.6;
+          const yaw = idx * 0.7 - 0.3;
+          batch.addBox(bx, by, -0.12 + bob, 2.2, 0.86, 0.34, '#f8fafc', { yaw, topColor: accent });
+          batch.addCylinder(bx, by, 0.20 + bob, 0.05, 0.04, 2.35, 5, '#78350f', '#78350f', 0, 1, MAT.WOOD);
+          // Double-sided triangular mainsail & accent jib
+          const m0 = [bx - 0.1, by, 0.45 + bob], m1 = [bx + 1.25, by + 0.18, 0.48 + bob], m2 = [bx, by, 2.48 + bob];
+          batch.pushTriUV(m0, m1, m2, uv0, uv1, uv2, sailWhite, 1);
+          batch.pushTriUV(m0, m2, m1, uv0, uv2, uv1, sailWhite, 1);
+          const jRgb = hexToRgb(accent);
+          const j0 = [bx - 0.12, by, 0.52 + bob], j1 = [bx - 0.95, by - 0.14, 0.48 + bob], j2 = [bx, by, 2.18 + bob];
+          batch.pushTriUV(j0, j1, j2, uv0, uv1, uv2, jRgb, 1);
+          batch.pushTriUV(j0, j2, j1, uv0, uv2, uv1, jRgb, 1);
+        });
+
+        // Shoreline Evergreen Pine Groves framing the headland
+        const pines = [
+          [-3.5, 38.5], [4.5, 39.5], [11.5, 40.5], [24.5, 39.8],
+          [31.5, 39.0], [38.5, 38.2], [-3.2, 34.0], [38.2, 33.5]
+        ];
+        pines.forEach(([px, py], i) => {
+          const sw = Math.sin(elapsed * 1.2 + i * 1.4);
+          batch.addTree(px, py, 1.25 + (i % 3) * 0.18, '#156b45', sw, trans, false);
+        });
+      } else if (parkId === 'DOWNTOWN_ROOFTOP') {
+        // Deep city street canyon below + concrete rooftop parapet + sky-reflecting safety glass balustrade
+        groundQuad(-26, -26, 62, 62, -7.2, '#1e293b', MAT.ASPHALT);
+        groundQuad(-1.8, -1.8, 37.8, 37.8, -0.14, '#64748b', MAT.STONE);
+
+        batch.addBox(18, -1.5, -0.14, 39.4, 0.55, 0.52, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE });
+        batch.addBox(18, 37.5, -0.14, 39.4, 0.55, 0.52, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE });
+        batch.addBox(-1.5, 18, -0.14, 0.55, 39.4, 0.52, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE });
+        batch.addBox(37.5, 18, -0.14, 0.55, 39.4, 0.52, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE });
+
+        trans.addBox(18, -1.5, 0.38, 39.0, 0.12, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.52 });
+        trans.addBox(18, 37.5, 0.38, 39.0, 0.12, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.52 });
+        trans.addBox(-1.5, 18, 0.38, 0.12, 39.0, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.52 });
+        trans.addBox(37.5, 18, 0.38, 0.12, 39.0, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.52 });
+
+        // Towering neighboring 3D glass & brick skyscrapers + classic rooftop water towers
+        const glassBlue = goldenHour ? '#4c5f7a' : '#4e7896';
+        const glassTeal = goldenHour ? '#475569' : '#3e6b84';
+        const brickWarm = goldenHour ? '#8c4a3b' : '#9c5544';
+        const stoneGray = goldenHour ? '#6b6570' : '#7b8591';
+        const winSun = goldenHour ? '#fde68a' : '#b8e2f8';
+        const towers = [
+          [3, -10.5, 7.5, 6.8, 7.8, glassBlue, MAT.GLASS, false],
+          [14, -12.0, 8.2, 7.2, 10.6, glassTeal, MAT.GLASS, false],
+          [25.5, -10.0, 6.8, 6.4, 5.4, brickWarm, MAT.BRICK, true],
+          [35.5, -11.5, 7.8, 7.0, 8.8, stoneGray, MAT.STONE, false],
+          [-10.5, 5.5, 6.6, 8.0, 6.4, brickWarm, MAT.BRICK, true],
+          [-11.5, 19.5, 7.4, 8.8, 9.4, glassBlue, MAT.GLASS, false],
+          [-9.5, 32.5, 6.4, 7.2, 4.6, stoneGray, MAT.STONE, true],
+          [46.0, 6.5, 7.2, 8.2, 8.2, glassTeal, MAT.GLASS, false],
+          [47.0, 20.5, 6.8, 7.8, 5.8, brickWarm, MAT.BRICK, true],
+          [45.5, 33.5, 7.6, 7.4, 7.0, glassBlue, MAT.GLASS, false]
+        ];
+        for (const [tx, ty, tw, td, topZ, col, mat, hasWT] of towers) {
+          const baseZ = -7.0;
+          batch.addBox(tx, ty, baseZ, tw, td, topZ - baseZ, col, { topColor: '#475569', mat });
+          for (let wz = 0.6; wz < topZ - 0.8; wz += 1.45) {
+            batch.addBox(tx, ty, wz, tw + 0.08, td + 0.08, 0.34, winSun, { mat: MAT.GLASS });
+          }
+          if (hasWT) {
+            batch.addCylinder(tx + 1.2, ty - 0.8, topZ, 0.12, 0.12, 0.95, 4, '#334155', '#334155');
+            batch.addCylinder(tx + 1.2, ty - 0.8, topZ + 0.90, 0.82, 0.78, 1.35, 8, '#8c5a34', '#784a28', 0, 1, MAT.WOOD);
+            batch.addCone(tx + 1.2, ty - 0.8, topZ + 2.25, 0.92, 0.68, 8, '#5a371e', '#6b4423', 0, 1, MAT.ROOF);
+          } else {
+            batch.addBox(tx, ty, topZ, tw * 0.55, td * 0.52, 1.1, '#334155', { topColor: '#64748b', mat: MAT.STONE });
+            if (topZ > 8.5) {
+              batch.addCylinder(tx, ty, topZ + 1.1, 0.08, 0.03, 2.4, 5, '#cbd5e1', '#f8fafc');
+            }
+          }
+        }
+      } else {
+        // NEIGHBORHOOD_MEADOW: extended sunlit suburban meadow, neighborhood street, cottages & oak groves
+        const meadowOuter = goldenHour ? '#567343' : '#5b9949';
+        const meadowBorder = goldenHour ? '#65854d' : '#6ba857';
+        groundQuad(-24, -24, 60, 58, -0.22, meadowOuter, MAT.GRASS_B);
+        groundQuad(-6, -6, 42, 42, -0.18, meadowBorder, MAT.GRASS_A);
+
+        // Quiet neighborhood asphalt street + concrete sidewalk along south approach
+        groundQuad(-22, 38.2, 58, 40.0, -0.15, '#cbd5e1', MAT.STONE);
+        groundQuad(-22, 40.0, 58, 44.6, -0.16, '#475569', MAT.ASPHALT);
+        for (let dx = -18; dx <= 54; dx += 5) {
+          groundQuad(dx, 42.1, dx + 2.4, 42.45, -0.14, '#fde68a', MAT.PLAIN);
+        }
+
+        // Charming 3D Suburban Cottages with pitched shingled roofs, brick chimneys & sunlit windows
+        const houses = [
+          [6, -6.5, 4.2, 3.4, '#f5efe6', '#9a3412'],
+          [18, -7.2, 4.6, 3.6, '#e0ecde', '#475569'],
+          [30, -6.4, 4.0, 3.3, '#fef3c7', '#7c2d12'],
+          [-7.2, 7.5, 3.6, 4.4, '#e2e8f0', '#6b3e26'],
+          [-7.5, 23.0, 3.8, 4.2, '#fde8d7', '#334155'],
+          [43.2, 8.5, 3.8, 4.4, '#f5efe6', '#883c2c'],
+          [43.5, 25.0, 3.6, 4.2, '#dbeafe', '#475569']
+        ];
+        const winCol = goldenHour ? '#fde047' : '#93c5fd';
+        for (const [hx, hy, hw, hd, wall, roof] of houses) {
+          trans.addCastShadow(hx, hy, hw * 0.62, hd * 0.62, 0.22, -0.15);
+          batch.addBox(hx, hy, -0.16, hw, hd, 2.05, wall, { mat: MAT.WOOD });
+          batch.addCone(hx, hy, 1.88, Math.max(hw, hd) * 0.72, 1.45, 4, roof, roof, Math.PI * 0.25, 1, MAT.ROOF);
+          batch.addBox(hx + hw * 0.24, hy - hd * 0.16, 2.1, 0.55, 0.55, 1.25, '#991b1b', { mat: MAT.BRICK });
+          batch.addBox(hx - hw * 0.24, hy + hd * 0.50, 0.65, 0.72, 0.08, 0.72, winCol, { mat: MAT.GLASS });
+          batch.addBox(hx + hw * 0.24, hy + hd * 0.50, 0.65, 0.72, 0.08, 0.72, winCol, { mat: MAT.GLASS });
+          batch.addBox(hx, hy + hd * 0.50, -0.14, 0.68, 0.09, 1.22, '#78350f', { mat: MAT.WOOD });
+        }
+
+        // Lush deciduous oak & maple trees framing the neighborhood yards
+        const oaks = [
+          [-3.5, -3.8], [12.2, -4.8], [24.0, -4.6], [38.8, -3.5],
+          [-4.2, 15.2], [-4.4, 31.0], [39.6, 16.5], [39.4, 32.0],
+          [5.5, 36.8], [30.5, 36.8]
+        ];
+        oaks.forEach(([ox, oy], i) => {
+          const sw = Math.sin(elapsed * 1.15 + i * 1.3);
+          const fol = i % 3 === 0 ? '#3e8948' : i % 3 === 1 ? '#2d7a43' : '#569c44';
+          batch.addTree(ox, oy, 1.18 + (i % 3) * 0.16, fol, sw, trans, true);
+        });
+      }
+    }
+
     render(W, H, state, catalog) {
       if (!this.ready) return false;
       const gl = this.gl;
@@ -1236,12 +1510,15 @@
       batch.reset();
       trans.reset();
 
+      // 0. Park-Specific 3D Surrounding World (Lake + Sailboats / Suburban Cottages / Downtown Skyscrapers)
+      this.addParkSurroundingWorld(batch, trans, park.parkId, goldenHour, elapsed);
+
       const paddockLookup = new Map();
       for (const pad of park.paddocks || []) {
         for (const tk of pad.tiles) paddockLookup.set(tk, pad.rule);
       }
 
-      // 1. Floating Sculpted 3D Diorama Island Earth Cliffs & Textured Grass / Walkway Tiles
+      // 1. Sculpted 3D Park Earth Foundation & Textured Grass / Walkway Tiles
       const isRoof = park.parkId === 'DOWNTOWN_ROOFTOP';
       const pathMats = [MAT.DIRT, MAT.GRAVEL, MAT.BRICK, MAT.COBBLE, MAT.MARBLE];
       const pathTints = ['#c7a372', '#d7dde5', '#c85e47', '#a6aeb8', '#faf5ea'];
@@ -1259,9 +1536,9 @@
             const tk = `${tx},${ty}`;
             const pathTier = park.pathTiles[tk];
             const padRule = paddockLookup.get(tk);
-            const checker = (tx + ty) % 2 === 0;
-            let topCol = checker ? (theme.grassLight || '#6db95b') : (theme.grassDark || '#63ae52');
-            let tileMat = checker ? MAT.GRASS_A : MAT.GRASS_B;
+            const mowedBand = isRoof ? ((tx + ty) % 2 === 0) : (Math.floor(tx / 2) % 2 === 0);
+            let topCol = mowedBand ? (theme.grassLight || '#6db95b') : (theme.grassDark || '#63ae52');
+            let tileMat = ((tx * 7 + ty * 13) % 3 === 0) ? MAT.GRASS_B : MAT.GRASS_A;
             let z = 0.03;
             if (pathTier) {
               tileMat = pathMats[(pathTier - 1) % pathMats.length];
@@ -1276,7 +1553,7 @@
         }
       }
 
-      // 2. Adjacent Locked Expansion Plots & Decorative Swaying 3D Perimeter Trees with Cast Shadows
+      // 2. Adjacent Locked Expansion Plots & Lifelike Swaying 3D Perimeter Trees & Flowering Shrubs
       const showExpand = state.activeTab === 'land' && state.dockExpanded && !state.isPhotoMode;
       for (let px = 0; px < 3; px++) {
         for (let py = 0; py < 3; py++) {
@@ -1288,11 +1565,15 @@
           trans.pushQuad([x0, y0, -0.04], [x0 + 12, y0, -0.04], [x0 + 12, y0 + 12, -0.04], [x0, y0 + 12, -0.04], hexToRgb(colHex), alpha, MAT.PLAIN);
 
           if (adj && !isRoof) {
-            const sway = Math.sin(elapsed * 1.4 + px * 1.7 + py * 2.3);
-            const treeCol = park.parkId === 'LAKESIDE_RETREAT' ? '#15803d' : '#2d7a4d';
-            batch.addTree(x0 + 2.4, y0 + 2.6, 1.10, treeCol, sway, trans);
-            batch.addTree(x0 + 9.4, y0 + 3.2, 0.92, '#3a8f5c', -sway, trans);
-            batch.addTree(x0 + 5.8, y0 + 8.8, 1.18, treeCol, sway * 0.6, trans);
+            const sway = Math.sin(elapsed * 1.3 + px * 1.7 + py * 2.3);
+            const isPine = park.parkId === 'LAKESIDE_RETREAT';
+            const treeCol = isPine ? '#1a6f46' : '#2f8046';
+            const altCol = isPine ? '#238252' : '#47964a';
+            batch.addTree(x0 + 2.4, y0 + 2.6, 1.08, treeCol, sway, trans, !isPine);
+            batch.addTree(x0 + 9.4, y0 + 3.2, 0.92, altCol, -sway, trans, !isPine);
+            batch.addTree(x0 + 5.8, y0 + 8.8, 1.15, treeCol, sway * 0.6, trans, !isPine);
+            batch.addShrub(x0 + 3.8, y0 + 3.4, 0.95, '#fde047', trans);
+            batch.addShrub(x0 + 7.6, y0 + 7.9, 0.85, '#f9a8d4', trans);
           }
         }
       }
@@ -1403,7 +1684,7 @@
           const dogYaw = wp ? Math.atan2(wp.y + 0.5 - v.fy, wp.x + 0.5 - v.fx) : ownerYaw;
           const leapZ = v.activity === 'PLAYING' ? Math.abs(Math.sin((v.animPhase || 0) * 1.4)) * 0.22 : 0;
           const moving = v.activity !== 'DRINKING' && v.activity !== 'RESTING' && !!wp;
-          batch.addDog(v.fx, v.fy, leapZ, dogYaw, coat, accent, dogScale, v.animPhase || 0, elapsed, moving, false, !!v.perkedEars, trans);
+          batch.addDog(v.fx, v.fy, leapZ, dogYaw, coat, accent, dogScale, v.animPhase || 0, elapsed, moving, false, !!v.perkedEars, trans, v.dogBreed || '');
         }
       }
 

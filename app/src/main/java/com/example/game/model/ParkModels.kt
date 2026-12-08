@@ -731,7 +731,7 @@ data class FranchiseState(
     val dayNumber: Int = 1,
     val dayProgress: Float = 0.25f, // 0..1 per in-game day
     val totalElapsedSec: Float = 0f,
-    val onboardingStep: Int = 0, // 0..4, 5 = completed/dismissed
+    val onboardingStep: Int = 0, // 0..6 active interactive tutorial, 7 = completed/dismissed
     val lastSavedEpochMs: Long = 0L
 ) {
     val activePark: ParkState
