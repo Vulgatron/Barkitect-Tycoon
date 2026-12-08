@@ -1,0 +1,1038 @@
+(function () {
+  const B = (window.Barkitect = window.Barkitect || {});
+  const { IsoMath, ParkNav } = B;
+
+  const DOG_COATS = ['#d97706', '#f5deb3', '#78350f', '#f8fafc', '#475569', '#b45309', '#e2e8f0', '#92400e'];
+  const SHIRT_COLORS = ['#ef4444', '#3b82f6', '#10b981', '#a855f7', '#f59e0b', '#ec4899', '#06b6d4'];
+  const TIER_ACCENTS = ['#94a3b8', '#4ade80', '#38bdf8', '#f59e0b', '#c084fc'];
+
+  function shadeHex(hex, factor) {
+    const h = hex.replace('#', '');
+    const r = Math.min(255, Math.max(0, Math.round(parseInt(h.slice(0, 2), 16) * factor)));
+    const g = Math.min(255, Math.max(0, Math.round(parseInt(h.slice(2, 4), 16) * factor)));
+    const b = Math.min(255, Math.max(0, Math.round(parseInt(h.slice(4, 6), 16) * factor)));
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function drawPoly(ctx, pts, fill, stroke, lineW) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineW || 1;
+      ctx.stroke();
+    }
+  }
+
+  function drawLine(ctx, a, b, color, width) {
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  function drawCircle(ctx, x, y, r, fill, stroke, lw) {
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(0.5, r), 0, Math.PI * 2);
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw || 1;
+      ctx.stroke();
+    }
+  }
+
+  function drawOval(ctx, cx, cy, rx, ry, fill, stroke, lw) {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, Math.max(0.5, rx), Math.max(0.5, ry), 0, 0, Math.PI * 2);
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw || 1;
+      ctx.stroke();
+    }
+  }
+
+  function drawIsoBox(ctx, x0, y0, x1, y1, zb, zt, topC, leftC, rightC, cam, W, H, alpha = 1) {
+    const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    const topPts = corners.map(([cx, cy]) => IsoMath.worldToScreen(cx, cy, zt, cam, W, H));
+    const botPts = corners.map(([cx, cy]) => IsoMath.worldToScreen(cx, cy, zb, cam, W, H));
+
+    let frontIdx = 0;
+    for (let i = 1; i < 4; i++) {
+      if (botPts[i].y > botPts[frontIdx].y) frontIdx = i;
+    }
+    const prevIdx = (frontIdx + 3) % 4;
+    const nextIdx = (frontIdx + 1) % 4;
+    const sideAIsLeft = botPts[prevIdx].x < botPts[nextIdx].x;
+    const lCol = sideAIsLeft ? leftC : rightC;
+    const rCol = sideAIsLeft ? rightC : leftC;
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    drawPoly(ctx, [topPts[frontIdx], topPts[prevIdx], botPts[prevIdx], botPts[frontIdx]], lCol, 'rgba(0,0,0,0.22)', 0.9);
+    drawPoly(ctx, [topPts[frontIdx], topPts[nextIdx], botPts[nextIdx], botPts[frontIdx]], rCol, 'rgba(0,0,0,0.22)', 0.9);
+    drawPoly(ctx, topPts, topC, 'rgba(0,0,0,0.22)', 0.9);
+    if (alpha > 0.85) {
+      drawLine(ctx, topPts[prevIdx], topPts[frontIdx], 'rgba(255,255,255,0.25)', 1.1);
+      drawLine(ctx, topPts[frontIdx], topPts[nextIdx], 'rgba(255,255,255,0.16)', 1.0);
+    }
+    ctx.restore();
+  }
+
+  function drawRidingDog(ctx, v, pos, z, elapsed, selected, scaleMul = 1.18, faceLeft = false) {
+    const dir = faceLeft ? -1 : 1;
+    const coat = DOG_COATS[v.coatIdx % DOG_COATS.length];
+    const accents = ['#fbf7ee', '#451a03', '#d6c7b2', '#334155'];
+    const accent = accents[v.coatIdx % accents.length];
+    const s = (v.dogSize === 'SMALL' ? 0.84 : 1.16) * scaleMul;
+    const dY = pos.y;
+
+    if (selected) {
+      drawCircle(ctx, pos.x, dY - 6 * s * z, 14.5 * s * z, null, '#f4b942', 2.4 * z);
+    }
+
+    // Contrast outline halo behind riding dog
+    drawOval(ctx, pos.x, dY - 6 * s * z, 8.4 * s * z, 4.8 * s * z, 'rgba(11,31,22,0.42)');
+
+    // Fast wagging tail
+    const wag = Math.sin(elapsed * 16 + v.fx) * 4.2 * s * z;
+    drawLine(
+      ctx,
+      { x: pos.x - dir * 5.8 * s * z, y: dY - 6.2 * s * z },
+      { x: pos.x - dir * 10.4 * s * z + wag * 0.4, y: dY - 12.2 * s * z + wag * 0.25 },
+      coat,
+      2.8 * s * z
+    );
+
+    // Gripping paws
+    drawLine(ctx, { x: pos.x - dir * 3.8 * s * z, y: dY - 3.6 * s * z }, { x: pos.x - dir * 4.4 * s * z, y: dY + 0.5 * s * z }, coat, 2.2 * s * z);
+    drawLine(ctx, { x: pos.x + dir * 3.8 * s * z, y: dY - 3.6 * s * z }, { x: pos.x + dir * 4.8 * s * z, y: dY + 0.5 * s * z }, coat, 2.2 * s * z);
+
+    // Body + patch
+    drawOval(ctx, pos.x, dY - 5.9 * s * z, 7.2 * s * z, 3.9 * s * z, coat);
+    drawOval(ctx, pos.x, dY - 6.5 * s * z, 3.2 * s * z, 2.2 * s * z, accent);
+
+    // Collar
+    const collar = v.dogSize === 'SMALL' ? '#38bdf8' : '#f59e0b';
+    drawLine(ctx, { x: pos.x + dir * 3.2 * s * z, y: dY - 8.8 * s * z }, { x: pos.x + dir * 5.4 * s * z, y: dY - 5.2 * s * z }, collar, 2.4 * z);
+
+    // Head + flying ears
+    const hx = pos.x + dir * 6.6 * s * z;
+    const hy = dY - 10.8 * s * z;
+    drawCircle(ctx, hx, hy, 5.4 * s * z, 'rgba(11,31,22,0.34)');
+    drawCircle(ctx, hx, hy, 4.8 * s * z, coat);
+    const earFlut = Math.sin(elapsed * 14 + v.fy) * 1.1 * s * z;
+    if (v.perkedEars) {
+      drawPoly(ctx, [
+        { x: hx - dir * 2.6 * s * z, y: hy - 2.6 * s * z },
+        { x: hx - dir * 4.8 * s * z, y: hy - 7.4 * s * z + earFlut },
+        { x: hx - dir * 0.4 * s * z, y: hy - 3.6 * s * z }
+      ], accent);
+    } else {
+      drawOval(ctx, hx - dir * 3.2 * s * z, hy + 0.4 * s * z + earFlut * 0.6, 1.7 * s * z, 2.7 * s * z, accent);
+    }
+
+    // Snout, nose, happy tongue & eye
+    drawCircle(ctx, hx + dir * 3.2 * s * z, hy + 0.8 * s * z, 2.2 * s * z, accent);
+    drawCircle(ctx, hx + dir * 4.4 * s * z, hy + 0.2 * s * z, 1.3 * s * z, '#1f2937');
+    drawCircle(ctx, hx + dir * 3.4 * s * z, hy + 2.4 * s * z, 1.1 * s * z, '#fb7185');
+    drawCircle(ctx, hx + dir * 1.8 * s * z, hy - 1.2 * s * z, 1.15 * s * z, '#111827');
+    drawCircle(ctx, hx + dir * 2.1 * s * z, hy - 1.5 * s * z, 0.48 * s * z, '#ffffff');
+
+    // Joyful floating heart sparkle
+    const floatUp = ((elapsed * 1.4 + v.fx) % 1) * 11 * z;
+    const spAlpha = (1 - ((elapsed * 1.4 + v.fx) % 1)) * 0.92;
+    drawCircle(ctx, hx, hy - 8.5 * z - floatUp, 2.4 * z, `rgba(251,113,133,${spAlpha.toFixed(2)})`);
+  }
+
+  function drawFence(ctx, seg, cam, W, H, catalog, rule, alpha = 1) {
+    const spec = catalog.FENCE_TIERS[(seg.tier - 1) % 5];
+    const [[ax, ay], [bx, by]] = IsoMath.edgeEndpoints(seg);
+    const h = 0.55 + (seg.tier - 1) * 0.06;
+    const p0b = IsoMath.worldToScreen(ax, ay, 0, cam, W, H);
+    const p1b = IsoMath.worldToScreen(bx, by, 0, cam, W, H);
+    const p0t = IsoMath.worldToScreen(ax, ay, h, cam, W, H);
+    const p1t = IsoMath.worldToScreen(bx, by, h, cam, W, H);
+    const z = cam.zoom;
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    if (seg.isGate) {
+      const g0 = IsoMath.worldToScreen(ax, ay, h + 0.36, cam, W, H);
+      const g1 = IsoMath.worldToScreen(bx, by, h + 0.36, cam, W, H);
+      drawLine(ctx, p0b, g0, spec.post, 4.4 * z);
+      drawLine(ctx, p1b, g1, spec.post, 4.4 * z);
+      drawLine(ctx, g0, g1, spec.rail, 3.6 * z);
+      const doorCol = rule === 'SMALL_ONLY' ? '#38bdf8' : rule === 'LARGE_ONLY' ? '#f59e0b' : '#4ade80';
+      const mid = { x: (g0.x + g1.x) * 0.5, y: (g0.y + g1.y) * 0.5 - 2 * z };
+      drawCircle(ctx, mid.x, mid.y, 5.2 * z, doorCol);
+      drawCircle(ctx, mid.x, mid.y, 2.8 * z, '#13261c');
+    } else {
+      if (seg.tier === 5) {
+        drawPoly(ctx, [p0b, p1b, p1t, p0t], 'rgba(56,189,248,0.34)');
+        drawLine(ctx, p0t, p1t, '#67e8f9', 3.2 * z);
+      } else {
+        drawPoly(ctx, [p0b, p1b, p1t, p0t], 'rgba(148,163,184,0.22)');
+        for (let r of [0.35, 0.72]) {
+          drawLine(
+            ctx,
+            { x: p0b.x + (p0t.x - p0b.x) * r, y: p0b.y + (p0t.y - p0b.y) * r },
+            { x: p1b.x + (p1t.x - p1b.x) * r, y: p1b.y + (p1t.y - p1b.y) * r },
+            spec.rail,
+            2.4 * z
+          );
+        }
+        drawLine(ctx, p0t, p1t, spec.post, 2.4 * z);
+      }
+      drawLine(ctx, p0b, p0t, spec.post, 3.2 * z);
+      drawLine(ctx, p1b, p1t, spec.post, 3.2 * z);
+    }
+    ctx.restore();
+  }
+
+  function drawEntranceGate(ctx, tile, cam, W, H, goldenHour, alpha = 1) {
+    const x = tile.x;
+    const y = tile.y;
+    const z = cam.zoom;
+    const mat = [
+      IsoMath.worldToScreen(x + 0.14, y + 0.35, 0.01, cam, W, H),
+      IsoMath.worldToScreen(x + 0.86, y + 0.35, 0.01, cam, W, H),
+      IsoMath.worldToScreen(x + 0.86, y + 0.94, 0.01, cam, W, H),
+      IsoMath.worldToScreen(x + 0.14, y + 0.94, 0.01, cam, W, H)
+    ];
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    drawPoly(ctx, mat, '#8c7b68');
+    drawIsoBox(ctx, x + 0.04, y + 0.54, x + 0.30, y + 0.86, 0, 1.32, '#d6c7b2', '#b5a48c', '#91806a', cam, W, H, alpha);
+    drawIsoBox(ctx, x + 0.70, y + 0.54, x + 0.96, y + 0.86, 0, 1.32, '#d6c7b2', '#b5a48c', '#91806a', cam, W, H, alpha);
+    drawIsoBox(ctx, x + 0.01, y + 0.50, x + 0.99, y + 0.90, 1.32, 1.70, '#24573b', '#173626', '#1d432e', cam, W, H, alpha);
+    drawIsoBox(ctx, x + 0.04, y + 0.53, x + 0.96, y + 0.87, 1.70, 1.78, '#f4b942', '#c5891b', '#9a670e', cam, W, H, alpha);
+    const em = IsoMath.worldToScreen(x + 0.5, y + 0.70, 1.88, cam, W, H);
+    drawCircle(ctx, em.x, em.y, 6 * z, '#f4b942');
+    drawCircle(ctx, em.x, em.y, 3 * z, '#173626');
+    for (const lx of [x + 0.17, x + 0.83]) {
+      const lp = IsoMath.worldToScreen(lx, y + 0.70, 1.36, cam, W, H);
+      if (goldenHour) drawCircle(ctx, lp.x, lp.y, 13 * z, 'rgba(251,191,36,0.28)');
+      drawCircle(ctx, lp.x, lp.y, 3 * z, '#fef08a');
+    }
+    ctx.restore();
+  }
+
+  function drawStructure(ctx, s, cam, W, H, elapsed, catalog, alpha, goldenHour, activeRiders, selectedVisitorId) {
+    const { w, h } = ParkNav.structSize(s, catalog);
+    const x0 = s.x;
+    const y0 = s.y;
+    const tier = s.tier;
+    const z = cam.zoom;
+    const accent = TIER_ACCENTS[(tier - 1) % 5];
+
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+
+    // Ground AO shadow
+    const sh = [
+      IsoMath.worldToScreen(x0 + 0.04, y0 + 0.04, 0, cam, W, H),
+      IsoMath.worldToScreen(x0 + w - 0.04, y0 + 0.04, 0, cam, W, H),
+      IsoMath.worldToScreen(x0 + w - 0.04, y0 + h - 0.04, 0, cam, W, H),
+      IsoMath.worldToScreen(x0 + 0.04, y0 + h - 0.04, 0, cam, W, H)
+    ];
+    drawPoly(ctx, sh, 'rgba(0,0,0,0.26)');
+
+    switch (s.type) {
+      case 'WATER_BOWL': {
+        const baseH = 0.13 + tier * 0.02;
+        const rim = tier >= 4 ? '#f1ece1' : '#cbd5e1';
+        drawIsoBox(ctx, x0 + 0.12, y0 + 0.12, x0 + 0.88, y0 + 0.88, 0, baseH, rim, shadeHex(rim, 0.85), shadeHex(rim, 0.72), cam, W, H, alpha);
+        const wc = IsoMath.worldToScreen(x0 + 0.5, y0 + 0.5, baseH + 0.015, cam, W, H);
+        drawOval(ctx, wc.x, wc.y, 16 * z, 8.2 * z, '#0284c7');
+        drawOval(ctx, wc.x, wc.y, 13 * z, 6.4 * z, '#38bdf8');
+        if (!s.isBroken && alpha > 0.9) {
+          const rp = (elapsed * 1.15 + s.x * 0.4) % 1;
+          drawOval(ctx, wc.x, wc.y, (4.5 + rp * 10) * z, (2.2 + rp * 5) * z, null, `rgba(224,242,254,${(1 - rp) * 0.78})`, 1.2 * z);
+        }
+        if (tier >= 3) {
+          const spH = baseH + 0.16;
+          drawIsoBox(ctx, x0 + 0.22, y0 + 0.22, x0 + 0.36, y0 + 0.36, baseH, spH, accent, '#64748b', '#475569', cam, W, H, alpha);
+        }
+        break;
+      }
+
+      case 'AGILITY_RAMP': {
+        const peakH = 0.78 + tier * 0.10;
+        const prim = ['#d97706', '#e11d48', '#2563eb', '#7c3aed', '#0ea5e9'][(tier - 1) % 5];
+        drawIsoBox(ctx, x0 + 0.10, y0 + 0.12, x0 + w - 0.10, y0 + h - 0.12, 0, 0.28, prim, shadeHex(prim, 0.85), shadeHex(prim, 0.70), cam, W, H, alpha);
+        drawIsoBox(ctx, x0 + 0.26, y0 + 0.18, x0 + w - 0.26, y0 + h - 0.18, 0.28, peakH, '#fde68a', prim, shadeHex(prim, 0.78), cam, W, H, alpha);
+        if (alpha > 0.9 && activeRiders.length > 0) {
+          activeRiders.slice(0, 3).forEach((rider, idx) => {
+            const ph = (elapsed * 0.72 + idx * 0.34) % 1;
+            const prog = ph < 0.5 ? ph * 2 : (1 - ph) * 2;
+            const rx = w >= h ? x0 + 0.24 + prog * (w - 0.48) : x0 + w * 0.5;
+            const ry = w >= h ? y0 + h * 0.5 : y0 + 0.24 + prog * (h - 0.48);
+            const rz = 0.28 + Math.sin(prog * Math.PI) * (peakH - 0.24) + Math.abs(Math.sin(elapsed * 9 + idx)) * 0.08;
+            const pt = IsoMath.worldToScreen(rx, ry, rz + 0.06, cam, W, H);
+            drawRidingDog(ctx, rider, pt, z, elapsed, rider.id === selectedVisitorId, 1.08, ph >= 0.5);
+          });
+        }
+        break;
+      }
+
+      case 'WEAVE_POLES': {
+        drawIsoBox(ctx, x0 + 0.08, y0 + 0.32, x0 + w - 0.08, y0 + h - 0.32, 0, 0.11, '#e2e8f0', '#94a3b8', '#64748b', cam, W, H, alpha);
+        const count = 4 + Math.min(2, tier);
+        for (let i = 0; i < count; i++) {
+          const f = (i + 0.5) / count;
+          const px = w >= h ? x0 + 0.12 + f * (w - 0.24) : x0 + 0.5;
+          const py = w >= h ? y0 + 0.5 : y0 + 0.12 + f * (h - 0.24);
+          const pb = IsoMath.worldToScreen(px, py, 0.11, cam, W, H);
+          const pt = IsoMath.worldToScreen(px, py, 0.92 + tier * 0.06, cam, W, H);
+          drawLine(ctx, pb, pt, i % 2 === 0 ? accent : '#f8fafc', 3.6 * z);
+          drawCircle(ctx, pt.x, pt.y, 2.2 * z, '#f4b942');
+        }
+        if (alpha > 0.9 && activeRiders.length > 0) {
+          activeRiders.slice(0, 3).forEach((rider, idx) => {
+            const ph = (elapsed * 0.65 + idx * 0.35) % 1;
+            const prog = ph < 0.5 ? ph * 2 : (1 - ph) * 2;
+            const weave = Math.sin(prog * count * Math.PI) * 0.24;
+            const rx = w >= h ? x0 + 0.16 + prog * (w - 0.32) : x0 + 0.5 + weave;
+            const ry = w >= h ? y0 + 0.5 + weave : y0 + 0.16 + prog * (h - 0.32);
+            const pt = IsoMath.worldToScreen(rx, ry, 0.14 + Math.abs(Math.sin(elapsed * 10 + idx)) * 0.07, cam, W, H);
+            drawRidingDog(ctx, rider, pt, z, elapsed, rider.id === selectedVisitorId, 1.06, ph >= 0.5);
+          });
+        }
+        break;
+      }
+
+      case 'BALL_LAUNCHER': {
+        drawIsoBox(ctx, x0 + 0.20, y0 + 0.20, x0 + 0.80, y0 + 0.80, 0, 0.56 + tier * 0.08, accent, '#334155', '#1e293b', cam, W, H, alpha);
+        const hop = IsoMath.worldToScreen(x0 + 0.5, y0 + 0.5, 0.60 + tier * 0.08, cam, W, H);
+        drawCircle(ctx, hop.x, hop.y, 6.2 * z, '#1e293b');
+        drawCircle(ctx, hop.x - 2 * z, hop.y - 1 * z, 2.5 * z, '#bef264');
+        drawCircle(ctx, hop.x + 2 * z, hop.y + 0.5 * z, 2.5 * z, '#d9f99d');
+        const [fdx, fdy] = IsoMath.facingVector(s.rotation);
+        if (!s.isBroken && alpha > 0.9) {
+          const ph = (elapsed * 1.4 + s.x * 0.7) % 1;
+          const bp = IsoMath.worldToScreen(x0 + 0.5 + fdx * ph * 1.65, y0 + 0.5 + fdy * ph * 1.65, 0.65 + Math.sin(ph * Math.PI) * 1.2, cam, W, H);
+          drawCircle(ctx, bp.x, bp.y, 4 * z, '#d9f99d');
+        }
+        if (alpha > 0.9 && activeRiders.length > 0) {
+          activeRiders.slice(0, 2).forEach((rider, idx) => {
+            const leap = Math.abs(Math.sin(elapsed * 6.5 + idx * 1.7)) * 0.22;
+            const pt = IsoMath.worldToScreen(x0 + 0.5 + fdx * (0.45 + idx * 0.18), y0 + 0.5 + fdy * (0.45 + idx * 0.18), 0.10 + leap, cam, W, H);
+            drawRidingDog(ctx, rider, pt, z, elapsed, rider.id === selectedVisitorId, 1.08);
+          });
+        }
+        break;
+      }
+
+      case 'SPLASH_PAD': {
+        drawIsoBox(ctx, x0 + 0.06, y0 + 0.06, x0 + w - 0.06, y0 + h - 0.06, 0, 0.22, tier >= 4 ? '#f1ece1' : '#cbd5e1', '#94a3b8', '#64748b', cam, W, H, alpha);
+        const wp = [
+          IsoMath.worldToScreen(x0 + 0.18, y0 + 0.18, 0.23, cam, W, H),
+          IsoMath.worldToScreen(x0 + w - 0.18, y0 + 0.18, 0.23, cam, W, H),
+          IsoMath.worldToScreen(x0 + w - 0.18, y0 + h - 0.18, 0.23, cam, W, H),
+          IsoMath.worldToScreen(x0 + 0.18, y0 + h - 0.18, 0.23, cam, W, H)
+        ];
+        drawPoly(ctx, wp, 'rgba(14,165,233,0.9)');
+        const ctr = IsoMath.worldToScreen(x0 + w * 0.5, y0 + h * 0.5, 0.24, cam, W, H);
+        const rw = (elapsed * 0.85) % 1;
+        drawOval(ctx, ctr.x, ctr.y, (9 + rw * 26) * z, (4.5 + rw * 13) * z, null, `rgba(186,230,253,${(1 - rw) * 0.75})`, 1.7 * z);
+        if (alpha > 0.9 && activeRiders.length > 0) {
+          const list = activeRiders.slice(0, 4);
+          list.forEach((rider, idx) => {
+            const ang = elapsed * 1.2 + idx * (Math.PI * 2 / list.length);
+            const pt = IsoMath.worldToScreen(x0 + w * 0.5 + Math.cos(ang) * w * 0.28, y0 + h * 0.5 + Math.sin(ang) * h * 0.28, 0.26 + Math.abs(Math.sin(elapsed * 7 + idx)) * 0.18, cam, W, H);
+            drawRidingDog(ctx, rider, pt, z, elapsed, rider.id === selectedVisitorId, 1.08, Math.sin(ang) < 0);
+          });
+        }
+        break;
+      }
+
+      case 'PUPPY_SLIDE': {
+        // Enlarged 3x2 Spiral Puppy Slide with real dogs gliding visibly down the open spiral chute!
+        drawIsoBox(ctx, x0 + 0.06, y0 + 0.06, x0 + w - 0.06, y0 + h - 0.06, 0, 0.16, '#86efac', '#4ade80', '#22c55e', cam, W, H, alpha);
+        const towerH = 1.48 + tier * 0.10;
+        drawIsoBox(ctx, x0 + 0.14, y0 + 0.14, x0 + 0.96, y0 + 0.94, 0.16, towerH, '#fde68a', '#f59e0b', '#d97706', cam, W, H, alpha);
+        drawIsoBox(ctx, x0 + 0.08, y0 + 0.08, x0 + 1.02, y0 + 1.00, towerH + 0.48, towerH + 0.64, '#ec4899', '#db2777', '#be185d', cam, W, H, alpha);
+        for (const [px, py] of [[0.18, 0.18], [0.92, 0.18], [0.18, 0.90], [0.92, 0.90]]) {
+          drawLine(ctx, IsoMath.worldToScreen(x0 + px, y0 + py, towerH, cam, W, H), IsoMath.worldToScreen(x0 + px, y0 + py, towerH + 0.48, cam, W, H), '#92400e', 2.2 * z);
+        }
+        drawIsoBox(ctx, x0 + w - 1.06, y0 + h - 0.94, x0 + w - 0.14, y0 + h - 0.14, 0.16, 0.28, '#38bdf8', '#0284c7', '#0369a1', cam, W, H, alpha);
+
+        const chuteCol = ['#f97316', '#ec4899', '#38bdf8', '#a855f7', '#f4b942'][(tier - 1) % 5];
+        const slidePt = (f) => {
+          const ang = -0.85 + f * 4.15;
+          return [
+            x0 + w * 0.56 + Math.cos(ang) * (w * 0.28),
+            y0 + h * 0.52 + Math.sin(ang) * (h * 0.34),
+            towerH * (1 - f) + 0.22
+          ];
+        };
+        let prev = null;
+        for (let i = 0; i <= 16; i++) {
+          const [sx, sy, sz] = slidePt(i / 16);
+          const pt = IsoMath.worldToScreen(sx, sy, sz, cam, W, H);
+          if (prev) {
+            drawLine(ctx, prev, pt, shadeHex(chuteCol, 0.7), 14 * z);
+            drawLine(ctx, prev, pt, chuteCol, 10.2 * z);
+            drawLine(ctx, prev, pt, 'rgba(255,255,255,0.6)', 2 * z);
+          }
+          prev = pt;
+        }
+        if (!s.isBroken && alpha > 0.9 && activeRiders.length > 0) {
+          const list = activeRiders.slice(0, 4).map((rider, idx) => {
+            const f = (elapsed * 0.42 + idx / Math.min(4, activeRiders.length) + s.x * 0.17) % 1;
+            const [rx, ry, rz] = slidePt(f);
+            const [nx, ny] = slidePt(Math.min(1, f + 0.04));
+            const cur = IsoMath.worldToScreen(rx, ry, rz + 0.14, cam, W, H);
+            const nxt = IsoMath.worldToScreen(nx, ny, rz + 0.14, cam, W, H);
+            return { rider, cur, faceLeft: nxt.x < cur.x };
+          }).sort((a, b) => a.cur.y - b.cur.y);
+          for (const r of list) {
+            drawRidingDog(ctx, r.rider, r.cur, z, elapsed, r.rider.id === selectedVisitorId, 1.18, r.faceLeft);
+          }
+        }
+        break;
+      }
+
+      case 'BARK_CAROUSEL': {
+        // Enlarged 3x3 Bark Carousel with high-clearance lifted canopy so all 6 orbiting seats & riding dogs shine clearly!
+        const deckH = 0.28;
+        const canopyBot = 1.98;
+        const canopyTop = 2.38 + tier * 0.06;
+        const cx = x0 + w * 0.5;
+        const cy = y0 + h * 0.5;
+        const orbitR = Math.min(w, h) * 0.34;
+        drawIsoBox(ctx, x0 + 0.08, y0 + 0.08, x0 + w - 0.08, y0 + h - 0.08, 0, deckH, '#fde68a', '#d97706', '#b45309', cam, W, H, alpha);
+        const carpet = [
+          IsoMath.worldToScreen(x0 + 0.32, y0 + 0.32, deckH + 0.01, cam, W, H),
+          IsoMath.worldToScreen(x0 + w - 0.32, y0 + 0.32, deckH + 0.01, cam, W, H),
+          IsoMath.worldToScreen(x0 + w - 0.32, y0 + h - 0.32, deckH + 0.01, cam, W, H),
+          IsoMath.worldToScreen(x0 + 0.32, y0 + h - 0.32, deckH + 0.01, cam, W, H)
+        ];
+        drawPoly(ctx, carpet, 'rgba(220,38,38,0.42)');
+
+        const spin = !s.isBroken ? elapsed * 1.15 + s.x : 0;
+        const seatCols = ['#ef4444', '#38bdf8', '#4ade80', '#a855f7', '#f97316', '#ec4899'];
+        const pillarY = IsoMath.worldToScreen(cx, cy, deckH, cam, W, H).y;
+        const seats = [];
+        for (let i = 0; i < 6; i++) {
+          const ang = spin + i * (Math.PI * 2 / 6);
+          const sx = cx + Math.cos(ang) * orbitR;
+          const sy = cy + Math.sin(ang) * orbitR;
+          const bob = !s.isBroken ? 0.16 * Math.sin(elapsed * 3.6 + i * 1.1) : 0;
+          const seatZ = deckH + 0.42 + bob;
+          const poleBot = IsoMath.worldToScreen(sx, sy, deckH, cam, W, H);
+          const poleTop = IsoMath.worldToScreen(sx, sy, canopyBot, cam, W, H);
+          const seatPt = IsoMath.worldToScreen(sx, sy, seatZ, cam, W, H);
+          const dogPt = IsoMath.worldToScreen(sx, sy, seatZ + 0.10, cam, W, H);
+          const nextPt = IsoMath.worldToScreen(cx + Math.cos(ang + 0.15) * orbitR, cy + Math.sin(ang + 0.15) * orbitR, seatZ, cam, W, H);
+          seats.push({ i, screenY: poleBot.y, poleBot, poleTop, seatPt, dogPt, faceLeft: nextPt.x < seatPt.x, rider: activeRiders[i] || null });
+        }
+        seats.sort((a, b) => a.screenY - b.screenY);
+
+        const drawSeat = (sd) => {
+          drawLine(ctx, sd.poleBot, sd.poleTop, '#f4b942', 2.2 * z);
+          drawOval(ctx, sd.seatPt.x, sd.seatPt.y, 8.5 * z, 4.5 * z, seatCols[sd.i % 6]);
+          drawOval(ctx, sd.seatPt.x, sd.seatPt.y, 5.2 * z, 2.6 * z, 'rgba(251,247,238,0.8)');
+          if (alpha > 0.9 && sd.rider) {
+            drawRidingDog(ctx, sd.rider, sd.dogPt, z, elapsed, sd.rider.id === selectedVisitorId, 1.16, sd.faceLeft);
+          }
+        };
+
+        seats.filter((sd) => sd.screenY <= pillarY).forEach(drawSeat);
+        drawIsoBox(ctx, cx - 0.20, cy - 0.20, cx + 0.20, cy + 0.20, deckH, canopyBot, '#f4b942', '#d97706', '#b45309', cam, W, H, alpha);
+        seats.filter((sd) => sd.screenY > pillarY).forEach(drawSeat);
+
+        // Lifted striped canopy
+        drawIsoBox(ctx, x0 + 0.04, y0 + 0.04, x0 + w - 0.04, y0 + h - 0.04, canopyBot, canopyBot + 0.16, '#fef3c7', '#ef4444', '#dc2626', cam, W, H, alpha);
+        drawIsoBox(ctx, x0 + 0.34, y0 + 0.34, x0 + w - 0.34, y0 + h - 0.34, canopyBot + 0.16, canopyTop, '#ef4444', '#fbf7ee', '#dc2626', cam, W, H, alpha);
+        const fin = IsoMath.worldToScreen(cx, cy, canopyTop + 0.32, cam, W, H);
+        const pk = IsoMath.worldToScreen(cx, cy, canopyTop, cam, W, H);
+        drawLine(ctx, pk, fin, '#f4b942', 3 * z);
+        drawCircle(ctx, fin.x, fin.y, 4.6 * z, '#f4b942');
+        break;
+      }
+
+      case 'SPLASH_FLUME': {
+        // Enlarged 3x2 Splash Flume with yellow paw-rafts carrying real riding dogs!
+        drawIsoBox(ctx, x0 + 0.06, y0 + 0.06, x0 + w - 0.06, y0 + h - 0.06, 0, 0.24, tier >= 4 ? '#f1ece1' : '#cbd5e1', '#94a3b8', '#64748b', cam, W, H, alpha);
+        const wp = [
+          IsoMath.worldToScreen(x0 + 0.16, y0 + 0.16, 0.25, cam, W, H),
+          IsoMath.worldToScreen(x0 + w - 0.16, y0 + 0.16, 0.25, cam, W, H),
+          IsoMath.worldToScreen(x0 + w - 0.16, y0 + h - 0.16, 0.25, cam, W, H),
+          IsoMath.worldToScreen(x0 + 0.16, y0 + h - 0.16, 0.25, cam, W, H)
+        ];
+        drawPoly(ctx, wp, 'rgba(2,132,199,0.92)');
+        const flumeH = 1.48 + tier * 0.09;
+        drawIsoBox(ctx, x0 + 0.16, y0 + 0.16, x0 + 0.92, y0 + 0.88, 0.24, flumeH, '#92400e', '#78350f', '#5c280b', cam, W, H, alpha);
+        drawIsoBox(ctx, x0 + 0.12, y0 + 0.12, x0 + 0.96, y0 + 0.92, flumeH + 0.44, flumeH + 0.58, '#0ea5e9', '#0284c7', '#0369a1', cam, W, H, alpha);
+
+        const flumePt = (f) => [
+          x0 + 0.62 + f * (w - 1.18) + Math.sin(f * Math.PI) * 0.38,
+          y0 + 0.52 + f * (h - 1.00) - Math.sin(f * Math.PI) * 0.24,
+          flumeH * (1 - f * f) + 0.28
+        ];
+        let prev = null;
+        for (let i = 0; i <= 14; i++) {
+          const [fx, fy, fz] = flumePt(i / 14);
+          const pt = IsoMath.worldToScreen(fx, fy, fz, cam, W, H);
+          if (prev) {
+            drawLine(ctx, prev, pt, '#0369a1', 15 * z);
+            drawLine(ctx, prev, pt, '#38bdf8', 10.6 * z);
+            drawLine(ctx, prev, pt, 'rgba(255,255,255,0.72)', 2.2 * z);
+          }
+          prev = pt;
+        }
+        if (!s.isBroken && alpha > 0.9) {
+          const [ex, ey] = flumePt(1);
+          const sp = IsoMath.worldToScreen(ex, ey, 0.26, cam, W, H);
+          const rp = (elapsed * 1.3 + s.y) % 1;
+          drawOval(ctx, sp.x, sp.y, (6 + rp * 22) * z, (3 + rp * 11) * z, null, `rgba(224,242,254,${(1 - rp) * 0.88})`, 2 * z);
+          if (activeRiders.length > 0) {
+            const list = activeRiders.slice(0, 3);
+            list.forEach((rider, idx) => {
+              const f = (elapsed * 0.5 + idx / list.length + s.y * 0.19) % 1;
+              const [rx, ry, rz] = flumePt(f);
+              const [nx, ny] = flumePt(Math.min(1, f + 0.04));
+              const pt = IsoMath.worldToScreen(rx, ry, rz + 0.06, cam, W, H);
+              const nxt = IsoMath.worldToScreen(nx, ny, rz + 0.06, cam, W, H);
+              drawOval(ctx, pt.x, pt.y, 10.5 * z, 5.8 * z, '#eab308');
+              drawOval(ctx, pt.x, pt.y, 8.5 * z, 4.6 * z, '#fde047');
+              drawOval(ctx, pt.x, pt.y, 5.2 * z, 2.6 * z, '#0284c7');
+              drawRidingDog(ctx, rider, { x: pt.x, y: pt.y + 1 * z }, z, elapsed, rider.id === selectedVisitorId, 1.15, nxt.x < pt.x);
+            });
+          } else {
+            const bob = Math.sin(elapsed * 2.5) * 2 * z;
+            drawOval(ctx, sp.x, sp.y + bob, 9.5 * z, 5 * z, '#eab308');
+            drawOval(ctx, sp.x, sp.y + bob, 7.5 * z, 3.8 * z, '#fde047');
+            drawOval(ctx, sp.x, sp.y + bob, 4.5 * z, 2.2 * z, '#0284c7');
+          }
+        }
+        break;
+      }
+
+      case 'PAW_COASTER': {
+        // Enlarged 4x3 Grand Paw-Coaster with open coaster trains carrying real riding dogs!
+        const cx = x0 + w * 0.5;
+        const cy = y0 + h * 0.5;
+        const rx = w * 0.40;
+        const ry = h * 0.37;
+        drawIsoBox(ctx, x0 + 0.06, y0 + 0.06, x0 + w - 0.06, y0 + h - 0.06, 0, 0.16, '#475569', '#334155', '#1e293b', cam, W, H, alpha);
+        drawIsoBox(ctx, x0 + 0.16, y0 + 0.16, x0 + 0.96, y0 + 0.78, 0.16, 0.78, '#fde68a', '#ef4444', '#b91c1c', cam, W, H, alpha);
+        drawIsoBox(ctx, x0 + 0.10, y0 + 0.10, x0 + 1.02, y0 + 0.84, 0.78, 0.98, accent, shadeHex(accent, 0.8), shadeHex(accent, 0.65), cam, W, H, alpha);
+
+        const trackPt = (ang) => [
+          cx + Math.cos(ang) * rx,
+          cy + Math.sin(ang) * ry,
+          0.56 + 0.58 * ((Math.sin(ang * 2) + 1) * 0.5) + tier * 0.07
+        ];
+        const steps = 32;
+        for (let i = 0; i < steps; i += 4) {
+          const [tx, ty, tz] = trackPt((i / steps) * Math.PI * 2);
+          drawLine(ctx, IsoMath.worldToScreen(tx, ty, 0.16, cam, W, H), IsoMath.worldToScreen(tx, ty, tz, cam, W, H), '#94a3b8', 2.4 * z);
+        }
+        const railCol = ['#ef4444', '#f97316', '#0ea5e9', '#a855f7', '#f4b942'][(tier - 1) % 5];
+        for (let i = 0; i < steps; i++) {
+          const [ax, ay, az] = trackPt((i / steps) * Math.PI * 2);
+          const [bx, by, bz] = trackPt((((i + 1) % steps) / steps) * Math.PI * 2);
+          const pa = IsoMath.worldToScreen(ax, ay, az, cam, W, H);
+          const pb = IsoMath.worldToScreen(bx, by, bz, cam, W, H);
+          drawLine(ctx, pa, pb, shadeHex(railCol, 0.68), 6.8 * z);
+          drawLine(ctx, pa, pb, railCol, 3.8 * z);
+        }
+
+        if (!s.isBroken && alpha > 0.9) {
+          const baseAng = (elapsed * 1.85 + s.x) % (Math.PI * 2);
+          const carCols = ['#f4b942', '#ef4444', '#38bdf8'];
+          const trainCount = activeRiders.length > 3 ? 2 : 1;
+          const cars = [];
+          for (let t = 0; t < trainCount; t++) {
+            const tAng = baseAng + t * Math.PI;
+            for (let c = 0; c < 3; c++) {
+              const ang = tAng - c * 0.28;
+              const [tx, ty, tz] = trackPt(ang);
+              const [nx, ny, nz] = trackPt(ang + 0.12);
+              const pt = IsoMath.worldToScreen(tx, ty, tz + 0.16, cam, W, H);
+              const nxt = IsoMath.worldToScreen(nx, ny, nz + 0.16, cam, W, H);
+              cars.push({ y: pt.y, pt, faceLeft: nxt.x < pt.x, col: carCols[c], lead: c === 0, rider: activeRiders[t * 3 + c] || null });
+            }
+          }
+          cars.sort((a, b) => a.y - b.y);
+          for (const car of cars) {
+            const rxC = (car.lead ? 9.2 : 8.0) * z;
+            const ryC = (car.lead ? 5.6 : 4.9) * z;
+            drawOval(ctx, car.pt.x, car.pt.y, rxC * 1.08, ryC * 1.08, '#1e293b');
+            drawOval(ctx, car.pt.x, car.pt.y, rxC, ryC, car.col);
+            drawOval(ctx, car.pt.x, car.pt.y, rxC * 0.6, ryC * 0.54, '#0f172a');
+            if (car.rider) {
+              drawRidingDog(ctx, car.rider, { x: car.pt.x, y: car.pt.y + 0.5 * z }, z, elapsed, car.rider.id === selectedVisitorId, 1.15, car.faceLeft);
+            }
+          }
+        }
+        break;
+      }
+
+      case 'BENCH': {
+        drawIsoBox(ctx, x0 + 0.16, y0 + 0.28, x0 + 0.84, y0 + 0.72, 0.08, 0.28, '#b45309', '#92400e', '#78350f', cam, W, H, alpha);
+        drawIsoBox(ctx, x0 + 0.16, y0 + 0.22, x0 + 0.84, y0 + 0.35, 0.28, 0.58, '#d97706', '#92400e', '#78350f', cam, W, H, alpha);
+        if (tier >= 2) {
+          const rh = tier >= 4 ? 1.24 : 1.05;
+          drawLine(ctx, IsoMath.worldToScreen(x0 + 0.5, y0 + 0.5, 0.28, cam, W, H), IsoMath.worldToScreen(x0 + 0.5, y0 + 0.5, rh, cam, W, H), '#78350f', 2.8 * z);
+          drawIsoBox(ctx, x0 + 0.06, y0 + 0.06, x0 + 0.94, y0 + 0.94, rh, rh + 0.20, accent, shadeHex(accent, 0.82), shadeHex(accent, 0.68), cam, W, H, alpha);
+        }
+        break;
+      }
+
+      case 'WASTE_STATION': {
+        drawIsoBox(ctx, x0 + 0.26, y0 + 0.26, x0 + 0.74, y0 + 0.74, 0, 0.68 + tier * 0.06, '#15803d', '#166534', '#14532d', cam, W, H, alpha);
+        drawIsoBox(ctx, x0 + 0.22, y0 + 0.22, x0 + 0.78, y0 + 0.78, 0.68 + tier * 0.06, 0.82 + tier * 0.06, accent, '#14532d', '#0f3d21', cam, W, H, alpha);
+        break;
+      }
+
+      case 'TREAT_STAND': {
+        drawIsoBox(ctx, x0 + 0.10, y0 + 0.10, x0 + 0.90, y0 + 0.90, 0, 0.74, '#fde68a', '#d97706', '#b45309', cam, W, H, alpha);
+        drawIsoBox(ctx, x0 + 0.04, y0 + 0.04, x0 + 0.96, y0 + 0.96, 1.06, 1.34 + tier * 0.06, '#ef4444', '#dc2626', '#b91c1c', cam, W, H, alpha);
+        break;
+      }
+
+      case 'COFFEE_CART': {
+        drawIsoBox(ctx, x0 + 0.08, y0 + 0.12, x0 + w - 0.08, y0 + h - 0.12, 0, 0.78, '#92400e', '#78350f', '#5c280b', cam, W, H, alpha);
+        drawIsoBox(ctx, x0 + 0.04, y0 + 0.08, x0 + w - 0.04, y0 + h - 0.08, 1.16, 1.44 + tier * 0.06, '#1f6f4a', '#155236', '#0e3b26', cam, W, H, alpha);
+        const cup = IsoMath.worldToScreen(x0 + w * 0.5, y0 + h * 0.5, 1.56 + tier * 0.06, cam, W, H);
+        drawCircle(ctx, cup.x, cup.y, 5.8 * z, '#fbf7ee');
+        drawCircle(ctx, cup.x, cup.y, 3.4 * z, '#78350f');
+        break;
+      }
+
+      case 'DOG_WASH': {
+        drawIsoBox(ctx, x0 + 0.08, y0 + 0.10, x0 + w - 0.08, y0 + h - 0.10, 0, 0.65, '#e0f2fe', '#7dd3fc', '#38bdf8', cam, W, H, alpha);
+        drawIsoBox(ctx, x0 + 0.04, y0 + 0.06, x0 + w - 0.04, y0 + h - 0.06, 1.18, 1.46 + tier * 0.06, '#0284c7', '#0369a1', '#075985', cam, W, H, alpha);
+        break;
+      }
+    }
+
+    if (alpha >= 0.9) {
+      const def = catalog.STRUCTURES[s.type];
+      const pipZ = s.type === 'WATER_BOWL' ? 0.85 : s.type === 'BARK_CAROUSEL' ? 2.75 : def.isPaidRide ? 2.38 : 1.78;
+      const bp = IsoMath.worldToScreen(x0 + w * 0.5, y0 + h * 0.5, pipZ, cam, W, H);
+      for (let t = 0; t < tier; t++) {
+        const px = bp.x - ((tier - 1) * 4 * z) + t * 8 * z;
+        drawCircle(ctx, px, bp.y, 3.2 * z, '#13261c');
+        drawCircle(ctx, px, bp.y, 2.3 * z, '#f4b942');
+      }
+      if (s.isBroken) {
+        const warn = IsoMath.worldToScreen(x0 + w * 0.5, y0 + h * 0.5, 1.5, cam, W, H);
+        drawCircle(ctx, warn.x, warn.y, 9.2 * z, '#e85d56');
+        drawCircle(ctx, warn.x, warn.y, 3.2 * z, '#ffffff');
+      } else if (def.requiresAttendant && !s.assignedAttendantId) {
+        const warn = IsoMath.worldToScreen(x0 + w * 0.5, y0 + h * 0.5, 1.5, cam, W, H);
+        drawCircle(ctx, warn.x, warn.y, 8 * z, '#f59e0b');
+        drawCircle(ctx, warn.x, warn.y, 2.8 * z, '#13261c');
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawVisitor(ctx, v, cam, W, H, selected, elapsed, ownerOnly) {
+    const z = cam.zoom;
+    const ownerPos = IsoMath.worldToScreen(v.ownerFx, v.ownerFy, 0, cam, W, H);
+    const dogPos = IsoMath.worldToScreen(v.fx, v.fy, 0, cam, W, H);
+    const bounce = Math.abs(Math.sin(v.animPhase)) * 3.5 * z;
+    const cheerHop = ownerOnly ? Math.abs(Math.sin(elapsed * 5.2 + v.ownerFx)) * 2.2 * z : 0;
+
+    if (!ownerOnly && (v.activity === 'ENTERING' || v.activity === 'LEAVING')) {
+      drawLine(ctx, { x: ownerPos.x, y: ownerPos.y - 11 * z }, { x: dogPos.x, y: dogPos.y - 5.5 * z }, 'rgba(71,85,105,0.75)', 1.2 * z);
+    }
+
+    if (selected) {
+      const p = ownerOnly ? ownerPos : dogPos;
+      drawCircle(ctx, p.x, p.y, 15 * z, null, '#f4b942', 2.2 * z);
+    }
+
+    // Owner
+    const shirt = SHIRT_COLORS[v.shirtIdx % SHIRT_COLORS.length];
+    drawOval(ctx, ownerPos.x, ownerPos.y, 6.5 * z, 2.6 * z, 'rgba(0,0,0,0.25)');
+    const legSwing = ownerOnly ? 0 : Math.sin(v.animPhase) * 2.5 * z;
+    drawLine(ctx, { x: ownerPos.x - 2 * z, y: ownerPos.y - 8 * z }, { x: ownerPos.x - 2 * z + legSwing, y: ownerPos.y }, '#334155', 2.3 * z);
+    drawLine(ctx, { x: ownerPos.x + 2 * z, y: ownerPos.y - 8 * z }, { x: ownerPos.x + 2 * z - legSwing, y: ownerPos.y }, '#334155', 2.3 * z);
+    ctx.fillStyle = shirt;
+    ctx.fillRect(ownerPos.x - 5 * z, ownerPos.y - 17.2 * z - bounce * 0.4 - cheerHop, 10 * z, 10.2 * z);
+    if (ownerOnly) {
+      const wave = Math.sin(elapsed * 8 + v.ownerFy) * 2.2 * z;
+      drawLine(ctx, { x: ownerPos.x + 4.5 * z, y: ownerPos.y - 15.2 * z - cheerHop }, { x: ownerPos.x + 8 * z + wave, y: ownerPos.y - 22.5 * z - cheerHop }, shirt, 2.2 * z);
+    }
+    drawCircle(ctx, ownerPos.x, ownerPos.y - 21.2 * z - bounce * 0.4 - cheerHop, 4.3 * z, '#f5cba7');
+    if (ownerOnly) return;
+
+    // Ground Dog
+    const coat = DOG_COATS[v.coatIdx % DOG_COATS.length];
+    const accents = ['#fbf7ee', '#451a03', '#d6c7b2', '#334155'];
+    const accent = accents[v.coatIdx % accents.length];
+    const s = v.dogSize === 'SMALL' ? 0.80 : 1.16;
+    const dY = dogPos.y - bounce * 0.65;
+    drawOval(ctx, dogPos.x, dogPos.y, 7.5 * s * z, 3 * s * z, 'rgba(0,0,0,0.26)');
+
+    const pawStep = Math.sin(v.animPhase * 1.4) * 2.6 * s * z;
+    drawLine(ctx, { x: dogPos.x - 4.2 * s * z, y: dY - 4 * s * z }, { x: dogPos.x - 4.2 * s * z + pawStep, y: dY }, coat, 2 * s * z);
+    drawLine(ctx, { x: dogPos.x + 3.5 * s * z, y: dY - 4 * s * z }, { x: dogPos.x + 3.5 * s * z - pawStep, y: dY }, coat, 2 * s * z);
+
+    const wag = Math.sin(v.animPhase * 3.8) * 3.8 * s * z;
+    drawLine(ctx, { x: dogPos.x - 6.2 * s * z, y: dY - 6.5 * s * z }, { x: dogPos.x - 10 * s * z + wag * 0.4, y: dY - 11.5 * s * z }, coat, 2.5 * s * z);
+    drawOval(ctx, dogPos.x, dY - 5.9 * s * z, 7.2 * s * z, 3.9 * s * z, coat);
+    drawOval(ctx, dogPos.x, dY - 6.5 * s * z, 3.2 * s * z, 2.2 * s * z, accent);
+
+    const isDrinking = v.activity === 'DRINKING';
+    const drinkBob = isDrinking ? 4.4 * s * z + Math.sin(elapsed * 12 + v.fx) * 1.1 * s * z : 0;
+    const hx = dogPos.x + (isDrinking ? 8.0 : 6.8) * s * z;
+    const hy = dY - 10.6 * s * z + drinkBob;
+    drawCircle(ctx, hx, hy, 4.6 * s * z, coat);
+    drawCircle(ctx, hx + 3.2 * s * z, hy + 0.8 * s * z, 2.1 * s * z, accent);
+    drawCircle(ctx, hx + 4.3 * s * z, hy + 0.3 * s * z, 1.2 * s * z, '#1f2937');
+    drawCircle(ctx, hx + 1.8 * s * z, hy - 1.2 * s * z, 1.0 * s * z, '#111827');
+
+    if (isDrinking) {
+      const tongueLen = (1.8 + ((Math.sin(elapsed * 14 + v.fx) + 1) * 0.5) * 2.2) * s * z;
+      drawLine(ctx, { x: hx + 3.6 * s * z, y: hy + 1.7 * s * z }, { x: hx + 4.4 * s * z, y: hy + 1.7 * s * z + tongueLen }, '#fb7185', 1.9 * s * z);
+      const rp = (elapsed * 2.2 + v.fy) % 1;
+      drawOval(ctx, hx + 4.6 * s * z, hy + 4.8 * s * z, (2.8 + rp * 6.5) * z, (1.4 + rp * 3.2) * z, null, `rgba(125,211,252,${(1 - rp) * 0.85})`, 1.2 * z);
+    }
+  }
+
+  function drawStaff(ctx, st, cam, W, H, selected, elapsed, catalog) {
+    const z = cam.zoom;
+    const pos = IsoMath.worldToScreen(st.fx, st.fy, 0, cam, W, H);
+    const bounce = Math.abs(Math.sin(st.animPhase)) * 2.5 * z;
+    const roleDef = catalog.STAFF_ROLES[st.role];
+    if (selected) drawCircle(ctx, pos.x, pos.y, 16 * z, null, '#38bdf8', 2.4 * z);
+    drawOval(ctx, pos.x, pos.y, 6.8 * z, 2.8 * z, 'rgba(0,0,0,0.25)');
+    const leg = Math.sin(st.animPhase) * 2.4 * z;
+    drawLine(ctx, { x: pos.x - 2 * z, y: pos.y - 7 * z }, { x: pos.x - 2 * z + leg, y: pos.y }, '#1e293b', 2.3 * z);
+    drawLine(ctx, { x: pos.x + 2 * z, y: pos.y - 7 * z }, { x: pos.x + 2 * z - leg, y: pos.y }, '#1e293b', 2.3 * z);
+    ctx.fillStyle = roleDef.color;
+    ctx.fillRect(pos.x - 5.4 * z, pos.y - 18 * z - bounce, 10.8 * z, 11.4 * z);
+    drawCircle(ctx, pos.x, pos.y - 22 * z - bounce, 4.4 * z, '#f5cba7');
+    if (st.role === 'CLEANER') {
+      drawLine(ctx, { x: pos.x - 7.5 * z, y: pos.y - 25 * z - bounce }, { x: pos.x + 7.5 * z, y: pos.y - 25 * z - bounce }, '#1b5e20', 2.4 * z);
+    } else {
+      drawCircle(ctx, pos.x, pos.y - 25.5 * z - bounce, 4.2 * z, roleDef.color);
+    }
+  }
+
+  function drawSelectionDiamond(ctx, x, y, w, h, cam, W, H, color) {
+    const pts = [
+      IsoMath.worldToScreen(x, y, 0.03, cam, W, H),
+      IsoMath.worldToScreen(x + w, y, 0.03, cam, W, H),
+      IsoMath.worldToScreen(x + w, y + h, 0.03, cam, W, H),
+      IsoMath.worldToScreen(x, y + h, 0.03, cam, W, H)
+    ];
+    drawPoly(ctx, pts, color.replace(')', ',0.24)').replace('rgb(', 'rgba('), color, 2.4 * Math.min(2, cam.zoom));
+  }
+
+  function render(ctx, W, H, state, catalog) {
+    const park = state.parks[state.activeParkId];
+    const theme = catalog.PARKS[park.parkId];
+    const cam = park.camera;
+    const elapsed = state.elapsedSec;
+    const rotDeg = cam.rotationDegrees;
+    const z = cam.zoom;
+
+    // 1. Sky backdrop
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, state.goldenHour ? theme.skyGoldenTop : theme.skyDayTop);
+    grad.addColorStop(1, state.goldenHour ? theme.skyGoldenBottom : theme.skyDayBottom);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Weather sky tint
+    if (park.weather === 'RAINY') {
+      ctx.fillStyle = 'rgba(30, 58, 95, 0.25)';
+      ctx.fillRect(0, 0, W, H);
+    } else if (park.weather === 'CLOUDY') {
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.14)';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 2. Locked Expansion Parcels
+    const showExpand = state.activeTab === 'land' && state.dockExpanded && !state.isPhotoMode;
+    for (let px = 0; px < 3; px++) {
+      for (let py = 0; py < 3; py++) {
+        if (park.ownedPlots.some((p) => p.px === px && p.py === py)) continue;
+        const adj = park.ownedPlots.some((p) => Math.abs(p.px - px) + Math.abs(p.py - py) === 1);
+        const x0 = px * IsoMath.PLOT_SIZE;
+        const y0 = py * IsoMath.PLOT_SIZE;
+        const pts = [
+          IsoMath.worldToScreen(x0, y0, -0.06, cam, W, H),
+          IsoMath.worldToScreen(x0 + 12, y0, -0.06, cam, W, H),
+          IsoMath.worldToScreen(x0 + 12, y0 + 12, -0.06, cam, W, H),
+          IsoMath.worldToScreen(x0, y0 + 12, -0.06, cam, W, H)
+        ];
+        drawPoly(
+          ctx,
+          pts,
+          showExpand && adj ? 'rgba(244,185,66,0.22)' : adj ? 'rgba(15,37,27,0.34)' : 'rgba(15,37,27,0.16)',
+          showExpand && adj ? '#f4b942' : 'rgba(255,255,255,0.22)',
+          showExpand && adj ? 2.4 : 1
+        );
+      }
+    }
+
+    // 3. Owned Terrain + Earth Slab Skirts + Paths + Paddocks
+    for (const plot of park.ownedPlots) {
+      const x0 = plot.px * 12;
+      const y0 = plot.py * 12;
+      const corners = [[x0, y0], [x0 + 12, y0], [x0 + 12, y0 + 12], [x0, y0 + 12]];
+      const topPts = corners.map(([cx, cy]) => IsoMath.worldToScreen(cx, cy, 0, cam, W, H));
+      const botPts = corners.map(([cx, cy]) => IsoMath.worldToScreen(cx, cy, -0.38, cam, W, H));
+      let fi = 0;
+      for (let i = 1; i < 4; i++) if (botPts[i].y > botPts[fi].y) fi = i;
+      const pi = (fi + 3) % 4;
+      const ni = (fi + 1) % 4;
+      drawPoly(ctx, [topPts[fi], topPts[pi], botPts[pi], botPts[fi]], park.parkId === 'DOWNTOWN_ROOFTOP' ? '#475569' : '#6b4f35');
+      drawPoly(ctx, [topPts[fi], topPts[ni], botPts[ni], botPts[fi]], park.parkId === 'DOWNTOWN_ROOFTOP' ? '#334155' : '#533c27');
+    }
+
+    const paddockLookup = new Map();
+    for (const pad of park.paddocks || []) {
+      for (const tk of pad.tiles) paddockLookup.set(tk, pad.rule);
+    }
+
+    const cull = 120 * Math.max(1, z);
+    for (const plot of park.ownedPlots) {
+      const bx = plot.px * 12;
+      const by = plot.py * 12;
+      for (let dx = 0; dx < 12; dx++) {
+        for (let dy = 0; dy < 12; dy++) {
+          const tx = bx + dx;
+          const ty = by + dy;
+          const c0 = IsoMath.worldToScreen(tx, ty, 0, cam, W, H);
+          const c1 = IsoMath.worldToScreen(tx + 1, ty, 0, cam, W, H);
+          const c2 = IsoMath.worldToScreen(tx + 1, ty + 1, 0, cam, W, H);
+          const c3 = IsoMath.worldToScreen(tx, ty + 1, 0, cam, W, H);
+          if (Math.max(c0.x, c1.x, c2.x, c3.x) < -cull || Math.min(c0.x, c1.x, c2.x, c3.x) > W + cull) continue;
+          if (Math.max(c0.y, c1.y, c2.y, c3.y) < -cull || Math.min(c0.y, c1.y, c2.y, c3.y) > H + cull) continue;
+
+          const tk = IsoMath.tileKey(tx, ty);
+          const pTier = park.pathTiles[tk];
+          const fill = pTier
+            ? catalog.PATH_TIERS[pTier - 1].top
+            : (tx + ty) % 2 === 0 ? theme.grassLight : theme.grassDark;
+          const stroke = pTier ? catalog.PATH_TIERS[pTier - 1].accent : 'rgba(20,50,30,0.18)';
+          drawPoly(ctx, [c0, c1, c2, c3], fill, stroke, pTier === 5 ? 1.8 : 0.8);
+
+          const rule = paddockLookup.get(tk);
+          if (rule) {
+            drawPoly(
+              ctx,
+              [c0, c1, c2, c3],
+              rule === 'SMALL_ONLY' ? 'rgba(56,189,248,0.16)' : rule === 'LARGE_ONLY' ? 'rgba(245,158,11,0.16)' : 'rgba(74,222,128,0.13)'
+            );
+          }
+        }
+      }
+    }
+
+    // 4. Depth-Sorted Painter Queue
+    const queue = [];
+    queue.push({
+      kind: 'entrance',
+      depth: IsoMath.depthKey(park.entranceTile.x + 0.5, park.entranceTile.y + 0.7, rotDeg),
+      tile: park.entranceTile
+    });
+
+    const gateRules = new Map();
+    for (const pad of park.paddocks || []) {
+      for (const ge of pad.gateEdges) gateRules.set(ge, pad.rule);
+    }
+    for (const [ek, seg] of Object.entries(park.fences)) {
+      const [[ax, ay], [bx, by]] = IsoMath.edgeEndpoints(seg);
+      queue.push({
+        kind: 'fence',
+        depth: IsoMath.depthKey((ax + bx) * 0.5, (ay + by) * 0.5, rotDeg) - 0.05,
+        seg,
+        rule: gateRules.get(ek)
+      });
+    }
+
+    const structIdSet = new Set();
+    for (const s of park.structures) {
+      structIdSet.add(s.id);
+      const { w, h } = ParkNav.structSize(s, catalog);
+      queue.push({
+        kind: 'struct',
+        depth: IsoMath.depthKey(s.x + w * 0.5, s.y + h * 0.5, rotDeg) + 0.12,
+        s
+      });
+    }
+
+    const ridersByStruct = new Map();
+    for (const v of park.visitors) {
+      if (v.activity === 'PLAYING' && v.activeRideStructureId && structIdSet.has(v.activeRideStructureId)) {
+        if (!ridersByStruct.has(v.activeRideStructureId)) ridersByStruct.set(v.activeRideStructureId, []);
+        ridersByStruct.get(v.activeRideStructureId).push(v);
+        queue.push({
+          kind: 'visitor',
+          depth: IsoMath.depthKey(v.ownerFx, v.ownerFy, rotDeg) + 0.18,
+          v,
+          ownerOnly: true
+        });
+      } else {
+        queue.push({
+          kind: 'visitor',
+          depth: IsoMath.depthKey(v.fx, v.fy, rotDeg) + 0.18,
+          v,
+          ownerOnly: false
+        });
+      }
+    }
+
+    for (const l of park.litter) {
+      queue.push({ kind: 'litter', depth: IsoMath.depthKey(l.fx, l.fy, rotDeg), l });
+    }
+    for (const st of park.staff) {
+      queue.push({ kind: 'staff', depth: IsoMath.depthKey(st.fx, st.fy, rotDeg) + 0.2, st });
+    }
+
+    queue.sort((a, b) => a.depth - b.depth);
+
+    const sel = state.inspector;
+    const selectedVisitorId = sel && sel.kind === 'visitor' ? sel.id : null;
+
+    for (const item of queue) {
+      if (item.kind === 'entrance') {
+        drawEntranceGate(ctx, item.tile, cam, W, H, state.goldenHour, 1);
+        if ((sel && sel.kind === 'entrance') || (state.tool.kind === 'relocate' && state.tool.movingGate)) {
+          drawSelectionDiamond(ctx, item.tile.x, item.tile.y, 1, 1, cam, W, H, 'rgb(250,204,21)');
+        }
+      } else if (item.kind === 'fence') {
+        drawFence(ctx, item.seg, cam, W, H, catalog, item.rule, 1);
+      } else if (item.kind === 'struct') {
+        const isMoving = state.tool.kind === 'relocate' && state.tool.structureId === item.s.id;
+        drawStructure(
+          ctx,
+          item.s,
+          cam,
+          W,
+          H,
+          elapsed,
+          catalog,
+          isMoving ? 0.68 : 1,
+          state.goldenHour,
+          ridersByStruct.get(item.s.id) || [],
+          selectedVisitorId
+        );
+        if (isMoving || (sel && sel.kind === 'structure' && sel.id === item.s.id)) {
+          const { w, h } = ParkNav.structSize(item.s, catalog);
+          drawSelectionDiamond(ctx, item.s.x, item.s.y, w, h, cam, W, H, isMoving ? 'rgb(250,204,21)' : 'rgb(244,185,66)');
+        }
+      } else if (item.kind === 'litter') {
+        const p = IsoMath.worldToScreen(item.l.fx, item.l.fy, 0.04, cam, W, H);
+        drawOval(ctx, p.x, p.y, 5 * z, 2.2 * z, 'rgba(0,0,0,0.3)');
+        drawCircle(ctx, p.x, p.y, 3.6 * z, '#5d3a1a');
+        drawCircle(ctx, p.x, p.y - 2 * z, 2.2 * z, '#7b4d25');
+      } else if (item.kind === 'visitor') {
+        drawVisitor(ctx, item.v, cam, W, H, selectedVisitorId === item.v.id, elapsed, item.ownerOnly);
+      } else if (item.kind === 'staff') {
+        drawStaff(ctx, item.st, cam, W, H, sel && sel.kind === 'staff' && sel.id === item.st.id, elapsed, catalog);
+      }
+    }
+
+    // 5. Move / Placement Ghost Preview
+    if (!state.isPhotoMode && state.ghost) {
+      const g = state.ghost;
+      const col = g.valid ? 'rgb(74,222,128)' : 'rgb(232,93,86)';
+      if (state.tool.kind === 'path' && g.tile) {
+        drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, col);
+      } else if (state.tool.kind === 'fence' && g.edge) {
+        drawFence(ctx, { ...g.edge, tier: state.tool.tier, isGate: state.tool.isGate }, cam, W, H, catalog, null, 0.65);
+      } else if (state.tool.kind === 'structure' && g.tile) {
+        const fake = { id: 'ghost', type: state.tool.type, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation, tier: 1, condition: 100 };
+        const { w, h } = ParkNav.structSize(fake, catalog);
+        drawSelectionDiamond(ctx, fake.x, fake.y, w, h, cam, W, H, col);
+        drawStructure(ctx, fake, cam, W, H, elapsed, catalog, 0.6, false, [], null);
+      } else if (state.tool.kind === 'relocate') {
+        if (state.tool.movingGate) {
+          for (const plot of park.ownedPlots) {
+            const bx = plot.px * 12;
+            const by = plot.py * 12;
+            for (let dx = 0; dx < 12; dx++) {
+              for (let dy = 0; dy < 12; dy++) {
+                if (ParkNav.isBoundaryEdgeTile(park, bx + dx, by + dy)) {
+                  drawSelectionDiamond(ctx, bx + dx, by + dy, 1, 1, cam, W, H, 'rgb(74,222,128)');
+                }
+              }
+            }
+          }
+          if (g.tile) {
+            drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, col);
+            drawEntranceGate(ctx, g.tile, cam, W, H, false, 0.65);
+          }
+        } else if (state.tool.structureId && g.tile) {
+          const orig = park.structures.find((x) => x.id === state.tool.structureId);
+          if (orig) {
+            const fake = { ...orig, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation };
+            const { w, h } = ParkNav.structSize(fake, catalog);
+            drawSelectionDiamond(ctx, fake.x, fake.y, w, h, cam, W, H, col);
+            drawStructure(ctx, fake, cam, W, H, elapsed, catalog, 0.6, false, [], null);
+          }
+        }
+      } else if (state.tool.kind === 'bulldoze' && g.tile) {
+        drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, 'rgb(232,93,86)');
+      }
+    }
+
+    // 6. Weather Rain Streaks / Golden Hour Sunlight Glow
+    if (park.weather === 'RAINY') {
+      ctx.strokeStyle = 'rgba(186,230,253,0.42)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 45; i++) {
+        const rx = ((i * 73 + elapsed * 140) % (W + 80)) - 40;
+        const ry = ((i * 119 + elapsed * 420) % (H + 80)) - 40;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 6, ry + 18);
+        ctx.stroke();
+      }
+    }
+    if (state.goldenHour) {
+      const rg = ctx.createRadialGradient(W * 0.85, H * 0.12, 10, W * 0.85, H * 0.12, W * 0.9);
+      rg.addColorStop(0, 'rgba(255,183,77,0.26)');
+      rg.addColorStop(0.5, 'rgba(249,115,22,0.10)');
+      rg.addColorStop(1, 'rgba(49,27,71,0.16)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 7. Floating Cash & Happiness Popups
+    ctx.font = `700 ${Math.round(13 * Math.min(1.25, Math.max(0.85, z)))}px -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.textAlign = 'center';
+    for (const pop of park.popups) {
+      const prog = pop.age / pop.maxAge;
+      const p = IsoMath.worldToScreen(pop.fx, pop.fy, 1.0 + prog * 1.1, cam, W, H);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - prog);
+      ctx.fillStyle = 'rgba(11,31,22,0.75)';
+      ctx.fillText(pop.text, p.x + 1, p.y + 1);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, p.x, p.y);
+      ctx.restore();
+    }
+  }
+
+  B.ParkRenderer = { render };
+})();

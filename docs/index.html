@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1F16">
+  <meta name="description" content="Barkitect Tycoon — Build and manage bustling 2.5D isometric dog parks with thrilling dog rides, staff, weather, and BarkCam photography.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Barkitect">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <title>Barkitect Tycoon</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="app" class="app-root">
+    <!-- Full-Bleed 2.5D Isometric Canvas -->
+    <canvas id="park-canvas" aria-label="Barkitect Tycoon Isometric Dog Park"></canvas>
+
+    <!-- Photo Filter Vignette Overlay -->
+    <div id="photo-filter-layer" class="photo-filter-layer hidden" aria-hidden="true">
+      <div id="photo-grid-lines" class="photo-grid-lines hidden"></div>
+      <div id="photo-stamp" class="photo-stamp hidden">
+        <span id="photo-stamp-park">Neighborhood Meadow</span>
+        <span id="photo-stamp-meta">Day 1 • Sunny</span>
+      </div>
+    </div>
+
+    <!-- Full Left Side Rail (Wide / Landscape / Foldable / Dual-Screen) -->
+    <aside id="side-rail" class="side-rail" aria-label="Park Controls Side Rail">
+      <button id="rail-collapse-btn" class="rail-header-btn" title="Collapse Side Rail" aria-label="Collapse Side Rail">
+        <span class="rail-paw">🐾</span>
+        <span class="rail-chevron">‹</span>
+      </button>
+
+      <div class="rail-scroll">
+        <div class="rail-section-label">TOOLS</div>
+        <button class="rail-btn active" data-tool="inspect" title="Inspect">
+          <span class="rail-ico">👆</span><span class="rail-lbl">Inspect</span>
+        </button>
+        <button class="rail-btn" data-tool="relocate" title="Move (Auto-Pause)">
+          <span class="rail-ico">✥</span><span class="rail-lbl">Move</span>
+        </button>
+        <button class="rail-btn" data-tool="bulldoze" title="Bulldoze / Clear">
+          <span class="rail-ico">🗑</span><span class="rail-lbl">Clear</span>
+        </button>
+
+        <div class="rail-divider"></div>
+        <div class="rail-section-label">BUILD</div>
+        <button class="rail-btn" data-tab="paths" title="Paths">
+          <span class="rail-ico">🛤</span><span class="rail-lbl">Paths</span>
+        </button>
+        <button class="rail-btn" data-tab="fences" title="Fences & Gates">
+          <span class="rail-ico">🚧</span><span class="rail-lbl">Fences</span>
+        </button>
+        <button class="rail-btn" data-tab="attractions" title="Rides & Play">
+          <span class="rail-ico">🎢</span><span class="rail-lbl">Rides</span>
+        </button>
+        <button class="rail-btn" data-tab="amenities" title="Amenities & Shops">
+          <span class="rail-ico">☕</span><span class="rail-lbl">Shops</span>
+        </button>
+        <button class="rail-btn" data-tab="staff" title="Hire Staff">
+          <span class="rail-ico">🦺</span><span class="rail-lbl">Hire</span>
+        </button>
+        <button class="rail-btn" data-tab="land" title="Land & Parks">
+          <span class="rail-ico">🗺</span><span class="rail-lbl">Land</span>
+        </button>
+        <button class="rail-btn" data-tab="finances" title="Admission & Cash">
+          <span class="rail-ico">💵</span><span class="rail-lbl">Cash</span>
+        </button>
+
+        <div class="rail-divider"></div>
+        <div class="rail-section-label">PARK</div>
+        <button class="rail-btn" data-modal="inventory" title="Park Inventory">
+          <span class="rail-ico">📦</span><span class="rail-lbl">Items</span>
+          <span id="badge-inventory" class="rail-badge">0</span>
+        </button>
+        <button class="rail-btn" data-modal="staffRoster" title="Staff Roster">
+          <span class="rail-ico">🪪</span><span class="rail-lbl">Staff</span>
+          <span id="badge-staff" class="rail-badge">0</span>
+        </button>
+        <button class="rail-btn" data-modal="ledger" title="Finance Ledger">
+          <span class="rail-ico">📒</span><span class="rail-lbl">Ledger</span>
+        </button>
+        <button class="rail-btn" data-modal="social" title="BarkFeed Social">
+          <span class="rail-ico">💬</span><span class="rail-lbl">Feed</span>
+          <span id="badge-social" class="rail-badge alert hidden">0</span>
+        </button>
+        <button class="rail-btn" data-modal="visitors" title="Visitor Directory">
+          <span class="rail-ico">🐕</span><span class="rail-lbl">Guests</span>
+          <span id="badge-guests" class="rail-badge">0</span>
+        </button>
+        <button class="rail-btn" data-modal="gallery" title="BarkCam Gallery">
+          <span class="rail-ico">🖼</span><span class="rail-lbl">Photos</span>
+          <span id="badge-photos" class="rail-badge hidden">0</span>
+        </button>
+        <button class="rail-btn" data-modal="analytics" title="7-Day Analytics">
+          <span class="rail-ico">📊</span><span class="rail-lbl">Stats</span>
+        </button>
+        <button class="rail-btn" id="rail-photo-mode-btn" title="BarkCam Photo Mode">
+          <span class="rail-ico">📷</span><span class="rail-lbl">Cam</span>
+        </button>
+        <button class="rail-btn" data-modal="settings" title="Settings & Save">
+          <span class="rail-ico">⚙</span><span class="rail-lbl">Menu</span>
+        </button>
+        <button class="rail-btn install-accent" id="rail-install-btn" title="Install App to Phone">
+          <span class="rail-ico">📲</span><span class="rail-lbl">Install</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Collapsed Left Side Rail Pull Tab -->
+    <button id="side-rail-pull" class="side-rail-pull hidden" title="Open Side Rail" aria-label="Open Side Rail">
+      <span>›</span>
+      <span id="rail-pull-dot" class="pull-dot hidden">!</span>
+      <span>🐾</span>
+    </button>
+
+    <!-- Top Floating HUD Stack -->
+    <header id="top-hud" class="top-hud">
+      <div class="top-hud-row">
+        <!-- Top-Left Status Pill -->
+        <div class="hud-pill hud-left-pill">
+          <div class="chip chip-cash" id="hud-cash" title="Franchise Cash">$3,500</div>
+          <div class="chip chip-star" id="hud-rating" title="Park Rating">★ 1.4</div>
+          <div class="park-switcher-wrap">
+            <button id="park-switcher-btn" class="chip chip-park" title="Switch Park">
+              <span id="hud-park-name">Meadow</span> ▾
+            </button>
+            <div id="park-dropdown" class="dropdown-menu hidden"></div>
+          </div>
+          <button id="weather-pill-btn" class="chip chip-weather" title="Weather & Day">
+            <span id="hud-weather-ico">☀</span>
+            <span id="hud-day">D1</span>
+          </button>
+        </div>
+
+        <!-- Top-Right Speed & Compact Controls Pill -->
+        <div class="hud-pill hud-right-pill">
+          <div class="speed-group" role="group" aria-label="Simulation Speed">
+            <button class="speed-btn" data-speed="0">II</button>
+            <button class="speed-btn active" data-speed="1">1x</button>
+            <button class="speed-btn" data-speed="2">2x</button>
+            <button class="speed-btn" data-speed="3">3x</button>
+          </div>
+          <button id="compact-install-btn" class="chip chip-install compact-only" title="Install App">📲</button>
+          <button id="compact-hub-btn" class="chip chip-hub compact-only" title="Park Hub">☰ Hub</button>
+        </div>
+      </div>
+
+      <!-- Move Mode / Event / Toast Sub-Banners -->
+      <div id="move-banner" class="banner banner-gold hidden">
+        <span id="move-banner-text">MOVE MODE (Auto-Paused) — Tap a Structure or Entrance Gate</span>
+        <button id="move-rotate-btn" class="banner-btn gold hidden">Rotate 0°</button>
+        <button id="move-done-btn" class="banner-btn coral">Done</button>
+      </div>
+      <div id="event-banner" class="banner banner-event hidden"></div>
+      <div id="toast-banner" class="banner banner-toast hidden"></div>
+    </header>
+
+    <!-- 3-Day Weather Forecast Popover -->
+    <div id="weather-popover" class="popover-card hidden">
+      <div class="popover-header">
+        <strong>3-Day Forecast</strong>
+        <button id="weather-close-btn" class="icon-close">✕</button>
+      </div>
+      <div id="weather-popover-body" class="popover-body"></div>
+    </div>
+
+    <!-- Compass, 360° Rotation & Zoom Cluster -->
+    <div id="compass-cluster" class="compass-cluster">
+      <div class="compass-card">
+        <button id="compass-reset-btn" class="compass-dial" title="Reset Camera North">
+          <span id="compass-needle" class="compass-needle">▲</span>
+        </button>
+        <span id="compass-deg" class="compass-deg">0°</span>
+        <div class="compass-rot-row">
+          <button id="cam-rot-ccw" class="mini-circle-btn" title="Rotate Left">↺</button>
+          <button id="cam-rot-cw" class="mini-circle-btn" title="Rotate Right">↻</button>
+        </div>
+        <div class="compass-sep"></div>
+        <button id="cam-zoom-in" class="mini-circle-btn" title="Zoom In">+</button>
+        <span id="cam-zoom-lbl" class="compass-zoom">1.0x</span>
+        <button id="cam-zoom-out" class="mini-circle-btn" title="Zoom Out">−</button>
+      </div>
+      <div id="tool-context-pill" class="tool-context-pill hidden">
+        <button id="tool-rotate-item" class="ctx-btn gold hidden">⟳ 0°</button>
+        <button id="tool-cancel-btn" class="ctx-btn coral">✕ Done</button>
+      </div>
+    </div>
+
+    <!-- Right-Side Inspector Card -->
+    <section id="inspector-card" class="inspector-card hidden" aria-label="Selected Item Inspector">
+      <div class="inspector-header">
+        <div>
+          <div id="insp-title" class="insp-title">Inspector</div>
+          <div id="insp-subtitle" class="insp-subtitle"></div>
+        </div>
+        <button id="insp-close-btn" class="icon-close">✕</button>
+      </div>
+      <div id="insp-body" class="inspector-body"></div>
+    </section>
+
+    <!-- Bottom Build Dock (Slim Single-Row Item Strip when Side Rail Active; Full Dock on Compact Screens) -->
+    <footer id="bottom-dock" class="bottom-dock">
+      <button id="dock-expand-pill" class="dock-expand-pill hidden">
+        <span>🛠</span> <strong>Build &amp; Manage</strong> <span>▴</span>
+      </button>
+
+      <div id="dock-panel" class="dock-panel">
+        <!-- Compact Header Row (shown only when Side Rail is hidden on narrow screens) -->
+        <div id="dock-compact-header" class="dock-compact-header compact-only">
+          <div class="dock-tabs-scroll" id="compact-tabs-row"></div>
+          <div class="dock-tools-row">
+            <button class="chip-tool active" data-tool="inspect">👆</button>
+            <button class="chip-tool" data-tool="relocate">✥</button>
+            <button class="chip-tool" data-tool="bulldoze">🗑</button>
+            <button id="dock-collapse-compact" class="chip-tool">▾</button>
+          </div>
+        </div>
+
+        <!-- Slim Category Header (shown when Side Rail is active) -->
+        <div id="dock-rail-strip-header" class="dock-strip-header wide-only">
+          <span id="dock-active-cat-title" class="dock-strip-title">RIDES &amp; ATTRACTIONS</span>
+          <button id="dock-hide-btn" class="dock-hide-btn">Hide ▾</button>
+        </div>
+
+        <!-- Horizontal Item Cards Strip -->
+        <div id="dock-items-strip" class="dock-items-strip"></div>
+      </div>
+    </footer>
+
+    <!-- Photo Mode Viewfinder HUD -->
+    <div id="photo-mode-hud" class="photo-mode-hud hidden">
+      <div class="photo-top-bar">
+        <button id="photo-exit-btn" class="photo-pill">✕ Exit BarkCam</button>
+        <div class="photo-filters" id="photo-filters-row"></div>
+        <div class="photo-toggles">
+          <button id="photo-freeze-btn" class="photo-pill">❄ Freeze</button>
+          <button id="photo-grid-btn" class="photo-pill">⊞ Grid</button>
+          <button id="photo-stamp-btn" class="photo-pill active">🏷 Stamp</button>
+        </div>
+      </div>
+      <div class="photo-bottom-bar">
+        <button id="photo-open-gallery-btn" class="photo-pill">🖼 Album (<span id="photo-count-lbl">0</span>)</button>
+        <button id="photo-shutter-btn" class="photo-shutter" title="Snap BarkCam Photo" aria-label="Snap Photo">
+          <span class="photo-shutter-inner"></span>
+        </button>
+        <div class="photo-cam-nudge">
+          <button id="photo-rot-l" class="photo-pill">↺</button>
+          <button id="photo-rot-r" class="photo-pill">↻</button>
+        </div>
+      </div>
+      <div id="photo-flash" class="photo-flash hidden"></div>
+    </div>
+
+    <!-- Unified Modal Dialog Container -->
+    <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="modal-title">Park Hub</h2>
+          <button id="modal-close-btn" class="icon-close">✕</button>
+        </div>
+        <div id="modal-body" class="modal-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./nav.js"></script>
+  <script src="./render.js"></script>
+  <script src="./game.js"></script>
+</body>
+</html>

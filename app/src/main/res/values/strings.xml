@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">Barkitect Tycoon</string>
+    <string name="rotate_landscape_title">Rotate Device to Landscape</string>
+    <string name="rotate_landscape_subtitle">Barkitect Tycoon is engineered for widescreen park management. Rotate your screen horizontally to build and manage your dog park empire.</string>
+    <string name="rotate_landscape_action">Rotate to Landscape</string>
+    <string name="cd_rotate_cw">Rotate camera 90 degrees clockwise</string>
+    <string name="cd_rotate_ccw">Rotate camera 90 degrees counter-clockwise</string>
+    <string name="cd_zoom_in">Zoom in</string>
+    <string name="cd_zoom_out">Zoom out</string>
+    <string name="cd_lighting_toggle">Toggle Golden Hour lighting</string>
+    <string name="cd_audio_toggle">Toggle sound effects</string>
+    <string name="cd_save_menu">Open save and franchise settings</string>
+    <string name="cd_rotate_item">Rotate placement orientation</string>
+    <string name="cd_toggle_dock">Collapse or expand build dock</string>
+    <string name="cd_close_inspector">Close inspector panel</string>
+    <string name="cd_daily_analytics">Open 7-day daily analytics report</string>
+    <string name="cd_weather_forecast">Toggle 3-day weather forecast</string>
+    <string name="cd_photo_mode">Enter Photo Mode</string>
+    <string name="cd_visitor_profiles">Open Visitor Profiles directory</string>
+    <string name="cd_social_feed">Open Park Social Media feed</string>
+    <string name="cd_photo_gallery">Open Park Photo Gallery album</string>
+    <string name="cd_park_hub_menu">Open Park Hub menu</string>
+    <string name="cd_park_inventory">Open installed Park Inventory</string>
+    <string name="cd_compass_reset">Reset camera compass to North</string>
+    <string name="cd_staff_roster">Open Staff Roster</string>
+    <string name="cd_finance_ledger">Open Finance Ledger and Expense Log</string>
+    <string name="cd_move_entrance_gate">Move Park Entrance Gate</string>
+</resources>

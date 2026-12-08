@@ -1,0 +1,1845 @@
+package com.example.game.engine
+
+import androidx.compose.ui.graphics.Color
+import com.example.game.model.*
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.random.Random
+
+data class SimStepEvents(
+    val cashEarned: Boolean = false,
+    val dogBarkedSmall: Boolean? = null,
+    val equipmentBroke: Boolean = false,
+    val autoSnapshotMoment: AutoSnapshotMoment? = null
+)
+
+/**
+ * Core autonomous simulation engine for both the active 2.5D park and background franchise parks.
+ */
+object ParkSimulator {
+    private const val DAY_DURATION_SECONDS = 90f
+
+    fun createNewFranchise(): FranchiseState {
+        val parks = mapOf(
+            ParkId.NEIGHBORHOOD_MEADOW to createEmptyPark(ParkId.NEIGHBORHOOD_MEADOW, unlocked = true),
+            ParkId.LAKESIDE_RETREAT to createEmptyPark(ParkId.LAKESIDE_RETREAT, unlocked = false),
+            ParkId.DOWNTOWN_ROOFTOP to createEmptyPark(ParkId.DOWNTOWN_ROOFTOP, unlocked = false)
+        )
+        return FranchiseState(
+            cash = GameCatalog.STARTING_CASH,
+            activeParkId = ParkId.NEIGHBORHOOD_MEADOW,
+            parks = parks,
+            simSpeed = 1,
+            goldenHour = false,
+            muted = false,
+            dayNumber = 1,
+            dayProgress = 0.25f,
+            onboardingStep = 0
+        )
+    }
+
+    /**
+     * Every owned plot starts as a true 12x12 empty open grass sandbox grid with ONLY
+     * the park boundary entrance gate tile at the south edge of starter plot (1,1).
+     */
+    fun createEmptyPark(parkId: ParkId, unlocked: Boolean): ParkState {
+        val starterPlot = PlotCoord(1, 1) // Center 12x12 plot: tiles x in 12..23, y in 12..23
+        val entrance = GridCoord(17, 23)
+        val defaultFee = when (parkId) {
+            ParkId.NEIGHBORHOOD_MEADOW -> 8
+            ParkId.LAKESIDE_RETREAT -> 12
+            ParkId.DOWNTOWN_ROOFTOP -> 22
+        }
+        return ParkState(
+            parkId = parkId,
+            unlocked = unlocked,
+            ownedPlots = setOf(starterPlot),
+            entranceTile = entrance,
+            pathTiles = emptyMap(),
+            fences = emptyMap(),
+            structures = emptyList(),
+            paddocks = emptyList(),
+            visitors = emptyList(),
+            staff = emptyList(),
+            litter = emptyList(),
+            popups = emptyList(),
+            particles = emptyList(),
+            admissionFee = defaultFee,
+            rating = 1.0f,
+            cleanliness = 100f,
+            beauty = 15f,
+            funScore = 10f,
+            weatherState = buildInitialWeatherState(parkId, startDay = 1),
+            socialFeed = SocialFeedGenerator.createWelcomePosts(parkId, dayNumber = 1),
+            unreadSocialCount = 2
+        )
+    }
+
+    fun buildInitialWeatherState(parkId: ParkId, startDay: Int): WeatherState {
+        // Day 1 starts pleasant; Day 2 & Day 3 give players an immediate strategic forecast!
+        val day1Weather = when (parkId) {
+            ParkId.NEIGHBORHOOD_MEADOW -> WeatherType.SUNNY
+            ParkId.LAKESIDE_RETREAT -> WeatherType.BREEZY
+            ParkId.DOWNTOWN_ROOFTOP -> WeatherType.PARTLY_CLOUDY
+        }
+        val day2Weather = when (parkId) {
+            ParkId.NEIGHBORHOOD_MEADOW -> WeatherType.RAINY
+            ParkId.LAKESIDE_RETREAT -> WeatherType.HEATWAVE
+            ParkId.DOWNTOWN_ROOFTOP -> WeatherType.BREEZY
+        }
+        val day3Weather = pickWeatherForPark(parkId)
+        val forecast = listOf(
+            ForecastDay(startDay, day1Weather, scheduledEventForDay(startDay)),
+            ForecastDay(startDay + 1, day2Weather, scheduledEventForDay(startDay + 1)),
+            ForecastDay(startDay + 2, day3Weather, scheduledEventForDay(startDay + 2))
+        )
+        return WeatherState(
+            current = day1Weather,
+            activeEvent = forecast.first().event,
+            forecast = forecast
+        )
+    }
+
+    fun advanceWeatherForecast(parkId: ParkId, current: WeatherState, newDay: Int): WeatherState {
+        val remaining = current.forecast.filter { it.day >= newDay }.toMutableList()
+        while (remaining.size < 3) {
+            val nextDayNum = (remaining.lastOrNull()?.day ?: (newDay - 1)) + 1
+            remaining.add(
+                ForecastDay(
+                    day = nextDayNum,
+                    weather = pickWeatherForPark(parkId),
+                    event = scheduledEventForDay(nextDayNum)
+                )
+            )
+        }
+        val todayEntry = remaining.first()
+        return WeatherState(
+            current = todayEntry.weather,
+            activeEvent = todayEntry.event,
+            forecast = remaining
+        )
+    }
+
+    fun scheduledEventForDay(day: Int): ParkEventType {
+        // Every 3rd day hosts a festive Special Park Event visible ahead of time in the 3-day forecast
+        if (day < 3 || day % 3 != 0) return ParkEventType.NONE
+        val cycle = listOf(
+            ParkEventType.PUPPY_FESTIVAL,
+            ParkEventType.AGILITY_CUP,
+            ParkEventType.SPLASH_GROOM_BASH
+        )
+        return cycle[((day / 3) - 1) % cycle.size]
+    }
+
+    private fun pickWeatherForPark(parkId: ParkId): WeatherType {
+        val roll = Random.nextFloat()
+        return when (parkId) {
+            ParkId.NEIGHBORHOOD_MEADOW -> when {
+                roll < 0.30f -> WeatherType.SUNNY
+                roll < 0.52f -> WeatherType.PARTLY_CLOUDY
+                roll < 0.72f -> WeatherType.BREEZY
+                roll < 0.90f -> WeatherType.RAINY
+                else -> WeatherType.HEATWAVE
+            }
+            ParkId.LAKESIDE_RETREAT -> when {
+                roll < 0.32f -> WeatherType.SUNNY
+                roll < 0.58f -> WeatherType.HEATWAVE
+                roll < 0.78f -> WeatherType.BREEZY
+                roll < 0.92f -> WeatherType.PARTLY_CLOUDY
+                else -> WeatherType.RAINY
+            }
+            ParkId.DOWNTOWN_ROOFTOP -> when {
+                roll < 0.25f -> WeatherType.SUNNY
+                roll < 0.50f -> WeatherType.BREEZY
+                roll < 0.72f -> WeatherType.PARTLY_CLOUDY
+                roll < 0.90f -> WeatherType.RAINY
+                else -> WeatherType.HEATWAVE
+            }
+        }
+    }
+
+    fun stepFranchise(state: FranchiseState, rawDt: Float): Pair<FranchiseState, SimStepEvents> {
+        if (state.simSpeed <= 0) return state to SimStepEvents()
+        val dt = (rawDt * state.simSpeed).coerceAtMost(0.18f)
+
+        var newCash = state.cash
+        var dayNum = state.dayNumber
+        var dayProg = state.dayProgress + dt / DAY_DURATION_SECONDS
+        val dayRolledOver = dayProg >= 1f
+        if (dayRolledOver) {
+            dayProg -= 1f
+            dayNum += 1
+        }
+
+        var combinedEvents = SimStepEvents()
+        val updatedParks = LinkedHashMap<ParkId, ParkState>(state.parks.size)
+
+        for ((id, park) in state.parks) {
+            if (!park.unlocked) {
+                updatedParks[id] = park
+                continue
+            }
+            val (nextPark, cashDelta, ev) = if (id == state.activeParkId) {
+                stepActivePark(park, dt, dayRolledOver, dayNum)
+            } else {
+                stepBackgroundPark(park, dt, dayRolledOver, dayNum)
+            }
+            newCash += cashDelta
+            updatedParks[id] = nextPark
+            combinedEvents = SimStepEvents(
+                cashEarned = combinedEvents.cashEarned || ev.cashEarned,
+                dogBarkedSmall = combinedEvents.dogBarkedSmall ?: ev.dogBarkedSmall,
+                equipmentBroke = combinedEvents.equipmentBroke || ev.equipmentBroke,
+                autoSnapshotMoment = combinedEvents.autoSnapshotMoment ?: ev.autoSnapshotMoment
+            )
+        }
+
+        return state.copy(
+            cash = max(0, newCash),
+            parks = updatedParks,
+            dayNumber = dayNum,
+            dayProgress = dayProg,
+            totalElapsedSec = state.totalElapsedSec + dt
+        ) to combinedEvents
+    }
+
+    private fun stepActivePark(
+        park: ParkState,
+        dt: Float,
+        dayRolledOver: Boolean,
+        dayNum: Int
+    ): Triple<ParkState, Int, SimStepEvents> {
+        val theme = GameCatalog.parkThemes[park.parkId]!!
+        var cashDelta = 0
+        var cashEarned = false
+        var barkSmall: Boolean? = null
+        var brokeNow = false
+
+        val structures = park.structures.toMutableList()
+        val staffList = park.staff.toMutableList()
+        val visitors = park.visitors.toMutableList()
+        val litter = park.litter.toMutableList()
+        val popups = park.popups.mapNotNull { p ->
+            val nextAge = p.age + dt
+            if (nextAge >= p.maxAge) null else p.copy(age = nextAge)
+        }.toMutableList()
+        val particles = park.particles.mapNotNull { p ->
+            val nextAge = p.age + dt
+            if (nextAge >= 0.75f) null else p.copy(
+                fx = p.fx + p.vx * dt,
+                fy = p.fy + p.vy * dt,
+                z = max(0f, p.z + p.vz * dt),
+                vz = p.vz - 4.8f * dt,
+                age = nextAge
+            )
+        }.toMutableList()
+
+        var finances = park.finances
+
+        // 1. Assign Concession Attendants to unmanned concessions
+        val attendants = staffList.filter { it.role == StaffRole.ATTENDANT }
+        val assignedAttendantIds = HashSet<String>()
+        for (i in structures.indices) {
+            val s = structures[i]
+            if (!s.type.requiresAttendant) continue
+            val currentAtt = s.assignedAttendantId?.takeIf { aid -> attendants.any { it.id == aid } }
+            if (currentAtt != null) {
+                assignedAttendantIds.add(currentAtt)
+            } else {
+                val freeAtt = attendants.firstOrNull { it.id !in assignedAttendantIds }
+                if (freeAtt != null) {
+                    assignedAttendantIds.add(freeAtt.id)
+                    structures[i] = s.copy(assignedAttendantId = freeAtt.id)
+                } else {
+                    structures[i] = s.copy(assignedAttendantId = null)
+                }
+            }
+        }
+
+        // 2. Wear & Tear + Breakdowns + Ambient Splash Particles
+        for (i in structures.indices) {
+            val s = structures[i]
+            if (!s.isBroken) {
+                val wearRate = 0.24f * GameCatalog.structureDurabilityFactor(s.tier) * (1f + visitors.size * 0.035f)
+                val nextCond = (s.condition - wearRate * dt).coerceAtLeast(0f)
+                val randomBreak = nextCond < 22f && Random.nextFloat() < (0.045f * dt)
+                if (nextCond <= 0.1f || randomBreak) {
+                    structures[i] = s.copy(condition = nextCond.coerceAtMost(12f), isBroken = true)
+                    brokeNow = true
+                    popups.add(
+                        FloatingPopup(
+                            id = "brk_${System.nanoTime()}",
+                            fx = s.centerFx(),
+                            fy = s.centerFy(),
+                            text = "${s.type.shortName} Broke!",
+                            kind = PopupKind.ALERT,
+                            maxAge = 2.8f
+                        )
+                    )
+                } else {
+                    structures[i] = s.copy(condition = nextCond)
+                }
+
+                // Ambient splash droplets for working Splash Pads
+                if (s.type == StructureType.SPLASH_PAD && particles.size < 45 && Random.nextFloat() < dt * 4.5f) {
+                    particles.add(
+                        SplashParticle(
+                            fx = s.centerFx() + (Random.nextFloat() - 0.5f) * 0.9f,
+                            fy = s.centerFy() + (Random.nextFloat() - 0.5f) * 0.9f,
+                            vx = (Random.nextFloat() - 0.5f) * 0.9f,
+                            vy = (Random.nextFloat() - 0.5f) * 0.9f,
+                            z = 0.12f,
+                            vz = 1.6f + Random.nextFloat() * 0.8f,
+                            age = 0f,
+                            color = Color(0xFF7DD3FC)
+                        )
+                    )
+                }
+            }
+        }
+
+        // 3. Visitor Spawning at Entrance Gate (influenced by Weather & Special Park Events)
+        val weather = park.weatherState.current
+        val activeEvent = park.weatherState.activeEvent
+        var todayVisitors = park.todayVisitorsCount
+        var satSum = park.todaySatisfactionSum
+        var satSamples = park.todaySatisfactionSamples
+
+        val attractionCount = structures.count { it.type.category == StructureCategory.DOG_ATTRACTION && !it.isBroken }
+        val maxVisitors = ((4 + attractionCount * 3 + park.paddocks.size * 2 + (park.rating * 3).toInt()) *
+            activeEvent.visitorSpawnMult).toInt().coerceIn(4, 34)
+        val nowMs = System.currentTimeMillis()
+        val lastSocialMs = park.socialFeed.firstOrNull()?.timestampMs ?: 0L
+        val newSocialPosts = mutableListOf<SocialReviewPost>()
+        var autoSnapshot: AutoSnapshotMoment? = null
+        fun tryAddSocialPost(
+            v: VisitorPair,
+            trigger: SocialFeedGenerator.ReviewTrigger,
+            struct: PlacedStructure? = null,
+            minGapMs: Long = 6500L
+        ) {
+            if (newSocialPosts.isNotEmpty()) return
+            if (nowMs - lastSocialMs < minGapMs) return
+            newSocialPosts.add(SocialFeedGenerator.generatePost(v, park, dayNum, trigger, struct))
+        }
+        fun emitSnapshotMoment(v: VisitorPair, title: String, caption: String, category: String, fx: Float, fy: Float) {
+            if (autoSnapshot != null) return
+            autoSnapshot = AutoSnapshotMoment(
+                title = title,
+                caption = caption,
+                category = category,
+                subjectVisitorId = v.id,
+                subjectDogName = v.dogName,
+                subjectDogBreed = v.dogBreed,
+                subjectOwnerName = v.ownerName,
+                subjectPersona = v.ownerPersona,
+                coatColorIndex = v.coatColorIndex,
+                shirtColorIndex = v.shirtColorIndex,
+                dogSize = v.dogSize,
+                fx = fx,
+                fy = fy
+            )
+        }
+
+        var spawnAcc = park.spawnAccumulator +
+            dt * (0.28f + park.rating * 0.14f + attractionCount * 0.06f) *
+            weather.visitorSpawnMult * activeEvent.visitorSpawnMult
+        if (spawnAcc >= 2.6f && visitors.size < maxVisitors) {
+            spawnAcc = 0f
+            val fairAdmission = ((4f + park.rating * 4.2f + attractionCount * 1.4f) * theme.admissionToleranceMultiplier)
+            val isTooExpensive = park.admissionFee > fairAdmission * 1.35f && park.admissionFee > 2
+            val newPair = spawnVisitorPair(park, theme, isTooExpensive, activeEvent)
+            if (isTooExpensive) {
+                popups.add(
+                    FloatingPopup(
+                        id = "exp_${System.nanoTime()}",
+                        fx = park.entranceTile.x + 0.5f,
+                        fy = park.entranceTile.y + 0.5f,
+                        text = "Too expensive!",
+                        kind = PopupKind.THOUGHT,
+                        maxAge = 2.4f
+                    )
+                )
+                if (Random.nextFloat() < 0.45f) {
+                    tryAddSocialPost(newPair, SocialFeedGenerator.ReviewTrigger.HIGH_ADMISSION)
+                }
+            } else {
+                todayVisitors += 1
+                if (park.admissionFee > 0) {
+                    cashDelta += park.admissionFee
+                    cashEarned = true
+                    finances = finances.copy(
+                        todayAdmission = finances.todayAdmission + park.admissionFee,
+                        monthlyAdmission = finances.monthlyAdmission + park.admissionFee
+                    )
+                    popups.add(
+                        FloatingPopup(
+                            id = "adm_${System.nanoTime()}",
+                            fx = park.entranceTile.x + 0.5f,
+                            fy = park.entranceTile.y + 0.5f,
+                            text = "+\$${park.admissionFee}",
+                            kind = PopupKind.CASH,
+                            maxAge = 1.9f
+                        )
+                    )
+                }
+                visitors.add(newPair)
+            }
+        }
+
+        // 3.5 Build/fetch cached 36x36 Navigation & Collision Grid
+        val nav = ParkNavigation.getGrid(park, structures)
+
+        // 4. Update Autonomous Visitors (Owner + Dog pairs)
+        val trainers = staffList.filter { it.role == StaffRole.TRAINER }
+        val wasteStations = structures.filter { it.type == StructureType.WASTE_STATION && !it.isBroken }
+
+        val updatedVisitors = ArrayList<VisitorPair>(visitors.size)
+        for (v0 in visitors) {
+            var v = v0.copy(
+                animPhase = v0.animPhase + dt * 6.5f,
+                stayDuration = v0.stayDuration + dt,
+                bubbleTimer = max(0f, v0.bubbleTimer - dt),
+                activeBubble = if (v0.bubbleTimer - dt <= 0f) null else v0.activeBubble
+            )
+
+            // Needs decay modulated by active Weather, Park Theme & Dog Traits!
+            val onGrass = park.pathTiles[GridCoord(v.fx.toInt(), v.fy.toInt())] == null
+            val mudTraitMult = if (DogTrait.MUD_MAGNET in v.dogTraits) 2.0f else 1.0f
+            val muddyPawFactor = (if (weather == WeatherType.RAINY && onGrass) weather.cleanlinessDecayMult else 1.0f) * mudTraitMult
+            val rainHappinessAdjust = if (weather == WeatherType.RAINY && DogTrait.WATER_LOVER in v.dogTraits) 0.55f else weather.happinessDelta
+            val zoomiesDrain = if (DogTrait.ZOOMIES in v.dogTraits) 1.25f else 1.0f
+            v = v.copy(
+                dogFun = (v.dogFun - dt * 1.25f).coerceIn(0f, 100f),
+                dogThirst = (v.dogThirst + dt * 0.62f * theme.thirstRateMultiplier * weather.thirstMult).coerceIn(0f, 100f),
+                dogEnergy = (v.dogEnergy - dt * 0.85f * zoomiesDrain).coerceIn(0f, 100f),
+                dogBladder = (v.dogBladder + dt * 1.65f * theme.litterRateMultiplier).coerceIn(0f, 100f),
+                dogCleanliness = (v.dogCleanliness - dt * 0.65f * muddyPawFactor).coerceIn(0f, 100f),
+                ownerHungerThirst = (v.ownerHungerThirst + dt * 1.15f * theme.thirstRateMultiplier * weather.thirstMult).coerceIn(0f, 100f),
+                ownerEnergy = (v.ownerEnergy - dt * (if (weather == WeatherType.HEATWAVE) 1.20f else 0.9f)).coerceIn(0f, 100f),
+                ownerHappiness = (v.ownerHappiness + rainHappinessAdjust * dt).coerceIn(0f, 100f)
+            )
+            if (weather == WeatherType.RAINY && v.dogCleanliness < 68f && v.activeBubble == null && Random.nextFloat() < dt * 0.35f) {
+                v = addThought(v, "Muddy paws—${v.dogName} needs a Dog Wash!", showBubble = true)
+            }
+
+            // Poop / Litter event when bladder peaks (strictly dropped on a walkable owned tile)
+            if (v.dogBladder >= 96f && v.activity != VisitorActivity.LEAVING) {
+                val nearWasteBin = wasteStations.any { ws ->
+                    hypot(ws.centerFx() - v.fx, ws.centerFy() - v.fy) <= (3.6f + ws.tier * 0.7f)
+                }
+                if (!nearWasteBin || Random.nextFloat() < 0.25f) {
+                    if (litter.size < 40) {
+                        val dropTile = v.playReturnTile?.takeIf { nav.isWalkable(it) && nav.isReachable(it) }
+                            ?: nav.nearestReachableTile(v.fx, v.fy)
+                        val curDogTile = GridCoord(floor(v.fx).toInt(), floor(v.fy).toInt())
+                        val (lx, ly) = if (curDogTile == dropTile && nav.isWalkable(curDogTile)) {
+                            nav.clampPositionInTile(v.fx, v.fy, dropTile)
+                        } else {
+                            (dropTile.x + 0.5f) to (dropTile.y + 0.5f)
+                        }
+                        litter.add(LitterItem("lit_${System.nanoTime()}", lx, ly, isPoop = true))
+                    }
+                }
+                v = v.copy(dogBladder = 8f)
+            }
+
+            // Litter disgust check
+            val nearPoop = litter.any { hypot(it.fx - v.fx, it.fy - v.fy) < 2.2f }
+            if (nearPoop) {
+                v = v.copy(ownerHappiness = (v.ownerHappiness - dt * 3.5f).coerceIn(0f, 100f))
+                if (v.activeBubble == null && Random.nextFloat() < dt * 0.45f) {
+                    v = addThought(v, "Watch your step—poop everywhere!", showBubble = true)
+                    if (Random.nextFloat() < 0.5f) {
+                        tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.DIRTY_PARK)
+                    }
+                }
+            }
+
+            // Only complain about heat thirst if the park genuinely lacks sufficient working water capacity
+            val workingWaterCapacity = structures
+                .filter { !it.isBroken && (it.type == StructureType.WATER_BOWL || it.type == StructureType.SPLASH_PAD || it.type == StructureType.SPLASH_FLUME) }
+                .sumOf { 7 + it.tier * 4 }
+            if (weather == WeatherType.HEATWAVE && v.dogThirst > 86f && workingWaterCapacity < park.visitors.size && Random.nextFloat() < dt * 0.12f) {
+                tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.THIRSTY_HEAT)
+            }
+
+            // Gentle calm & crowd comfort check (no breed-run complaints)
+            val myTile = GridCoord(v.fx.toInt(), v.fy.toInt())
+            val trainerNearby = trainers.any { tr ->
+                hypot(tr.fx - v.fx, tr.fy - v.fy) < (4.5f + tr.level * 0.8f)
+            }
+            val socialButterflyNear = visitors.any { other ->
+                other.id != v.id && DogTrait.SOCIAL_BUTTERFLY in other.dogTraits &&
+                    hypot(other.fx - v.fx, other.fy - v.fy) < 3.2f
+            }
+            if (DogTrait.SHY_PUP in v.dogTraits && v.activity != VisitorActivity.LEAVING) {
+                val tightCrowd = visitors.count { other ->
+                    other.id != v.id && hypot(other.fx - v.fx, other.fy - v.fy) < 1.5f
+                }
+                if (tightCrowd >= 4 && !trainerNearby && !socialButterflyNear) {
+                    v = v.copy(dogStress = (v.dogStress + dt * 3.5f).coerceIn(0f, 55f))
+                } else {
+                    val calmBoost = if (trainerNearby || socialButterflyNear) 9f else 5f
+                    v = v.copy(dogStress = (v.dogStress - dt * calmBoost).coerceIn(0f, 100f))
+                }
+            } else {
+                v = v.copy(dogStress = (v.dogStress - dt * 6f).coerceIn(0f, 100f))
+            }
+
+            // Movement speed boosted by path tiles & Dog Traits (Zoomies / Agility Pro)
+            val pathTier = park.pathTiles[myTile] ?: 0
+            val speedMult = if (pathTier > 0) GameCatalog.pathTiers[pathTier - 1].speedBonus else 1.0f
+            val traitSpeed = when {
+                DogTrait.ZOOMIES in v.dogTraits -> 1.25f
+                DogTrait.AGILITY_PRO in v.dogTraits -> 1.18f
+                else -> 1.0f
+            }
+            val moveSpeed = 1.65f * speedMult * traitSpeed
+
+            if (v.activityTimer > 0f) {
+                val nextTimer = v.activityTimer - dt
+                // Active use effects
+                if (v.activity == VisitorActivity.PLAYING && Random.nextFloat() < dt * 0.35f) {
+                    barkSmall = v.dogSize == DogSize.SMALL
+                }
+                // Keep owner safely anchored on a walkable tile while dog plays/drinks/rests
+                val anchorTile = v.playReturnTile?.takeIf { nav.isWalkable(it) && nav.isReachable(it) }
+                    ?: nav.nearestReachableTile(v.ownerFx, v.ownerFy)
+                val (safeOx, safeOy) = nav.clampPositionInTile(v.ownerFx, v.ownerFy, anchorTile)
+                if (nextTimer <= 0f) {
+                    // Finished active interaction: if dog stepped onto a play ride, return cleanly to walkable edge
+                    val nextAct = if (v.activity == VisitorActivity.LEAVING) VisitorActivity.LEAVING else VisitorActivity.EXPLORING
+                    val retTile = v.playReturnTile?.takeIf { nav.isWalkable(it) && nav.isReachable(it) }
+                        ?: if (v.playReturnTile != null) nav.nearestReachableTile(v.fx, v.fy) else null
+                    v = if (retTile != null) {
+                        val (rx, ry) = nav.clampPositionInTile(retTile.x + 0.5f, retTile.y + 0.5f, retTile)
+                        v.copy(
+                            fx = rx,
+                            fy = ry,
+                            ownerFx = safeOx,
+                            ownerFy = safeOy,
+                            activity = nextAct,
+                            activityTimer = 0f,
+                            playReturnTile = null,
+                            activeRideStructureId = null
+                        )
+                    } else {
+                        v.copy(
+                            ownerFx = safeOx,
+                            ownerFy = safeOy,
+                            activity = nextAct,
+                            activityTimer = 0f,
+                            playReturnTile = null,
+                            activeRideStructureId = null
+                        )
+                    }
+                } else {
+                    v = v.copy(ownerFx = safeOx, ownerFy = safeOy, activityTimer = nextTimer)
+                }
+            } else {
+                // Ensure dog is never left on a play ride surface when not actively playing
+                if (v.playReturnTile != null || v.activeRideStructureId != null) {
+                    val ret = v.playReturnTile?.takeIf { nav.isWalkable(it) && nav.isReachable(it) }
+                        ?: nav.nearestReachableTile(v.fx, v.fy)
+                    val (rx, ry) = nav.clampPositionInTile(ret.x + 0.5f, ret.y + 0.5f, ret)
+                    v = v.copy(fx = rx, fy = ry, playReturnTile = null, activeRideStructureId = null, pathWaypoints = emptyList())
+                }
+
+                // Trapped-entity recovery: if dog or owner is outside unlocked land, inside a solid
+                // structure, or walled into a gateless box, gently relocate to nearest open reachable tile
+                var curTile = GridCoord(floor(v.fx).toInt(), floor(v.fy).toInt())
+                if (!nav.isWalkable(curTile) || !nav.isReachable(curTile)) {
+                    val safe = nav.nearestReachableTile(v.fx, v.fy)
+                    val (sx, sy) = nav.clampPositionInTile(safe.x + 0.5f, safe.y + 0.5f, safe)
+                    val (sox, soy) = nav.clampPositionInTile(safe.x + 0.42f, safe.y + 0.58f, safe)
+                    v = v.copy(fx = sx, fy = sy, ownerFx = sox, ownerFy = soy, pathWaypoints = emptyList())
+                    curTile = safe
+                }
+
+                val targetStruct = v.targetStructureId?.let { tid -> structures.firstOrNull { it.id == tid } }
+                val targetAccessTiles = if (targetStruct != null) {
+                    nav.reachableAccessTiles(targetStruct.id)
+                } else emptyList()
+
+                val arrived = when {
+                    v.activity == VisitorActivity.LEAVING ->
+                        curTile == nav.entranceTile || hypot(nav.entranceTile.x + 0.5f - v.fx, nav.entranceTile.y + 0.5f - v.fy) < 0.72f
+                    targetStruct != null ->
+                        v.pathWaypoints.isEmpty() && curTile in targetAccessTiles
+                    else ->
+                        v.pathWaypoints.isEmpty() && hypot(v.targetFx - v.fx, v.targetFy - v.fy) < 0.48f
+                }
+
+                if (!arrived) {
+                    var waypoints = v.pathWaypoints
+                    if (waypoints.isEmpty()) {
+                        val goalTiles = when {
+                            v.activity == VisitorActivity.LEAVING -> listOf(nav.entranceTile)
+                            targetStruct != null -> targetAccessTiles
+                            else -> {
+                                val gt = GridCoord(floor(v.targetFx).toInt(), floor(v.targetFy).toInt())
+                                if (nav.isWalkable(gt) && nav.isReachable(gt)) listOf(gt) else emptyList()
+                            }
+                        }
+                        val dogSizeFilter = if (v.activity == VisitorActivity.LEAVING) null else v.dogSize
+                        val computed = if (goalTiles.isNotEmpty()) {
+                            nav.findPath(curTile, goalTiles, dogSize = dogSizeFilter)
+                                ?: if (dogSizeFilter != null) nav.findPath(curTile, goalTiles, dogSize = null) else null
+                        } else null
+
+                        if (computed == null) {
+                            // Goal is unreachable (boxed in / gateless fence) -> skip cleanly & pick another reachable goal!
+                            if (v.activity == VisitorActivity.LEAVING) {
+                                // Entrance always reachable after trapped recovery; fallback directly if needed
+                                val safe = nav.entranceTile
+                                v = v.copy(fx = safe.x + 0.5f, fy = safe.y + 0.5f, pathWaypoints = emptyList())
+                                continue
+                            } else {
+                                v = chooseNextVisitorGoal(v, park, structures, nav, startTileOverride = curTile)
+                                updatedVisitors.add(v)
+                                continue
+                            }
+                        } else {
+                            waypoints = computed
+                        }
+                    }
+
+                    if (waypoints.isNotEmpty()) {
+                        val stepRes = nav.advanceAlongWaypoints(v.fx, v.fy, waypoints, moveSpeed * dt)
+                        val (nox, noy) = nav.advanceOwnerSafely(
+                            ownerFx = v.ownerFx,
+                            ownerFy = v.ownerFy,
+                            anchorFx = stepRes.fx,
+                            anchorFy = stepRes.fy,
+                            maxStep = moveSpeed * 0.96f * dt
+                        )
+                        v = v.copy(
+                            fx = stepRes.fx,
+                            fy = stepRes.fy,
+                            ownerFx = nox,
+                            ownerFy = noy,
+                            pathWaypoints = if (stepRes.needsRepath) emptyList() else stepRes.remainingWaypoints
+                        )
+                        updatedVisitors.add(v)
+                        continue
+                    }
+                }
+
+                // Reached target!
+                if (v.activity == VisitorActivity.LEAVING) {
+                    if (Random.nextFloat() < 0.72f) {
+                        tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.DEPARTURE_SUMMARY, minGapMs = 4500L)
+                    }
+                    continue // Departed cleanly from park
+                }
+
+                // Resolve interaction with target structure if any
+                val sIdx = structures.indexOfFirst { it.id == v.targetStructureId }
+                if (sIdx >= 0) {
+                    val s = structures[sIdx]
+                    if (s.isBroken) {
+                        v = addThought(v, "The ${s.type.shortName} is broken!", showBubble = true)
+                        v = v.copy(ownerHappiness = (v.ownerHappiness - 8f).coerceIn(0f, 100f))
+                        if (Random.nextFloat() < 0.65f) {
+                            tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.BROKEN_EQUIPMENT, s)
+                        }
+                    } else if (s.type.requiresAttendant && s.assignedAttendantId == null) {
+                        v = addThought(v, "Nobody is running the ${s.type.shortName}!", showBubble = true)
+                        v = v.copy(ownerHappiness = (v.ownerHappiness - 5f).coerceIn(0f, 100f))
+                        if (Random.nextFloat() < 0.55f) {
+                            tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.UNMANNED_STALL, s)
+                        }
+                    } else {
+                        val trainerNear = trainers.any { hypot(it.fx - s.centerFx(), it.fy - s.centerFy()) < 4.5f }
+                        when (s.type) {
+                            StructureType.WATER_BOWL -> {
+                                v = v.copy(
+                                    dogThirst = 0f,
+                                    dogEnergy = (v.dogEnergy + 12f + s.tier * 2f).coerceAtMost(100f),
+                                    dogFun = (v.dogFun + 8f + s.tier * 1.5f).coerceAtMost(100f),
+                                    activity = VisitorActivity.DRINKING,
+                                    activityTimer = 2.6f
+                                )
+                                structures[sIdx] = s.copy(usesCount = s.usesCount + 1)
+                                repeat(4) {
+                                    particles.add(
+                                        SplashParticle(
+                                            fx = s.centerFx() + (Random.nextFloat() - 0.5f) * 0.25f,
+                                            fy = s.centerFy() + (Random.nextFloat() - 0.5f) * 0.25f,
+                                            vx = (Random.nextFloat() - 0.5f) * 0.8f,
+                                            vy = (Random.nextFloat() - 0.5f) * 0.8f,
+                                            z = 0.16f,
+                                            vz = 1.2f + Random.nextFloat() * 0.7f,
+                                            age = 0f,
+                                            color = Color(0xFF7DD3FC)
+                                        )
+                                    )
+                                }
+                            }
+                            StructureType.PUPPY_SLIDE, StructureType.BARK_CAROUSEL,
+                            StructureType.SPLASH_FLUME, StructureType.PAW_COASTER -> {
+                                val demandBoost = when (s.type) {
+                                    StructureType.SPLASH_FLUME -> weather.splashFunMult * (if (activeEvent == ParkEventType.SPLASH_GROOM_BASH) 1.35f else 1f)
+                                    else -> if (activeEvent != ParkEventType.NONE) 1.25f else 1.0f
+                                }
+                                val fairPrice = (s.type.defaultPrice * (1f + (s.tier - 1) * 0.42f) *
+                                    theme.admissionToleranceMultiplier * demandBoost * v.ownerPersona.priceTolerance)
+                                if (s.customPrice > fairPrice * 1.48f) {
+                                    v = addThought(v, "${s.type.shortName} tickets are too steep!", showBubble = true)
+                                    v = v.copy(ownerHappiness = (v.ownerHappiness - 5f).coerceIn(0f, 100f))
+                                    if (Random.nextFloat() < 0.45f) {
+                                        tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.OVERPRICED_STALL, s)
+                                    }
+                                } else if (v.ownerCash >= s.customPrice) {
+                                    val traitTip = when {
+                                        s.type == StructureType.SPLASH_FLUME && DogTrait.WATER_LOVER in v.dogTraits -> 3
+                                        DogTrait.ZOOMIES in v.dogTraits || DogTrait.AGILITY_PRO in v.dogTraits -> 2
+                                        v.ownerPersona == OwnerPersona.VIP_PAMPERER -> 4
+                                        else -> 0
+                                    }
+                                    val eventTip = if (activeEvent != ParkEventType.NONE) activeEvent.revenueTipBonus else 0
+                                    val totalTicket = s.customPrice + traitTip + eventTip
+                                    cashDelta += totalTicket
+                                    cashEarned = true
+                                    finances = finances.copy(
+                                        todayRideTickets = finances.todayRideTickets + totalTicket,
+                                        monthlyRideTickets = finances.monthlyRideTickets + totalTicket
+                                    )
+                                    structures[sIdx] = s.copy(
+                                        usesCount = s.usesCount + 1,
+                                        totalRevenue = s.totalRevenue + totalTicket
+                                    )
+                                    popups.add(
+                                        FloatingPopup(
+                                            id = "ride_${System.nanoTime()}",
+                                            fx = s.centerFx(),
+                                            fy = s.centerFy(),
+                                            text = "+\$$totalTicket",
+                                            kind = PopupKind.CASH
+                                        )
+                                    )
+                                    val funGain = GameCatalog.structureFunBonus(s.type, s.tier) *
+                                        (if (trainerNear) 1.25f else 1f) * demandBoost
+                                    v = v.copy(
+                                        ownerCash = (v.ownerCash - s.customPrice).coerceAtLeast(0),
+                                        moneySpent = v.moneySpent + totalTicket,
+                                        dogFun = (v.dogFun + funGain).coerceAtMost(100f),
+                                        dogThirst = if (s.type == StructureType.SPLASH_FLUME) 0f else v.dogThirst,
+                                        ownerHappiness = (v.ownerHappiness + 12f + s.tier * 2.5f).coerceAtMost(100f),
+                                        attractionsTried = v.attractionsTried + 1,
+                                        activity = VisitorActivity.PLAYING,
+                                        activityTimer = 3.2f
+                                    )
+                                    v = addThought(
+                                        v,
+                                        "${v.dogName} had a blast on ${s.type.shortName}!",
+                                        showBubble = Random.nextFloat() < 0.50f
+                                    )
+                                    barkSmall = v.dogSize == DogSize.SMALL
+                                    if (Random.nextFloat() < 0.35f) {
+                                        tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.ATTRACTION_THRILL, s)
+                                    }
+                                    if (Random.nextFloat() < 0.45f) {
+                                        val (snapTitle, snapCat, snapCaption) = when (s.type) {
+                                            StructureType.PUPPY_SLIDE -> Triple(
+                                                "Spiral Slide Zoomies!",
+                                                "Rides",
+                                                "Weee! ${v.dogName} the ${v.dogBreed} corkscrewed down the Tier ${s.tier} Spiral Puppy Slide with pure joy!"
+                                            )
+                                            StructureType.BARK_CAROUSEL -> Triple(
+                                                "Carousel Royalty!",
+                                                "Rides",
+                                                "${v.dogName} took center stage on the spinning Bark Carousel like a furry VIP!"
+                                            )
+                                            StructureType.SPLASH_FLUME -> Triple(
+                                                "Splash Flume Plunge!",
+                                                "Splash",
+                                                "Big splashdown! ${v.dogName} conquered the Tier ${s.tier} Splash Flume Water Slide!"
+                                            )
+                                            else -> Triple(
+                                                "Paw-Coaster Thrill Seeker!",
+                                                "Rides",
+                                                "Ears flying back! ${v.dogName} screamed barks of delight around the Paw-Coaster Mini Track!"
+                                            )
+                                        }
+                                        emitSnapshotMoment(v, snapTitle, snapCaption, snapCat, s.centerFx(), s.centerFy())
+                                    }
+                                    if (s.type == StructureType.SPLASH_FLUME) {
+                                        repeat(6) {
+                                            particles.add(
+                                                SplashParticle(
+                                                    fx = s.centerFx(),
+                                                    fy = s.centerFy(),
+                                                    vx = (Random.nextFloat() - 0.5f) * 1.6f,
+                                                    vy = (Random.nextFloat() - 0.5f) * 1.6f,
+                                                    z = 0.25f,
+                                                    vz = 2.2f + Random.nextFloat(),
+                                                    age = 0f,
+                                                    color = Color(0xFF38BDF8)
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            StructureType.AGILITY_RAMP, StructureType.WEAVE_POLES,
+                            StructureType.BALL_LAUNCHER, StructureType.SPLASH_PAD -> {
+                                val weatherFunMult = when (s.type) {
+                                    StructureType.SPLASH_PAD -> weather.splashFunMult * (if (activeEvent == ParkEventType.SPLASH_GROOM_BASH) 1.35f else 1f)
+                                    else -> weather.agilityFunMult * (if (activeEvent == ParkEventType.AGILITY_CUP) 1.35f else 1f)
+                                }
+                                val traitFunMult = when {
+                                    s.type == StructureType.SPLASH_PAD && DogTrait.WATER_LOVER in v.dogTraits -> 1.35f
+                                    s.type != StructureType.SPLASH_PAD && DogTrait.AGILITY_PRO in v.dogTraits -> 1.35f
+                                    else -> 1.0f
+                                }
+                                val funGain = GameCatalog.structureFunBonus(s.type, s.tier) *
+                                    (if (trainerNear) 1.35f else 1f) * weatherFunMult * traitFunMult
+                                val thirstFix = if (s.type == StructureType.SPLASH_PAD) 0f else v.dogThirst
+                                v = v.copy(
+                                    dogFun = (v.dogFun + funGain).coerceAtMost(100f),
+                                    dogThirst = thirstFix,
+                                    ownerHappiness = (v.ownerHappiness + 9f + s.tier * 2f).coerceAtMost(100f),
+                                    attractionsTried = v.attractionsTried + 1,
+                                    activity = VisitorActivity.PLAYING,
+                                    activityTimer = 2.8f
+                                )
+                                v = addThought(
+                                    v,
+                                    "${v.dogName} loves the Tier ${s.tier} ${s.type.shortName}!",
+                                    showBubble = Random.nextFloat() < 0.45f
+                                )
+                                if (Random.nextFloat() < 0.35f) {
+                                    tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.ATTRACTION_THRILL, s)
+                                }
+                                if (Random.nextFloat() < 0.48f) {
+                                    val (snapTitle, snapCat, snapCaption) = when (s.type) {
+                                        StructureType.SPLASH_PAD -> Triple(
+                                            "Sub-Woofer Splash Zone!",
+                                            "Splash",
+                                            "${v.dogName} the ${v.dogBreed} went full amphibious on the Tier ${s.tier} Splash Pad! Water everywhere, zero regrets."
+                                        )
+                                        StructureType.AGILITY_RAMP -> Triple(
+                                            "Airborne Agility Ace!",
+                                            "Agility",
+                                            "BarkCam caught ${v.dogName} launching off the Tier ${s.tier} Agility Ramp with ears in full flight mode!"
+                                        )
+                                        StructureType.WEAVE_POLES -> Triple(
+                                            "Weave Pole Blur!",
+                                            "Agility",
+                                            "${v.dogName} zoomed through the Tier ${s.tier} Weave Poles faster than our shutter speed!"
+                                        )
+                                        else -> Triple(
+                                            "Mid-Air Ball Fetch!",
+                                            "Agility",
+                                            "Eyes locked on the prize! ${v.dogName} pulled off a gravity-defying leap at the ${s.type.shortName}!"
+                                        )
+                                    }
+                                    emitSnapshotMoment(v, snapTitle, snapCaption, snapCat, s.centerFx(), s.centerFy())
+                                }
+                                barkSmall = v.dogSize == DogSize.SMALL
+                                structures[sIdx] = s.copy(usesCount = s.usesCount + 1)
+                                // Emit water droplets when playing on Splash Pad
+                                if (s.type == StructureType.SPLASH_PAD) {
+                                    repeat(5) {
+                                        particles.add(
+                                            SplashParticle(
+                                                fx = v.fx,
+                                                fy = v.fy,
+                                                vx = (Random.nextFloat() - 0.5f) * 1.4f,
+                                                vy = (Random.nextFloat() - 0.5f) * 1.4f,
+                                                z = 0.15f,
+                                                vz = 2.0f + Random.nextFloat(),
+                                                age = 0f,
+                                                color = Color(0xFF38BDF8)
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            StructureType.BENCH -> {
+                                val shadeBonus = if (s.tier >= 2 && (weather == WeatherType.HEATWAVE || weather == WeatherType.RAINY)) 12f else 0f
+                                v = v.copy(
+                                    ownerEnergy = (v.ownerEnergy + 45f + s.tier * 8f).coerceAtMost(100f),
+                                    dogEnergy = (v.dogEnergy + 35f).coerceAtMost(100f),
+                                    ownerHappiness = (v.ownerHappiness + 6f + shadeBonus).coerceAtMost(100f),
+                                    activity = VisitorActivity.RESTING,
+                                    activityTimer = 3.0f
+                                )
+                                if (shadeBonus > 0f && Random.nextFloat() < 0.45f) {
+                                    v = addThought(
+                                        v,
+                                        if (weather == WeatherType.RAINY) "Nice dry cover under the Gazebo!" else "So hot—glad there's shade!",
+                                        showBubble = true
+                                    )
+                                    tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.SHADE_RELIEF, s)
+                                }
+                                structures[sIdx] = s.copy(usesCount = s.usesCount + 1)
+                            }
+                            StructureType.TREAT_STAND, StructureType.COFFEE_CART, StructureType.DOG_WASH -> {
+                                val demandBoost = when (s.type) {
+                                    StructureType.DOG_WASH -> weather.dogWashDemandBonus * (if (activeEvent == ParkEventType.SPLASH_GROOM_BASH) 1.35f else 1f)
+                                    StructureType.COFFEE_CART -> weather.coffeeDemandBonus
+                                    StructureType.TREAT_STAND -> if (activeEvent == ParkEventType.PUPPY_FESTIVAL) 1.35f else 1f
+                                    else -> 1f
+                                }
+                                val fairPrice = (s.type.defaultPrice * (1f + (s.tier - 1) * 0.45f) *
+                                    theme.admissionToleranceMultiplier * demandBoost * v.ownerPersona.priceTolerance)
+                                if (s.customPrice > fairPrice * 1.45f) {
+                                    v = addThought(v, "${s.type.shortName} is overpriced!", showBubble = true)
+                                    v = v.copy(ownerHappiness = (v.ownerHappiness - 6f).coerceIn(0f, 100f))
+                                    if (Random.nextFloat() < 0.55f) {
+                                        tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.OVERPRICED_STALL, s)
+                                    }
+                                } else if (v.ownerCash >= s.customPrice) {
+                                    val weatherBonus = when {
+                                        s.type == StructureType.DOG_WASH && weather == WeatherType.RAINY -> 4
+                                        s.type == StructureType.COFFEE_CART && weather == WeatherType.RAINY -> 2
+                                        else -> 0
+                                    }
+                                    val traitTip = when {
+                                        s.type == StructureType.TREAT_STAND && DogTrait.TREAT_HOUND in v.dogTraits -> 2
+                                        s.type == StructureType.DOG_WASH && DogTrait.MUD_MAGNET in v.dogTraits -> 3
+                                        s.type == StructureType.COFFEE_CART && v.ownerPersona == OwnerPersona.COFFEE_CONNOISSEUR -> 2
+                                        v.ownerPersona == OwnerPersona.VIP_PAMPERER -> 3
+                                        else -> 0
+                                    }
+                                    val eventTip = when {
+                                        activeEvent == ParkEventType.PUPPY_FESTIVAL && s.type == StructureType.TREAT_STAND -> activeEvent.revenueTipBonus
+                                        activeEvent == ParkEventType.SPLASH_GROOM_BASH && s.type == StructureType.DOG_WASH -> activeEvent.revenueTipBonus
+                                        else -> 0
+                                    }
+                                    val baseRev = if (s.type == StructureType.COFFEE_CART) {
+                                        (s.customPrice * theme.drinkRevenueBonus).toInt()
+                                    } else s.customPrice
+                                    val saleRevenue = baseRev + weatherBonus + eventTip + traitTip
+                                    cashDelta += saleRevenue
+                                    cashEarned = true
+                                    finances = finances.copy(
+                                        todayConcessions = finances.todayConcessions + saleRevenue,
+                                        monthlyConcessions = finances.monthlyConcessions + saleRevenue
+                                    )
+                                    structures[sIdx] = s.copy(
+                                        totalRevenue = s.totalRevenue + saleRevenue,
+                                        usesCount = s.usesCount + 1
+                                    )
+                                    popups.add(
+                                        FloatingPopup(
+                                            id = "sale_${System.nanoTime()}",
+                                            fx = s.centerFx(),
+                                            fy = s.centerFy(),
+                                            text = "+\$$saleRevenue",
+                                            kind = PopupKind.CASH,
+                                            maxAge = 2.0f
+                                        )
+                                    )
+                                    v = v.copy(
+                                        ownerCash = (v.ownerCash - s.customPrice).coerceAtLeast(0),
+                                        moneySpent = v.moneySpent + saleRevenue,
+                                        ownerHungerThirst = if (s.type == StructureType.COFFEE_CART) 5f else v.ownerHungerThirst,
+                                        dogFun = if (s.type == StructureType.TREAT_STAND) (v.dogFun + 24f).coerceAtMost(100f) else v.dogFun,
+                                        dogCleanliness = if (s.type == StructureType.DOG_WASH) 100f else v.dogCleanliness,
+                                        ownerHappiness = (v.ownerHappiness + 12f).coerceAtMost(100f),
+                                        activity = if (s.type == StructureType.DOG_WASH) VisitorActivity.WASHING else VisitorActivity.SHOPPING,
+                                        activityTimer = 2.2f
+                                    )
+                                    val saleThought = if (s.type == StructureType.DOG_WASH && weather == WeatherType.RAINY) {
+                                        "So glad we washed those muddy paws!"
+                                    } else "Worth every penny at ${s.type.shortName}!"
+                                    v = addThought(v, saleThought, showBubble = s.type == StructureType.DOG_WASH && weather == WeatherType.RAINY)
+                                    if (s.type == StructureType.DOG_WASH && weather == WeatherType.RAINY && Random.nextFloat() < 0.7f) {
+                                        tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.DOG_WASH_RAINY_RESCUE, s)
+                                        emitSnapshotMoment(
+                                            v = v,
+                                            title = "Swamp Hound Glow-Up!",
+                                            caption = "Before: 100% mud monster. After the Tier ${s.tier} Dog Wash: ${v.dogName} is paws-itively runway ready!",
+                                            category = "Glow-Up",
+                                            fx = s.centerFx(),
+                                            fy = s.centerFy()
+                                        )
+                                    } else if (s.type == StructureType.TREAT_STAND && Random.nextFloat() < 0.42f) {
+                                        tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.CONCESSION_DELIGHT, s)
+                                        emitSnapshotMoment(
+                                            v = v,
+                                            title = "Ultimate Puppy-Dog Eyes!",
+                                            caption = "Caught ${v.dogName} deploying maximum puppy-dog eyes at the ${s.type.shortName}. Spoiler: it worked immediately.",
+                                            category = "Funny",
+                                            fx = s.centerFx(),
+                                            fy = s.centerFy()
+                                        )
+                                    } else if (Random.nextFloat() < 0.35f) {
+                                        tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.CONCESSION_DELIGHT, s)
+                                    }
+                                }
+                            }
+                            else -> Unit
+                        }
+                        // Dogs step onto active play rides/attractions ONLY while PLAYING;
+                        // owners remain safely on the walkable adjacent tile!
+                        if (v.activity == VisitorActivity.PLAYING &&
+                            v.activityTimer > 0f &&
+                            ParkNavigation.isDogPlaySurface(s.type)
+                        ) {
+                            val (safeOx, safeOy) = nav.clampPositionInTile(curTile.x + 0.5f, curTile.y + 0.5f, curTile)
+                            v = v.copy(
+                                fx = s.centerFx(),
+                                fy = s.centerFy(),
+                                ownerFx = safeOx,
+                                ownerFy = safeOy,
+                                playReturnTile = curTile,
+                                activeRideStructureId = s.id
+                            )
+                        } else {
+                            // Keep both dog and owner cleanly on the walkable adjacent edge tile
+                            val (safeDx, safeDy) = nav.clampPositionInTile(v.fx, v.fy, curTile)
+                            val (safeOx, safeOy) = nav.clampPositionInTile(v.ownerFx, v.ownerFy, curTile)
+                            v = v.copy(
+                                fx = safeDx,
+                                fy = safeDy,
+                                ownerFx = safeOx,
+                                ownerFy = safeOy,
+                                playReturnTile = null,
+                                activeRideStructureId = null
+                            )
+                        }
+                    }
+                }
+
+                // Pick next autonomous reachable destination (planned from curTile so play-surface dogs return cleanly)
+                v = chooseNextVisitorGoal(v, park, structures, nav, startTileOverride = curTile)
+            }
+
+            updatedVisitors.add(v)
+        }
+
+        // 5. Update Autonomous Staff AI (strictly obstacle-aware via ParkNavigation)
+        val updatedStaff = ArrayList<StaffEntity>(staffList.size)
+        for (st0 in staffList) {
+            var st = st0.copy(animPhase = st0.animPhase + dt * 5.8f)
+            val speed = 1.9f + (st.level - 1) * 0.35f
+
+            // Trapped-staff recovery: ensure staff never stand on locked land, structures, or inside gateless boxes
+            var stTile = GridCoord(floor(st.fx).toInt(), floor(st.fy).toInt())
+            if (!nav.isWalkable(stTile) || !nav.isReachable(stTile)) {
+                val safe = nav.nearestReachableTile(st.fx, st.fy)
+                val (sx, sy) = nav.clampPositionInTile(safe.x + 0.5f, safe.y + 0.5f, safe)
+                st = st.copy(fx = sx, fy = sy, pathWaypoints = emptyList())
+                stTile = safe
+            }
+
+            when (st.role) {
+                StaffRole.ATTENDANT -> {
+                    val myStall = structures.firstOrNull { it.assignedAttendantId == st.id }
+                    val accessTiles = if (myStall != null) nav.reachableAccessTiles(myStall.id) else emptyList()
+                    if (myStall != null && accessTiles.isNotEmpty()) {
+                        if (stTile in accessTiles) {
+                            val (cx, cy) = nav.clampPositionInTile(st.fx, st.fy, stTile)
+                            st = st.copy(
+                                fx = cx,
+                                fy = cy,
+                                pathWaypoints = emptyList(),
+                                activity = StaffActivity.STAFFING,
+                                assignedStructureId = myStall.id,
+                                thoughts = listOf("Operating ${myStall.type.shortName} for happy guests!")
+                            )
+                        } else {
+                            st = moveStaffTowardTiles(
+                                st = st,
+                                curTile = stTile,
+                                goalTiles = accessTiles,
+                                speed = speed,
+                                dt = dt,
+                                nav = nav,
+                                activity = StaffActivity.PATROLLING,
+                                targetId = myStall.id,
+                                thought = "Heading to operate ${myStall.type.shortName}."
+                            ).copy(assignedStructureId = myStall.id)
+                        }
+                    } else if (myStall != null) {
+                        st = wanderStaff(st, nav, speed, dt, "${myStall.type.shortName} is blocked — add a gate or clear space!")
+                    } else {
+                        st = wanderStaff(st, nav, speed, dt, "Waiting for a paid ride or stall to open.")
+                    }
+                }
+                StaffRole.CLEANER -> {
+                    val canRepair = st.duty == RangerDuty.REPAIRS || st.duty == RangerDuty.FLOATING
+                    val canClean = st.duty == RangerDuty.CLEANING || st.duty == RangerDuty.FLOATING
+                    val repairThreshold = if (st.duty == RangerDuty.REPAIRS) 88f else 50f
+
+                    val broken = if (canRepair) {
+                        structures.filter { (it.isBroken || it.condition < repairThreshold) && nav.isStructureReachable(it.id) }
+                            .minByOrNull { (if (it.isBroken) 0f else 10f) + hypot(it.centerFx() - st.fx, it.centerFy() - st.fy) }
+                    } else null
+                    val nearestLitter = if (canClean) {
+                        litter.filter { item ->
+                            val lt = GridCoord(floor(item.fx).toInt(), floor(item.fy).toInt())
+                            nav.isReachable(lt)
+                        }.minByOrNull { hypot(it.fx - st.fx, it.fy - st.fy) }
+                    } else null
+                    val preventiveTarget = if (st.duty == RangerDuty.FLOATING && broken == null && nearestLitter == null) {
+                        structures.filter { it.condition < 80f && nav.isStructureReachable(it.id) }
+                            .minByOrNull { hypot(it.centerFx() - st.fx, it.centerFy() - st.fy) }
+                    } else null
+
+                    val repairJob = broken ?: preventiveTarget
+                    if (repairJob != null) {
+                        val accessTiles = nav.reachableAccessTiles(repairJob.id)
+                        val repairSpeed = if (st.duty == RangerDuty.REPAIRS) speed * 1.15f else speed
+                        if (stTile !in accessTiles) {
+                            st = moveStaffTowardTiles(
+                                st = st,
+                                curTile = stTile,
+                                goalTiles = accessTiles,
+                                speed = repairSpeed,
+                                dt = dt,
+                                nav = nav,
+                                activity = StaffActivity.REPAIRING,
+                                targetId = repairJob.id,
+                                thought = "Heading to repair ${repairJob.type.shortName} (${st.duty.shortLabel})"
+                            )
+                        } else {
+                            val dutyBonus = if (st.duty == RangerDuty.REPAIRS) 1.25f else 1.0f
+                            val repairRate = (32f + st.level * 12f) * dutyBonus
+                            val idx = structures.indexOfFirst { it.id == repairJob.id }
+                            if (idx >= 0) {
+                                val wasBroken = structures[idx].isBroken
+                                val nextCond = (structures[idx].condition + repairRate * dt).coerceAtMost(100f)
+                                val fixed = nextCond >= 99f
+                                structures[idx] = structures[idx].copy(
+                                    condition = nextCond,
+                                    isBroken = if (fixed) false else structures[idx].isBroken
+                                )
+                                if (fixed && wasBroken) {
+                                    popups.add(
+                                        FloatingPopup(
+                                            id = "fix_${System.nanoTime()}",
+                                            fx = repairJob.centerFx(),
+                                            fy = repairJob.centerFy(),
+                                            text = "Repaired!",
+                                            kind = PopupKind.RATING,
+                                            maxAge = 1.6f
+                                        )
+                                    )
+                                }
+                            }
+                            val (cx, cy) = nav.clampPositionInTile(st.fx, st.fy, stTile)
+                            st = st.copy(
+                                fx = cx,
+                                fy = cy,
+                                pathWaypoints = emptyList(),
+                                activity = StaffActivity.REPAIRING,
+                                thoughts = listOf("Fixing ${repairJob.type.shortName} (Lvl ${st.level})")
+                            )
+                        }
+                    } else if (nearestLitter != null) {
+                        val litTile = GridCoord(floor(nearestLitter.fx).toInt(), floor(nearestLitter.fy).toInt())
+                        val dist = hypot(nearestLitter.fx - st.fx, nearestLitter.fy - st.fy)
+                        if (stTile != litTile && dist > 0.65f) {
+                            st = moveStaffTowardTiles(
+                                st = st,
+                                curTile = stTile,
+                                goalTiles = listOf(litTile),
+                                speed = speed,
+                                dt = dt,
+                                nav = nav,
+                                activity = StaffActivity.CLEANING,
+                                targetId = nearestLitter.id,
+                                thought = "Heading to scoop waste (${st.duty.shortLabel})"
+                            )
+                        } else {
+                            litter.removeAll { it.id == nearestLitter.id }
+                            st = st.copy(
+                                pathWaypoints = emptyList(),
+                                activity = StaffActivity.CLEANING,
+                                thoughts = listOf("Keeping the grass spotless!")
+                            )
+                        }
+                    } else {
+                        val idleThought = when (st.duty) {
+                            RangerDuty.REPAIRS -> "Repairs duty: all attractions running smoothly!"
+                            RangerDuty.CLEANING -> "Cleaning duty: park turf is spotless!"
+                            RangerDuty.FLOATING -> "Floating patrol: park is clean & gear looks solid."
+                        }
+                        st = wanderStaff(st, nav, speed, dt, idleThought)
+                    }
+                }
+                StaffRole.SCOOPER -> {
+                    val scoopSpeed = speed * 1.28f
+                    val nearestPoop = litter.filter { item ->
+                        val lt = GridCoord(floor(item.fx).toInt(), floor(item.fy).toInt())
+                        nav.isReachable(lt)
+                    }.minByOrNull { (if (it.isPoop) 0f else 1.5f) + hypot(it.fx - st.fx, it.fy - st.fy) }
+                    if (nearestPoop != null) {
+                        val litTile = GridCoord(floor(nearestPoop.fx).toInt(), floor(nearestPoop.fy).toInt())
+                        val dist = hypot(nearestPoop.fx - st.fx, nearestPoop.fy - st.fy)
+                        val reach = 0.62f + st.level * 0.08f
+                        if (stTile != litTile && dist > reach) {
+                            st = moveStaffTowardTiles(
+                                st = st,
+                                curTile = stTile,
+                                goalTiles = listOf(litTile),
+                                speed = scoopSpeed,
+                                dt = dt,
+                                nav = nav,
+                                activity = StaffActivity.CLEANING,
+                                targetId = nearestPoop.id,
+                                thought = "Scoop Crew en route — zero messes left behind!"
+                            )
+                        } else {
+                            litter.removeAll { it.id == nearestPoop.id || hypot(it.fx - nearestPoop.fx, it.fy - nearestPoop.fy) < 0.75f }
+                            st = st.copy(
+                                pathWaypoints = emptyList(),
+                                activity = StaffActivity.CLEANING,
+                                thoughts = listOf("Scooped clean in a flash! (Lvl ${st.level})")
+                            )
+                        }
+                    } else {
+                        st = wanderStaff(st, nav, scoopSpeed * 0.9f, dt, "Scoop Crew patrol: lawn is sparkling clean!")
+                    }
+                }
+                StaffRole.TRAINER -> {
+                    val reachablePaddock = park.paddocks.firstOrNull { p ->
+                        p.tiles.any { nav.isWalkable(it) && nav.isReachable(it) }
+                    }
+                    if (reachablePaddock != null) {
+                        val currentGoalTile = GridCoord(floor(st.targetFx).toInt(), floor(st.targetFy).toInt())
+                        val needsNewSpot = st.pathWaypoints.isEmpty() &&
+                            (currentGoalTile !in reachablePaddock.tiles || hypot(st.targetFx - st.fx, st.targetFy - st.fy) < 0.45f)
+                        val goalTile = if (needsNewSpot) {
+                            reachablePaddock.tiles.filter { nav.isWalkable(it) && nav.isReachable(it) }.randomOrNull()
+                        } else {
+                            currentGoalTile.takeIf { nav.isWalkable(it) && nav.isReachable(it) }
+                        }
+                        st = if (goalTile != null) {
+                            moveStaffTowardTiles(
+                                st = st,
+                                curTile = stTile,
+                                goalTiles = listOf(goalTile),
+                                speed = speed,
+                                dt = dt,
+                                nav = nav,
+                                activity = StaffActivity.TRAINING,
+                                targetId = reachablePaddock.id,
+                                thought = "Coaching agile pups & boosting park vibes!"
+                            ).copy(patrolPaddockId = reachablePaddock.id)
+                        } else {
+                            wanderStaff(st, nav, speed, dt, "Patrolling dog runs.")
+                        }
+                    } else {
+                        st = wanderStaff(st, nav, speed, dt, "Patrolling dog runs.")
+                    }
+                }
+            }
+            updatedStaff.add(st)
+        }
+
+        // 6. Sample live satisfaction & Daily Rollup (Wages + 7-Day Analytics + Automatic Weather Cycle)
+        if (updatedVisitors.isNotEmpty() && Random.nextFloat() < dt * 2.0f) {
+            val avgNow = updatedVisitors.map { it.ownerHappiness }.average().toFloat()
+            satSum += avgNow
+            satSamples += 1
+        }
+
+        var nextWeatherState = park.weatherState
+        var nextAnalytics = park.analyticsHistory
+
+        if (dayRolledOver) {
+            val completedDay = (dayNum - 1).coerceAtLeast(1)
+            val dailyWages = updatedStaff.sumOf { it.role.dailyWage + (it.level - 1) * 18 }
+            cashDelta -= dailyWages
+            var updatedFin = finances.copy(
+                todayWages = finances.todayWages + dailyWages,
+                lastDayWagesPaid = dailyWages,
+                monthlyWages = finances.monthlyWages + dailyWages
+            )
+            val dayTotalRev = updatedFin.todayAdmission + updatedFin.todayRideTickets + updatedFin.todayConcessions
+            if (dayTotalRev > 0) {
+                updatedFin = updatedFin.appendLog(
+                    FinanceLogEntry(
+                        id = "rev_${completedDay}_${System.nanoTime()}",
+                        day = completedDay,
+                        category = FinanceLogCategory.DAILY_REVENUE,
+                        title = "Day $completedDay Park Revenue",
+                        detail = "Gate \$${updatedFin.todayAdmission} • Rides \$${updatedFin.todayRideTickets} • Stalls \$${updatedFin.todayConcessions}",
+                        amount = dayTotalRev
+                    )
+                )
+            }
+            if (dailyWages > 0) {
+                val roleSummary = updatedStaff.groupBy { it.role }.entries.joinToString(", ") { (r, list) ->
+                    "${list.size} ${r.title.substringBefore(" ")}"
+                }
+                updatedFin = updatedFin.appendLog(
+                    FinanceLogEntry(
+                        id = "pay_${completedDay}_${System.nanoTime()}",
+                        day = completedDay,
+                        category = FinanceLogCategory.PAYROLL,
+                        title = "Day $completedDay Staff Payroll (${updatedStaff.size} staff)",
+                        detail = roleSummary.ifBlank { "Daily staff wages" },
+                        amount = -dailyWages
+                    )
+                )
+            }
+            val snap = DailyFinanceSnapshot(
+                day = completedDay,
+                admission = updatedFin.todayAdmission,
+                rideTickets = updatedFin.todayRideTickets,
+                concessions = updatedFin.todayConcessions,
+                wages = updatedFin.todayWages,
+                maintenance = updatedFin.todayMaintenance
+            )
+            val dayAvgSat = if (satSamples > 0) (satSum / satSamples).coerceIn(0f, 100f) else park.currentLiveSatisfaction()
+            val analyticsSnap = DailyAnalyticsPoint(
+                day = completedDay,
+                revenue = dayTotalRev,
+                visitors = todayVisitors,
+                satisfaction = dayAvgSat,
+                weather = park.weatherState.current,
+                event = park.weatherState.activeEvent
+            )
+            nextAnalytics = (park.analyticsHistory + analyticsSnap).takeLast(7)
+            nextWeatherState = advanceWeatherForecast(park.parkId, park.weatherState, dayNum)
+            todayVisitors = 0
+            satSum = 0f
+            satSamples = 0
+
+            finances = updatedFin.copy(
+                todayAdmission = 0,
+                todayRideTickets = 0,
+                todayConcessions = 0,
+                todayWages = 0,
+                todayMaintenance = 0,
+                todayConstruction = 0,
+                history = (updatedFin.history + snap).takeLast(14)
+            )
+        }
+
+        // Periodic live social check-in & playful zoomies candid snapshot
+        if (updatedVisitors.isNotEmpty() && newSocialPosts.isEmpty() && nowMs - lastSocialMs > 14_000L) {
+            val guest = updatedVisitors.random()
+            tryAddSocialPost(guest, SocialFeedGenerator.ReviewTrigger.LIVE_CHECKIN, minGapMs = 14_000L)
+        }
+        if (autoSnapshot == null && updatedVisitors.isNotEmpty() && Random.nextFloat() < dt * 0.12f) {
+            val happyGuest = updatedVisitors.maxByOrNull { it.dogFun }
+            if (happyGuest != null && happyGuest.dogFun >= 55f) {
+                emitSnapshotMoment(
+                    v = happyGuest,
+                    title = if (DogTrait.ZOOMIES in happyGuest.dogTraits) "Mach-Bark Zoomies!" else "Peak Tail-Wag Moment!",
+                    caption = "Candid BarkCam shot of ${happyGuest.dogName} the ${happyGuest.dogBreed} having the zoomies of a lifetime!",
+                    category = "Funny",
+                    fx = happyGuest.fx,
+                    fy = happyGuest.fy
+                )
+            }
+        }
+
+        // 7. Recompute Park Rating, Cleanliness, Beauty & Alerts
+        val metrics = computeParkMetrics(park, structures, updatedVisitors, updatedStaff, litter, nav.blockedStructureIds.size)
+        val nextSocialFeed = if (newSocialPosts.isNotEmpty()) {
+            (newSocialPosts + park.socialFeed).take(SocialFeedGenerator.MAX_FEED_SIZE)
+        } else park.socialFeed
+        val nextUnreadSocial = (park.unreadSocialCount + newSocialPosts.size).coerceAtMost(99)
+
+        val nextPark = park.copy(
+            structures = structures,
+            visitors = updatedVisitors,
+            staff = updatedStaff,
+            litter = litter,
+            popups = popups,
+            particles = particles,
+            rating = metrics.rating,
+            cleanliness = metrics.cleanliness,
+            beauty = metrics.beauty,
+            funScore = metrics.funScore,
+            brokenCount = metrics.brokenCount,
+            alertBadge = metrics.alertBadge,
+            finances = finances,
+            spawnAccumulator = spawnAcc,
+            weatherState = nextWeatherState,
+            todayVisitorsCount = todayVisitors,
+            todaySatisfactionSum = satSum,
+            todaySatisfactionSamples = satSamples,
+            analyticsHistory = nextAnalytics,
+            socialFeed = nextSocialFeed,
+            unreadSocialCount = nextUnreadSocial,
+            blockedStructureIds = nav.blockedStructureIds
+        )
+        return Triple(nextPark, cashDelta, SimStepEvents(cashEarned, barkSmall, brokeNow, autoSnapshot))
+    }
+
+    /**
+     * Background simulation for unlocked inactive franchise parks:
+     * Generates steady passive net revenue based on rating, staffing, and pricing,
+     * while experiencing real wear-and-tear & breakdowns that trigger Top Bar alert badges!
+     */
+    private fun stepBackgroundPark(
+        park: ParkState,
+        dt: Float,
+        dayRolledOver: Boolean,
+        dayNum: Int
+    ): Triple<ParkState, Int, SimStepEvents> {
+        val theme = GameCatalog.parkThemes[park.parkId]!!
+        val structures = park.structures.toMutableList()
+        val cleaners = park.staff.filter { it.role == StaffRole.CLEANER && it.duty != RangerDuty.CLEANING }
+        var brokeNow = false
+        var cashDelta = 0
+        var finances = park.finances
+
+        // Wear-and-tear + Cleaner auto-repair in background
+        for (i in structures.indices) {
+            val s = structures[i]
+            if (!s.isBroken) {
+                val wear = 0.16f * GameCatalog.structureDurabilityFactor(s.tier) * dt
+                val nextCond = (s.condition - wear).coerceAtLeast(0f)
+                if (nextCond <= 0.1f) {
+                    structures[i] = s.copy(condition = 5f, isBroken = true)
+                    brokeNow = true
+                } else {
+                    structures[i] = s.copy(condition = nextCond)
+                }
+            } else if (cleaners.isNotEmpty()) {
+                val repairPower = cleaners.sumOf { 6 + it.level * 4 } * dt
+                val nextCond = (s.condition + repairPower).coerceAtMost(100f)
+                if (nextCond >= 100f) {
+                    structures[i] = s.copy(condition = 100f, isBroken = false)
+                } else {
+                    structures[i] = s.copy(condition = nextCond)
+                }
+            }
+        }
+
+        val brokenCount = structures.count { it.isBroken }
+        val workingAttractions = structures.count { it.type.category == StructureCategory.DOG_ATTRACTION && !it.isBroken }
+        val mannedConcessions = min(
+            structures.count { it.type.requiresAttendant && !it.isBroken },
+            park.staff.count { it.role == StaffRole.ATTENDANT }
+        )
+
+        val brokenPenalty = if (brokenCount > 0) (1f - brokenCount * 0.25f).coerceAtLeast(0.15f) else 1f
+        val netPerMinute = (((workingAttractions * 18 + mannedConcessions * 28) *
+            (0.6f + park.rating * 0.35f) * theme.admissionToleranceMultiplier) * brokenPenalty).toInt()
+
+        var acc = park.spawnAccumulator + dt
+        if (acc >= 6.0f && netPerMinute > 0) {
+            acc -= 6.0f
+            val payout = max(1, netPerMinute / 10)
+            cashDelta += payout
+            finances = finances.copy(
+                todayAdmission = finances.todayAdmission + payout / 2,
+                todayConcessions = finances.todayConcessions + (payout - payout / 2),
+                monthlyAdmission = finances.monthlyAdmission + payout / 2,
+                monthlyConcessions = finances.monthlyConcessions + (payout - payout / 2)
+            )
+        }
+
+        var nextWeather = park.weatherState
+        var nextAnalytics = park.analyticsHistory
+        var todayBgVisitors = park.todayVisitorsCount
+        if (acc >= 6.0f && netPerMinute > 0) {
+            todayBgVisitors += max(1, (park.rating * 1.5f).toInt())
+        }
+
+        if (dayRolledOver) {
+            val wages = park.staff.sumOf { it.role.dailyWage + (it.level - 1) * 18 }
+            cashDelta -= wages
+            val snap = DailyFinanceSnapshot(
+                day = dayNum - 1,
+                admission = finances.todayAdmission,
+                concessions = finances.todayConcessions,
+                wages = finances.todayWages + wages,
+                maintenance = finances.todayMaintenance
+            )
+            val bgSat = (park.rating / 5f * 92f + 8f).coerceIn(25f, 100f)
+            val aSnap = DailyAnalyticsPoint(
+                day = dayNum - 1,
+                revenue = finances.todayAdmission + finances.todayConcessions,
+                visitors = todayBgVisitors,
+                satisfaction = bgSat,
+                weather = park.weatherState.current,
+                event = park.weatherState.activeEvent
+            )
+            nextAnalytics = (park.analyticsHistory + aSnap).takeLast(7)
+            nextWeather = advanceWeatherForecast(park.parkId, park.weatherState, dayNum)
+            todayBgVisitors = 0
+            finances = finances.copy(
+                todayAdmission = 0,
+                todayConcessions = 0,
+                todayWages = 0,
+                todayMaintenance = 0,
+                todayConstruction = 0,
+                monthlyWages = finances.monthlyWages + wages,
+                history = (finances.history + snap).takeLast(14)
+            )
+        }
+
+        val metrics = computeParkMetrics(park, structures, park.visitors, park.staff, park.litter)
+        val nextPark = park.copy(
+            structures = structures,
+            rating = metrics.rating,
+            cleanliness = metrics.cleanliness,
+            brokenCount = metrics.brokenCount,
+            alertBadge = metrics.alertBadge,
+            finances = finances,
+            spawnAccumulator = acc,
+            backgroundNetPerMinute = netPerMinute,
+            weatherState = nextWeather,
+            todayVisitorsCount = todayBgVisitors,
+            analyticsHistory = nextAnalytics
+        )
+        return Triple(nextPark, cashDelta, SimStepEvents(cashEarned = false, dogBarkedSmall = null, equipmentBroke = brokeNow))
+    }
+
+    fun spawnVisitorPair(
+        park: ParkState,
+        theme: ParkThemeSpec,
+        turnAway: Boolean,
+        activeEvent: ParkEventType = ParkEventType.NONE
+    ): VisitorPair {
+        val isSmall = if (activeEvent == ParkEventType.PUPPY_FESTIVAL) Random.nextFloat() < 0.72f else Random.nextBoolean()
+        val dogName = GameCatalog.dogNames.random()
+        val dogBreed = if (isSmall) GameCatalog.smallBreeds.random() else GameCatalog.largeBreeds.random()
+        val ownerName = GameCatalog.ownerNames.random()
+        val persona = when {
+            park.parkId == ParkId.DOWNTOWN_ROOFTOP && Random.nextFloat() < 0.45f -> OwnerPersona.VIP_PAMPERER
+            activeEvent == ParkEventType.AGILITY_CUP && Random.nextFloat() < 0.50f -> OwnerPersona.AGILITY_ENTHUSIAST
+            else -> OwnerPersona.entries.random()
+        }
+        val traitCount = if (Random.nextFloat() < 0.65f) 2 else 1
+        val traits = DogTrait.entries.shuffled().take(traitCount)
+        val nav = ParkNavigation.getGrid(park)
+        val spawnTile = nav.entranceTile
+        val stageTile = nav.entranceStagingTile()
+        val (startX, startY) = nav.clampPositionInTile(spawnTile.x + 0.5f, spawnTile.y + 0.5f, spawnTile)
+        val (ownerStartX, ownerStartY) = nav.clampPositionInTile(spawnTile.x + 0.42f, spawnTile.y + 0.58f, spawnTile)
+        val startingCash = ((42 + Random.nextInt(36)) * theme.admissionToleranceMultiplier * persona.cashMultiplier).toInt()
+        val admissionPaid = if (!turnAway) park.admissionFee else 0
+
+        return VisitorPair(
+            id = "vis_${System.nanoTime()}_${Random.nextInt(999)}",
+            dogName = dogName,
+            dogBreed = dogBreed,
+            dogTraits = traits,
+            ownerName = ownerName,
+            ownerPersona = persona,
+            dogSize = if (isSmall) DogSize.SMALL else DogSize.LARGE,
+            coatColorIndex = Random.nextInt(GameCatalog.dogCoatColors.size),
+            shirtColorIndex = Random.nextInt(GameCatalog.ownerShirtColors.size),
+            fx = startX,
+            fy = startY,
+            ownerFx = ownerStartX,
+            ownerFy = ownerStartY,
+            targetFx = stageTile.x + 0.5f,
+            targetFy = stageTile.y + 0.5f,
+            activity = if (turnAway) VisitorActivity.LEAVING else VisitorActivity.ENTERING,
+            ownerCash = startingCash,
+            moneySpent = admissionPaid,
+            paidAdmission = !turnAway,
+            thoughts = listOf("Excited to visit with $dogName the $dogBreed!"),
+            pathWaypoints = if (!turnAway && stageTile != spawnTile) listOf(stageTile) else emptyList()
+        )
+    }
+
+    private fun chooseNextVisitorGoal(
+        v: VisitorPair,
+        park: ParkState,
+        structures: List<PlacedStructure>,
+        nav: ParkNavigation.NavGrid,
+        startTileOverride: GridCoord? = null
+    ): VisitorPair {
+        val startTile = startTileOverride?.takeIf { nav.isWalkable(it) && nav.isReachable(it) }
+            ?: nav.nearestReachableTile(v.fx, v.fy)
+
+        fun routeToStructure(s: PlacedStructure): VisitorPair? {
+            val goals = nav.reachableAccessTiles(s.id)
+            if (goals.isEmpty()) return null
+            val path = nav.findPath(startTile, goals, dogSize = v.dogSize) ?: return null
+            val dest = path.lastOrNull() ?: startTile
+            return v.copy(
+                targetFx = dest.x + 0.5f,
+                targetFy = dest.y + 0.5f,
+                targetStructureId = s.id,
+                activity = if (v.activityTimer > 0f) v.activity else VisitorActivity.EXPLORING,
+                pathWaypoints = path
+            )
+        }
+
+        // Check if visitor should leave
+        if (v.stayDuration > 75f || v.ownerHappiness < 18f || (v.dogEnergy < 12f && structures.none { it.type == StructureType.BENCH && nav.isStructureReachable(it.id) })) {
+            val msg = if (v.ownerHappiness > 65f) "We had an amazing day!" else "Time to head home."
+            val exitPath = nav.findPath(startTile, listOf(nav.entranceTile), dogSize = null) ?: emptyList()
+            return addThought(v, msg, showBubble = false).copy(
+                targetFx = nav.entranceTile.x + 0.5f,
+                targetFy = nav.entranceTile.y + 0.5f,
+                targetStructureId = null,
+                activity = VisitorActivity.LEAVING,
+                pathWaypoints = exitPath
+            )
+        }
+
+        // Filter structures allowed by paddock breed size rules AND physically reachable from entrance!
+        val allowedStructures = structures.filter { s ->
+            if (!nav.isStructureReachable(s.id)) return@filter false
+            val p = park.paddockAt(GridCoord(s.x, s.y))
+            p == null || p.rule == PaddockRule.ALL_DOGS ||
+                (p.rule == PaddockRule.SMALL_ONLY && v.dogSize == DogSize.SMALL) ||
+                (p.rule == PaddockRule.LARGE_ONLY && v.dogSize == DogSize.LARGE)
+        }
+
+        // Priority 1: Dog Thirst (rebalanced so dogs enjoy more rides before needing water)
+        if (v.dogThirst > 68f) {
+            val water = allowedStructures.filter {
+                !it.isBroken && (it.type == StructureType.WATER_BOWL || it.type == StructureType.SPLASH_PAD || it.type == StructureType.SPLASH_FLUME)
+            }.minByOrNull { hypot(it.centerFx() - v.fx, it.centerFy() - v.fy) }
+            if (water != null) {
+                routeToStructure(water)?.let { return it }
+            } else if (v.activeBubble == null && Random.nextFloat() < 0.25f) {
+                return addThought(v, "${v.dogName} is thirsty—no water bowls!", showBubble = true)
+            }
+        }
+
+        // Priority 2: Owner tired -> Bench
+        if (v.ownerEnergy < 42f) {
+            val bench = allowedStructures.filter { it.type == StructureType.BENCH }
+                .minByOrNull { hypot(it.centerFx() - v.fx, it.centerFy() - v.fy) }
+            if (bench != null) {
+                routeToStructure(bench)?.let { return it }
+            } else if (v.activeBubble == null && Random.nextFloat() < 0.35f) {
+                return addThought(v, "Nowhere to sit!", showBubble = true)
+            }
+        }
+
+        // Priority 3: Trait-driven cravings (Treat Hound / Coffee Connoisseur)
+        if ((DogTrait.TREAT_HOUND in v.dogTraits || v.ownerPersona == OwnerPersona.VIP_PAMPERER) && v.ownerCash >= 6 && Random.nextFloat() < 0.38f) {
+            val bakery = allowedStructures.firstOrNull { it.type == StructureType.TREAT_STAND }
+            if (bakery != null) {
+                routeToStructure(bakery)?.let { return it }
+            }
+        }
+        if ((v.ownerHungerThirst > 52f || v.ownerPersona == OwnerPersona.COFFEE_CONNOISSEUR) && v.ownerCash >= 5) {
+            val preferred = if (v.ownerPersona == OwnerPersona.COFFEE_CONNOISSEUR) {
+                allowedStructures.firstOrNull { it.type == StructureType.COFFEE_CART }
+            } else null
+            val stall = preferred ?: allowedStructures.filter {
+                it.type == StructureType.COFFEE_CART || it.type == StructureType.TREAT_STAND
+            }.randomOrNull()
+            if (stall != null) {
+                routeToStructure(stall)?.let { return it }
+            }
+        }
+
+        // Priority 3.5: Dirty dog / Rainy Muddy Paws / Mud Magnet -> Dog Wash Spa surge!
+        val weather = park.weatherState.current
+        val washThreshold = when {
+            DogTrait.MUD_MAGNET in v.dogTraits -> 84f
+            weather == WeatherType.RAINY -> 82f
+            park.weatherState.activeEvent == ParkEventType.SPLASH_GROOM_BASH -> 80f
+            else -> 60f
+        }
+        if (v.dogCleanliness < washThreshold && v.ownerCash >= 10) {
+            val wash = allowedStructures.firstOrNull { it.type == StructureType.DOG_WASH }
+            if (wash != null) {
+                routeToStructure(wash)?.let { return it }
+            }
+        }
+
+        // Priority 4: Play at Dog Attractions & Paid Rides (preferring trait-matching attractions; avoid repeating same ride back-to-back)
+        val playSpots = allowedStructures.filter { s ->
+            s.id != v.targetStructureId &&
+                s.type.category == StructureCategory.DOG_ATTRACTION &&
+                s.type != StructureType.WATER_BOWL &&
+                (!s.type.isPaidRide || (s.assignedAttendantId != null && v.ownerCash >= s.customPrice))
+        }
+        if (playSpots.isNotEmpty() && Random.nextFloat() < 0.84f) {
+            val paidRides = playSpots.filter { it.type.isPaidRide }
+            val chosen = when {
+                paidRides.isNotEmpty() && Random.nextFloat() < 0.48f -> paidRides.random()
+                DogTrait.WATER_LOVER in v.dogTraits && Random.nextFloat() < 0.65f ->
+                    playSpots.firstOrNull { it.type == StructureType.SPLASH_PAD || it.type == StructureType.SPLASH_FLUME } ?: playSpots.random()
+                (DogTrait.AGILITY_PRO in v.dogTraits || v.ownerPersona == OwnerPersona.AGILITY_ENTHUSIAST) && Random.nextFloat() < 0.65f ->
+                    playSpots.filter { it.type == StructureType.AGILITY_RAMP || it.type == StructureType.WEAVE_POLES || it.type == StructureType.BALL_LAUNCHER || it.type == StructureType.PAW_COASTER }.randomOrNull() ?: playSpots.random()
+                else -> playSpots.random()
+            }
+            routeToStructure(chosen)?.let { return it }
+        }
+
+        // Fallback: Stroll into a reachable walkable tile inside an allowed paddock or open park
+        val matchingPaddockTiles = park.paddocks.filter { p ->
+            p.rule == PaddockRule.ALL_DOGS ||
+                (p.rule == PaddockRule.SMALL_ONLY && v.dogSize == DogSize.SMALL) ||
+                (p.rule == PaddockRule.LARGE_ONLY && v.dogSize == DogSize.LARGE)
+        }.flatMap { p -> p.tiles.filter { nav.isWalkable(it) && nav.isReachable(it) } }
+
+        val destTile = matchingPaddockTiles.randomOrNull()
+            ?: nav.reachableTiles.randomOrNull()
+            ?: nav.entranceTile
+        val wanderPath = nav.findPath(startTile, listOf(destTile), dogSize = v.dogSize)
+            ?: nav.findPath(startTile, listOf(destTile), dogSize = null)
+            ?: emptyList()
+
+        return v.copy(
+            targetFx = destTile.x + 0.5f,
+            targetFy = destTile.y + 0.5f,
+            targetStructureId = null,
+            activity = if (v.activityTimer > 0f) v.activity else VisitorActivity.EXPLORING,
+            pathWaypoints = wanderPath
+        )
+    }
+
+    private fun moveStaffTowardTiles(
+        st: StaffEntity,
+        curTile: GridCoord,
+        goalTiles: List<GridCoord>,
+        speed: Float,
+        dt: Float,
+        nav: ParkNavigation.NavGrid,
+        activity: StaffActivity,
+        targetId: String?,
+        thought: String
+    ): StaffEntity {
+        if (goalTiles.isEmpty()) return st
+        val currentTargetStillValid = st.targetId == targetId &&
+            st.pathWaypoints.isNotEmpty() &&
+            st.pathWaypoints.last() in goalTiles
+        val waypoints = if (currentTargetStillValid) {
+            st.pathWaypoints
+        } else {
+            nav.findPath(curTile, goalTiles, dogSize = null) ?: return st.copy(pathWaypoints = emptyList())
+        }
+        val destTile = waypoints.lastOrNull() ?: curTile
+        if (waypoints.isEmpty()) {
+            val (cx, cy) = nav.clampPositionInTile(st.fx, st.fy, curTile)
+            return st.copy(
+                fx = cx,
+                fy = cy,
+                targetFx = destTile.x + 0.5f,
+                targetFy = destTile.y + 0.5f,
+                targetId = targetId,
+                pathWaypoints = emptyList(),
+                activity = activity,
+                thoughts = listOf(thought)
+            )
+        }
+        val stepRes = nav.advanceAlongWaypoints(st.fx, st.fy, waypoints, speed * dt)
+        return st.copy(
+            fx = stepRes.fx,
+            fy = stepRes.fy,
+            targetFx = destTile.x + 0.5f,
+            targetFy = destTile.y + 0.5f,
+            targetId = targetId,
+            pathWaypoints = if (stepRes.needsRepath) emptyList() else stepRes.remainingWaypoints,
+            activity = activity,
+            thoughts = listOf(thought)
+        )
+    }
+
+    private fun wanderStaff(
+        st: StaffEntity,
+        nav: ParkNavigation.NavGrid,
+        speed: Float,
+        dt: Float,
+        thought: String
+    ): StaffEntity {
+        val curTile = GridCoord(floor(st.fx).toInt(), floor(st.fy).toInt())
+        if (st.pathWaypoints.isNotEmpty()) {
+            val stepRes = nav.advanceAlongWaypoints(st.fx, st.fy, st.pathWaypoints, speed * dt)
+            return st.copy(
+                fx = stepRes.fx,
+                fy = stepRes.fy,
+                pathWaypoints = if (stepRes.needsRepath) emptyList() else stepRes.remainingWaypoints,
+                activity = StaffActivity.PATROLLING,
+                thoughts = listOf(thought)
+            )
+        }
+        val destTile = nav.reachableTiles.randomOrNull() ?: nav.entranceTile
+        val path = nav.findPath(curTile, listOf(destTile), dogSize = null) ?: emptyList()
+        return st.copy(
+            targetFx = destTile.x + 0.5f,
+            targetFy = destTile.y + 0.5f,
+            targetId = null,
+            pathWaypoints = path,
+            activity = StaffActivity.PATROLLING,
+            thoughts = listOf(thought)
+        )
+    }
+
+    private fun addThought(v: VisitorPair, thought: String, showBubble: Boolean): VisitorPair {
+        val updated = (listOf(thought) + v.thoughts).distinct().take(6)
+        return v.copy(
+            thoughts = updated,
+            activeBubble = if (showBubble) thought else v.activeBubble,
+            bubbleTimer = if (showBubble) 3.4f else v.bubbleTimer
+        )
+    }
+
+    private data class ParkMetrics(
+        val rating: Float,
+        val cleanliness: Float,
+        val beauty: Float,
+        val funScore: Float,
+        val brokenCount: Int,
+        val alertBadge: String?
+    )
+
+    private fun computeParkMetrics(
+        park: ParkState,
+        structures: List<PlacedStructure>,
+        visitors: List<VisitorPair>,
+        staff: List<StaffEntity>,
+        litter: List<LitterItem>,
+        blockedCount: Int = 0
+    ): ParkMetrics {
+        val brokenCount = structures.count { it.isBroken }
+        val cleanliness = (100f - litter.size * 6.5f).coerceIn(0f, 100f)
+
+        val pathBeauty = park.pathTiles.values.sumOf { GameCatalog.pathTiers[it - 1].beautyScore.toDouble() }.toFloat()
+        val fencePrestige = park.fences.values.sumOf { GameCatalog.fenceTiers[it.tier - 1].prestige.toDouble() }.toFloat()
+        val amenityBeauty = structures.filter { !it.isBroken }.sumOf { (it.tier * 3.5).toDouble() }.toFloat()
+        val beauty = (10f + pathBeauty * 0.6f + fencePrestige * 0.45f + amenityBeauty).coerceIn(0f, 100f)
+
+        val workingAttractions = structures.filter { it.type.category == StructureCategory.DOG_ATTRACTION && !it.isBroken }
+        val variety = workingAttractions.map { it.type }.distinct().size
+        val tierTotal = workingAttractions.sumOf { it.tier }
+        val funScore = (variety * 14f + tierTotal * 5.5f + park.paddocks.size * 8f).coerceIn(0f, 100f)
+
+        // Breed separation bonus if player created dedicated Small & Large paddocks
+        val hasSmallZone = park.paddocks.any { it.rule == PaddockRule.SMALL_ONLY }
+        val hasLargeZone = park.paddocks.any { it.rule == PaddockRule.LARGE_ONLY }
+        val paddockBonus = (if (park.paddocks.isNotEmpty()) 0.35f else 0f) +
+            (if (hasSmallZone && hasLargeZone) 0.45f else 0f)
+
+        val avgHappiness = if (visitors.isNotEmpty()) {
+            visitors.map { it.ownerHappiness }.average().toFloat()
+        } else 65f
+
+        val staffBonus = (staff.size * 0.12f).coerceAtMost(0.55f)
+        val rawRating = 0.55f +
+            (funScore / 100f) * 2.15f +
+            (beauty / 100f) * 0.85f +
+            (cleanliness / 100f) * 0.65f +
+            ((avgHappiness - 40f) / 60f).coerceIn(-0.4f, 0.55f) +
+            paddockBonus + staffBonus -
+            brokenCount * 0.55f
+
+        val rating = rawRating.coerceIn(0.2f, 5.0f)
+        val alert = when {
+            brokenCount > 0 -> "$brokenCount Broken"
+            blockedCount > 0 -> "$blockedCount Blocked"
+            cleanliness < 55f -> "Low Cleanliness"
+            structures.any { it.type.requiresAttendant && it.assignedAttendantId == null } -> "Needs Staff"
+            else -> null
+        }
+
+        return ParkMetrics(
+            rating = rating,
+            cleanliness = cleanliness,
+            beauty = beauty,
+            funScore = funScore,
+            brokenCount = brokenCount,
+            alertBadge = alert
+        )
+    }
+}

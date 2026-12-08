@@ -1,0 +1,6 @@
+{
+  "name": "Barkitect Tycoon",
+  "description": "A 2.5D isometric Dog Park Tycoon management simulation game with freeform sandbox building, paddock zoning, 5-tier upgrades, autonomous dogs, owners, and staff AI, and a multi-park franchise.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

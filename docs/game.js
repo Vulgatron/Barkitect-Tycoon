@@ -1,0 +1,1875 @@
+(function () {
+  const B = (window.Barkitect = window.Barkitect || {});
+  const { IsoMath, ParkNav, ParkRenderer } = B;
+
+  const SAVE_KEY = 'barkitect_tycoon_pwa_v1';
+
+  const CATALOG = {
+    PARKS: {
+      NEIGHBORHOOD_MEADOW: {
+        id: 'NEIGHBORHOOD_MEADOW', name: 'Neighborhood Meadow', short: 'Meadow',
+        unlockStars: 0, unlockCost: 0,
+        grassLight: '#6db95b', grassDark: '#63ae52',
+        skyDayTop: '#5ca9e6', skyDayBottom: '#cde9f9',
+        skyGoldenTop: '#4a325c', skyGoldenBottom: '#f2994a'
+      },
+      LAKESIDE_RETREAT: {
+        id: 'LAKESIDE_RETREAT', name: 'Lakeside Retreat', short: 'Lakeside',
+        unlockStars: 2.5, unlockCost: 2200,
+        grassLight: '#58b37b', grassDark: '#4da36d',
+        skyDayTop: '#3a91d6', skyDayBottom: '#bce7f5',
+        skyGoldenTop: '#3e2c59', skyGoldenBottom: '#e88b52'
+      },
+      DOWNTOWN_ROOFTOP: {
+        id: 'DOWNTOWN_ROOFTOP', name: 'Downtown Rooftop', short: 'Rooftop',
+        unlockStars: 3.5, unlockCost: 4800,
+        grassLight: '#4fa96e', grassDark: '#449962',
+        skyDayTop: '#4f7fc4', skyDayBottom: '#dbeafe',
+        skyGoldenTop: '#2b1e42', skyGoldenBottom: '#d97746'
+      }
+    },
+    PATH_TIERS: [
+      { tier: 1, name: 'Dirt Trail', cost: 8, minStars: 0, speed: 1.12, top: '#b89468', accent: '#8c6d48' },
+      { tier: 2, name: 'Pea Gravel', cost: 18, minStars: 0, speed: 1.24, top: '#cbd5e1', accent: '#94a3b8' },
+      { tier: 3, name: 'Park Brick', cost: 34, minStars: 1.5, speed: 1.38, top: '#c2604c', accent: '#8f3f30' },
+      { tier: 4, name: 'Cobblestone', cost: 55, minStars: 2.5, speed: 1.50, top: '#9ca3af', accent: '#6b7280' },
+      { tier: 5, name: 'Marble Plaza', cost: 95, minStars: 3.5, speed: 1.65, top: '#f1ece1', accent: '#d4af37' }
+    ],
+    FENCE_TIERS: [
+      { tier: 1, name: 'Chain-Link', cost: 12, gateCost: 26, minStars: 0, post: '#94a3b8', rail: '#cbd5e1' },
+      { tier: 2, name: 'Wood Picket', cost: 24, gateCost: 45, minStars: 0, post: '#e7e0d2', rail: '#d6cbb8' },
+      { tier: 3, name: 'Split-Rail', cost: 38, gateCost: 65, minStars: 1.5, post: '#92400e', rail: '#b45309' },
+      { tier: 4, name: 'Wrought Iron', cost: 62, gateCost: 95, minStars: 2.5, post: '#334155', rail: '#475569' },
+      { tier: 5, name: 'Smart Glass', cost: 98, gateCost: 145, minStars: 3.5, post: '#38bdf8', rail: '#67e8f9' }
+    ],
+    STRUCTURES: {
+      WATER_BOWL: { type: 'WATER_BOWL', name: 'Water Bowl', short: 'Water Bowl', cat: 'amenities', w: 1, h: 1, cost: 85, upkeep: 4, minStars: 0, cap: 4, swatch: '#38bdf8', isPlay: false, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
+      BENCH: { type: 'BENCH', name: 'Shaded Bench', short: 'Bench', cat: 'amenities', w: 1, h: 1, cost: 75, upkeep: 2, minStars: 0, cap: 3, swatch: '#b45309', isPlay: false, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
+      WASTE_STATION: { type: 'WASTE_STATION', name: 'Waste Station', short: 'Waste Bin', cat: 'amenities', w: 1, h: 1, cost: 90, upkeep: 5, minStars: 0, cap: 0, swatch: '#15803d', isPlay: false, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
+      TREAT_STAND: { type: 'TREAT_STAND', name: 'Barkery Stand', short: 'Treat Stand', cat: 'amenities', w: 1, h: 1, cost: 260, upkeep: 18, minStars: 0, cap: 4, swatch: '#ef4444', isPlay: false, isPaidRide: false, requiresAttendant: true, defaultPrice: 9 },
+      COFFEE_CART: { type: 'COFFEE_CART', name: 'Puppuccino Cart', short: 'Coffee Cart', cat: 'amenities', w: 2, h: 1, cost: 390, upkeep: 25, minStars: 1.2, cap: 5, swatch: '#1f6f4a', isPlay: false, isPaidRide: false, requiresAttendant: true, defaultPrice: 12 },
+      DOG_WASH: { type: 'DOG_WASH', name: 'Dog Wash Spa', short: 'Dog Wash', cat: 'amenities', w: 2, h: 1, cost: 480, upkeep: 30, minStars: 1.6, cap: 3, swatch: '#0284c7', isPlay: false, isPaidRide: false, requiresAttendant: true, defaultPrice: 18 },
+      AGILITY_RAMP: { type: 'AGILITY_RAMP', name: 'Agility Ramp', short: 'Agility Ramp', cat: 'attractions', w: 2, h: 1, cost: 180, upkeep: 9, minStars: 0, cap: 4, swatch: '#d97706', isPlay: true, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
+      WEAVE_POLES: { type: 'WEAVE_POLES', name: 'Weave Poles', short: 'Weave Poles', cat: 'attractions', w: 2, h: 1, cost: 160, upkeep: 7, minStars: 0, cap: 4, swatch: '#4ade80', isPlay: true, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
+      BALL_LAUNCHER: { type: 'BALL_LAUNCHER', name: 'Ball Launcher', short: 'Ball Launcher', cat: 'attractions', w: 1, h: 1, cost: 210, upkeep: 12, minStars: 0, cap: 3, swatch: '#bef264', isPlay: true, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
+      SPLASH_PAD: { type: 'SPLASH_PAD', name: 'Splash Pad', short: 'Splash Pad', cat: 'attractions', w: 2, h: 2, cost: 360, upkeep: 18, minStars: 1.0, cap: 6, swatch: '#0ea5e9', isPlay: true, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
+      PUPPY_SLIDE: { type: 'PUPPY_SLIDE', name: 'Spiral Puppy Slide', short: 'Puppy Slide', cat: 'attractions', w: 3, h: 2, cost: 520, upkeep: 24, minStars: 0, cap: 6, swatch: '#f97316', isPlay: true, isPaidRide: true, requiresAttendant: true, defaultPrice: 11 },
+      BARK_CAROUSEL: { type: 'BARK_CAROUSEL', name: 'Bark Carousel', short: 'Bark Carousel', cat: 'attractions', w: 3, h: 3, cost: 740, upkeep: 32, minStars: 1.5, cap: 8, swatch: '#ef4444', isPlay: true, isPaidRide: true, requiresAttendant: true, defaultPrice: 14 },
+      SPLASH_FLUME: { type: 'SPLASH_FLUME', name: 'Splash Flume Ride', short: 'Splash Flume', cat: 'attractions', w: 3, h: 2, cost: 860, upkeep: 36, minStars: 2.0, cap: 6, swatch: '#0284c7', isPlay: true, isPaidRide: true, requiresAttendant: true, defaultPrice: 16 },
+      PAW_COASTER: { type: 'PAW_COASTER', name: 'Paw-Coaster Track', short: 'Paw-Coaster', cat: 'attractions', w: 4, h: 3, cost: 1180, upkeep: 46, minStars: 2.5, cap: 9, swatch: '#a855f7', isPlay: true, isPaidRide: true, requiresAttendant: true, defaultPrice: 20 }
+    },
+    STAFF_ROLES: {
+      SCOOPER: { role: 'SCOOPER', name: 'Scoop Crew', hire: 150, wage: 40, color: '#10b981', desc: 'Keeps paths & lawns spotless' },
+      CLEANER: { role: 'CLEANER', name: 'Park Ranger', hire: 200, wage: 55, color: '#2e7d32', desc: 'Repairs rides & tidies (3 duties)' },
+      ATTENDANT: { role: 'ATTENDANT', name: 'Ride Attendant', hire: 220, wage: 60, color: '#f59e0b', desc: 'Staffs paid dog rides & stands' },
+      TRAINER: { role: 'TRAINER', name: 'Dog Trainer', hire: 260, wage: 70, color: '#3b82f6', desc: 'Boosts dog fun & star rating' }
+    },
+    DOG_NAMES: ['Biscuit', 'Waffles', 'Mochi', 'Pickles', 'Barnaby', 'Luna', 'Noodle', 'Taco', 'Pepper', 'Cheddar', 'Maple', 'Ziggy', 'Clover', 'Otis', 'Koda', 'Bean'],
+    BREEDS: ['Golden Retriever', 'Corgi', 'Australian Shepherd', 'Dachshund', 'Beagle', 'Poodle', 'Shiba Inu', 'Husky', 'French Bulldog', 'Labrador'],
+    OWNER_NAMES: ['Maya', 'Liam', 'Chloe', 'Noah', 'Sofia', 'Ethan', 'Aria', 'Lucas', 'Zoe', 'Mason'],
+    WEATHER_TYPES: [
+      { id: 'SUNNY', ico: '☀', label: 'Sunny' },
+      { id: 'CLOUDY', ico: '⛅', label: 'Breezy' },
+      { id: 'RAINY', ico: '🌧', label: 'Showers' }
+    ]
+  };
+
+  let uidCounter = 1;
+  const uid = (p) => `${p}_${Date.now().toString(36)}_${uidCounter++}`;
+
+  function createPark(parkId, unlocked) {
+    const startStructures = unlocked && parkId === 'NEIGHBORHOOD_MEADOW'
+      ? [
+          { id: uid('st'), type: 'WATER_BOWL', x: 16, y: 18, rotation: 0, tier: 1, condition: 100, isBroken: false, price: 0, assignedAttendantId: null, usesToday: 0, revToday: 0 },
+          { id: uid('st'), type: 'PUPPY_SLIDE', x: 19, y: 15, rotation: 0, tier: 1, condition: 100, isBroken: false, price: 11, assignedAttendantId: null, usesToday: 0, revToday: 0 },
+          { id: uid('st'), type: 'BENCH', x: 14, y: 16, rotation: 0, tier: 1, condition: 100, isBroken: false, price: 0, assignedAttendantId: null, usesToday: 0, revToday: 0 }
+        ]
+      : [];
+    const pathTiles = {};
+    if (unlocked && parkId === 'NEIGHBORHOOD_MEADOW') {
+      for (let y = 17; y <= 23; y++) pathTiles[IsoMath.tileKey(17, y)] = 2;
+      for (let x = 15; x <= 20; x++) pathTiles[IsoMath.tileKey(x, 18)] = 2;
+    }
+    const staff = unlocked && parkId === 'NEIGHBORHOOD_MEADOW'
+      ? [
+          { id: uid('emp'), name: 'Sam', role: 'ATTENDANT', level: 1, duty: 'FLOATING', fx: 18.5, fy: 18.5, path: [], animPhase: 0, assignedStructureId: null },
+          { id: uid('emp'), name: 'Riley', role: 'SCOOPER', level: 1, duty: 'CLEANING', fx: 16.5, fy: 20.5, path: [], animPhase: 0, assignedStructureId: null }
+        ]
+      : [];
+
+    const park = {
+      parkId,
+      unlocked,
+      ownedPlots: [{ px: 1, py: 1 }],
+      entranceTile: { x: 17, y: 23 },
+      admissionFee: 8,
+      rating: 1.6,
+      weather: 'SUNNY',
+      forecast: ['SUNNY', 'CLOUDY', 'SUNNY'],
+      activeEvent: null,
+      pathTiles,
+      fences: {},
+      paddocks: [],
+      structures: startStructures,
+      staff,
+      visitors: [],
+      litter: [],
+      popups: [],
+      socialFeed: [
+        { id: uid('post'), author: 'Maya & Biscuit', text: 'Just spotted the new Spiral Puppy Slide — Biscuit refuses to leave!', likes: 14, liked: false, day: 1, photoData: null }
+      ],
+      unreadSocial: 1,
+      blockedStructureIds: [],
+      todayIncome: { admission: 0, rides: 0, shops: 0 },
+      todayExpense: { wages: 0, upkeep: 0, builds: 0 },
+      payrollLog: [],
+      history: [{ day: 1, revenue: 120, expense: 65, guests: 8, rating: 1.6 }],
+      camera: { centerIsoX: 0, centerIsoY: 18 * 32, zoom: 1.05, rotationDegrees: 0 }
+    };
+    return park;
+  }
+
+  function createInitialState() {
+    return {
+      cash: 3800,
+      dayNumber: 1,
+      dayProgress: 0,
+      simSpeed: 1,
+      preMoveSpeed: null,
+      elapsedSec: 0,
+      activeParkId: 'NEIGHBORHOOD_MEADOW',
+      goldenHour: false,
+      invertRotation: false,
+      oneFingerMode: 'ROTATE',
+      muted: false,
+      activeTab: 'attractions',
+      dockExpanded: false,
+      railCollapsed: false,
+      tool: { kind: 'inspect' },
+      itemRotation: 0,
+      ghost: null,
+      inspector: null,
+      activeModal: null,
+      isPhotoMode: false,
+      photoFilter: 'none',
+      photoGrid: false,
+      photoStamp: true,
+      savedPhotos: [],
+      unreadPhotos: 0,
+      parks: {
+        NEIGHBORHOOD_MEADOW: createPark('NEIGHBORHOOD_MEADOW', true),
+        LAKESIDE_RETREAT: createPark('LAKESIDE_RETREAT', false),
+        DOWNTOWN_ROOFTOP: createPark('DOWNTOWN_ROOFTOP', false)
+      }
+    };
+  }
+
+  let state = loadState();
+  let navCache = null;
+  let deferredInstallPrompt = null;
+  let toastTimer = null;
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.parks && parsed.parks.NEIGHBORHOOD_MEADOW) {
+          return Object.assign(createInitialState(), parsed, {
+            tool: { kind: 'inspect' },
+            ghost: null,
+            activeModal: null,
+            isPhotoMode: false
+          });
+        }
+      }
+    } catch (_) {}
+    return createInitialState();
+  }
+
+  function saveState(silent = true) {
+    try {
+      const copy = { ...state, ghost: null, activeModal: null, isPhotoMode: false };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(copy));
+      if (!silent) showToast('Game saved to browser storage!');
+    } catch (_) {}
+  }
+
+  function activePark() {
+    return state.parks[state.activeParkId];
+  }
+
+  function rebuildNav() {
+    const p = activePark();
+    p.paddocks = ParkNav.computePaddocks(p);
+    navCache = ParkNav.buildNavCache(p, CATALOG);
+    p.blockedStructureIds = Array.from(navCache.blockedStructureIds);
+    assignAttendants(p);
+  }
+
+  function assignAttendants(park) {
+    const needStaff = park.structures.filter((s) => CATALOG.STRUCTURES[s.type].requiresAttendant);
+    const attendants = park.staff.filter((e) => e.role === 'ATTENDANT');
+    const used = new Set();
+    for (const s of needStaff) {
+      if (s.assignedAttendantId && attendants.some((a) => a.id === s.assignedAttendantId)) {
+        used.add(s.assignedAttendantId);
+      } else {
+        s.assignedAttendantId = null;
+      }
+    }
+    for (const s of needStaff) {
+      if (!s.assignedAttendantId) {
+        const free = attendants.find((a) => !used.has(a.id));
+        if (free) {
+          s.assignedAttendantId = free.id;
+          free.assignedStructureId = s.id;
+          used.add(free.id);
+        }
+      }
+    }
+  }
+
+  function addPopup(park, fx, fy, text, color) {
+    park.popups.push({ fx, fy, text, color, age: 0, maxAge: 1.5 });
+    if (park.popups.length > 24) park.popups.shift();
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById('toast-banner');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+  }
+
+  // ---------- SIMULATION LOOP ----------
+  function spawnVisitor(park) {
+    if (park.visitors.length >= Math.min(28, 7 + Math.floor(park.rating * 4) + park.structures.length)) return;
+    const ex = park.entranceTile.x + 0.5;
+    const ey = park.entranceTile.y + 0.5;
+    const dogName = CATALOG.DOG_NAMES[Math.floor(Math.random() * CATALOG.DOG_NAMES.length)];
+    const breed = CATALOG.BREEDS[Math.floor(Math.random() * CATALOG.BREEDS.length)];
+    const ownerName = CATALOG.OWNER_NAMES[Math.floor(Math.random() * CATALOG.OWNER_NAMES.length)];
+    const fee = park.admissionFee;
+    state.cash += fee;
+    park.todayIncome.admission += fee;
+    addPopup(park, ex, ey, `+$${fee}`, '#86efac');
+
+    park.visitors.push({
+      id: uid('vis'),
+      dogName,
+      breed,
+      ownerName,
+      dogSize: Math.random() < 0.45 ? 'SMALL' : 'LARGE',
+      coatIdx: Math.floor(Math.random() * 8),
+      shirtIdx: Math.floor(Math.random() * 7),
+      perkedEars: Math.random() < 0.5,
+      fx: ex,
+      fy: ey,
+      ownerFx: ex - 0.3,
+      ownerFy: ey + 0.25,
+      activity: 'ROAMING',
+      targetStructId: null,
+      activeRideStructureId: null,
+      returnTile: null,
+      path: [],
+      actionTimer: 0.4,
+      fun: 45 + Math.random() * 20,
+      thirst: 25 + Math.random() * 25,
+      energy: 80,
+      stayTimer: 65 + Math.random() * 45,
+      animPhase: Math.random() * 6
+    });
+  }
+
+  function pickVisitorGoal(v, park) {
+    if (v.stayTimer <= 0) {
+      v.activity = 'LEAVING';
+      v.targetStructId = null;
+      v.activeRideStructureId = null;
+      const path = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), [park.entranceTile]);
+      v.path = path ? path.slice(1) : [];
+      return;
+    }
+
+    // Prefer water when thirsty, otherwise rides/attractions & shops!
+    const candidates = park.structures.filter((s) => {
+      if (s.isBroken) return false;
+      const def = CATALOG.STRUCTURES[s.type];
+      if (def.requiresAttendant && !s.assignedAttendantId) return false;
+      const tiles = navCache.interactionTilesByStruct.get(s.id);
+      return tiles && tiles.length > 0;
+    });
+
+    let chosen = null;
+    if (v.thirst > 60) {
+      chosen = candidates.find((s) => s.type === 'WATER_BOWL');
+    }
+    if (!chosen && candidates.length > 0) {
+      const rides = candidates.filter((s) => CATALOG.STRUCTURES[s.type].isPlay);
+      const pool = rides.length > 0 && Math.random() < 0.78 ? rides : candidates;
+      chosen = pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    if (chosen) {
+      const tiles = navCache.interactionTilesByStruct.get(chosen.id);
+      const path = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), tiles);
+      if (path) {
+        v.targetStructId = chosen.id;
+        v.activity = 'WALKING_TO';
+        v.path = path.slice(1);
+        return;
+      }
+    }
+
+    // Fallback: roam to a reachable tile
+    const arr = Array.from(navCache.reachable);
+    if (arr.length > 0) {
+      const pick = arr[Math.floor(Math.random() * arr.length)].split(',').map(Number);
+      const path = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), [{ x: pick[0], y: pick[1] }]);
+      v.path = path ? path.slice(1) : [];
+      v.activity = 'ROAMING';
+      v.actionTimer = 2.0;
+    }
+  }
+
+  function stepEntityAlongPath(ent, speed, dt, park, isVisitor) {
+    if (!ent.path || ent.path.length === 0) return true;
+    const next = ent.path[0];
+    const tx = next.x + 0.5;
+    const ty = next.y + 0.5;
+    const curX = Math.floor(ent.fx);
+    const curY = Math.floor(ent.fy);
+    if ((curX !== next.x || curY !== next.y) && !navCache.canStep(curX, curY, next.x, next.y)) {
+      ent.path = [];
+      return true;
+    }
+    const pathTier = park.pathTiles[IsoMath.tileKey(curX, curY)] || 0;
+    const mult = pathTier > 0 ? CATALOG.PATH_TIERS[pathTier - 1].speed : 1.0;
+    const step = speed * mult * dt;
+    const dx = tx - ent.fx;
+    const dy = ty - ent.fy;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= step) {
+      ent.fx = tx;
+      ent.fy = ty;
+      ent.path.shift();
+    } else {
+      ent.fx += (dx / dist) * step;
+      ent.fy += (dy / dist) * step;
+    }
+    ent.animPhase += dt * 9 * mult;
+    if (isVisitor) {
+      // Owner stays safely on walkable tiles trailing behind dog
+      const odx = ent.fx - ent.ownerFx;
+      const ody = ent.fy - ent.ownerFy;
+      const od = Math.hypot(odx, ody);
+      if (od > 0.45) {
+        const nx = ent.ownerFx + (odx / od) * step * 0.92;
+        const ny = ent.ownerFy + (ody / od) * step * 0.92;
+        const ntx = Math.floor(nx);
+        const nty = Math.floor(ny);
+        const otx = Math.floor(ent.ownerFx);
+        const oty = Math.floor(ent.ownerFy);
+        if (navCache.isWalkable(ntx, nty) && ((ntx === otx && nty === oty) || navCache.canStep(otx, oty, ntx, nty))) {
+          ent.ownerFx = nx;
+          ent.ownerFy = ny;
+        }
+      }
+    }
+    return ent.path.length === 0;
+  }
+
+  function simulateTick(dt) {
+    state.elapsedSec += dt;
+    const park = activePark();
+
+    // Update popups even when paused? Only when running
+    for (let i = park.popups.length - 1; i >= 0; i--) {
+      park.popups[i].age += dt;
+      if (park.popups[i].age >= park.popups[i].maxAge) park.popups.splice(i, 1);
+    }
+
+    if (state.simSpeed === 0) return;
+    const simDt = dt * state.simSpeed;
+
+    // Advance Day
+    state.dayProgress += simDt / 55;
+    if (state.dayProgress >= 1) {
+      state.dayProgress -= 1;
+      onNewDay(park);
+    }
+
+    // Spawn visitors periodically
+    if (Math.random() < simDt * (0.28 + park.rating * 0.08)) {
+      spawnVisitor(park);
+    }
+
+    // Update Visitors
+    for (let i = park.visitors.length - 1; i >= 0; i--) {
+      const v = park.visitors[i];
+      v.stayTimer -= simDt;
+      v.thirst = Math.min(100, v.thirst + simDt * 1.1);
+
+      // Gentle trapped-entity recovery (skip while riding on play surface)
+      if (v.activity !== 'PLAYING' && !navCache.isWalkable(Math.floor(v.fx), Math.floor(v.fy))) {
+        const safe = ParkNav.findNearestReachable(navCache, v.fx, v.fy);
+        if (safe) {
+          v.fx = safe.x + 0.5;
+          v.fy = safe.y + 0.5;
+          v.ownerFx = safe.x + 0.35;
+          v.ownerFy = safe.y + 0.65;
+          v.path = [];
+        }
+      }
+
+      if (v.activity === 'PLAYING' || v.activity === 'DRINKING' || v.activity === 'RESTING') {
+        v.animPhase += simDt * 8;
+        v.actionTimer -= simDt;
+        if (v.activity === 'PLAYING') v.fun = Math.min(100, v.fun + simDt * 10);
+        if (v.activity === 'DRINKING') v.thirst = Math.max(0, v.thirst - simDt * 25);
+        if (v.actionTimer <= 0) {
+          if (v.returnTile) {
+            v.fx = v.returnTile.x + 0.5;
+            v.fy = v.returnTile.y + 0.5;
+            v.returnTile = null;
+          }
+          v.activeRideStructureId = null;
+          v.targetStructId = null;
+          v.activity = 'ROAMING';
+          // Small chance of litter unless waste station nearby
+          const hasBin = park.structures.some((s) => s.type === 'WASTE_STATION' && Math.hypot(s.x - v.fx, s.y - v.fy) < 6);
+          if (!hasBin && Math.random() < 0.14 && park.litter.length < 18) {
+            park.litter.push({ id: uid('lit'), fx: v.fx, fy: v.fy });
+          }
+          pickVisitorGoal(v, park);
+        }
+        continue;
+      }
+
+      const arrived = stepEntityAlongPath(v, 1.55, simDt, park, true);
+      if (arrived) {
+        if (v.activity === 'LEAVING') {
+          park.visitors.splice(i, 1);
+          continue;
+        }
+        if (v.activity === 'WALKING_TO' && v.targetStructId) {
+          const s = park.structures.find((x) => x.id === v.targetStructId);
+          if (s && !s.isBroken) {
+            const def = CATALOG.STRUCTURES[s.type];
+            s.usesToday = (s.usesToday || 0) + 1;
+            s.condition = Math.max(0, s.condition - (1.8 / s.tier));
+            if (s.condition <= 0) s.isBroken = true;
+
+            if (s.price > 0) {
+              state.cash += s.price;
+              s.revToday = (s.revToday || 0) + s.price;
+              if (def.isPaidRide) park.todayIncome.rides += s.price;
+              else park.todayIncome.shops += s.price;
+              addPopup(park, v.fx, v.fy, `+$${s.price}`, '#f4b942');
+            }
+
+            if (def.isPlay) {
+              const { w, h } = ParkNav.structSize(s, CATALOG);
+              v.returnTile = { x: Math.floor(v.fx), y: Math.floor(v.fy) };
+              v.ownerFx = v.returnTile.x + 0.5;
+              v.ownerFy = v.returnTile.y + 0.5;
+              v.fx = s.x + w * 0.5;
+              v.fy = s.y + h * 0.5;
+              v.activeRideStructureId = s.id;
+              v.activity = 'PLAYING';
+              v.actionTimer = def.isPaidRide ? 8.5 : 5.5;
+              if (Math.random() < 0.08) {
+                park.socialFeed.unshift({
+                  id: uid('post'),
+                  author: `${v.ownerName} & ${v.dogName}`,
+                  text: `${v.dogName} the ${v.breed} had a blast on the ${def.name}! 🐾`,
+                  likes: Math.floor(4 + Math.random() * 18),
+                  liked: false,
+                  day: state.dayNumber,
+                  photoData: null
+                });
+                park.socialFeed = park.socialFeed.slice(0, 25);
+                park.unreadSocial++;
+              }
+            } else if (s.type === 'WATER_BOWL') {
+              v.activity = 'DRINKING';
+              v.actionTimer = 3.2;
+            } else {
+              v.activity = 'RESTING';
+              v.actionTimer = 3.0;
+            }
+          } else {
+            pickVisitorGoal(v, park);
+          }
+        } else {
+          v.actionTimer -= simDt;
+          if (v.actionTimer <= 0) pickVisitorGoal(v, park);
+        }
+      }
+    }
+
+    // Update Staff
+    for (const st of park.staff) {
+      if (!navCache.isWalkable(Math.floor(st.fx), Math.floor(st.fy))) {
+        const safe = ParkNav.findNearestReachable(navCache, st.fx, st.fy);
+        if (safe) {
+          st.fx = safe.x + 0.5;
+          st.fy = safe.y + 0.5;
+          st.path = [];
+        }
+      }
+
+      const arrived = stepEntityAlongPath(st, 1.8 + st.level * 0.15, simDt, park, false);
+      if (!arrived) continue;
+
+      if (st.role === 'ATTENDANT') {
+        const mine = park.structures.find((s) => s.assignedAttendantId === st.id);
+        if (mine) {
+          const tiles = navCache.interactionTilesByStruct.get(mine.id);
+          if (tiles && tiles.length > 0) {
+            const t = tiles[0];
+            if (Math.floor(st.fx) !== t.x || Math.floor(st.fy) !== t.y) {
+              const path = ParkNav.findPath(navCache, park, Math.floor(st.fx), Math.floor(st.fy), [t]);
+              if (path) st.path = path.slice(1);
+            }
+          }
+        }
+      } else if (st.role === 'SCOOPER' || (st.role === 'CLEANER' && st.duty !== 'REPAIRS')) {
+        // Clean litter
+        const nearLitIdx = park.litter.findIndex((l) => Math.hypot(l.fx - st.fx, l.fy - st.fy) < 1.3);
+        if (nearLitIdx >= 0) {
+          park.litter.splice(nearLitIdx, 1);
+          addPopup(park, st.fx, st.fy, '✨ Clean', '#4ade80');
+          continue;
+        }
+        if (park.litter.length > 0 && (st.role === 'SCOOPER' || st.duty === 'CLEANING' || !park.structures.some((s) => s.condition < 65))) {
+          const target = park.litter[0];
+          const path = ParkNav.findPath(navCache, park, Math.floor(st.fx), Math.floor(st.fy), [{ x: Math.floor(target.fx), y: Math.floor(target.fy) }]);
+          if (path) { st.path = path.slice(1); continue; }
+        }
+      }
+
+      if (st.role === 'CLEANER' && st.duty !== 'CLEANING') {
+        const damaged = park.structures.find((s) => s.isBroken || s.condition < 70);
+        if (damaged) {
+          const tiles = navCache.interactionTilesByStruct.get(damaged.id);
+          if (tiles && tiles.length > 0) {
+            const onSpot = tiles.some((t) => t.x === Math.floor(st.fx) && t.y === Math.floor(st.fy));
+            if (onSpot) {
+              damaged.condition = 100;
+              damaged.isBroken = false;
+              addPopup(park, st.fx, st.fy, '🔧 Fixed!', '#38bdf8');
+            } else {
+              const path = ParkNav.findPath(navCache, park, Math.floor(st.fx), Math.floor(st.fy), tiles);
+              if (path) st.path = path.slice(1);
+            }
+            continue;
+          }
+        }
+      }
+
+      // Patrol reachable tiles
+      if (Math.random() < simDt * 0.5) {
+        const arr = Array.from(navCache.reachable);
+        if (arr.length > 0) {
+          const pick = arr[Math.floor(Math.random() * arr.length)].split(',').map(Number);
+          const path = ParkNav.findPath(navCache, park, Math.floor(st.fx), Math.floor(st.fy), [{ x: pick[0], y: pick[1] }]);
+          if (path) st.path = path.slice(1);
+        }
+      }
+    }
+
+    // Recompute Park Rating smoothly
+    const broken = park.structures.filter((s) => s.isBroken).length;
+    const trainers = park.staff.filter((e) => e.role === 'TRAINER').length;
+    const variety = new Set(park.structures.map((s) => s.type)).size;
+    const targetRating = Math.max(
+      0.5,
+      Math.min(5.0, 1.1 + variety * 0.34 + trainers * 0.25 + park.ownedPlots.length * 0.18 - broken * 0.35 - park.litter.length * 0.08 - park.blockedStructureIds.length * 0.2)
+    );
+    park.rating += (targetRating - park.rating) * Math.min(1, simDt * 0.25);
+  }
+
+  function onNewDay(park) {
+    state.dayNumber++;
+    // Staff payroll & structure upkeep
+    let wages = 0;
+    const empBreakdown = [];
+    for (const st of park.staff) {
+      const wage = Math.round(CATALOG.STAFF_ROLES[st.role].wage * (1 + (st.level - 1) * 0.25));
+      wages += wage;
+      empBreakdown.push(`${st.name} ($${wage})`);
+    }
+    let upkeep = 0;
+    for (const s of park.structures) {
+      upkeep += CATALOG.STRUCTURES[s.type].upkeep * s.tier;
+    }
+    const totalRev = park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops;
+    const totalExp = wages + upkeep + park.todayExpense.builds;
+    state.cash -= (wages + upkeep);
+    park.todayExpense.wages = wages;
+    park.todayExpense.upkeep = upkeep;
+
+    park.payrollLog.unshift({
+      day: state.dayNumber - 1,
+      wages,
+      upkeep,
+      revenue: totalRev,
+      net: totalRev - (wages + upkeep),
+      note: empBreakdown.join(', ') || 'No staff'
+    });
+    park.payrollLog = park.payrollLog.slice(0, 14);
+    park.history.push({ day: state.dayNumber - 1, revenue: totalRev, expense: totalExp, guests: park.visitors.length, rating: Number(park.rating.toFixed(1)) });
+    park.history = park.history.slice(-7);
+
+    park.todayIncome = { admission: 0, rides: 0, shops: 0 };
+    park.todayExpense = { wages: 0, upkeep: 0, builds: 0 };
+    for (const s of park.structures) { s.usesToday = 0; s.revToday = 0; }
+
+    // Advance 3-day weather forecast
+    park.weather = park.forecast.shift() || 'SUNNY';
+    const wPool = ['SUNNY', 'SUNNY', 'CLOUDY', 'RAINY'];
+    park.forecast.push(wPool[Math.floor(Math.random() * wPool.length)]);
+
+    showToast(`Day ${state.dayNumber} • Payroll -$${wages} • Upkeep -$${upkeep}`);
+    saveState(true);
+  }
+
+  // ---------- BUILDING & INTERACTION ----------
+  function setTool(tool) {
+    const wasMove = state.tool.kind === 'relocate';
+    const isMove = tool.kind === 'relocate';
+    if (!wasMove && isMove) {
+      state.preMoveSpeed = state.simSpeed;
+      state.simSpeed = 0;
+    } else if (wasMove && !isMove && state.preMoveSpeed !== null) {
+      state.simSpeed = state.preMoveSpeed;
+      state.preMoveSpeed = null;
+    }
+    state.tool = tool;
+    state.ghost = null;
+    updateHud();
+  }
+
+  function canPlaceStructure(park, type, tx, ty, rot, ignoreId = null) {
+    const fake = { type, x: tx, y: ty, rotation: rot };
+    const { w, h } = ParkNav.structSize(fake, CATALOG);
+    for (let dx = 0; dx < w; dx++) {
+      for (let dy = 0; dy < h; dy++) {
+        const cx = tx + dx;
+        const cy = ty + dy;
+        if (!ParkNav.isTileOwned(park, cx, cy)) return false;
+        if (cx === park.entranceTile.x && cy === park.entranceTile.y) return false;
+        for (const s of park.structures) {
+          if (s.id === ignoreId) continue;
+          const sz = ParkNav.structSize(s, CATALOG);
+          if (cx >= s.x && cx < s.x + sz.w && cy >= s.y && cy < s.y + sz.h) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  function handleCanvasTap(sx, sy, W, H) {
+    if (state.isPhotoMode) return;
+    const park = activePark();
+    const world = IsoMath.screenToWorld(sx, sy, park.camera, W, H);
+    const tx = Math.floor(world.x);
+    const ty = Math.floor(world.y);
+    const tool = state.tool;
+
+    if (tool.kind === 'inspect') {
+      if (tx === park.entranceTile.x && ty === park.entranceTile.y) {
+        state.inspector = { kind: 'entrance' };
+        renderInspector();
+        return;
+      }
+      // Hit-test visitors (either riding dog OR cheering owner!)
+      let hitV = null;
+      let bestVD = 0.9;
+      for (const v of park.visitors) {
+        const d = Math.min(Math.hypot(v.fx - world.x, v.fy - world.y), Math.hypot(v.ownerFx - world.x, v.ownerFy - world.y));
+        if (d < bestVD) { bestVD = d; hitV = v; }
+      }
+      if (hitV) {
+        state.inspector = { kind: 'visitor', id: hitV.id };
+        renderInspector();
+        return;
+      }
+      const hitStaff = park.staff.find((e) => Math.hypot(e.fx - world.x, e.fy - world.y) < 0.85);
+      if (hitStaff) {
+        state.inspector = { kind: 'staff', id: hitStaff.id };
+        renderInspector();
+        return;
+      }
+      const hitStruct = navCache.structByTile.get(IsoMath.tileKey(tx, ty));
+      if (hitStruct) {
+        state.inspector = { kind: 'structure', id: hitStruct.id };
+        renderInspector();
+        return;
+      }
+      const hitPad = (park.paddocks || []).find((p) => p.tiles.includes(IsoMath.tileKey(tx, ty)));
+      if (hitPad) {
+        state.inspector = { kind: 'paddock', id: hitPad.id };
+        renderInspector();
+        return;
+      }
+      state.inspector = null;
+      renderInspector();
+      return;
+    }
+
+    if (tool.kind === 'path') {
+      if (!ParkNav.isTileOwned(park, tx, ty)) return;
+      const spec = CATALOG.PATH_TIERS[tool.tier - 1];
+      if (state.cash < spec.cost) return showToast('Not enough cash for path!');
+      const tk = IsoMath.tileKey(tx, ty);
+      if (park.pathTiles[tk] === tool.tier) return;
+      state.cash -= spec.cost;
+      park.todayExpense.builds += spec.cost;
+      park.pathTiles[tk] = tool.tier;
+      addPopup(park, tx + 0.5, ty + 0.5, `-$${spec.cost}`, '#e85d56');
+      rebuildNav();
+      updateHud();
+      return;
+    }
+
+    if (tool.kind === 'fence') {
+      const edge = IsoMath.nearestEdge(world.x, world.y);
+      const spec = CATALOG.FENCE_TIERS[tool.tier - 1];
+      const cost = tool.isGate ? spec.gateCost : spec.cost;
+      if (state.cash < cost) return showToast('Not enough cash!');
+      const ek = IsoMath.edgeKey(edge.x, edge.y, edge.horizontal);
+      state.cash -= cost;
+      park.todayExpense.builds += cost;
+      park.fences[ek] = { ...edge, tier: tool.tier, isGate: tool.isGate };
+      rebuildNav();
+      showToast(tool.isGate ? 'Placed Fence Gate!' : 'Placed Fence!');
+      updateHud();
+      return;
+    }
+
+    if (tool.kind === 'structure') {
+      const def = CATALOG.STRUCTURES[tool.type];
+      if (park.rating < def.minStars) return showToast(`Requires ${def.minStars}★ rating!`);
+      if (state.cash < def.cost) return showToast(`Need $${def.cost}!`);
+      if (!canPlaceStructure(park, tool.type, tx, ty, state.itemRotation)) {
+        return showToast('Space blocked or outside owned land!');
+      }
+      state.cash -= def.cost;
+      park.todayExpense.builds += def.cost;
+      const s = {
+        id: uid('st'),
+        type: tool.type,
+        x: tx,
+        y: ty,
+        rotation: state.itemRotation,
+        tier: 1,
+        condition: 100,
+        isBroken: false,
+        price: def.defaultPrice,
+        assignedAttendantId: null,
+        usesToday: 0,
+        revToday: 0
+      };
+      park.structures.push(s);
+      addPopup(park, tx + 0.5, ty + 0.5, `-$${def.cost}`, '#e85d56');
+      rebuildNav();
+      showToast(`Built ${def.name}!`);
+      updateHud();
+      saveState(true);
+      return;
+    }
+
+    if (tool.kind === 'relocate') {
+      if (!tool.structureId && !tool.movingGate) {
+        if (tx === park.entranceTile.x && ty === park.entranceTile.y) {
+          state.tool = { kind: 'relocate', movingGate: true, structureId: null };
+          showToast('Tap any green outer park edge tile for Entrance Gate');
+          updateHud();
+          return;
+        }
+        const s = navCache.structByTile.get(IsoMath.tileKey(tx, ty));
+        if (s) {
+          state.tool = { kind: 'relocate', movingGate: false, structureId: s.id };
+          state.itemRotation = s.rotation;
+          showToast(`Picked up ${CATALOG.STRUCTURES[s.type].name} — tap new spot`);
+          updateHud();
+        }
+        return;
+      }
+      if (tool.movingGate) {
+        if (!ParkNav.isBoundaryEdgeTile(park, tx, ty) || navCache.occupied.has(IsoMath.tileKey(tx, ty))) {
+          return showToast('Entrance Gate must sit on an empty outer edge tile!');
+        }
+        park.entranceTile = { x: tx, y: ty };
+        rebuildNav();
+        state.tool = { kind: 'relocate', movingGate: false, structureId: null };
+        showToast('Moved Park Entrance Gate!');
+        updateHud();
+        return;
+      }
+      const orig = park.structures.find((x) => x.id === tool.structureId);
+      if (orig && canPlaceStructure(park, orig.type, tx, ty, state.itemRotation, orig.id)) {
+        orig.x = tx;
+        orig.y = ty;
+        orig.rotation = state.itemRotation;
+        rebuildNav();
+        state.tool = { kind: 'relocate', movingGate: false, structureId: null };
+        showToast(`Moved ${CATALOG.STRUCTURES[orig.type].name}!`);
+        updateHud();
+      } else {
+        showToast('Destination is blocked!');
+      }
+      return;
+    }
+
+    if (tool.kind === 'bulldoze') {
+      const s = navCache.structByTile.get(IsoMath.tileKey(tx, ty));
+      if (s) {
+        const refund = Math.round(CATALOG.STRUCTURES[s.type].cost * 0.5);
+        park.structures = park.structures.filter((x) => x.id !== s.id);
+        state.cash += refund;
+        addPopup(park, tx + 0.5, ty + 0.5, `+$${refund}`, '#86efac');
+        rebuildNav();
+        updateHud();
+        return;
+      }
+      const edge = IsoMath.nearestEdge(world.x, world.y);
+      const ek = IsoMath.edgeKey(edge.x, edge.y, edge.horizontal);
+      if (park.fences[ek]) {
+        delete park.fences[ek];
+        rebuildNav();
+        showToast('Removed fence');
+        return;
+      }
+      const tk = IsoMath.tileKey(tx, ty);
+      if (park.pathTiles[tk]) {
+        delete park.pathTiles[tk];
+        rebuildNav();
+      }
+    }
+  }
+
+  // ---------- UI RENDERING ----------
+  function updateHud() {
+    const park = activePark();
+    const theme = CATALOG.PARKS[park.parkId];
+    const wInfo = CATALOG.WEATHER_TYPES.find((w) => w.id === park.weather) || CATALOG.WEATHER_TYPES[0];
+
+    document.getElementById('hud-cash').textContent = `$${state.cash.toLocaleString()}`;
+    document.getElementById('hud-rating').textContent = `★ ${park.rating.toFixed(1)}`;
+    document.getElementById('hud-park-name').textContent = theme.short;
+    document.getElementById('hud-weather-ico').textContent = wInfo.ico;
+    document.getElementById('hud-day').textContent = `D${state.dayNumber}`;
+
+    // Badges
+    const invAlerts = park.structures.filter((s) => s.isBroken).length + park.blockedStructureIds.length;
+    const invBadge = document.getElementById('badge-inventory');
+    invBadge.textContent = invAlerts > 0 ? String(invAlerts) : String(park.structures.length);
+    invBadge.classList.toggle('alert', invAlerts > 0);
+
+    document.getElementById('badge-staff').textContent = String(park.staff.length);
+    document.getElementById('badge-guests').textContent = String(park.visitors.length);
+
+    const socBadge = document.getElementById('badge-social');
+    socBadge.textContent = String(park.unreadSocial);
+    socBadge.classList.toggle('hidden', park.unreadSocial <= 0);
+
+    const phoBadge = document.getElementById('badge-photos');
+    phoBadge.textContent = String(state.unreadPhotos);
+    phoBadge.classList.toggle('hidden', state.unreadPhotos <= 0);
+
+    document.getElementById('photo-count-lbl').textContent = String(state.savedPhotos.length);
+
+    // Speed buttons
+    document.querySelectorAll('.speed-btn').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.speed) === state.simSpeed);
+    });
+
+    // Side rail & compact tool active states
+    document.querySelectorAll('[data-tool]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tool === state.tool.kind);
+    });
+    document.querySelectorAll('#side-rail [data-tab]').forEach((b) => {
+      b.classList.toggle('active', state.dockExpanded && b.dataset.tab === state.activeTab);
+    });
+
+    // Move banner & contextual tool pill
+    const moveBanner = document.getElementById('move-banner');
+    const moveRot = document.getElementById('move-rotate-btn');
+    if (state.tool.kind === 'relocate') {
+      moveBanner.classList.remove('hidden');
+      const s = state.tool.structureId ? park.structures.find((x) => x.id === state.tool.structureId) : null;
+      document.getElementById('move-banner-text').textContent = state.tool.movingGate
+        ? 'MOVING: Park Entrance Gate — Tap Green Outer Edge'
+        : s
+          ? `MOVING: ${CATALOG.STRUCTURES[s.type].short} — Tap Destination`
+          : 'MOVE MODE (Auto-Paused) — Tap Structure or Entrance Gate';
+      moveRot.classList.toggle('hidden', !s);
+      moveRot.textContent = `Rotate ${state.itemRotation * 90}°`;
+    } else {
+      moveBanner.classList.add('hidden');
+    }
+
+    const ctxPill = document.getElementById('tool-context-pill');
+    const ctxRot = document.getElementById('tool-rotate-item');
+    if (state.tool.kind !== 'inspect') {
+      ctxPill.classList.remove('hidden');
+      const canRot = state.tool.kind === 'structure' || (state.tool.kind === 'relocate' && !!state.tool.structureId);
+      ctxRot.classList.toggle('hidden', !canRot);
+      ctxRot.textContent = `⟳ ${state.itemRotation * 90}°`;
+    } else {
+      ctxPill.classList.add('hidden');
+    }
+
+    // Compass
+    const normDeg = Math.round(((park.camera.rotationDegrees % 360) + 360) % 360);
+    document.getElementById('compass-deg').textContent = `${normDeg}°`;
+    document.getElementById('compass-needle').style.transform = `rotate(${-normDeg}deg)`;
+    document.getElementById('cam-zoom-lbl').textContent = `${park.camera.zoom.toFixed(1)}x`;
+
+    // Dock expand/collapse visibility
+    const isNarrow = window.innerWidth < 600;
+    document.getElementById('dock-panel').classList.toggle('hidden', !state.dockExpanded);
+    document.getElementById('dock-expand-pill').classList.toggle('hidden', state.dockExpanded || !isNarrow);
+
+    // Rail collapsed class
+    const app = document.getElementById('app');
+    app.classList.toggle('rail-collapsed', state.railCollapsed);
+    document.getElementById('side-rail').classList.toggle('hidden', state.railCollapsed || state.isPhotoMode);
+    document.getElementById('side-rail-pull').classList.toggle('hidden', !state.railCollapsed || state.isPhotoMode);
+    document.getElementById('rail-pull-dot').classList.toggle('hidden', invAlerts + park.unreadSocial <= 0);
+
+    // Hide install button if already installed standalone
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    document.getElementById('rail-install-btn').classList.toggle('hidden', isStandalone);
+    document.getElementById('compact-install-btn').classList.toggle('hidden', isStandalone);
+
+    renderDockStrip();
+  }
+
+  function renderDockStrip() {
+    const park = activePark();
+    const strip = document.getElementById('dock-items-strip');
+    const titleEl = document.getElementById('dock-active-cat-title');
+    const tabNames = { paths: 'PATHS', fences: 'FENCES & GATES', attractions: 'RIDES & PLAY', amenities: 'AMENITIES & SHOPS', staff: 'HIRE STAFF', land: 'LAND & PARKS', finances: 'ADMISSION & CASH' };
+    titleEl.textContent = tabNames[state.activeTab] || 'BUILD';
+
+    // Compact tab bar
+    const compactTabs = document.getElementById('compact-tabs-row');
+    compactTabs.innerHTML = Object.entries(tabNames).map(([k, lbl]) =>
+      `<button class="chip-tab ${state.activeTab === k ? 'active' : ''}" data-compact-tab="${k}">${lbl.split(' ')[0]}</button>`
+    ).join('');
+    compactTabs.querySelectorAll('[data-compact-tab]').forEach((b) => {
+      b.onclick = () => { state.activeTab = b.dataset.compactTab; state.dockExpanded = true; updateHud(); };
+    });
+
+    let html = '';
+    if (state.activeTab === 'paths') {
+      html = CATALOG.PATH_TIERS.map((p) => {
+        const locked = park.rating < p.minStars;
+        const sel = state.tool.kind === 'path' && state.tool.tier === p.tier;
+        return `<button class="build-card ${sel ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="path" data-tier="${p.tier}">
+          <div class="build-card-top"><span class="build-swatch" style="background:${p.top}"></span><span class="build-title">T${p.tier} ${p.name}</span></div>
+          <div class="build-sub">Speed +${Math.round((p.speed - 1) * 100)}%</div>
+          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `🔒 ${p.minStars}★` : `$${p.cost}/tile`}</div>
+        </button>`;
+      }).join('');
+    } else if (state.activeTab === 'fences') {
+      html = CATALOG.FENCE_TIERS.map((f) => {
+        const locked = park.rating < f.minStars;
+        const selF = state.tool.kind === 'fence' && state.tool.tier === f.tier && !state.tool.isGate;
+        const selG = state.tool.kind === 'fence' && state.tool.tier === f.tier && state.tool.isGate;
+        return `<button class="build-card ${selF ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="fence" data-tier="${f.tier}" data-gate="0">
+          <div class="build-card-top"><span class="build-swatch" style="background:${f.post}"></span><span class="build-title">${f.name}</span></div>
+          <div class="build-sub">Solid Fence Edge</div>
+          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `🔒 ${f.minStars}★` : `$${f.cost}`}</div>
+        </button><button class="build-card ${selG ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="fence" data-tier="${f.tier}" data-gate="1">
+          <div class="build-card-top"><span class="build-swatch" style="background:#4ade80"></span><span class="build-title">${f.name} Gate</span></div>
+          <div class="build-sub">Walkable Entry Gate</div>
+          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `🔒 ${f.minStars}★` : `$${f.gateCost}`}</div>
+        </button>`;
+      }).join('');
+    } else if (state.activeTab === 'attractions' || state.activeTab === 'amenities') {
+      html = Object.values(CATALOG.STRUCTURES).filter((d) => d.cat === state.activeTab).map((d) => {
+        const locked = park.rating < d.minStars;
+        const sel = state.tool.kind === 'structure' && state.tool.type === d.type;
+        const badge = d.isPaidRide ? `🎫 $${d.defaultPrice}` : `${d.w}×${d.h}`;
+        return `<button class="build-card ${sel ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="struct" data-type="${d.type}">
+          <div class="build-card-top"><span class="build-swatch" style="background:${d.swatch}"></span><span class="build-title">${d.short}</span></div>
+          <div class="build-sub">${d.w}×${d.h} • ${d.requiresAttendant ? 'Needs Staff' : 'Free Play'}</div>
+          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `🔒 ${d.minStars}★` : `$${d.cost} • ${badge}`}</div>
+        </button>`;
+      }).join('');
+    } else if (state.activeTab === 'staff') {
+      html = Object.values(CATALOG.STAFF_ROLES).map((r) => `
+        <button class="build-card" data-act="hire" data-role="${r.role}">
+          <div class="build-card-top"><span class="build-swatch" style="background:${r.color}"></span><span class="build-title">+ ${r.name}</span></div>
+          <div class="build-sub">${r.desc}</div>
+          <div class="build-price">$${r.hire} • $${r.wage}/day</div>
+        </button>`).join('');
+    } else if (state.activeTab === 'land') {
+      const adjPlots = [];
+      for (let px = 0; px < 3; px++) {
+        for (let py = 0; py < 3; py++) {
+          if (park.ownedPlots.some((p) => p.px === px && p.py === py)) continue;
+          if (park.ownedPlots.some((p) => Math.abs(p.px - px) + Math.abs(p.py - py) === 1)) {
+            adjPlots.push({ px, py, cost: 850 + park.ownedPlots.length * 450 });
+          }
+        }
+      }
+      html = adjPlots.map((p) => `
+        <button class="build-card" data-act="buyPlot" data-px="${p.px}" data-py="${p.py}">
+          <div class="build-title">🗺 Expand Parcel (${p.px + 1},${p.py + 1})</div>
+          <div class="build-sub">+144 buildable tiles</div>
+          <div class="build-price">$${p.cost.toLocaleString()}</div>
+        </button>`).join('') +
+        Object.values(CATALOG.PARKS).map((pk) => {
+          const ps = state.parks[pk.id];
+          return `<button class="build-card ${state.activeParkId === pk.id ? 'selected' : ''}" data-act="switchPark" data-park="${pk.id}">
+            <div class="build-title">🏞 ${pk.name}</div>
+            <div class="build-sub">${ps.unlocked ? `★ ${ps.rating.toFixed(1)} • Owned` : `Requires ${pk.unlockStars}★`}</div>
+            <div class="build-price">${ps.unlocked ? 'Switch' : `$${pk.unlockCost.toLocaleString()}`}</div>
+          </button>`;
+        }).join('');
+    } else if (state.activeTab === 'finances') {
+      html = `
+        <div class="build-card">
+          <div class="build-title">🎟 Park Gate Fee: $${park.admissionFee}</div>
+          <div class="ui-row"><button class="ui-btn" data-act="fee" data-delta="-1">−$1</button><button class="ui-btn" data-act="fee" data-delta="1">+$1</button></div>
+        </div>
+        <button class="build-card" data-act="openModal" data-modal="ledger"><div class="build-title">📒 Finance Ledger</div><div class="build-sub">Daily revenue & staff payroll</div><div class="build-price">Open</div></button>
+        <button class="build-card" data-act="openModal" data-modal="analytics"><div class="build-title">📊 7-Day Analytics</div><div class="build-sub">Growth & profit trend</div><div class="build-price">View</div></button>`;
+    }
+
+    strip.innerHTML = html;
+    strip.querySelectorAll('[data-act]').forEach((btn) => {
+      btn.onclick = () => {
+        const act = btn.dataset.act;
+        if (act === 'path') {
+          const t = Number(btn.dataset.tier);
+          if (park.rating < CATALOG.PATH_TIERS[t - 1].minStars) return showToast('Locked — grow your star rating!');
+          setTool({ kind: 'path', tier: t });
+        } else if (act === 'fence') {
+          const t = Number(btn.dataset.tier);
+          if (park.rating < CATALOG.FENCE_TIERS[t - 1].minStars) return showToast('Locked — grow your star rating!');
+          setTool({ kind: 'fence', tier: t, isGate: btn.dataset.gate === '1' });
+        } else if (act === 'struct') {
+          const type = btn.dataset.type;
+          if (park.rating < CATALOG.STRUCTURES[type].minStars) return showToast('Locked — grow your star rating!');
+          setTool({ kind: 'structure', type });
+        } else if (act === 'hire') {
+          hireStaff(btn.dataset.role);
+        } else if (act === 'buyPlot') {
+          buyPlot(Number(btn.dataset.px), Number(btn.dataset.py));
+        } else if (act === 'switchPark') {
+          selectOrUnlockPark(btn.dataset.park);
+        } else if (act === 'fee') {
+          park.admissionFee = Math.max(0, Math.min(35, park.admissionFee + Number(btn.dataset.delta)));
+          updateHud();
+        } else if (act === 'openModal') {
+          openModal(btn.dataset.modal);
+        }
+      };
+    });
+  }
+
+  function hireStaff(role) {
+    const park = activePark();
+    const def = CATALOG.STAFF_ROLES[role];
+    if (state.cash < def.hire) return showToast(`Need $${def.hire} to hire ${def.name}!`);
+    state.cash -= def.hire;
+    park.todayExpense.builds += def.hire;
+    const names = ['Alex', 'Jordan', 'Taylor', 'Casey', 'Morgan', 'Avery', 'Quinn', 'Dakota'];
+    park.staff.push({
+      id: uid('emp'),
+      name: names[Math.floor(Math.random() * names.length)],
+      role,
+      level: 1,
+      duty: role === 'CLEANER' ? 'FLOATING' : 'CLEANING',
+      fx: park.entranceTile.x + 0.5,
+      fy: park.entranceTile.y + 0.5,
+      path: [],
+      animPhase: 0,
+      assignedStructureId: null
+    });
+    assignAttendants(park);
+    showToast(`Hired ${def.name}!`);
+    updateHud();
+    if (state.activeModal === 'staffRoster') openModal('staffRoster');
+  }
+
+  function buyPlot(px, py) {
+    const park = activePark();
+    const cost = 850 + park.ownedPlots.length * 450;
+    if (state.cash < cost) return showToast(`Need $${cost.toLocaleString()}!`);
+    state.cash -= cost;
+    park.ownedPlots.push({ px, py });
+    rebuildNav();
+    showToast('Unlocked new 12×12 Park Parcel!');
+    updateHud();
+  }
+
+  function selectOrUnlockPark(parkId) {
+    const target = state.parks[parkId];
+    const spec = CATALOG.PARKS[parkId];
+    if (!target.unlocked) {
+      if (activePark().rating < spec.unlockStars) return showToast(`Requires ${spec.unlockStars}★ rating!`);
+      if (state.cash < spec.unlockCost) return showToast(`Need $${spec.unlockCost.toLocaleString()}!`);
+      state.cash -= spec.unlockCost;
+      target.unlocked = true;
+    }
+    state.activeParkId = parkId;
+    state.inspector = null;
+    rebuildNav();
+    showToast(`Switched to ${spec.name}`);
+    updateHud();
+    renderInspector();
+  }
+
+  function renderInspector() {
+    const card = document.getElementById('inspector-card');
+    const title = document.getElementById('insp-title');
+    const sub = document.getElementById('insp-subtitle');
+    const body = document.getElementById('insp-body');
+    const park = activePark();
+    const sel = state.inspector;
+    if (!sel) { card.classList.add('hidden'); return; }
+    card.classList.remove('hidden');
+
+    if (sel.kind === 'entrance') {
+      title.textContent = 'Park Entrance Gate';
+      sub.textContent = `Outer Edge (${park.entranceTile.x}, ${park.entranceTile.y})`;
+      body.innerHTML = `
+        <div class="ui-card">
+          <div class="ui-row"><strong>Admission Fee</strong><span class="pill-badge green">$${park.admissionFee}</span></div>
+          <div class="ui-row">
+            <button class="ui-btn" id="insp-fee-down">−$1</button>
+            <button class="ui-btn" id="insp-fee-up">+$1</button>
+            <button class="ui-btn gold" id="insp-move-gate">✥ Move Gate</button>
+          </div>
+        </div>`;
+      document.getElementById('insp-fee-down').onclick = () => { park.admissionFee = Math.max(0, park.admissionFee - 1); updateHud(); renderInspector(); };
+      document.getElementById('insp-fee-up').onclick = () => { park.admissionFee = Math.min(35, park.admissionFee + 1); updateHud(); renderInspector(); };
+      document.getElementById('insp-move-gate').onclick = () => { state.inspector = null; renderInspector(); setTool({ kind: 'relocate', movingGate: true, structureId: null }); };
+      return;
+    }
+
+    if (sel.kind === 'structure') {
+      const s = park.structures.find((x) => x.id === sel.id);
+      if (!s) { state.inspector = null; card.classList.add('hidden'); return; }
+      const def = CATALOG.STRUCTURES[s.type];
+      const blocked = park.blockedStructureIds.includes(s.id);
+      const upgCost = Math.round(def.cost * (0.7 + s.tier * 0.45));
+      const riders = park.visitors.filter((v) => v.activeRideStructureId === s.id);
+      title.textContent = `${def.name} (Tier ${s.tier})`;
+      sub.textContent = `${def.w}×${def.h} • Uses today: ${s.usesToday || 0}`;
+      body.innerHTML = `
+        ${blocked ? `<div class="ui-card warn"><strong>⚠ Blocked Path!</strong> Guests cannot reach this structure. Add a gate or clear space around it.</div>` : ''}
+        ${def.requiresAttendant && !s.assignedAttendantId ? `<div class="ui-card warn"><strong>⚠ Needs Ride Attendant!</strong> Hire an Attendant to open this ride/stand.</div>` : ''}
+        <div class="ui-card">
+          <div class="ui-row"><span>Condition</span><strong>${Math.round(s.condition)}%</strong></div>
+          <div class="stat-bar"><div class="stat-bar-fill" style="width:${s.condition}%;background:${s.condition < 45 ? '#e85d56' : '#4ade80'}"></div></div>
+          ${riders.length > 0 ? `<div style="margin-top:4px;color:#f4b942">🐾 Riding now: ${riders.map((r) => r.dogName).join(', ')}</div>` : ''}
+        </div>
+        ${def.defaultPrice > 0 ? `<div class="ui-card">
+          <div class="ui-row"><span>Ticket / Item Price</span><strong>$${s.price}</strong></div>
+          <div class="ui-row"><button class="ui-btn" id="insp-pr-dn">−$1</button><button class="ui-btn" id="insp-pr-up">+$1</button></div>
+        </div>` : ''}
+        <div class="ui-row">
+          ${s.condition < 95 ? `<button class="ui-btn primary" id="insp-repair">🔧 Repair ($35)</button>` : ''}
+          ${s.tier < 5 ? `<button class="ui-btn gold" id="insp-upg">⬆ Upgrade ($${upgCost})</button>` : '<span class="pill-badge gold">MAX TIER</span>'}
+          <button class="ui-btn" id="insp-move">✥ Move</button>
+          <button class="ui-btn coral" id="insp-sell">Sell (+$${Math.round(def.cost * 0.5)})</button>
+        </div>`;
+      if (document.getElementById('insp-pr-dn')) {
+        document.getElementById('insp-pr-dn').onclick = () => { s.price = Math.max(1, s.price - 1); renderInspector(); };
+        document.getElementById('insp-pr-up').onclick = () => { s.price = Math.min(40, s.price + 1); renderInspector(); };
+      }
+      if (document.getElementById('insp-repair')) {
+        document.getElementById('insp-repair').onclick = () => {
+          if (state.cash < 35) return showToast('Need $35!');
+          state.cash -= 35; s.condition = 100; s.isBroken = false; updateHud(); renderInspector();
+        };
+      }
+      if (document.getElementById('insp-upg')) {
+        document.getElementById('insp-upg').onclick = () => {
+          if (state.cash < upgCost) return showToast(`Need $${upgCost}!`);
+          state.cash -= upgCost; s.tier++; s.condition = 100; s.isBroken = false; updateHud(); renderInspector();
+        };
+      }
+      document.getElementById('insp-move').onclick = () => {
+        state.inspector = null; renderInspector(); state.itemRotation = s.rotation;
+        setTool({ kind: 'relocate', movingGate: false, structureId: s.id });
+      };
+      document.getElementById('insp-sell').onclick = () => {
+        park.structures = park.structures.filter((x) => x.id !== s.id);
+        state.cash += Math.round(def.cost * 0.5);
+        state.inspector = null; rebuildNav(); updateHud(); renderInspector();
+      };
+      return;
+    }
+
+    if (sel.kind === 'visitor') {
+      const v = park.visitors.find((x) => x.id === sel.id);
+      if (!v) { state.inspector = null; card.classList.add('hidden'); return; }
+      title.textContent = `${v.dogName} (${v.breed})`;
+      sub.textContent = `Owner: ${v.ownerName} • ${v.dogSize} Dog`;
+      body.innerHTML = `
+        <div class="ui-card">
+          <div class="ui-row"><span>Activity</span><span class="pill-badge sky">${v.activity}</span></div>
+          <div class="ui-row"><span>Fun</span><strong>${Math.round(v.fun)}%</strong></div>
+          <div class="stat-bar"><div class="stat-bar-fill" style="width:${v.fun}%"></div></div>
+          <div class="ui-row"><span>Hydration</span><strong>${Math.round(100 - v.thirst)}%</strong></div>
+          <div class="stat-bar"><div class="stat-bar-fill" style="width:${100 - v.thirst}%;background:#38bdf8"></div></div>
+        </div>
+        <button class="ui-btn gold" id="insp-snap-dog">📷 Snap BarkCam Photo</button>`;
+      document.getElementById('insp-snap-dog').onclick = () => { state.inspector = null; renderInspector(); enterPhotoMode(); };
+      return;
+    }
+
+    if (sel.kind === 'staff') {
+      const st = park.staff.find((x) => x.id === sel.id);
+      if (!st) { state.inspector = null; card.classList.add('hidden'); return; }
+      const def = CATALOG.STAFF_ROLES[st.role];
+      const trainCost = 140 * st.level;
+      title.textContent = `${st.name} • Lv.${st.level}`;
+      sub.textContent = `${def.name} • $${Math.round(def.wage * (1 + (st.level - 1) * 0.25))}/day`;
+      body.innerHTML = `
+        ${st.role === 'CLEANER' ? `<div class="ui-card"><strong>Ranger Duty</strong>
+          <div class="ui-row">
+            <button class="ui-btn ${st.duty === 'FLOATING' ? 'primary' : ''}" data-duty="FLOATING">Floating</button>
+            <button class="ui-btn ${st.duty === 'REPAIRS' ? 'gold' : ''}" data-duty="REPAIRS">Repairs</button>
+            <button class="ui-btn ${st.duty === 'CLEANING' ? 'primary' : ''}" data-duty="CLEANING">Cleaning</button>
+          </div></div>` : ''}
+        <div class="ui-row">
+          ${st.level < 5 ? `<button class="ui-btn gold" id="insp-train">⬆ Train ($${trainCost})</button>` : '<span class="pill-badge gold">MAX LVL</span>'}
+          <button class="ui-btn coral" id="insp-fire">Dismiss</button>
+        </div>`;
+      body.querySelectorAll('[data-duty]').forEach((b) => {
+        b.onclick = () => { st.duty = b.dataset.duty; renderInspector(); };
+      });
+      if (document.getElementById('insp-train')) {
+        document.getElementById('insp-train').onclick = () => {
+          if (state.cash < trainCost) return showToast(`Need $${trainCost}!`);
+          state.cash -= trainCost; st.level++; updateHud(); renderInspector();
+        };
+      }
+      document.getElementById('insp-fire').onclick = () => {
+        park.staff = park.staff.filter((x) => x.id !== st.id);
+        assignAttendants(park); state.inspector = null; updateHud(); renderInspector();
+      };
+      return;
+    }
+
+    if (sel.kind === 'paddock') {
+      const p = (park.paddocks || []).find((x) => x.id === sel.id);
+      if (!p) { state.inspector = null; card.classList.add('hidden'); return; }
+      title.textContent = 'Enclosed Dog Paddock';
+      sub.textContent = `${p.tiles.length} tiles • ${p.gateEdges.length} gate(s)`;
+      body.innerHTML = `
+        <div class="ui-card"><strong>Size Rule</strong>
+          <div class="ui-row">
+            <button class="ui-btn ${p.rule === 'ALL_DOGS' ? 'primary' : ''}" data-rule="ALL_DOGS">All Dogs</button>
+            <button class="ui-btn ${p.rule === 'SMALL_ONLY' ? 'primary' : ''}" data-rule="SMALL_ONLY">Small Only</button>
+            <button class="ui-btn ${p.rule === 'LARGE_ONLY' ? 'gold' : ''}" data-rule="LARGE_ONLY">Large Only</button>
+          </div>
+        </div>`;
+      body.querySelectorAll('[data-rule]').forEach((b) => {
+        b.onclick = () => { p.rule = b.dataset.rule; renderInspector(); };
+      });
+    }
+  }
+
+  // ---------- MODALS ----------
+  function openModal(kind) {
+    state.activeModal = kind;
+    const backdrop = document.getElementById('modal-backdrop');
+    const title = document.getElementById('modal-title');
+    const body = document.getElementById('modal-body');
+    const park = activePark();
+    backdrop.classList.remove('hidden');
+
+    if (kind === 'inventory') {
+      title.textContent = `Park Inventory (${park.structures.length} items)`;
+      const sorted = [...park.structures].sort((a, b) => a.tier - b.tier || CATALOG.STRUCTURES[a.type].name.localeCompare(CATALOG.STRUCTURES[b.type].name));
+      body.innerHTML = sorted.length === 0
+        ? '<p>No structures built yet! Choose Rides or Shops on the Side Rail.</p>'
+        : sorted.map((s) => {
+            const d = CATALOG.STRUCTURES[s.type];
+            const blocked = park.blockedStructureIds.includes(s.id);
+            return `<div class="ui-card ${s.isBroken || blocked ? 'warn' : ''}">
+              <div class="ui-row"><strong>${d.name} <span class="pill-badge gold">T${s.tier}</span></strong>
+                <div>${blocked ? '<span class="pill-badge coral">BLOCKED</span> ' : ''}${s.isBroken ? '<span class="pill-badge coral">BROKEN</span>' : `<span class="pill-badge green">${Math.round(s.condition)}%</span>`}</div>
+              </div>
+              <div class="ui-row">
+                <button class="ui-btn" data-jump-s="${s.id}">🎯 Jump</button>
+                ${s.condition < 95 ? `<button class="ui-btn primary" data-fix-s="${s.id}">🔧 Repair ($35)</button>` : ''}
+              </div>
+            </div>`;
+          }).join('');
+      body.querySelectorAll('[data-jump-s]').forEach((b) => {
+        b.onclick = () => {
+          const s = park.structures.find((x) => x.id === b.dataset.jumpS);
+          if (s) { focusWorld(s.x + 1, s.y + 1); state.inspector = { kind: 'structure', id: s.id }; closeModal(); renderInspector(); }
+        };
+      });
+      body.querySelectorAll('[data-fix-s]').forEach((b) => {
+        b.onclick = () => {
+          const s = park.structures.find((x) => x.id === b.dataset.fixS);
+          if (s && state.cash >= 35) { state.cash -= 35; s.condition = 100; s.isBroken = false; updateHud(); openModal('inventory'); }
+        };
+      });
+    } else if (kind === 'staffRoster') {
+      const dailyWages = park.staff.reduce((sum, e) => sum + Math.round(CATALOG.STAFF_ROLES[e.role].wage * (1 + (e.level - 1) * 0.25)), 0);
+      title.textContent = `Staff Roster (${park.staff.length} • $${dailyWages}/day)`;
+      body.innerHTML = `
+        <div class="ui-row">
+          ${Object.values(CATALOG.STAFF_ROLES).map((r) => `<button class="ui-btn primary" data-hire-r="${r.role}">+ ${r.name} ($${r.hire})</button>`).join('')}
+        </div>
+        ${park.staff.map((st) => {
+          const r = CATALOG.STAFF_ROLES[st.role];
+          return `<div class="ui-card">
+            <div class="ui-row"><strong>${st.name} — ${r.name} (Lv.${st.level})</strong><span class="pill-badge sky">$${Math.round(r.wage * (1 + (st.level - 1) * 0.25))}/day</span></div>
+            <div class="ui-row">
+              ${st.role === 'CLEANER' ? `<button class="ui-btn" data-cycle-duty="${st.id}">Duty: ${st.duty}</button>` : ''}
+              <button class="ui-btn" data-jump-e="${st.id}">🎯 Inspect</button>
+            </div>
+          </div>`;
+        }).join('')}`;
+      body.querySelectorAll('[data-hire-r]').forEach((b) => { b.onclick = () => hireStaff(b.dataset.hireR); });
+      body.querySelectorAll('[data-cycle-duty]').forEach((b) => {
+        b.onclick = () => {
+          const e = park.staff.find((x) => x.id === b.dataset.cycleDuty);
+          if (e) { e.duty = e.duty === 'FLOATING' ? 'REPAIRS' : e.duty === 'REPAIRS' ? 'CLEANING' : 'FLOATING'; openModal('staffRoster'); }
+        };
+      });
+      body.querySelectorAll('[data-jump-e]').forEach((b) => {
+        b.onclick = () => {
+          const e = park.staff.find((x) => x.id === b.dataset.jumpE);
+          if (e) { focusWorld(e.fx, e.fy); state.inspector = { kind: 'staff', id: e.id }; closeModal(); renderInspector(); }
+        };
+      });
+    } else if (kind === 'ledger') {
+      title.textContent = `Finance Ledger & Payroll (Day ${state.dayNumber})`;
+      const inc = park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops;
+      body.innerHTML = `
+        <div class="ui-card">
+          <div class="ui-row"><strong>Today's Live Revenue</strong><span class="pill-badge green">+$${inc}</span></div>
+          <div>Admission: $${park.todayIncome.admission} • Paid Rides: $${park.todayIncome.rides} • Shops: $${park.todayIncome.shops}</div>
+        </div>
+        <strong>Daily Payroll & Expense Log</strong>
+        ${park.payrollLog.length === 0 ? '<p>Complete Day 1 to record your first daily payroll summary.</p>' : park.payrollLog.map((l) => `
+          <div class="ui-card">
+            <div class="ui-row"><strong>Day ${l.day}</strong><span class="pill-badge ${l.net >= 0 ? 'green' : 'coral'}">${l.net >= 0 ? '+' : ''}$${l.net} Net</span></div>
+            <div>Revenue: +$${l.revenue} • Payroll: -$${l.wages} • Upkeep: -$${l.upkeep}</div>
+            <div style="font-size:11px;color:#a7c4b5">${l.note}</div>
+          </div>`).join('')}`;
+    } else if (kind === 'social') {
+      park.unreadSocial = 0;
+      updateHud();
+      title.textContent = 'BarkFeed Park Social';
+      body.innerHTML = park.socialFeed.map((p) => `
+        <div class="ui-card">
+          <div class="ui-row"><strong>${p.author}</strong><span class="pill-badge">Day ${p.day}</span></div>
+          <div>${p.text}</div>
+          ${p.photoData ? `<img src="${p.photoData}" style="width:100%;border-radius:10px;max-height:170px;object-fit:cover">` : ''}
+          <div class="ui-row"><button class="ui-btn ${p.liked ? 'gold' : ''}" data-like="${p.id}">♥ ${p.likes}</button></div>
+        </div>`).join('');
+      body.querySelectorAll('[data-like]').forEach((b) => {
+        b.onclick = () => {
+          const post = park.socialFeed.find((x) => x.id === b.dataset.like);
+          if (post) { post.liked = !post.liked; post.likes += post.liked ? 1 : -1; openModal('social'); }
+        };
+      });
+    } else if (kind === 'visitors') {
+      title.textContent = `Visiting Dogs & Owners (${park.visitors.length})`;
+      body.innerHTML = park.visitors.length === 0
+        ? '<p>Waiting for dogs to arrive at the Entrance Gate!</p>'
+        : park.visitors.map((v) => `
+          <div class="ui-card">
+            <div class="ui-row"><strong>🐾 ${v.dogName} (${v.breed})</strong><span class="pill-badge sky">${v.activity}</span></div>
+            <div class="ui-row"><span>Owner: ${v.ownerName} • Fun ${Math.round(v.fun)}%</span><button class="ui-btn" data-jump-v="${v.id}">🎯 Find</button></div>
+          </div>`).join('');
+      body.querySelectorAll('[data-jump-v]').forEach((b) => {
+        b.onclick = () => {
+          const v = park.visitors.find((x) => x.id === b.dataset.jumpV);
+          if (v) { focusWorld(v.fx, v.fy); state.inspector = { kind: 'visitor', id: v.id }; closeModal(); renderInspector(); }
+        };
+      });
+    } else if (kind === 'gallery') {
+      state.unreadPhotos = 0;
+      updateHud();
+      title.textContent = `BarkCam Album (${state.savedPhotos.length})`;
+      body.innerHTML = state.savedPhotos.length === 0
+        ? '<p>Tap 📷 Cam on the Side Rail to snap photos of dogs zooming down rides!</p>'
+        : `<div class="photo-gallery-grid">${state.savedPhotos.map((ph) => `
+          <div class="photo-thumb-card">
+            <img src="${ph.dataUrl}" alt="${ph.caption}">
+            <div class="photo-thumb-meta">
+              <strong>${ph.caption}</strong>
+              <div class="ui-row">
+                <a class="ui-btn primary" href="${ph.dataUrl}" download="barkitect-day${ph.day}.png" style="text-decoration:none">⬇ Save</a>
+                <button class="ui-btn" data-share-ph="${ph.id}">💬 Post</button>
+              </div>
+            </div>
+          </div>`).join('')}</div>`;
+      body.querySelectorAll('[data-share-ph]').forEach((b) => {
+        b.onclick = () => {
+          const ph = state.savedPhotos.find((x) => x.id === b.dataset.sharePh);
+          if (ph) {
+            park.socialFeed.unshift({ id: uid('post'), author: 'Park BarkCam Official', text: ph.caption, likes: 22, liked: false, day: state.dayNumber, photoData: ph.dataUrl });
+            showToast('Shared photo to BarkFeed!');
+            openModal('social');
+          }
+        };
+      });
+    } else if (kind === 'analytics') {
+      title.textContent = '7-Day Park Analytics';
+      const maxVal = Math.max(100, ...park.history.map((h) => Math.max(h.revenue, h.expense)));
+      body.innerHTML = park.history.map((h) => `
+        <div class="ui-card">
+          <div class="ui-row"><strong>Day ${h.day}</strong><span>★ ${h.rating} • ${h.guests} guests</span></div>
+          <div>Rev $${h.revenue}</div>
+          <div class="stat-bar"><div class="stat-bar-fill" style="width:${(h.revenue / maxVal) * 100}%"></div></div>
+          <div>Exp $${h.expense}</div>
+          <div class="stat-bar"><div class="stat-bar-fill" style="width:${(h.expense / maxVal) * 100}%;background:#e85d56"></div></div>
+        </div>`).join('');
+    } else if (kind === 'install') {
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      title.textContent = 'Install Barkitect Tycoon to Phone';
+      body.innerHTML = `
+        <div class="ui-card">
+          <strong>Play fullscreen & offline like a native app!</strong>
+          <p style="margin:4px 0;color:#a7c4b5">Works on both Android phones/foldables and iPhones directly from your browser.</p>
+          ${deferredInstallPrompt ? `<button class="ui-btn primary" id="trigger-android-install">📲 Install App Now (Android / Chrome)</button>` : ''}
+        </div>
+        <div class="ui-card">
+          <strong>🍎 iPhone / iPad Safari (2 quick steps)</strong>
+          <ol style="margin:4px 0 0 18px;padding:0;line-height:1.6">
+            <li>Tap the <strong>Share</strong> icon (square with upward arrow) at the bottom of Safari.</li>
+            <li>Scroll down and tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
+          </ol>
+        </div>
+        <div class="ui-card">
+          <strong>🤖 Android Chrome / Edge / Foldables</strong>
+          <ol style="margin:4px 0 0 18px;padding:0;line-height:1.6">
+            <li>Tap the <strong>Install App</strong> button above (or browser menu <strong>⋮</strong>).</li>
+            <li>Choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
+          </ol>
+        </div>
+        ${isIOS ? '<span class="pill-badge gold">Detected Safari / iOS — Use Share → Add to Home Screen</span>' : ''}`;
+      if (document.getElementById('trigger-android-install')) {
+        document.getElementById('trigger-android-install').onclick = async () => {
+          deferredInstallPrompt.prompt();
+          await deferredInstallPrompt.userChoice;
+          deferredInstallPrompt = null;
+          closeModal();
+          updateHud();
+        };
+      }
+    } else if (kind === 'settings') {
+      title.textContent = 'Park Hub, Camera & Save';
+      body.innerHTML = `
+        <div class="ui-row">
+          <button class="ui-btn" data-open-sub="inventory">📦 Inventory</button>
+          <button class="ui-btn" data-open-sub="staffRoster">🪪 Staff</button>
+          <button class="ui-btn" data-open-sub="ledger">📒 Ledger</button>
+          <button class="ui-btn" data-open-sub="social">💬 Feed</button>
+          <button class="ui-btn" data-open-sub="visitors">🐕 Guests</button>
+          <button class="ui-btn" data-open-sub="gallery">🖼 Photos</button>
+          <button class="ui-btn" data-open-sub="analytics">📊 Stats</button>
+          <button class="ui-btn gold" id="hub-photo-mode">📷 BarkCam</button>
+          <button class="ui-btn gold" data-open-sub="install">📲 Install App</button>
+        </div>
+        <div class="ui-card">
+          <strong>Camera & Atmosphere</strong>
+          <div class="ui-row">
+            <button class="ui-btn ${state.oneFingerMode === 'ROTATE' ? 'primary' : ''}" id="set-1f-rot">1-Finger: Rotate</button>
+            <button class="ui-btn ${state.oneFingerMode === 'PAN' ? 'primary' : ''}" id="set-1f-pan">1-Finger: Pan</button>
+            <button class="ui-btn ${state.invertRotation ? 'gold' : ''}" id="set-inv-rot">Invert Rotation: ${state.invertRotation ? 'ON' : 'OFF'}</button>
+            <button class="ui-btn ${state.goldenHour ? 'gold' : ''}" id="set-golden">Golden Hour: ${state.goldenHour ? 'ON' : 'OFF'}</button>
+          </div>
+        </div>
+        <div class="ui-card">
+          <strong>Save Backup (JSON)</strong>
+          <div class="ui-row">
+            <button class="ui-btn primary" id="btn-save-now">💾 Save Now</button>
+            <button class="ui-btn" id="btn-export-json">📤 Export JSON</button>
+            <button class="ui-btn" id="btn-import-json">📥 Import JSON</button>
+            <button class="ui-btn coral" id="btn-reset-game">Reset New Park</button>
+          </div>
+          <textarea id="save-json-box" class="textarea-json" placeholder="Click Export JSON or paste a backup here..."></textarea>
+        </div>`;
+      body.querySelectorAll('[data-open-sub]').forEach((b) => { b.onclick = () => openModal(b.dataset.openSub); });
+      document.getElementById('hub-photo-mode').onclick = () => { closeModal(); enterPhotoMode(); };
+      document.getElementById('set-1f-rot').onclick = () => { state.oneFingerMode = 'ROTATE'; openModal('settings'); };
+      document.getElementById('set-1f-pan').onclick = () => { state.oneFingerMode = 'PAN'; openModal('settings'); };
+      document.getElementById('set-inv-rot').onclick = () => { state.invertRotation = !state.invertRotation; openModal('settings'); };
+      document.getElementById('set-golden').onclick = () => { state.goldenHour = !state.goldenHour; openModal('settings'); };
+      document.getElementById('btn-save-now').onclick = () => saveState(false);
+      document.getElementById('btn-export-json').onclick = () => {
+        document.getElementById('save-json-box').value = JSON.stringify({ ...state, ghost: null, activeModal: null });
+        showToast('Exported save JSON below!');
+      };
+      document.getElementById('btn-import-json').onclick = () => {
+        try {
+          const parsed = JSON.parse(document.getElementById('save-json-box').value);
+          if (parsed && parsed.parks) {
+            state = Object.assign(createInitialState(), parsed, { tool: { kind: 'inspect' }, activeModal: null });
+            rebuildNav(); saveState(true); closeModal(); updateHud(); showToast('Save imported!');
+          }
+        } catch (_) { showToast('Invalid JSON save!'); }
+      };
+      document.getElementById('btn-reset-game').onclick = () => {
+        localStorage.removeItem(SAVE_KEY);
+        state = createInitialState();
+        rebuildNav(); closeModal(); updateHud(); showToast('Started fresh park!');
+      };
+    }
+  }
+
+  function closeModal() {
+    state.activeModal = null;
+    document.getElementById('modal-backdrop').classList.add('hidden');
+  }
+
+  function focusWorld(wx, wy) {
+    const cam = activePark().camera;
+    const [rx, ry] = IsoMath.rotateWorld(wx, wy, cam.rotationDegrees);
+    cam.centerIsoX = (rx - ry) * 32;
+    cam.centerIsoY = (rx + ry) * 16;
+  }
+
+  // ---------- PHOTO MODE ----------
+  function enterPhotoMode() {
+    state.isPhotoMode = true;
+    state.inspector = null;
+    renderInspector();
+    document.getElementById('top-hud').classList.add('hidden');
+    document.getElementById('bottom-dock').classList.add('hidden');
+    document.getElementById('compass-cluster').classList.add('hidden');
+    document.getElementById('photo-mode-hud').classList.remove('hidden');
+    document.getElementById('photo-filter-layer').classList.remove('hidden');
+    updatePhotoOverlay();
+    updateHud();
+  }
+
+  function exitPhotoMode() {
+    state.isPhotoMode = false;
+    document.getElementById('top-hud').classList.remove('hidden');
+    document.getElementById('bottom-dock').classList.remove('hidden');
+    document.getElementById('compass-cluster').classList.remove('hidden');
+    document.getElementById('photo-mode-hud').classList.add('hidden');
+    document.getElementById('photo-filter-layer').classList.add('hidden');
+    updateHud();
+  }
+
+  function updatePhotoOverlay() {
+    const layer = document.getElementById('photo-filter-layer');
+    layer.className = `photo-filter-layer ${state.photoFilter !== 'none' ? 'filter-' + state.photoFilter : ''}`;
+    document.getElementById('photo-grid-lines').classList.toggle('hidden', !state.photoGrid);
+    document.getElementById('photo-stamp').classList.toggle('hidden', !state.photoStamp);
+    const park = activePark();
+    document.getElementById('photo-stamp-park').textContent = CATALOG.PARKS[park.parkId].name;
+    document.getElementById('photo-stamp-meta').textContent = `Day ${state.dayNumber} • ${park.weather}`;
+
+    const filters = [['none', 'Natural'], ['golden', 'Golden'], ['vivid', 'Vivid'], ['vintage', 'Vintage'], ['bw', 'B&W']];
+    const row = document.getElementById('photo-filters-row');
+    row.innerHTML = filters.map(([k, l]) => `<button class="photo-pill ${state.photoFilter === k ? 'active' : ''}" data-pf="${k}">${l}</button>`).join('');
+    row.querySelectorAll('[data-pf]').forEach((b) => { b.onclick = () => { state.photoFilter = b.dataset.pf; updatePhotoOverlay(); }; });
+  }
+
+  function snapPhoto() {
+    const canvas = document.getElementById('park-canvas');
+    const dataUrl = canvas.toDataURL('image/png');
+    const park = activePark();
+    state.savedPhotos.unshift({
+      id: uid('ph'),
+      day: state.dayNumber,
+      caption: `${CATALOG.PARKS[park.parkId].short} • Day ${state.dayNumber}`,
+      dataUrl
+    });
+    state.savedPhotos = state.savedPhotos.slice(0, 12);
+    state.unreadPhotos++;
+    const fl = document.getElementById('photo-flash');
+    fl.classList.remove('hidden');
+    setTimeout(() => fl.classList.add('hidden'), 140);
+    showToast('BarkCam snapshot saved to Album!');
+    updateHud();
+    saveState(true);
+  }
+
+  // ---------- INPUT & EVENT WIRING ----------
+  function initCanvasInput(canvas) {
+    const pointers = new Map();
+    let downPt = null;
+    let moved = 0;
+    let pinchDist = null;
+    let pinchAng = null;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 1) {
+        downPt = { x: e.clientX, y: e.clientY };
+        moved = 0;
+      } else if (pointers.size === 2) {
+        const [a, b] = Array.from(pointers.values());
+        pinchDist = Math.hypot(b.x - a.x, b.y - a.y);
+        pinchAng = Math.atan2(b.y - a.y, b.x - a.x);
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const park = activePark();
+      const cam = park.camera;
+
+      if (pointers.size === 0) {
+        if (state.tool.kind !== 'inspect') {
+          const w = IsoMath.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, cam, rect.width, rect.height);
+          const tile = { x: Math.floor(w.x), y: Math.floor(w.y) };
+          const edge = IsoMath.nearestEdge(w.x, w.y);
+          const valid = state.tool.kind === 'structure'
+            ? canPlaceStructure(park, state.tool.type, tile.x, tile.y, state.itemRotation)
+            : state.tool.kind === 'relocate' && state.tool.movingGate
+              ? ParkNav.isBoundaryEdgeTile(park, tile.x, tile.y)
+              : ParkNav.isTileOwned(park, tile.x, tile.y);
+          state.ghost = { tile, edge, valid };
+        }
+        return;
+      }
+
+      const prev = pointers.get(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (pointers.size >= 2) {
+        const [a, b] = Array.from(pointers.values());
+        const d = Math.hypot(b.x - a.x, b.y - a.y);
+        const ang = Math.atan2(b.y - a.y, b.x - a.x);
+        if (pinchDist && d > 10) {
+          cam.zoom = Math.max(0.5, Math.min(3.5, cam.zoom * (d / pinchDist)));
+        }
+        if (pinchAng !== null) {
+          let da = ((ang - pinchAng) * 180) / Math.PI;
+          if (da > 180) da -= 360;
+          if (da < -180) da += 360;
+          cam.rotationDegrees += da * (state.invertRotation ? -1 : 1);
+        }
+        pinchDist = d;
+        pinchAng = ang;
+        moved = 999;
+        updateHud();
+        return;
+      }
+
+      if (prev) {
+        const dx = e.clientX - prev.x;
+        const dy = e.clientY - prev.y;
+        moved += Math.hypot(dx, dy);
+        if (moved > 8) {
+          if (state.isPhotoMode || state.tool.kind === 'inspect') {
+            if (state.oneFingerMode === 'ROTATE') {
+              cam.rotationDegrees += dx * 0.35 * (state.invertRotation ? -1 : 1);
+            } else {
+              cam.centerIsoX -= dx / cam.zoom;
+              cam.centerIsoY -= dy / cam.zoom;
+            }
+            updateHud();
+          } else if (state.tool.kind === 'path') {
+            handleCanvasTap(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+          }
+        }
+      }
+    });
+
+    const release = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      if (pointers.size === 1 && downPt && moved < 12) {
+        handleCanvasTap(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+      }
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) { pinchDist = null; pinchAng = null; }
+    };
+    canvas.addEventListener('pointerup', release);
+    canvas.addEventListener('pointercancel', release);
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const cam = activePark().camera;
+      cam.zoom = Math.max(0.5, Math.min(3.5, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+      updateHud();
+    }, { passive: false });
+  }
+
+  function wireControls() {
+    document.getElementById('rail-collapse-btn').onclick = () => { state.railCollapsed = true; updateHud(); };
+    document.getElementById('side-rail-pull').onclick = () => { state.railCollapsed = false; updateHud(); };
+
+    document.querySelectorAll('[data-tool]').forEach((b) => {
+      b.onclick = () => {
+        const k = b.dataset.tool;
+        setTool(k === 'relocate' ? { kind: 'relocate', movingGate: false, structureId: null } : { kind: k });
+      };
+    });
+
+    document.querySelectorAll('#side-rail [data-tab]').forEach((b) => {
+      b.onclick = () => {
+        const tab = b.dataset.tab;
+        if (state.dockExpanded && state.activeTab === tab) {
+          state.dockExpanded = false;
+        } else {
+          state.activeTab = tab;
+          state.dockExpanded = true;
+        }
+        updateHud();
+      };
+    });
+
+    document.querySelectorAll('[data-modal]').forEach((b) => {
+      b.onclick = () => openModal(b.dataset.modal);
+    });
+
+    document.getElementById('rail-photo-mode-btn').onclick = enterPhotoMode;
+    document.getElementById('rail-install-btn').onclick = () => openModal('install');
+    document.getElementById('compact-install-btn').onclick = () => openModal('install');
+    document.getElementById('compact-hub-btn').onclick = () => openModal('settings');
+
+    document.querySelectorAll('.speed-btn').forEach((b) => {
+      b.onclick = () => { state.simSpeed = Number(b.dataset.speed); updateHud(); };
+    });
+
+    document.getElementById('park-switcher-btn').onclick = () => {
+      const dd = document.getElementById('park-dropdown');
+      dd.classList.toggle('hidden');
+      dd.innerHTML = Object.values(CATALOG.PARKS).map((pk) => {
+        const ps = state.parks[pk.id];
+        return `<button class="dropdown-item ${state.activeParkId === pk.id ? 'active' : ''}" data-pick-pk="${pk.id}">
+          <div><strong>${pk.name}</strong><div style="font-size:10px;color:#a7c4b5">${ps.unlocked ? `★ ${ps.rating.toFixed(1)} • ${ps.structures.length} items` : `🔒 ${pk.unlockStars}★ + $${pk.unlockCost}`}</div></div>
+        </button>`;
+      }).join('');
+      dd.querySelectorAll('[data-pick-pk]').forEach((btn) => {
+        btn.onclick = () => { dd.classList.add('hidden'); selectOrUnlockPark(btn.dataset.pickPk); };
+      });
+    };
+
+    document.getElementById('weather-pill-btn').onclick = () => {
+      const pop = document.getElementById('weather-popover');
+      pop.classList.toggle('hidden');
+      const park = activePark();
+      document.getElementById('weather-popover-body').innerHTML = [park.weather, ...park.forecast].map((w, i) => {
+        const info = CATALOG.WEATHER_TYPES.find((x) => x.id === w) || CATALOG.WEATHER_TYPES[0];
+        return `<div class="ui-row"><span>${i === 0 ? 'Today' : `Day ${state.dayNumber + i}`}</span><strong>${info.ico} ${info.label}</strong></div>`;
+      }).join('');
+    };
+    document.getElementById('weather-close-btn').onclick = () => document.getElementById('weather-popover').classList.add('hidden');
+
+    document.getElementById('compass-reset-btn').onclick = () => { activePark().camera.rotationDegrees = 0; updateHud(); };
+    document.getElementById('cam-rot-ccw').onclick = () => { activePark().camera.rotationDegrees -= 45; updateHud(); };
+    document.getElementById('cam-rot-cw').onclick = () => { activePark().camera.rotationDegrees += 45; updateHud(); };
+    document.getElementById('cam-zoom-in').onclick = () => { activePark().camera.zoom = Math.min(3.5, activePark().camera.zoom * 1.2); updateHud(); };
+    document.getElementById('cam-zoom-out').onclick = () => { activePark().camera.zoom = Math.max(0.5, activePark().camera.zoom * 0.84); updateHud(); };
+
+    document.getElementById('tool-rotate-item').onclick = () => { state.itemRotation = (state.itemRotation + 1) % 4; updateHud(); };
+    document.getElementById('move-rotate-btn').onclick = () => { state.itemRotation = (state.itemRotation + 1) % 4; updateHud(); };
+    document.getElementById('tool-cancel-btn').onclick = () => setTool({ kind: 'inspect' });
+    document.getElementById('move-done-btn').onclick = () => setTool({ kind: 'inspect' });
+
+    document.getElementById('dock-hide-btn').onclick = () => { state.dockExpanded = false; updateHud(); };
+    document.getElementById('dock-collapse-compact').onclick = () => { state.dockExpanded = false; updateHud(); };
+    document.getElementById('dock-expand-pill').onclick = () => { state.dockExpanded = true; updateHud(); };
+    document.getElementById('insp-close-btn').onclick = () => { state.inspector = null; renderInspector(); };
+    document.getElementById('modal-close-btn').onclick = closeModal;
+    document.getElementById('modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
+
+    // Photo Mode controls
+    document.getElementById('photo-exit-btn').onclick = exitPhotoMode;
+    document.getElementById('photo-shutter-btn').onclick = snapPhoto;
+    document.getElementById('photo-open-gallery-btn').onclick = () => { exitPhotoMode(); openModal('gallery'); };
+    document.getElementById('photo-freeze-btn').onclick = () => { state.simSpeed = state.simSpeed === 0 ? 1 : 0; updateHud(); };
+    document.getElementById('photo-grid-btn').onclick = () => { state.photoGrid = !state.photoGrid; updatePhotoOverlay(); };
+    document.getElementById('photo-stamp-btn').onclick = () => { state.photoStamp = !state.photoStamp; updatePhotoOverlay(); };
+    document.getElementById('photo-rot-l').onclick = () => { activePark().camera.rotationDegrees -= 30; };
+    document.getElementById('photo-rot-r').onclick = () => { activePark().camera.rotationDegrees += 30; };
+
+    // Keyboard shortcuts (WASD pan, Q/E rotate, R rotate item, Space pause)
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'TEXTAREA') return;
+      const cam = activePark().camera;
+      if (e.key === 'w' || e.key === 'ArrowUp') cam.centerIsoY -= 32 / cam.zoom;
+      else if (e.key === 's' || e.key === 'ArrowDown') cam.centerIsoY += 32 / cam.zoom;
+      else if (e.key === 'a' || e.key === 'ArrowLeft') cam.centerIsoX -= 32 / cam.zoom;
+      else if (e.key === 'd' || e.key === 'ArrowRight') cam.centerIsoX += 32 / cam.zoom;
+      else if (e.key === 'q') { cam.rotationDegrees -= 30; updateHud(); }
+      else if (e.key === 'e') { cam.rotationDegrees += 30; updateHud(); }
+      else if (e.key === 'r') { state.itemRotation = (state.itemRotation + 1) % 4; updateHud(); }
+      else if (e.key === ' ') { state.simSpeed = state.simSpeed === 0 ? 1 : 0; updateHud(); }
+      else if (e.key === 'Escape') { closeModal(); setTool({ kind: 'inspect' }); }
+    });
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      updateHud();
+    });
+
+    window.addEventListener('resize', updateHud);
+  }
+
+  // ---------- BOOTSTRAP ----------
+  function start() {
+    const canvas = document.getElementById('park-canvas');
+    const ctx = canvas.getContext('2d');
+    rebuildNav();
+    const p = activePark();
+    if (p.visitors.length === 0) {
+      for (let i = 0; i < 4; i++) spawnVisitor(p);
+    }
+    initCanvasInput(canvas);
+    wireControls();
+    updateHud();
+
+    // Register Service Worker for offline + installable PWA on GitHub Pages
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    let lastTs = performance.now();
+    let hudAccum = 0;
+    function frame(ts) {
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = canvas.clientWidth;
+      const ch = canvas.clientHeight;
+      if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+        canvas.width = Math.round(cw * dpr);
+        canvas.height = Math.round(ch * dpr);
+      }
+
+      simulateTick(dt);
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ParkRenderer.render(ctx, cw, ch, state, CATALOG);
+      ctx.restore();
+
+      hudAccum += dt;
+      if (hudAccum > 0.35) {
+        hudAccum = 0;
+        const pk = activePark();
+        document.getElementById('hud-cash').textContent = `$${state.cash.toLocaleString()}`;
+        document.getElementById('hud-rating').textContent = `★ ${pk.rating.toFixed(1)}`;
+        document.getElementById('badge-guests').textContent = String(pk.visitors.length);
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener('DOMContentLoaded', start);
+})();
