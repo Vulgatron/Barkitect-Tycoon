@@ -1042,7 +1042,10 @@
       ctx.fillRect(0, 0, W, H);
     }
 
-    // 7. Floating Cash & Happiness Popups
+    // 7. Floating White Pill Visitor Thought Bubbles (1-to-1 with Android)
+    drawVisitorThoughtBubbles(ctx, W, H, park, cam, z);
+
+    // 8. Floating Cash & Happiness Popups
     ctx.font = `700 ${Math.round(13 * Math.min(1.25, Math.max(0.85, z)))}px -apple-system, BlinkMacSystemFont, sans-serif`;
     ctx.textAlign = 'center';
     for (const pop of park.popups) {
@@ -1056,6 +1059,69 @@
       ctx.fillText(pop.text, p.x, p.y);
       ctx.restore();
     }
+  }
+
+  function drawRoundedRectPath(ctx, x, y, w, h, rad) {
+    const r = Math.min(rad, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function drawVisitorThoughtBubbles(ctx, W, H, park, cam, z) {
+    const fontSize = Math.round(11.5 * Math.min(1.18, Math.max(0.9, z * 0.95)));
+    ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    let shown = 0;
+    for (const v of park.visitors) {
+      if (!v.thoughtBubble || v.thoughtBubble.timer <= 0 || shown >= 2) continue;
+      const tb = v.thoughtBubble;
+      const maxT = tb.maxTimer || 4.2;
+      const fadeIn = Math.min(1, (maxT - tb.timer) / 0.25);
+      const fadeOut = Math.min(1, tb.timer / 0.45);
+      const alpha = Math.max(0, Math.min(fadeIn, fadeOut));
+      if (alpha <= 0.02) continue;
+
+      const anchorZ = v.activity === 'PLAYING' ? 1.55 : 1.15;
+      const p = IsoMath.worldToScreen(v.fx, v.fy, anchorZ, cam, W, H);
+      if (p.x < -80 || p.x > W + 80 || p.y < 40 || p.y > H + 40) continue;
+
+      const padX = 11;
+      const textW = ctx.measureText(tb.text).width;
+      const pillW = textW + padX * 2;
+      const pillH = fontSize + 10;
+      const bx = Math.max(12, Math.min(W - pillW - 12, p.x - pillW * 0.5));
+      const by = Math.max(54, p.y - pillH - 8);
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Soft ambient drop shadow
+      ctx.fillStyle = 'rgba(11,31,22,0.22)';
+      drawRoundedRectPath(ctx, bx, by + 2.5, pillW, pillH, 7);
+      ctx.fill();
+      // Crisp white pill matching Android thought bubble
+      ctx.fillStyle = 'rgba(255,255,255,0.96)';
+      drawRoundedRectPath(ctx, bx, by, pillW, pillH, 7);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15,23,42,0.14)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Crisp dark typography
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(tb.text, bx + pillW * 0.5, by + pillH * 0.5 + 0.5);
+      ctx.restore();
+      shown++;
+    }
+    ctx.textBaseline = 'alphabetic';
   }
 
   function renderHorizonSky(ctx, W, H, state, catalog) {
@@ -1141,6 +1207,13 @@
       if (isMoving || (sel && sel.kind === 'structure' && sel.id === s.id)) {
         drawSelectionDiamond(ctx, s.x, s.y, w, h, cam, W, H, isMoving ? 'rgb(250,204,21)' : 'rgb(244,185,66)');
       }
+      // Animated water ripples for Water Bowls & Splash Pads
+      if (!s.isBroken && (s.type === 'SPLASH_PAD' || s.type === 'WATER_BOWL')) {
+        const wc = IsoMath.worldToScreen(s.x + w * 0.5, s.y + h * 0.5, s.type === 'SPLASH_PAD' ? 0.25 : 0.16, cam, W, H);
+        const rp = (elapsed * (s.type === 'SPLASH_PAD' ? 0.9 : 1.15) + s.x * 0.37) % 1;
+        const radX = (s.type === 'SPLASH_PAD' ? 10 + rp * 24 : 4 + rp * 9) * z;
+        drawOval(ctx, wc.x, wc.y, radX, radX * 0.5, null, `rgba(224,242,254,${((1 - rp) * 0.72).toFixed(2)})`, 1.4);
+      }
       // Tier pips & alert badges floating above 3D structures
       const def = catalog.STRUCTURES[s.type];
       if (def) {
@@ -1223,7 +1296,7 @@
       }
     }
 
-    // 3. Weather Rain Streaks / Golden Hour Sunlight Glow
+    // 3. Weather Rain Streaks / Sunlit & Golden Hour Atmospheric Wash
     if (park.weather === 'RAINY') {
       ctx.strokeStyle = 'rgba(186,230,253,0.44)';
       ctx.lineWidth = 1.2;
@@ -1238,14 +1311,25 @@
     }
     if (state.goldenHour) {
       const rg = ctx.createRadialGradient(W * 0.85, H * 0.12, 10, W * 0.85, H * 0.12, W * 0.9);
-      rg.addColorStop(0, 'rgba(255,183,77,0.22)');
-      rg.addColorStop(0.5, 'rgba(249,115,22,0.08)');
+      rg.addColorStop(0, 'rgba(255,183,77,0.24)');
+      rg.addColorStop(0.5, 'rgba(249,115,22,0.09)');
       rg.addColorStop(1, 'rgba(49,27,71,0.14)');
       ctx.fillStyle = rg;
       ctx.fillRect(0, 0, W, H);
+    } else if (park.weather === 'SUNNY') {
+      // Soft sunlit miniature rim bloom from top-right sun
+      const sg = ctx.createRadialGradient(W * 0.86, H * 0.08, 12, W * 0.86, H * 0.08, W * 0.72);
+      sg.addColorStop(0, 'rgba(255,248,220,0.11)');
+      sg.addColorStop(0.5, 'rgba(255,243,199,0.03)');
+      sg.addColorStop(1, 'rgba(255,243,199,0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(0, 0, W, H);
     }
 
-    // 4. Floating Cash & Happiness Popups
+    // 4. Floating White Pill Visitor Thought Bubbles (1-to-1 with Android)
+    drawVisitorThoughtBubbles(ctx, W, H, park, cam, z);
+
+    // 5. Floating Cash & Happiness Popups
     ctx.font = `700 ${Math.round(13 * Math.min(1.25, Math.max(0.85, z)))}px -apple-system, BlinkMacSystemFont, sans-serif`;
     ctx.textAlign = 'center';
     for (const pop of park.popups) {

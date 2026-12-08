@@ -292,6 +292,12 @@
     if (park.popups.length > 24) park.popups.shift();
   }
 
+  function setVisitorThought(park, v, text, duration = 4.4) {
+    const activeCount = park.visitors.filter((other) => other.thoughtBubble && other.thoughtBubble.timer > 0).length;
+    if (activeCount >= 2 && !v.thoughtBubble) return;
+    v.thoughtBubble = { text, timer: duration, maxTimer: duration };
+  }
+
   function showToast(msg) {
     const el = document.getElementById('toast-banner');
     el.textContent = msg;
@@ -338,8 +344,13 @@
       thirst: 25 + Math.random() * 25,
       energy: 80,
       stayTimer: 65 + Math.random() * 45,
-      animPhase: Math.random() * 6
+      animPhase: Math.random() * 6,
+      thoughtBubble: null
     });
+    const spawned = park.visitors[park.visitors.length - 1];
+    if (park.visitors.length <= 2) {
+      setVisitorThought(park, spawned, `${dogName} is excited to explore the park!`, 4.2);
+    }
   }
 
   function pickVisitorGoal(v, park) {
@@ -470,6 +481,10 @@
       const v = park.visitors[i];
       v.stayTimer -= simDt;
       v.thirst = Math.min(100, v.thirst + simDt * 1.1);
+      if (v.thoughtBubble) {
+        v.thoughtBubble.timer -= dt;
+        if (v.thoughtBubble.timer <= 0) v.thoughtBubble = null;
+      }
 
       // Gentle trapped-entity recovery (skip while riding on play surface)
       if (v.activity !== 'PLAYING' && !navCache.isWalkable(Math.floor(v.fx), Math.floor(v.fy))) {
@@ -539,11 +554,12 @@
               v.activeRideStructureId = s.id;
               v.activity = 'PLAYING';
               v.actionTimer = def.isPaidRide ? 8.5 : 5.5;
+              setVisitorThought(park, v, `${v.dogName} loves the Tier ${s.tier} ${def.short}!`, 4.6);
               if (Math.random() < 0.08) {
                 park.socialFeed.unshift({
                   id: uid('post'),
                   author: `${v.ownerName} & ${v.dogName}`,
-                  text: `${v.dogName} the ${v.breed} had a blast on the ${def.name}! 🐾`,
+                  text: `${v.dogName} the ${v.breed} had a blast on the ${def.name}!`,
                   likes: Math.floor(4 + Math.random() * 18),
                   liked: false,
                   day: state.dayNumber,
@@ -555,9 +571,14 @@
             } else if (s.type === 'WATER_BOWL') {
               v.activity = 'DRINKING';
               v.actionTimer = 3.2;
+              setVisitorThought(park, v, `${v.dogName} cooled off at the Water Bowl!`, 3.6);
             } else {
               v.activity = 'RESTING';
               v.actionTimer = 3.0;
+              const msg = s.type === 'BENCH'
+                ? `${v.ownerName} & ${v.dogName} are relaxing!`
+                : `${v.ownerName} loved the Tier ${s.tier} ${def.short}!`;
+              setVisitorThought(park, v, msg, 3.8);
             }
           } else {
             pickVisitorGoal(v, park);
@@ -918,9 +939,11 @@
     const theme = CATALOG.PARKS[park.parkId];
     const wInfo = CATALOG.WEATHER_TYPES.find((w) => w.id === park.weather) || CATALOG.WEATHER_TYPES[0];
 
-    document.getElementById('hud-cash').textContent = `$${state.cash.toLocaleString()}`;
+    document.getElementById('hud-cash').textContent = `$ ${state.cash.toLocaleString()}`;
     document.getElementById('hud-rating').textContent = `★ ${park.rating.toFixed(1)}`;
-    document.getElementById('hud-park-name').textContent = theme.short;
+    const ratingFill = document.getElementById('hud-rating-fill');
+    if (ratingFill) ratingFill.style.width = `${Math.min(100, Math.max(4, (park.rating / 5) * 100)).toFixed(1)}%`;
+    document.getElementById('hud-park-name').textContent = theme.name;
     document.getElementById('hud-weather-ico').textContent = wInfo.ico;
     document.getElementById('hud-day').textContent = `D${state.dayNumber}`;
 
@@ -1041,7 +1064,7 @@
         return `<button class="build-card ${sel ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="path" data-tier="${p.tier}">
           <div class="build-card-top"><span class="build-swatch" style="background:${p.top}"></span><span class="build-title">T${p.tier} ${p.name}</span></div>
           <div class="build-sub">Speed +${Math.round((p.speed - 1) * 100)}%</div>
-          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `🔒 ${p.minStars}★` : `$${p.cost}/tile`}</div>
+          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${p.minStars}★` : `$${p.cost}/tile`}</div>
         </button>`;
       }).join('');
     } else if (state.activeTab === 'fences') {
@@ -1052,22 +1075,22 @@
         return `<button class="build-card ${selF ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="fence" data-tier="${f.tier}" data-gate="0">
           <div class="build-card-top"><span class="build-swatch" style="background:${f.post}"></span><span class="build-title">${f.name}</span></div>
           <div class="build-sub">Solid Fence Edge</div>
-          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `🔒 ${f.minStars}★` : `$${f.cost}`}</div>
+          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${f.minStars}★` : `$${f.cost}`}</div>
         </button><button class="build-card ${selG ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="fence" data-tier="${f.tier}" data-gate="1">
           <div class="build-card-top"><span class="build-swatch" style="background:#4ade80"></span><span class="build-title">${f.name} Gate</span></div>
           <div class="build-sub">Walkable Entry Gate</div>
-          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `🔒 ${f.minStars}★` : `$${f.gateCost}`}</div>
+          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${f.minStars}★` : `$${f.gateCost}`}</div>
         </button>`;
       }).join('');
     } else if (state.activeTab === 'attractions' || state.activeTab === 'amenities') {
       html = Object.values(CATALOG.STRUCTURES).filter((d) => d.cat === state.activeTab).map((d) => {
         const locked = park.rating < d.minStars;
         const sel = state.tool.kind === 'structure' && state.tool.type === d.type;
-        const badge = d.isPaidRide ? `🎫 $${d.defaultPrice}` : `${d.w}×${d.h}`;
+        const badge = d.isPaidRide ? `Ticket $${d.defaultPrice}` : `${d.w}×${d.h}`;
         return `<button class="build-card ${sel ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="struct" data-type="${d.type}">
           <div class="build-card-top"><span class="build-swatch" style="background:${d.swatch}"></span><span class="build-title">${d.short}</span></div>
           <div class="build-sub">${d.w}×${d.h} • ${d.requiresAttendant ? 'Needs Staff' : 'Free Play'}</div>
-          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `🔒 ${d.minStars}★` : `$${d.cost} • ${badge}`}</div>
+          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${d.minStars}★` : `$${d.cost} • ${badge}`}</div>
         </button>`;
       }).join('');
     } else if (state.activeTab === 'staff') {
@@ -1089,14 +1112,14 @@
       }
       html = adjPlots.map((p) => `
         <button class="build-card" data-act="buyPlot" data-px="${p.px}" data-py="${p.py}">
-          <div class="build-title">🗺 Expand Parcel (${p.px + 1},${p.py + 1})</div>
+          <div class="build-title">Expand Parcel (${p.px + 1},${p.py + 1})</div>
           <div class="build-sub">+144 buildable tiles</div>
           <div class="build-price">$${p.cost.toLocaleString()}</div>
         </button>`).join('') +
         Object.values(CATALOG.PARKS).map((pk) => {
           const ps = state.parks[pk.id];
           return `<button class="build-card ${state.activeParkId === pk.id ? 'selected' : ''}" data-act="switchPark" data-park="${pk.id}">
-            <div class="build-title">🏞 ${pk.name}</div>
+            <div class="build-title">${pk.name}</div>
             <div class="build-sub">${ps.unlocked ? `★ ${ps.rating.toFixed(1)} • Owned` : `Requires ${pk.unlockStars}★`}</div>
             <div class="build-price">${ps.unlocked ? 'Switch' : `$${pk.unlockCost.toLocaleString()}`}</div>
           </button>`;
@@ -1104,11 +1127,11 @@
     } else if (state.activeTab === 'finances') {
       html = `
         <div class="build-card">
-          <div class="build-title">🎟 Park Gate Fee: $${park.admissionFee}</div>
+          <div class="build-title">Park Gate Fee: $${park.admissionFee}</div>
           <div class="ui-row"><button class="ui-btn" data-act="fee" data-delta="-1">−$1</button><button class="ui-btn" data-act="fee" data-delta="1">+$1</button></div>
         </div>
-        <button class="build-card" data-act="openModal" data-modal="ledger"><div class="build-title">📒 Finance Ledger</div><div class="build-sub">Daily revenue & staff payroll</div><div class="build-price">Open</div></button>
-        <button class="build-card" data-act="openModal" data-modal="analytics"><div class="build-title">📊 7-Day Analytics</div><div class="build-sub">Growth & profit trend</div><div class="build-price">View</div></button>`;
+        <button class="build-card" data-act="openModal" data-modal="ledger"><div class="build-title">Finance Ledger</div><div class="build-sub">Daily revenue & staff payroll</div><div class="build-price">Open</div></button>
+        <button class="build-card" data-act="openModal" data-modal="analytics"><div class="build-title">7-Day Analytics</div><div class="build-sub">Growth & profit trend</div><div class="build-price">View</div></button>`;
     }
 
     strip.innerHTML = html;
@@ -1987,8 +2010,10 @@
       if (hudAccum > 0.35) {
         hudAccum = 0;
         const pk = activePark();
-        document.getElementById('hud-cash').textContent = `$${state.cash.toLocaleString()}`;
+        document.getElementById('hud-cash').textContent = `$ ${state.cash.toLocaleString()}`;
         document.getElementById('hud-rating').textContent = `★ ${pk.rating.toFixed(1)}`;
+        const ratingFill = document.getElementById('hud-rating-fill');
+        if (ratingFill) ratingFill.style.width = `${Math.min(100, Math.max(4, (pk.rating / 5) * 100)).toFixed(1)}%`;
         document.getElementById('badge-guests').textContent = String(pk.visitors.length);
       }
       requestAnimationFrame(frame);

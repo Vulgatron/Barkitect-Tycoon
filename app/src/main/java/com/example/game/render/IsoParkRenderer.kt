@@ -213,6 +213,15 @@ object IsoParkRenderer {
                     radius = size.width * 0.95f
                 )
             )
+        } else if (park.weatherState.current == WeatherType.SUNNY) {
+            // Soft sunlit miniature rim bloom from upper-right sun (1-to-1 with WebGL PWA)
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x1CFFF8DC), Color(0x08FFF3C7), Color.Transparent),
+                    center = Offset(size.width * 0.86f, size.height * 0.08f),
+                    radius = size.width * 0.72f
+                )
+            )
         }
 
         // 9. Paddock Gate Signs, Floating Cash Popups, and Visitor Thought Bubbles
@@ -311,8 +320,8 @@ object IsoParkRenderer {
             drawPath(skirt2, earthRight)
         }
 
-        val showMicroDetail = z >= 1.05f
-        val showCloseDetail = z >= 1.65f
+        val showMicroDetail = z >= 0.82f
+        val showCloseDetail = z >= 1.45f
         val cullMargin = 140f * z.coerceAtLeast(1f)
 
         for (plot in park.ownedPlots) {
@@ -353,31 +362,65 @@ object IsoParkRenderer {
                         drawPath(diamond, accent.copy(alpha = 0.78f), style = Stroke(width = if (pathTier == 5) 2.2f * z.coerceAtMost(1.8f) else 1.25f))
                         val center = Offset((c0.x + c2.x) * 0.5f, (c0.y + c2.y) * 0.5f)
                         when (pathTier) {
-                            1, 2 -> { // Dirt pebbles / gravel grain on close zoom
+                            1 -> { // Dirt Trail sandy pebbles & earth flecks
                                 if (showMicroDetail) {
-                                    val dotR = (1.1f + (tileHash and 1) * 0.5f) * z.coerceAtMost(2.2f)
-                                    drawCircle(accent.copy(alpha = 0.55f), dotR, Offset(center.x - 6f * z, center.y - 1.5f * z))
-                                    drawCircle(accent.copy(alpha = 0.45f), dotR * 0.85f, Offset(center.x + 5f * z, center.y + 2f * z))
+                                    val dotR = (1.2f + (tileHash and 1) * 0.5f) * z.coerceAtMost(2.2f)
+                                    drawCircle(accent.copy(alpha = 0.62f), dotR, Offset(center.x - 6f * z, center.y - 1.5f * z))
+                                    drawCircle(Color(0x66F5E6D3), dotR * 0.8f, Offset(center.x + 1.5f * z, center.y - 3f * z))
+                                    drawCircle(accent.copy(alpha = 0.50f), dotR * 0.9f, Offset(center.x + 5.5f * z, center.y + 2f * z))
                                 }
                             }
-                            3, 4 -> { // Red brick / cobblestone joint lines
+                            2 -> { // Pea Gravel speckled aggregate + clean stone curb
+                                if (showMicroDetail) {
+                                    val dotR = 1.05f * z.coerceAtMost(2.0f)
+                                    drawCircle(Color(0x77475569), dotR, Offset(center.x - 5.5f * z, center.y - 1.8f * z))
+                                    drawCircle(Color(0xAAFFFFFF), dotR * 0.85f, Offset(center.x + 2.2f * z, center.y - 2.6f * z))
+                                    drawCircle(Color(0x6664748B), dotR * 0.9f, Offset(center.x + 5.2f * z, center.y + 2.1f * z))
+                                    drawCircle(Color(0x88E2E8F0), dotR * 0.8f, Offset(center.x - 1.5f * z, center.y + 3.0f * z))
+                                }
+                            }
+                            3 -> { // Park Brick running-bond terracotta mortar lines
                                 val midA = Offset((c0.x + c1.x) * 0.5f, (c0.y + c1.y) * 0.5f)
                                 val midB = Offset((c2.x + c3.x) * 0.5f, (c2.y + c3.y) * 0.5f)
-                                drawLine(accent.copy(alpha = 0.52f), midA, midB, strokeWidth = 1.0f * z.coerceAtMost(1.8f))
-                                if (showCloseDetail) {
+                                val q1A = Offset(c0.x + (c1.x - c0.x) * 0.25f, c0.y + (c1.y - c0.y) * 0.25f)
+                                val q1B = Offset(c3.x + (c2.x - c3.x) * 0.25f, c3.y + (c2.y - c3.y) * 0.25f)
+                                drawLine(Color(0x77E7D3BE), midA, midB, strokeWidth = 1.15f * z.coerceAtMost(1.8f))
+                                if (showMicroDetail) {
                                     val midC = Offset((c1.x + c2.x) * 0.5f, (c1.y + c2.y) * 0.5f)
                                     val midD = Offset((c3.x + c0.x) * 0.5f, (c3.y + c0.y) * 0.5f)
-                                    drawLine(accent.copy(alpha = 0.38f), midC, midD, strokeWidth = 1.0f * z.coerceAtMost(1.8f))
+                                    drawLine(Color(0x55E7D3BE), midC, midD, strokeWidth = 1.0f * z.coerceAtMost(1.8f))
+                                    drawLine(Color(0x448F3F30), q1A, q1B, strokeWidth = 0.85f * z.coerceAtMost(1.6f))
                                 }
                             }
-                            else -> { // Heated Marble Plaza with gold inlay diamond
+                            4 -> { // Cobblestone rounded pavers + specular stone glints
+                                val midA = Offset((c0.x + c1.x) * 0.5f, (c0.y + c1.y) * 0.5f)
+                                val midB = Offset((c2.x + c3.x) * 0.5f, (c2.y + c3.y) * 0.5f)
+                                val midC = Offset((c1.x + c2.x) * 0.5f, (c1.y + c2.y) * 0.5f)
+                                val midD = Offset((c3.x + c0.x) * 0.5f, (c3.y + c0.y) * 0.5f)
+                                drawLine(accent.copy(alpha = 0.62f), midA, midB, strokeWidth = 1.25f * z.coerceAtMost(1.8f))
+                                drawLine(accent.copy(alpha = 0.56f), midC, midD, strokeWidth = 1.25f * z.coerceAtMost(1.8f))
+                                if (showMicroDetail) {
+                                    drawCircle(Color(0x38FFFFFF), 2.0f * z.coerceAtMost(2.5f), Offset(center.x - 4f * z, center.y - 1.5f * z))
+                                    drawCircle(Color(0x30FFFFFF), 1.8f * z.coerceAtMost(2.3f), Offset(center.x + 4f * z, center.y + 1.2f * z))
+                                }
+                            }
+                            else -> { // Heated Marble Plaza with warm stone veining & inlaid double gold frame
                                 val inset = Path().apply {
                                     fun lerp(a: Offset, b: Offset) = Offset(a.x + (b.x - a.x) * 0.16f, a.y + (b.y - a.y) * 0.16f)
                                     val i0 = lerp(c0, center); val i1 = lerp(c1, center)
                                     val i2 = lerp(c2, center); val i3 = lerp(c3, center)
                                     moveTo(i0.x, i0.y); lineTo(i1.x, i1.y); lineTo(i2.x, i2.y); lineTo(i3.x, i3.y); close()
                                 }
-                                drawPath(inset, Color(0x77D4AF37), style = Stroke(width = 1.2f * z.coerceAtMost(2.0f)))
+                                drawPath(inset, Color(0xAAD4AF37), style = Stroke(width = 1.35f * z.coerceAtMost(2.1f)))
+                                if (showMicroDetail) {
+                                    // Subtle warm marble veining diagonal
+                                    drawLine(
+                                        Color(0x30B4A58C),
+                                        Offset(c0.x + (center.x - c0.x) * 0.45f, c0.y + (center.y - c0.y) * 0.45f),
+                                        Offset(c2.x + (center.x - c2.x) * 0.35f, c2.y + (center.y - c2.y) * 0.35f),
+                                        strokeWidth = 1.0f * z.coerceAtMost(1.8f)
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -534,7 +577,8 @@ object IsoParkRenderer {
                 elapsed = elapsed,
                 isMoving = isMoving,
                 isRiding = false,
-                castShadow = true
+                castShadow = true,
+                perkedEars = (v.dogBreed.hashCode() and 1) == 0
             )
         }
 
@@ -821,11 +865,21 @@ object IsoParkRenderer {
             textAlign = Paint.Align.CENTER
             textSize = 21f * camera.zoom.coerceIn(0.7f, 1.2f)
             typeface = Typeface.DEFAULT_BOLD
-            color = android.graphics.Color.rgb(23, 54, 38)
+            color = android.graphics.Color.rgb(15, 23, 42)
+        }
+        val bubbleShadow = Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.argb(56, 11, 31, 22)
         }
         val bubbleBg = Paint().apply {
             isAntiAlias = true
-            color = android.graphics.Color.argb(235, 251, 247, 238)
+            color = android.graphics.Color.argb(245, 255, 255, 255)
+        }
+        val bubbleBorder = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            strokeWidth = 1.6f
+            color = android.graphics.Color.argb(38, 15, 23, 42)
         }
         var shown = 0
         for (v in park.visitors) {
@@ -833,10 +887,16 @@ object IsoParkRenderer {
             if (shown >= 3) break
             shown++
             val pos = IsoMath.worldToScreen(v.fx, v.fy, 1.55f, camera, size.width, size.height)
-            val textW = bubbleTextPaint.measureText(msg) + 22f
+            val textW = bubbleTextPaint.measureText(msg) + 24f
             val h = bubbleTextPaint.textSize + 14f
             drawContext.canvas.nativeCanvas.drawRoundRect(
+                pos.x - textW * 0.5f, pos.y - h + 3f, pos.x + textW * 0.5f, pos.y + 3f, 12f, 12f, bubbleShadow
+            )
+            drawContext.canvas.nativeCanvas.drawRoundRect(
                 pos.x - textW * 0.5f, pos.y - h, pos.x + textW * 0.5f, pos.y, 12f, 12f, bubbleBg
+            )
+            drawContext.canvas.nativeCanvas.drawRoundRect(
+                pos.x - textW * 0.5f, pos.y - h, pos.x + textW * 0.5f, pos.y, 12f, 12f, bubbleBorder
             )
             drawContext.canvas.nativeCanvas.drawText(msg, pos.x, pos.y - 9f, bubbleTextPaint)
         }

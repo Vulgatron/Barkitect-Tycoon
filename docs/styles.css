@@ -192,6 +192,25 @@ html, body {
   color: var(--gold);
 }
 
+.rail-paw-svg {
+  width: 18px;
+  height: 18px;
+  fill: var(--gold);
+}
+
+.rail-chev-svg {
+  width: 16px;
+  height: 16px;
+  fill: var(--meadow);
+}
+
+.rail-svg {
+  width: 19px;
+  height: 19px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+
 .rail-ico {
   font-size: 16px;
   line-height: 1;
@@ -332,6 +351,35 @@ button.chip {
 .chip-star {
   background: var(--amber-bg);
   color: var(--gold);
+  gap: 6px;
+}
+
+.star-bar {
+  display: inline-block;
+  width: 34px;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(244, 185, 66, 0.22);
+  overflow: hidden;
+}
+
+.star-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--gold);
+  transition: width 0.25s ease;
+}
+
+.hud-mini-svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+
+.chip-park .hud-mini-svg {
+  fill: var(--meadow);
 }
 
 .chip-park, .chip-weather {

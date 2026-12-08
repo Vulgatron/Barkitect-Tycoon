@@ -1,7 +1,7 @@
 {
   "name": "Barkitect Tycoon",
-  "short_name": "Barkitect",
-  "description": "Design, build, and manage bustling 2.5D isometric dog parks with thrilling dog rides, staff, weather, and BarkCam photography.",
+  "short_name": "Barkitect Tycoon",
+  "description": "Design, build, and manage realistic 3D sunlit dog parks with thrilling dog rides, staff, weather, and BarkCam photography.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

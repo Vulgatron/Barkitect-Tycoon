@@ -190,7 +190,8 @@ object StructureDrawers {
             elapsed = elapsed,
             isMoving = false,
             isRiding = true,
-            castShadow = false
+            castShadow = false,
+            perkedEars = (rider.dogBreed.hashCode() and 1) == 0
         )
     }
 
@@ -344,10 +345,12 @@ object StructureDrawers {
             moveTo(c0.x, c0.y); lineTo(c1.x, c1.y); lineTo(c2.x, c2.y); lineTo(c3.x, c3.y); close()
         }
         drawPath(mat, Color(0xFF8C7B68).copy(alpha = alpha))
-        // Two masonry pillars + capstones
-        drawIsoBox(x + 0.04f, y + 0.54f, x + 0.30f, y + 0.86f, 0f, 1.32f, Color(0xFFD6C7B2), Color(0xFFB5A48C), Color(0xFF91806A), camera, alpha = alpha)
-        drawIsoBox(x + 0.70f, y + 0.54f, x + 0.96f, y + 0.86f, 0f, 1.32f, Color(0xFFD6C7B2), Color(0xFFB5A48C), Color(0xFF91806A), camera, alpha = alpha)
-        // Archway timber signboard
+        // Two dressed masonry pillars + carved stone plinths & capstones
+        drawIsoBox(x + 0.01f, y + 0.51f, x + 0.33f, y + 0.89f, 0f, 0.14f, Color(0xFFC2B29C), Color(0xFF9F8E78), Color(0xFF7D6D59), camera, alpha = alpha)
+        drawIsoBox(x + 0.67f, y + 0.51f, x + 0.99f, y + 0.89f, 0f, 0.14f, Color(0xFFC2B29C), Color(0xFF9F8E78), Color(0xFF7D6D59), camera, alpha = alpha)
+        drawIsoBox(x + 0.04f, y + 0.54f, x + 0.30f, y + 0.86f, 0.14f, 1.32f, Color(0xFFD6C7B2), Color(0xFFB5A48C), Color(0xFF91806A), camera, alpha = alpha)
+        drawIsoBox(x + 0.70f, y + 0.54f, x + 0.96f, y + 0.86f, 0.14f, 1.32f, Color(0xFFD6C7B2), Color(0xFFB5A48C), Color(0xFF91806A), camera, alpha = alpha)
+        // Archway timber signboard + gilded crest rail
         drawIsoBox(x + 0.01f, y + 0.50f, x + 0.99f, y + 0.90f, 1.32f, 1.70f, Color(0xFF24573B), Color(0xFF173626), Color(0xFF1D432E), camera, alpha = alpha)
         drawIsoBox(x + 0.04f, y + 0.53f, x + 0.96f, y + 0.87f, 1.70f, 1.78f, Color(0xFFF4B942), Color(0xFFC5891B), Color(0xFF9A670E), camera, alpha = alpha)
 
@@ -620,8 +623,12 @@ object StructureDrawers {
                         drawCircle(Color(0xCCFFFFFF), radius = 2.0f * z, center = jetApex)
                     }
                 }
-                if (tier >= 3) {
-                    drawIsoBox(x0 + w * 0.44f, y0 + h * 0.44f, x0 + w * 0.56f, y0 + h * 0.56f, 0.22f, 0.68f + tier * 0.12f, tierAccent, Color(0xFF0284C7), Color(0xFF0369A1), camera, alpha = alpha)
+                // Central fountain obelisk (grows grander at higher tiers, matches WebGL 1-to-1)
+                val obeliskH = 0.54f + tier * 0.12f
+                drawIsoBox(x0 + w * 0.43f, y0 + h * 0.43f, x0 + w * 0.57f, y0 + h * 0.57f, 0.22f, obeliskH, tierAccent, Color(0xFF0284C7), Color(0xFF0369A1), camera, alpha = alpha)
+                if (!s.isBroken && alpha > 0.9f) {
+                    val crown = IsoMath.worldToScreen(x0 + w * 0.5f, y0 + h * 0.5f, obeliskH + 0.06f, camera, size.width, size.height)
+                    drawCircle(Color(0xCCE0F2FE), radius = (3.4f + sin(elapsedSec * 7f) * 0.9f) * z, center = crown)
                 }
                 if (alpha > 0.9f && activeRiders.isNotEmpty()) {
                     for ((idx, rider) in activeRiders.take(4).withIndex()) {
@@ -670,7 +677,7 @@ object StructureDrawers {
             StructureType.TREAT_STAND -> {
                 drawIsoBox(x0 + 0.10f, y0 + 0.10f, x0 + 0.90f, y0 + 0.90f, 0f, 0.74f, Color(0xFFFDE68A), Color(0xFFD97706), Color(0xFFB45309), camera, alpha = alpha)
                 // Display biscuit jars on counter
-                if (z >= 1.15f && alpha > 0.85f) {
+                if (z >= 1.05f && alpha > 0.85f) {
                     val jar1 = IsoMath.worldToScreen(x0 + 0.35f, y0 + 0.52f, 0.80f, camera, size.width, size.height)
                     val jar2 = IsoMath.worldToScreen(x0 + 0.65f, y0 + 0.52f, 0.80f, camera, size.width, size.height)
                     drawCircle(Color(0xCCFFFFFF), radius = 3.4f * z, center = jar1)
@@ -678,13 +685,24 @@ object StructureDrawers {
                     drawCircle(Color(0xCCFFFFFF), radius = 3.4f * z, center = jar2)
                     drawCircle(Color(0xFFEC4899), radius = 2.0f * z, center = jar2)
                 }
-                drawIsoBox(x0 + 0.04f, y0 + 0.04f, x0 + 0.96f, y0 + 0.96f, 1.06f, 1.34f + tier * 0.06f, Color(0xFFEF4444), Color(0xFFDC2626), Color(0xFFB91C1C), camera, alpha = alpha)
-                // Cream bakery roof trim stripe
-                drawIsoBox(x0 + 0.06f, y0 + 0.06f, x0 + 0.94f, y0 + 0.94f, 1.02f, 1.08f, Color(0xFFFEF3C7), Color(0xFFFDE68A), Color(0xFFF59E0B), camera, alpha = alpha)
                 for ((px, py) in listOf(0.12f to 0.12f, 0.88f to 0.12f, 0.12f to 0.88f, 0.88f to 0.88f)) {
                     val b = IsoMath.worldToScreen(x0 + px, y0 + py, 0.74f, camera, size.width, size.height)
                     val t = IsoMath.worldToScreen(x0 + px, y0 + py, 1.06f, camera, size.width, size.height)
                     drawLine(Color(0xFF78350F).copy(alpha = alpha), b, t, strokeWidth = 2.2f * z)
+                }
+                // Cream valance trim + Striped Red & Cream Fabric Awning (1-to-1 with WebGL!)
+                drawIsoBox(x0 + 0.06f, y0 + 0.06f, x0 + 0.94f, y0 + 0.94f, 1.02f, 1.08f, Color(0xFFFEF3C7), Color(0xFFFDE68A), Color(0xFFF59E0B), camera, alpha = alpha)
+                val roofTop = 1.34f + tier * 0.06f
+                val stripeCount = 5
+                val sw = 0.92f / stripeCount
+                for (si in 0 until stripeCount) {
+                    val sx0 = x0 + 0.04f + si * sw
+                    val sx1 = sx0 + sw
+                    val isRed = si % 2 == 0
+                    val topC = if (isRed) Color(0xFFEF4444) else Color(0xFFFDF8EE)
+                    val leftC = if (isRed) Color(0xFFDC2626) else Color(0xFFE7DFCF)
+                    val rightC = if (isRed) Color(0xFFB91C1C) else Color(0xFFD6CCB8)
+                    drawIsoBox(sx0, y0 + 0.04f, sx1, y0 + 0.96f, 1.06f, roofTop, topC, leftC, rightC, camera, alpha = alpha)
                 }
                 if (goldenHour && alpha > 0.9f) {
                     val glow = IsoMath.worldToScreen(x0 + 0.5f, y0 + 0.5f, 1.0f, camera, size.width, size.height)
@@ -701,22 +719,34 @@ object StructureDrawers {
                     val t = IsoMath.worldToScreen(x0 + px, y0 + py, 1.16f, camera, size.width, size.height)
                     drawLine(Color(0xFF451A03).copy(alpha = alpha), b, t, strokeWidth = 2.2f * z)
                 }
-                drawIsoBox(x0 + 0.04f, y0 + 0.08f, x0 + w - 0.04f, y0 + h - 0.08f, 1.16f, 1.44f + tier * 0.06f, Color(0xFF1F6F4A), Color(0xFF155236), Color(0xFF0E3B26), camera, alpha = alpha)
+                // Striped Forest-Green & Cream Fabric Awning (1-to-1 with WebGL!)
+                val roofTop = 1.44f + tier * 0.06f
+                val stripeCount = 6
+                val sw = (w - 0.08f) / stripeCount
+                for (si in 0 until stripeCount) {
+                    val sx0 = x0 + 0.04f + si * sw
+                    val sx1 = sx0 + sw
+                    val isGreen = si % 2 == 0
+                    val topC = if (isGreen) Color(0xFF1F6F4A) else Color(0xFFF3EFE6)
+                    val leftC = if (isGreen) Color(0xFF155236) else Color(0xFFDED7C8)
+                    val rightC = if (isGreen) Color(0xFF0E3B26) else Color(0xFFC9C0AE)
+                    drawIsoBox(sx0, y0 + 0.08f, sx1, y0 + h - 0.08f, 1.16f, roofTop, topC, leftC, rightC, camera, alpha = alpha)
+                }
                 // Coffee cup topper + animated rising espresso steam wisps!
                 val cupTopZ = 1.56f + tier * 0.06f
                 val cup = IsoMath.worldToScreen(x0 + w * 0.5f, y0 + h * 0.5f, cupTopZ, camera, size.width, size.height)
-                drawCircle(Color(0xFFFBF7EE).copy(alpha = alpha), radius = 5.8f * z, center = cup)
-                drawCircle(Color(0xFF78350F).copy(alpha = alpha), radius = 3.4f * z, center = cup)
+                drawCircle(Color(0xFFFBF7EE).copy(alpha = alpha), radius = 6.0f * z, center = cup)
+                drawCircle(Color(0xFF78350F).copy(alpha = alpha), radius = 3.5f * z, center = cup)
                 if (!s.isBroken && alpha > 0.9f) {
-                    for (si in 0..1) {
-                        val sp = (elapsedSec * 0.75f + si * 0.5f) % 1f
+                    for (si in 0..2) {
+                        val sp = (elapsedSec * 0.75f + si * 0.33f) % 1f
                         val sPos = IsoMath.worldToScreen(
                             x0 + w * 0.5f + sin(elapsedSec * 2.5f + si) * 0.08f,
                             y0 + h * 0.5f,
-                            cupTopZ + 0.12f + sp * 0.45f,
+                            cupTopZ + 0.12f + sp * 0.48f,
                             camera, size.width, size.height
                         )
-                        drawCircle(Color(0xFFFFFFFF).copy(alpha = (1f - sp) * 0.52f), radius = (2.2f + sp * 2.8f) * z, center = sPos)
+                        drawCircle(Color(0xFFFFFFFF).copy(alpha = (1f - sp) * 0.56f), radius = (2.2f + sp * 2.9f) * z, center = sPos)
                     }
                 }
             }
@@ -730,6 +760,28 @@ object StructureDrawers {
                     topLeft = Offset(tubCenter.x - 16f * z, tubCenter.y - 7.5f * z),
                     size = Size(32f * z, 15f * z)
                 )
+                // Translucent blue glass enclosure panels + metallic corner posts + diagonal glass glare (1-to-1 with WebGL!)
+                val g00b = IsoMath.worldToScreen(x0 + 0.10f, y0 + 0.12f, 0.65f, camera, size.width, size.height)
+                val g10b = IsoMath.worldToScreen(x0 + w - 0.10f, y0 + 0.12f, 0.65f, camera, size.width, size.height)
+                val g11b = IsoMath.worldToScreen(x0 + w - 0.10f, y0 + h - 0.12f, 0.65f, camera, size.width, size.height)
+                val g01b = IsoMath.worldToScreen(x0 + 0.10f, y0 + h - 0.12f, 0.65f, camera, size.width, size.height)
+                val g00t = IsoMath.worldToScreen(x0 + 0.10f, y0 + 0.12f, 1.18f, camera, size.width, size.height)
+                val g10t = IsoMath.worldToScreen(x0 + w - 0.10f, y0 + 0.12f, 1.18f, camera, size.width, size.height)
+                val g11t = IsoMath.worldToScreen(x0 + w - 0.10f, y0 + h - 0.12f, 1.18f, camera, size.width, size.height)
+                val g01t = IsoMath.worldToScreen(x0 + 0.10f, y0 + h - 0.12f, 1.18f, camera, size.width, size.height)
+                for ((bA, bB, tB, tA) in listOf(
+                    listOf(g01b, g11b, g11t, g01t),
+                    listOf(g10b, g11b, g11t, g10t)
+                )) {
+                    val gp = Path().apply {
+                        moveTo(bA.x, bA.y); lineTo(bB.x, bB.y); lineTo(tB.x, tB.y); lineTo(tA.x, tA.y); close()
+                    }
+                    drawPath(gp, Color(0xFF38BDF8).copy(alpha = 0.28f * alpha))
+                    drawLine(Color(0x55FFFFFF).copy(alpha = 0.42f * alpha), bA, tB, strokeWidth = 1.4f * z)
+                }
+                for ((b, t) in listOf(g00b to g00t, g10b to g10t, g11b to g11t, g01b to g01t)) {
+                    drawLine(Color(0xFF94A3B8).copy(alpha = alpha), b, t, strokeWidth = 2.0f * z)
+                }
                 drawIsoBox(x0 + 0.04f, y0 + 0.06f, x0 + w - 0.04f, y0 + h - 0.06f, 1.18f, 1.46f + tier * 0.06f, Color(0xFF0284C7), Color(0xFF0369A1), Color(0xFF075985), camera, alpha = alpha)
                 if (!s.isBroken && alpha > 0.9f) {
                     // Rising multi-bubble soap foam puffs
@@ -847,17 +899,26 @@ object StructureDrawers {
                 carBuf.addCylinder(cx, cy, canopyTop, 0.05f, 0.02f, 0.34f, 6, Color(0xFFF4B942), Color(0xFFFEF08A), alpha = alpha)
                 carBuf.flush(this)
 
-                // Warm carnival rim lights around canopy edge
+                // Warm carnival festoon string lights around canopy edge (1-to-1 with WebGL!)
                 if (alpha > 0.9f) {
-                    val lightAlpha = if (goldenHour) 0.96f else 0.78f
-                    for (i in 0 until 10) {
-                        val a = spinAngle * 0.25f + (i / 10f) * (2f * PI.toFloat())
-                        val lx = cx + cos(a) * (min(w, h) * 0.48f)
-                        val ly = cy + sin(a) * (min(w, h) * 0.48f)
-                        val lp = IsoMath.worldToScreen(lx, ly, canopyBottom + 0.06f, camera, size.width, size.height)
+                    val lightAlpha = if (goldenHour) 0.98f else 0.84f
+                    val bulbPts = ArrayList<Pair<Offset, Float>>(12)
+                    for (i in 0 until 12) {
+                        val a = spinAngle * 0.25f + (i / 12f) * (2f * PI.toFloat())
+                        val lx = cx + cos(a) * (min(w, h) * 0.49f)
+                        val ly = cy + sin(a) * (min(w, h) * 0.49f)
+                        val lp = IsoMath.worldToScreen(lx, ly, canopyBottom + 0.04f, camera, size.width, size.height)
                         val pz = IsoMath.perspectiveScale(lx, ly, canopyBottom, camera).coerceIn(0.5f, 4f)
-                        if (goldenHour) drawCircle(Color(0x44FBBF24), radius = 9f * pz, center = lp)
-                        drawCircle(Color(0xFFFEF08A).copy(alpha = lightAlpha), radius = 2.5f * pz, center = lp)
+                        bulbPts.add(lp to pz)
+                    }
+                    for (i in 0 until 12) {
+                        val (pA, pzA) = bulbPts[i]
+                        val (pB, _) = bulbPts[(i + 1) % 12]
+                        drawLine(Color(0xAA3F2A1A), pA, pB, strokeWidth = 1.1f * pzA)
+                    }
+                    for ((lp, pz) in bulbPts) {
+                        drawCircle(Color(0x38FBBF24), radius = (if (goldenHour) 9.5f else 5.5f) * pz, center = lp)
+                        drawCircle(Color(0xFFFEF08A).copy(alpha = lightAlpha), radius = 2.6f * pz, center = lp)
                     }
                 }
             }
@@ -884,7 +945,7 @@ object StructureDrawers {
                     return Triple(fx, fy, fz)
                 }
 
-                // 3D curved aqua water-slide chute segments
+                // 3D curved aqua water-slide chute segments + timber trestle supports
                 val segs = 14
                 for (i in 0 until segs) {
                     val f0 = i / segs.toFloat()
@@ -897,6 +958,9 @@ object StructureDrawers {
                     val yaw = kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
                     val segLen = kotlin.math.hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat().coerceAtLeast(0.16f) + 0.08f
                     flumeBuf.addBox(mx, my, mz - 0.08f, segLen, 0.46f, 0.14f, Color(0xFF0369A1), yawRad = yaw, topColor = Color(0xFF38BDF8), alpha = alpha)
+                    if (i % 3 == 1 && mz > 0.42f) {
+                        flumeBuf.addCylinder(mx, my, 0.24f, 0.045f, 0.045f, (mz - 0.28f).coerceAtLeast(0.08f), 5, Color(0xFF78350F), alpha = alpha)
+                    }
                 }
 
                 // 3D Yellow Paw-Rafts carrying real 3D dogs!
@@ -961,7 +1025,7 @@ object StructureDrawers {
                     else -> Color(0xFFF4B942)
                 }
 
-                // 3D support columns & faceted banked steel track segments
+                // 3D support columns, wooden crossties & faceted banked steel track segments (1-to-1 with WebGL!)
                 for (i in 0 until trackSteps) {
                     val a0 = (i.toFloat() / trackSteps) * (2f * PI.toFloat())
                     val a1 = (((i + 1) % trackSteps).toFloat() / trackSteps) * (2f * PI.toFloat())
@@ -975,7 +1039,9 @@ object StructureDrawers {
                     val mz = (az + bz) * 0.5f
                     val yaw = kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
                     val segLen = kotlin.math.hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat() + 0.06f
-                    coastBuf.addBox(mx, my, mz - 0.06f, segLen, 0.26f, 0.10f, railColor, yawRad = yaw, topColor = Color(0xFFF8FAFC), alpha = alpha)
+                    coastBuf.addBox(mx, my, mz - 0.06f, segLen, 0.24f, 0.09f, railColor, yawRad = yaw, topColor = Color(0xFFF8FAFC), alpha = alpha)
+                    // Dark timber crosstie sleeper bar
+                    coastBuf.addBox(mx, my, mz - 0.08f, 0.09f, 0.36f, 0.05f, Color(0xFF78350F), yawRad = yaw, topColor = Color(0xFF92400E), alpha = alpha)
                 }
 
                 // Articulated 3D Paw-Coaster trains carrying real visible 3D dogs!
