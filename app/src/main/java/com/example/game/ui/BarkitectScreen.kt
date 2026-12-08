@@ -246,11 +246,12 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                                             val invertSign = if (currentInvertRot) -1f else 1f
                                             when (currentOneFingerMode) {
                                                 OneFingerCameraMode.ROTATE -> {
-                                                    // Smooth 360° drag-to-rotate (respects Invert Rotation!)
+                                                    // Smooth 360° 3D orbit + vertical pitch tilt down to dog eye-level!
                                                     viewModel.rotateCameraDegrees(delta.x * 0.35f * invertSign)
+                                                    viewModel.tiltCameraDegrees(delta.y * 0.18f)
                                                 }
                                                 OneFingerCameraMode.PAN -> {
-                                                    // Classic 1-finger pan (2-finger twist/buttons rotate)
+                                                    // Classic 1-finger pan (2-finger twist/buttons rotate & tilt)
                                                     viewModel.panCamera(delta.x, delta.y)
                                                 }
                                             }
@@ -504,12 +505,16 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                 activeTool = state.activeTool,
                 itemRotation = state.itemRotation,
                 rotationDegrees = state.activePark.camera.normalizedDegrees,
+                pitchDegrees = state.activePark.camera.clampedPitch,
                 zoom = state.activePark.camera.zoom,
                 oneFingerMode = state.franchise.oneFingerMode,
                 isCompact = isCompact,
                 onResetNorth = viewModel::resetCameraNorth,
                 onRotateCCW = { viewModel.rotateCamera(-1) },
                 onRotateCW = { viewModel.rotateCamera(1) },
+                onTiltUp = { viewModel.tiltCameraDegrees(10f) },
+                onTiltDown = { viewModel.tiltCameraDegrees(-10f) },
+                onToggleEyeLevel = viewModel::toggleEyeLevelView,
                 onZoomIn = { viewModel.zoomCamera(1.22f) },
                 onZoomOut = { viewModel.zoomCamera(0.82f) },
                 onRotateItem = viewModel::rotatePlacementItem,
@@ -744,20 +749,25 @@ private fun CompassAndZoomCluster(
     activeTool: BuildTool,
     itemRotation: Int,
     rotationDegrees: Float,
+    pitchDegrees: Float,
     zoom: Float,
     oneFingerMode: OneFingerCameraMode,
     isCompact: Boolean,
     onResetNorth: () -> Unit,
     onRotateCCW: () -> Unit,
     onRotateCW: () -> Unit,
+    onTiltUp: () -> Unit,
+    onTiltDown: () -> Unit,
+    onToggleEyeLevel: () -> Unit,
     onZoomIn: () -> Unit,
     onZoomOut: () -> Unit,
     onRotateItem: () -> Unit,
     onCancelTool: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val btnSize = if (isCompact) 28.dp else 34.dp
-    val compassSize = if (isCompact) 32.dp else 38.dp
+    val btnSize = if (isCompact) 26.dp else 32.dp
+    val compassSize = if (isCompact) 30.dp else 36.dp
+    val isEyeLevel = pitchDegrees <= 24f
 
     Column(
         modifier = modifier,
@@ -772,10 +782,10 @@ private fun CompassAndZoomCluster(
         ) {
             Column(
                 modifier = Modifier.padding(if (isCompact) 4.dp else 5.dp),
-                verticalArrangement = Arrangement.spacedBy(if (isCompact) 3.dp else 5.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 3.dp else 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Live Rotating 360° Compass Dial (tap to reset North)
+                // Live Rotating 360° Compass Dial (tap to reset North & 3D Diorama Tilt)
                 Box(
                     modifier = Modifier
                         .size(compassSize)
@@ -791,7 +801,7 @@ private fun CompassAndZoomCluster(
                         contentDescription = stringResource(R.string.cd_compass_reset),
                         tint = WarmGold,
                         modifier = Modifier
-                            .size(if (isCompact) 17.dp else 20.dp)
+                            .size(if (isCompact) 16.dp else 19.dp)
                             .rotate(-rotationDegrees)
                     )
                 }
@@ -827,6 +837,50 @@ private fun CompassAndZoomCluster(
                             Icon(Icons.Filled.RotateRight, contentDescription = stringResource(R.string.cd_rotate_cw), tint = HudTextPrimary, modifier = Modifier.size(13.dp))
                         }
                     }
+                }
+
+                HorizontalDivider(modifier = Modifier.width(if (isCompact) 22.dp else 28.dp), color = HudBorder)
+
+                // 3D Pitch Tilt Controls + One-Tap Eye-Level / 3D Diorama Toggle
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(ForestSurface)
+                            .clickable(onClick = onTiltUp)
+                            .testTag("cam_tilt_up"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.cd_tilt_up), tint = HudTextPrimary, modifier = Modifier.size(14.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(ForestSurface)
+                            .clickable(onClick = onTiltDown)
+                            .testTag("cam_tilt_down"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.cd_tilt_down), tint = HudTextPrimary, modifier = Modifier.size(14.dp))
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isEyeLevel) WarmGold else ForestSurface)
+                        .border(1.dp, if (isEyeLevel) WarmGold else HudBorder, RoundedCornerShape(8.dp))
+                        .clickable(onClick = onToggleEyeLevel)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .testTag("cam_toggle_eye_level"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isEyeLevel) "Eye" else "${pitchDegrees.toInt()}°",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isEyeLevel) ForestDeep else WarmGold
+                    )
                 }
 
                 HorizontalDivider(modifier = Modifier.width(if (isCompact) 22.dp else 28.dp), color = HudBorder)

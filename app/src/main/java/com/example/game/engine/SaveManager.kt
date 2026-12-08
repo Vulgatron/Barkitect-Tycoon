@@ -101,6 +101,7 @@ object SaveManager {
             put("panY", park.camera.panY.toDouble())
             put("zoom", park.camera.zoom.toDouble())
             put("rotationDeg", park.camera.normalizedDegrees.toDouble())
+            put("pitchDeg", park.camera.clampedPitch.toDouble())
             put("rotation", ((Math.round(park.camera.normalizedDegrees / 90f) % 4) + 4) % 4)
         })
 
@@ -169,6 +170,8 @@ object SaveManager {
                         .put("duty", st.duty.id)
                         .put("fx", st.fx.toDouble())
                         .put("fy", st.fy.toDouble())
+                        .put("skin", st.skinToneIndex)
+                        .put("hair", st.hairStyleIndex)
                 )
             }
         })
@@ -385,9 +388,11 @@ object SaveManager {
                 val st = stArr.getJSONObject(i)
                 val fx = st.optDouble("fx", 17.5).toFloat()
                 val fy = st.optDouble("fy", 20.5).toFloat()
+                val stId = st.getString("id")
+                val fallbackHash = kotlin.math.abs(stId.hashCode() + i * 31)
                 staff.add(
                     StaffEntity(
-                        id = st.getString("id"),
+                        id = stId,
                         name = st.getString("name"),
                         role = StaffRole.fromId(st.getString("role")),
                         level = st.optInt("level", 1).coerceIn(1, 5),
@@ -395,7 +400,9 @@ object SaveManager {
                         fx = fx,
                         fy = fy,
                         targetFx = fx,
-                        targetFy = fy
+                        targetFy = fy,
+                        skinToneIndex = st.optInt("skin", fallbackHash % GameCatalog.humanSkinTones.size),
+                        hairStyleIndex = st.optInt("hair", (fallbackHash / 7) % 5)
                     )
                 )
             }
@@ -428,7 +435,10 @@ object SaveManager {
                 panX = camObj.optDouble("panX", 0.0).toFloat(),
                 panY = camObj.optDouble("panY", 0.0).toFloat(),
                 zoom = camObj.optDouble("zoom", 1.05).toFloat().coerceIn(IsoMath.MIN_ZOOM, IsoMath.MAX_ZOOM),
-                rotationDegrees = ((deg % 360f) + 360f) % 360f
+                rotationDegrees = ((deg % 360f) + 360f) % 360f,
+                pitchDegrees = camObj.optDouble("pitchDeg", IsoMath.DEFAULT_PITCH.toDouble())
+                    .toFloat()
+                    .coerceIn(IsoMath.MIN_PITCH, IsoMath.MAX_PITCH)
             )
         } else CameraState()
 

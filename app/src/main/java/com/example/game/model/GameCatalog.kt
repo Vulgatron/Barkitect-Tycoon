@@ -493,25 +493,61 @@ object GameCatalog {
     }
 
     val dogNames = listOf(
-        "Buster", "Luna", "Milo", "Daisy", "Cooper", "Bella", "Charlie", "Sadie",
-        "Waffles", "Mochi", "Ziggy", "Biscuit", "Noodle", "Rosie", "Otis", "Penny",
-        "Barnaby", "Maple", "Scout", "Pippin", "Toby", "Willow", "Finn", "Pepper"
+        "Astro", "Juno", "Clover", "Pretzel", "Sprout", "Mango", "Banjo", "Kiwi",
+        "Boomer", "Zuzu", "Churro", "Pogo", "Gizmo", "Sunny", "Peaches", "Rascal",
+        "Tater", "Indie", "Nimbus", "Pippa", "Bandit", "Roux", "Cricket", "Bubbles",
+        "Ozzy", "Fern", "Tango", "Marigold", "Zephyr", "Puddles", "Nacho", "Dash"
     )
 
+    val legacyDogNames = setOf(
+        "Buster", "Luna", "Milo", "Daisy", "Cooper", "Bella", "Charlie", "Sadie",
+        "Waffles", "Mochi", "Ziggy", "Biscuit", "Noodle", "Rosie", "Otis", "Penny",
+        "Barnaby", "Maple", "Scout", "Pippin", "Toby", "Willow", "Finn", "Pepper",
+        "Pickles", "Taco", "Cheddar", "Koda", "Bean"
+    )
+
+    fun migrateDogName(name: String, seed: Int = 0): String =
+        if (name in legacyDogNames) {
+            dogNames[kotlin.math.abs(name.hashCode() + seed) % dogNames.size]
+        } else {
+            name
+        }
+
     val ownerNames = listOf(
-        "Alex", "Maya", "Jordan", "Elena", "Sam", "Priya", "Marcus", "Hannah",
-        "Devon", "Chloe", "Liam", "Sofia", "Noah", "Tessa", "Owen", "Nadia"
+        "Amara", "Mateo", "Priya", "Kenji", "Malik", "Sofia", "Mei", "Tariq",
+        "Nadia", "Carlos", "Zara", "Devon", "Imani", "Hana", "Kwame", "Elena",
+        "Arjun", "Camila", "Yusuf", "Aisha", "Rafael", "Tessa", "Samira", "Diego"
+    )
+
+    /** Balanced 8-tone human skin spectrum spanning deep espresso to fair ivory. */
+    val humanSkinTones = listOf(
+        Color(0xFF4A2918), // Deep Espresso
+        Color(0xFF6B3A24), // Rich Mahogany
+        Color(0xFF8D5524), // Warm Chestnut
+        Color(0xFFA96E42), // Caramel Bronze
+        Color(0xFFC68642), // Golden Olive
+        Color(0xFFDFAA7B), // Warm Sand
+        Color(0xFFF1C27D), // Light Peach
+        Color(0xFFFAD7B8)  // Fair Ivory
+    )
+
+    val humanHairColors = listOf(
+        Color(0xFF141418), // Jet Black
+        Color(0xFF2A1B14), // Deep Espresso
+        Color(0xFF54331D), // Chestnut Brown
+        Color(0xFF7C3418), // Warm Auburn
+        Color(0xFFD6A548), // Honey Blonde
+        Color(0xFF9CA3AF)  // Silver Gray
     )
 
     val staffNames = listOf(
-        "Casey", "Morgan", "Riley", "Avery", "Quinn", "Jamie", "Skyler", "Rowan",
-        "Harper", "Ellis", "Sage", "Dakota", "Parker", "Emerson",
-        "Mateo", "Zara", "Caleb", "Nora", "Felix", "Iris", "Julian", "Mila",
+        "Amina", "Malik", "Yuki", "Mateo", "Priya", "Kenji", "Imani", "Tariq",
+        "Zara", "Rafael", "Hana", "Kwame", "Camila", "Arjun", "Nadia", "Diego",
+        "Samira", "Caleb", "Nora", "Felix", "Iris", "Julian", "Mila", "Soren",
         "Theo", "Sienna", "Jasper", "Cora", "Gideon", "Wren", "Micah", "Clara",
-        "Hector", "Amina", "Toby", "Kendra", "Dante", "Lydia", "Soren", "Naomi",
-        "Rafael", "Tessa", "Kieran", "Maren", "Beckett", "Freya",
-        "Cedric", "Bianca", "Roman", "Phoebe", "Malik", "Gemma", "Arthur", "Simone",
-        "Ezra", "Jolene", "Callum", "Yuki"
+        "Hector", "Kendra", "Dante", "Lydia", "Naomi", "Kieran", "Maren", "Freya",
+        "Cedric", "Bianca", "Roman", "Phoebe", "Gemma", "Simone", "Ezra", "Jolene",
+        "Callum", "Casey", "Morgan", "Riley", "Avery", "Quinn", "Skyler", "Rowan"
     )
 
     val dogCoatColors = listOf(

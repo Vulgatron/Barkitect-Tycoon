@@ -613,6 +613,51 @@ class ParkSimulationUnitTest {
         val finished = sim.activePark.visitors.first { it.id == visitor.id }
         assertEquals("Finished dog must clear activeRideStructureId", null, finished.activeRideStructureId)
     }
+
+    @Test
+    fun `3D perspective camera pitch tilt and yaw orbit round-trip accurately`() {
+        val pitches = listOf(16f, 28f, 38f, 55f, 68f)
+        val yaws = listOf(0f, 45f, 135f, 225f, 310f)
+        for (pitch in pitches) {
+            for (yaw in yaws) {
+                val cam = CameraState(
+                    panX = 18f,
+                    panY = -10f,
+                    zoom = 1.6f,
+                    rotationDegrees = yaw,
+                    pitchDegrees = pitch
+                )
+                val screen = IsoMath.worldToScreen(17.5f, 18.5f, 0f, cam, 1200f, 800f)
+                val tile = IsoMath.screenToTile(screen, cam, 1200f, 800f)
+                assertEquals("Pitch $pitch Yaw $yaw x", 17, tile.x)
+                assertEquals("Pitch $pitch Yaw $yaw y", 18, tile.y)
+            }
+        }
+    }
+
+    @Test
+    fun `all dog names are refreshed and people use balanced 8-tone diversity`() {
+        assertTrue("Expected at least 30 fresh dog names", GameCatalog.dogNames.size >= 30)
+        assertEquals(GameCatalog.dogNames.size, GameCatalog.dogNames.distinct().size)
+        for (name in GameCatalog.dogNames) {
+            assertTrue("Fresh dog name '$name' must not be in legacy list", name !in GameCatalog.legacyDogNames)
+        }
+        val migrated = GameCatalog.migrateDogName("Biscuit", 42)
+        assertTrue("Legacy name must migrate to fresh list", migrated in GameCatalog.dogNames)
+        assertEquals("Astro", GameCatalog.migrateDogName("Astro", 7))
+
+        assertEquals("Expected 8 balanced human skin tones", 8, GameCatalog.humanSkinTones.size)
+        assertEquals(8, GameCatalog.humanSkinTones.distinct().size)
+        assertTrue("Expected at least 6 hair colors", GameCatalog.humanHairColors.size >= 6)
+
+        val fresh = ParkSimulator.createNewFranchise()
+        val park = fresh.activePark
+        val theme = GameCatalog.parkThemes[park.parkId]!!
+        repeat(16) {
+            val v = ParkSimulator.spawnVisitorPair(park, theme, turnAway = false)
+            assertTrue("Spawned dog name '${v.dogName}' must be from fresh list", v.dogName in GameCatalog.dogNames)
+            assertTrue("skinToneIndex in 0..7", v.skinToneIndex in 0 until GameCatalog.humanSkinTones.size)
+            assertTrue("hairStyleIndex in 0..4", v.hairStyleIndex in 0..4)
+        }
+    }
 }
-
-

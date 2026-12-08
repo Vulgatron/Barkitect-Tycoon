@@ -61,16 +61,10 @@ object IsoParkRenderer {
         val elapsed = franchise.totalElapsedSec
         val rotDeg = camera.rotationDegrees
 
-        // 1. Sky Atmosphere Backdrop + Weather Sky Tint
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = if (franchise.goldenHour) {
-                    listOf(theme.skyGoldenTop, theme.skyGoldenBottom)
-                } else {
-                    listOf(theme.skyDayTop, theme.skyDayBottom)
-                }
-            )
-        )
+        // 1. Full 3D Horizon Sky Atmosphere, Distant Low-Poly Hills & Clouds + Weather Sky Tint
+        with(LowPoly3D) {
+            draw3DHorizonSky(theme, camera, franchise.goldenHour, elapsed)
+        }
         drawWeatherSkyTint(park.weatherState.current)
 
         // 2. Render Locked Adjacent Expansion Plots
@@ -182,11 +176,11 @@ object IsoParkRenderer {
                 is RenderItem.LitterRenderItem -> drawLitter(item.item, camera, elapsed)
                 is RenderItem.VisitorRenderItem -> {
                     val selected = selectedVisitorId == item.v.id
-                    drawVisitorPair(item.v, camera, selected, elapsed, ownerOnly = item.ownerOnly)
+                    drawVisitorPair(item.v, camera, selected, elapsed, franchise.goldenHour, ownerOnly = item.ownerOnly)
                 }
                 is RenderItem.StaffRenderItem -> {
                     val selected = selectedTarget is InspectorTarget.Staff && selectedTarget.staffId == item.st.id
-                    drawStaff(item.st, camera, selected, elapsed)
+                    drawStaff(item.st, camera, selected, elapsed, franchise.goldenHour)
                 }
             }
         }
@@ -259,6 +253,17 @@ object IsoParkRenderer {
                 drawPath(poly, theme.lockedTint.copy(alpha = fillAlpha))
                 val borderCol = if (highlightExpandable && adjacent) Color(0xFFF4B942) else Color(0x55FFFFFF)
                 drawPath(poly, borderCol, style = Stroke(width = if (highlightExpandable && adjacent) 2.4f else 1.2f))
+
+                // Stylized 3D low-poly perimeter trees framing the diorama island on adjacent locked plots
+                if (adjacent && park.parkId != ParkId.DOWNTOWN_ROOFTOP) {
+                    val treeBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour = false)
+                    val sway = sin(px * 1.7f + py * 2.3f)
+                    val treeCol = if (park.parkId == ParkId.LAKESIDE_RETREAT) Color(0xFF15803D) else Color(0xFF2D7A4D)
+                    treeBuf.addLowPolyTree(x0 + 2.2f, y0 + 2.4f, scale = 1.05f, foliageColor = treeCol, sway = sway)
+                    treeBuf.addLowPolyTree(x0 + 9.4f, y0 + 3.1f, scale = 0.88f, foliageColor = Color(0xFF3A8F5C), sway = -sway)
+                    treeBuf.addLowPolyTree(x0 + 5.8f, y0 + 8.9f, scale = 1.12f, foliageColor = treeCol, sway = sway * 0.6f)
+                    treeBuf.flush(this)
+                }
             }
         }
     }
@@ -442,312 +447,177 @@ object IsoParkRenderer {
         camera: CameraState,
         selected: Boolean,
         elapsed: Float,
+        goldenHour: Boolean,
         ownerOnly: Boolean = false
     ) {
-        val z = camera.zoom
         val ownerPos = IsoMath.worldToScreen(v.ownerFx, v.ownerFy, 0f, camera, size.width, size.height)
         val dogPos = IsoMath.worldToScreen(v.fx, v.fy, 0f, camera, size.width, size.height)
-        val bounce = abs(sin(v.animPhase)) * 3.5f * z
+        val zPersp = IsoMath.perspectiveScale(
+            if (ownerOnly) v.ownerFx else v.fx,
+            if (ownerOnly) v.ownerFy else v.fy,
+            0.2f,
+            camera
+        ).coerceIn(0.45f, 4.5f)
 
         if (!ownerOnly && (v.activity == VisitorActivity.ENTERING || v.activity == VisitorActivity.LEAVING)) {
+            val ownerHand = IsoMath.worldToScreen(v.ownerFx, v.ownerFy, 0.36f, camera, size.width, size.height)
+            val dogCollar = IsoMath.worldToScreen(v.fx, v.fy, 0.24f, camera, size.width, size.height)
             drawLine(
-                Color(0xBB475569),
-                Offset(ownerPos.x, ownerPos.y - 11f * z),
-                Offset(dogPos.x, dogPos.y - 5.5f * z),
-                strokeWidth = 1.15f * z
+                Color(0xCC475569),
+                ownerHand,
+                dogCollar,
+                strokeWidth = 1.25f * zPersp
             )
         }
 
         if (selected) {
-            drawCircle(Color(0xFFF4B942), radius = 15f * z, center = if (ownerOnly) ownerPos else dogPos, style = Stroke(2.2f * z))
-        }
-
-        // --- Detailed Owner ---
-        val shirt = GameCatalog.ownerShirtColors[v.shirtColorIndex % GameCatalog.ownerShirtColors.size]
-        val hairColors = listOf(Color(0xFF292524), Color(0xFF78350F), Color(0xFFD97706), Color(0xFF451A03), Color(0xFF1E293B))
-        val hairCol = hairColors[v.shirtColorIndex % hairColors.size]
-        val cheerHop = if (ownerOnly) abs(sin(elapsed * 5.2f + v.ownerFx)) * 2.2f * z else 0f
-        drawOval(Color(0x3D000000), Offset(ownerPos.x - 6.5f * z, ownerPos.y - 2.6f * z), Size(13f * z, 5.2f * z))
-
-        val legSwing = if (ownerOnly) 0f else sin(v.animPhase) * 2.5f * z
-        drawLine(Color(0xFF334155), Offset(ownerPos.x - 2f * z, ownerPos.y - 8f * z), Offset(ownerPos.x - 2f * z + legSwing, ownerPos.y), 2.3f * z, StrokeCap.Round)
-        drawLine(Color(0xFF334155), Offset(ownerPos.x + 2f * z, ownerPos.y - 8f * z), Offset(ownerPos.x + 2f * z - legSwing, ownerPos.y), 2.3f * z, StrokeCap.Round)
-
-        // Torso + subtle collar highlight
-        drawRoundRect(
-            color = shirt,
-            topLeft = Offset(ownerPos.x - 5.0f * z, ownerPos.y - 17.2f * z - bounce * 0.4f - cheerHop),
-            size = Size(10.0f * z, 10.2f * z),
-            cornerRadius = CornerRadius(3.2f * z, 3.2f * z)
-        )
-        // Raised cheering arm when watching their dog ride!
-        if (ownerOnly) {
-            val wave = sin(elapsed * 8f + v.ownerFy) * 2.2f * z
-            drawLine(
-                shirt,
-                Offset(ownerPos.x + 4.5f * z, ownerPos.y - 15.2f * z - cheerHop),
-                Offset(ownerPos.x + 8.0f * z + wave, ownerPos.y - 22.5f * z - cheerHop),
-                strokeWidth = 2.2f * z,
-                cap = StrokeCap.Round
+            drawCircle(
+                Color(0xFFF4B942),
+                radius = 15.5f * zPersp,
+                center = if (ownerOnly) ownerPos else dogPos,
+                style = Stroke(2.3f * zPersp)
             )
         }
-        // Head + hair cap
-        val oHeadY = ownerPos.y - 21.2f * z - bounce * 0.4f - cheerHop
-        drawCircle(Color(0xFFF5CBA7), radius = 4.3f * z, center = Offset(ownerPos.x, oHeadY))
-        drawArc(
-            color = hairCol,
-            startAngle = 185f,
-            sweepAngle = 170f,
-            useCenter = true,
-            topLeft = Offset(ownerPos.x - 4.4f * z, oHeadY - 4.6f * z),
-            size = Size(8.8f * z, 6.2f * z)
+
+        val buf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+
+        // --- Diverse Articulated 3D Low-Poly Owner ---
+        val shirt = GameCatalog.ownerShirtColors[v.shirtColorIndex % GameCatalog.ownerShirtColors.size]
+        val pantsPalette = listOf(Color(0xFF334155), Color(0xFF1E3A5F), Color(0xFF475569), Color(0xFF57534E))
+        val pants = pantsPalette[kotlin.math.abs(v.id.hashCode()) % pantsPalette.size]
+        val ownerYaw = kotlin.math.atan2((v.fy - v.ownerFy).toDouble(), (v.fx - v.ownerFx).toDouble()).toFloat()
+        val skinIdx = if (v.skinToneIndex != 0 || v.hairStyleIndex != 0) {
+            v.skinToneIndex
+        } else {
+            kotlin.math.abs(v.id.hashCode()) % GameCatalog.humanSkinTones.size
+        }
+        val hairColorIdx = kotlin.math.abs(v.ownerName.hashCode() + v.shirtColorIndex) % GameCatalog.humanHairColors.size
+
+        buf.addLowPolyPerson(
+            fx = v.ownerFx,
+            fy = v.ownerFy,
+            yawRad = ownerYaw,
+            shirtColor = shirt,
+            pantsColor = pants,
+            skinToneIndex = skinIdx,
+            hairColorIndex = hairColorIdx,
+            hairStyleIndex = v.hairStyleIndex,
+            animPhase = v.animPhase,
+            elapsed = elapsed,
+            isCheering = ownerOnly,
+            staffRole = null
         )
+
+        if (!ownerOnly) {
+            // --- Articulated 3D Low-Poly Dog ---
+            val coat = GameCatalog.dogCoatColors[v.coatColorIndex % GameCatalog.dogCoatColors.size]
+            val coatAccent = when (v.coatColorIndex % 4) {
+                0 -> Color(0xFFFBF7EE)
+                1 -> Color(0xFF451A03)
+                2 -> Color(0xFFD6C7B2)
+                else -> Color(0xFF334155)
+            }
+            val dogScale = if (v.dogSize == DogSize.SMALL) 0.82f else 1.15f
+            val playLeapZ = if (v.activity == VisitorActivity.PLAYING) abs(sin(v.animPhase * 1.4f)) * 0.22f else 0f
+            val dogYaw = kotlin.math.atan2((v.targetFy - v.fy).toDouble(), (v.targetFx - v.fx).toDouble()).toFloat()
+            val isMoving = v.activity != VisitorActivity.DRINKING && v.activity != VisitorActivity.RESTING
+
+            buf.addLowPolyDog(
+                fx = v.fx,
+                fy = v.fy,
+                zBase = playLeapZ,
+                yawRad = dogYaw,
+                coatColor = coat,
+                accentColor = coatAccent,
+                scale = dogScale,
+                animPhase = v.animPhase,
+                elapsed = elapsed,
+                isMoving = isMoving,
+                isRiding = false,
+                castShadow = true
+            )
+        }
+
+        buf.flush(this)
 
         if (ownerOnly) return
 
-        // --- Expressive Detailed Dog ---
-        val coat = GameCatalog.dogCoatColors[v.coatColorIndex % GameCatalog.dogCoatColors.size]
-        val coatAccent = when (v.coatColorIndex % 4) {
-            0 -> Color(0xFFFBF7EE) // Cream chest/belly
-            1 -> Color(0xFF451A03) // Dark patches
-            2 -> Color(0xFFD6C7B2) // Tan muzzle/paws
-            else -> Color(0xFF334155) // Saddle mark
-        }
-        val s = if (v.dogSize == DogSize.SMALL) 0.80f else 1.16f
-        val playLeap = if (v.activity == VisitorActivity.PLAYING) abs(sin(v.animPhase * 1.4f)) * 5.2f * s * z else 0f
-        val dY = dogPos.y - bounce * 0.65f - playLeap
-
-        // Soft ground shadow (shrinks slightly when leaping!)
-        val shScale = (1f - playLeap / (28f * z.coerceAtLeast(1f))).coerceIn(0.65f, 1f)
-        drawOval(
-            Color(0x42000000),
-            Offset(dogPos.x - 7.5f * s * z * shScale, dogPos.y - 3f * s * z * shScale),
-            Size(15f * s * z * shScale, 6f * s * z * shScale)
-        )
-
-        // 4 Animated trotting legs
-        val pawStep = sin(v.animPhase * 1.4f) * 2.8f * s * z
-        drawLine(coat, Offset(dogPos.x - 4.5f * s * z, dY - 4f * s * z), Offset(dogPos.x - 4.5f * s * z + pawStep, dY + playLeap * 0.35f), 2.0f * s * z, StrokeCap.Round)
-        drawLine(coat, Offset(dogPos.x - 2.2f * s * z, dY - 4f * s * z), Offset(dogPos.x - 2.2f * s * z - pawStep * 0.8f, dY + playLeap * 0.35f), 1.8f * s * z, StrokeCap.Round)
-        drawLine(coat, Offset(dogPos.x + 3.2f * s * z, dY - 4f * s * z), Offset(dogPos.x + 3.2f * s * z - pawStep, dY + playLeap * 0.35f), 2.0f * s * z, StrokeCap.Round)
-        drawLine(coat, Offset(dogPos.x + 5.0f * s * z, dY - 4f * s * z), Offset(dogPos.x + 5.0f * s * z + pawStep * 0.8f, dY + playLeap * 0.35f), 1.8f * s * z, StrokeCap.Round)
-
-        // Fluffy wagging tail (faster wag when fun is high!)
-        val wagFreq = if (v.dogFun > 65f) 4.2f else 2.6f
-        val wag = sin(v.animPhase * wagFreq) * 4.0f * s * z
-        drawLine(
-            coat,
-            Offset(dogPos.x - 6.2f * s * z, dY - 6.5f * s * z),
-            Offset(dogPos.x - 10.2f * s * z + wag * 0.45f, dY - 11.8f * s * z + wag * 0.25f),
-            strokeWidth = 2.6f * s * z,
-            cap = StrokeCap.Round
-        )
-
-        // Body + coat pattern patch
-        drawOval(coat, Offset(dogPos.x - 7.2f * s * z, dY - 9.8f * s * z), Size(14.4f * s * z, 7.8f * s * z))
-        drawOval(coatAccent.copy(alpha = 0.72f), Offset(dogPos.x - 3.2f * s * z, dY - 8.8f * s * z), Size(6.4f * s * z, 4.4f * s * z))
-
-        // Muddy speckles when coat cleanliness is low
-        if (v.dogCleanliness < 70f) {
-            drawCircle(Color(0xAA5D4037), radius = 1.7f * s * z, center = Offset(dogPos.x - 2f * s * z, dY - 4.2f * s * z))
-            drawCircle(Color(0xAA5D4037), radius = 1.4f * s * z, center = Offset(dogPos.x + 2.5f * s * z, dY - 4.5f * s * z))
-        }
-
-        // Collar & golden tag
-        val collarColor = if (v.dogSize == DogSize.SMALL) Color(0xFF38BDF8) else Color(0xFFF59E0B)
-        drawLine(collarColor, Offset(dogPos.x + 3.2f * s * z, dY - 8.8f * s * z), Offset(dogPos.x + 5.6f * s * z, dY - 5.4f * s * z), 2.3f * z, StrokeCap.Round)
-        if (z >= 1.5f) {
-            drawCircle(Color(0xFFF4B942), radius = 1.2f * s * z, center = Offset(dogPos.x + 5.8f * s * z, dY - 5.2f * s * z))
-        }
-
-        // Head + ears (perked vs floppy based on breed hash) + expressive eye, snout & DRINKING dip!
-        val isDrinking = v.activity == VisitorActivity.DRINKING
-        val drinkBob = if (isDrinking) 4.4f * s * z + sin(elapsed * 12f + v.fx) * 1.15f * s * z else 0f
-        val headCenter = Offset(
-            dogPos.x + (if (isDrinking) 8.0f else 6.8f) * s * z,
-            dY - 10.6f * s * z + drinkBob
-        )
-        drawCircle(coat, radius = 4.6f * s * z, center = headCenter)
-        val perkedEars = (v.dogBreed.hashCode() and 1) == 0
-        if (perkedEars) {
-            val earPath = Path().apply {
-                moveTo(headCenter.x - 2.8f * s * z, headCenter.y - 2.6f * s * z)
-                lineTo(headCenter.x - 4.0f * s * z, headCenter.y - 6.8f * s * z)
-                lineTo(headCenter.x - 0.5f * s * z, headCenter.y - 3.6f * s * z)
-                close()
-            }
-            drawPath(earPath, coatAccent)
-        } else {
-            drawOval(
-                coatAccent,
-                Offset(headCenter.x - 4.4f * s * z, headCenter.y - 2.0f * s * z),
-                Size(3.2f * s * z, 5.4f * s * z)
-            )
-        }
-        // Snout + dark nose + eye sparkle
-        drawCircle(coatAccent.copy(alpha = 0.85f), radius = 2.1f * s * z, center = Offset(headCenter.x + 3.2f * s * z, headCenter.y + 0.8f * s * z))
-        drawCircle(Color(0xFF1F2937), radius = 1.25f * s * z, center = Offset(headCenter.x + 4.3f * s * z, headCenter.y + 0.3f * s * z))
-        drawCircle(Color(0xFF111827), radius = 1.05f * s * z, center = Offset(headCenter.x + 1.8f * s * z, headCenter.y - 1.2f * s * z))
-        if (z >= 1.7f) {
-            drawCircle(Color.White, radius = 0.42f * s * z, center = Offset(headCenter.x + 2.1f * s * z, headCenter.y - 1.5f * s * z))
-        }
-
-        // Explicit dog drinking visual: animated pink lapping tongue + expanding water ripples + droplets!
-        if (isDrinking) {
+        // Explicit 3D drinking visual cues (lapping tongue + expanding water ripples + droplets)
+        if (v.activity == VisitorActivity.DRINKING) {
+            val headPt = IsoMath.worldToScreen(v.fx, v.fy, 0.24f, camera, size.width, size.height)
             val lapPulse = (sin(elapsed * 14f + v.fx) + 1f) * 0.5f
-            val tongueLen = (1.8f + lapPulse * 2.2f) * s * z
-            val snoutBase = Offset(headCenter.x + 3.6f * s * z, headCenter.y + 1.7f * s * z)
             drawLine(
                 color = Color(0xFFFB7185),
-                start = snoutBase,
-                end = Offset(snoutBase.x + 0.8f * s * z, snoutBase.y + tongueLen),
-                strokeWidth = 1.9f * s * z,
+                start = Offset(headPt.x + 3.5f * zPersp, headPt.y + 1.5f * zPersp),
+                end = Offset(headPt.x + 4.4f * zPersp, headPt.y + (3.6f + lapPulse * 2.4f) * zPersp),
+                strokeWidth = 2.0f * zPersp,
                 cap = StrokeCap.Round
             )
-            // Expanding water lap ripple right below the dog's snout
-            val lapCenter = Offset(snoutBase.x + 1.0f * s * z, snoutBase.y + 3.2f * s * z)
             val rp = (elapsed * 2.2f + v.fy) % 1f
             drawOval(
                 color = Color(0xFF7DD3FC).copy(alpha = (1f - rp) * 0.85f),
-                topLeft = Offset(lapCenter.x - (2.8f + rp * 6.5f) * z, lapCenter.y - (1.4f + rp * 3.2f) * z),
-                size = Size((5.6f + rp * 13f) * z, (2.8f + rp * 6.4f) * z),
-                style = Stroke(1.25f * z)
+                topLeft = Offset(dogPos.x - (3.5f + rp * 7.5f) * zPersp, dogPos.y - (1.8f + rp * 3.8f) * zPersp),
+                size = Size((7.0f + rp * 15f) * zPersp, (3.6f + rp * 7.6f) * zPersp),
+                style = Stroke(1.3f * zPersp)
             )
-            // Sparkling hydration droplets rising gently beside snout
-            val dropRise = ((elapsed * 1.9f + v.fx) % 1f) * 7f * z
-            val dropAlpha = (1f - ((elapsed * 1.9f + v.fx) % 1f)) * 0.92f
-            drawCircle(Color(0xFF38BDF8).copy(alpha = dropAlpha), radius = 1.8f * z, center = Offset(lapCenter.x - 2.2f * z, lapCenter.y - 2f * z - dropRise))
-            drawCircle(Color(0xFFE0F2FE).copy(alpha = dropAlpha), radius = 1.4f * z, center = Offset(lapCenter.x + 2.8f * z, lapCenter.y - 3.5f * z - dropRise * 0.85f))
         }
 
-        // Joyful sparkle / heart cue when actively playing
-        if (v.activity == VisitorActivity.PLAYING && z >= 1.1f) {
-            val floatUp = ((elapsed * 1.2f + v.fx) % 1f) * 10f * z
+        // Joyful floating heart/sparkle when actively playing
+        if (v.activity == VisitorActivity.PLAYING && zPersp >= 0.9f) {
+            val floatUp = ((elapsed * 1.2f + v.fx) % 1f) * 10f * zPersp
             val sparkAlpha = (1f - ((elapsed * 1.2f + v.fx) % 1f)) * 0.9f
-            drawCircle(Color(0xFFFB7185).copy(alpha = sparkAlpha), radius = 2.2f * z, center = Offset(headCenter.x, headCenter.y - 8f * z - floatUp))
+            val topPt = IsoMath.worldToScreen(v.fx, v.fy, 0.56f, camera, size.width, size.height)
+            drawCircle(
+                Color(0xFFFB7185).copy(alpha = sparkAlpha),
+                radius = 2.4f * zPersp,
+                center = Offset(topPt.x, topPt.y - floatUp)
+            )
         }
     }
 
-    private fun DrawScope.drawStaff(st: StaffEntity, camera: CameraState, selected: Boolean, elapsed: Float) {
-        val z = camera.zoom
+    private fun DrawScope.drawStaff(
+        st: StaffEntity,
+        camera: CameraState,
+        selected: Boolean,
+        elapsed: Float,
+        goldenHour: Boolean
+    ) {
         val pos = IsoMath.worldToScreen(st.fx, st.fy, 0f, camera, size.width, size.height)
-        val bounce = abs(sin(st.animPhase)) * 2.5f * z
+        val zPersp = IsoMath.perspectiveScale(st.fx, st.fy, 0.25f, camera).coerceIn(0.45f, 4.5f)
 
         if (selected) {
-            drawCircle(Color(0xFF38BDF8), radius = 16f * z, center = pos, style = Stroke(2.4f * z))
+            drawCircle(Color(0xFF38BDF8), radius = 16f * zPersp, center = pos, style = Stroke(2.4f * zPersp))
         }
 
-        drawOval(Color(0x40000000), Offset(pos.x - 6.8f * z, pos.y - 3f * z), Size(13.6f * z, 5.6f * z))
+        val buf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+        val yaw = kotlin.math.atan2((st.targetFy - st.fy).toDouble(), (st.targetFx - st.fx).toDouble()).toFloat()
+        val hairColorIdx = kotlin.math.abs(st.name.hashCode()) % GameCatalog.humanHairColors.size
 
-        // Animated legs
-        val legSwing = sin(st.animPhase) * 2.4f * z
-        drawLine(Color(0xFF1E293B), Offset(pos.x - 2f * z, pos.y - 7f * z), Offset(pos.x - 2f * z + legSwing, pos.y), 2.3f * z, StrokeCap.Round)
-        drawLine(Color(0xFF1E293B), Offset(pos.x + 2f * z, pos.y - 7f * z), Offset(pos.x + 2f * z - legSwing, pos.y), 2.3f * z, StrokeCap.Round)
-
-        // Uniform Torso
-        drawRoundRect(
-            color = st.role.uniformColor,
-            topLeft = Offset(pos.x - 5.6f * z, pos.y - 18.2f * z - bounce),
-            size = Size(11.2f * z, 11.8f * z),
-            cornerRadius = CornerRadius(3.5f * z, 3.5f * z)
+        buf.addLowPolyPerson(
+            fx = st.fx,
+            fy = st.fy,
+            yawRad = yaw,
+            shirtColor = st.role.uniformColor,
+            pantsColor = Color(0xFF1E293B),
+            skinToneIndex = st.skinToneIndex,
+            hairColorIndex = hairColorIdx,
+            hairStyleIndex = st.hairStyleIndex,
+            animPhase = st.animPhase,
+            elapsed = elapsed,
+            isCheering = false,
+            staffRole = st.role
         )
+        buf.flush(this)
 
-        // Role-specific uniform detail & held prop!
-        when (st.role) {
-            StaffRole.SCOOPER -> {
-                // High-vis reflective lime stripe on sanitation vest + long-handle pooper scooper!
-                drawLine(
-                    Color(0xFFD9F99D),
-                    Offset(pos.x - 4.8f * z, pos.y - 12.2f * z - bounce),
-                    Offset(pos.x + 4.8f * z, pos.y - 12.2f * z - bounce),
-                    strokeWidth = 2.0f * z
-                )
-                val scoopSwing = sin(elapsed * 5f + st.fx) * 2.2f * z
-                drawLine(
-                    Color(0xFFE2E8F0),
-                    Offset(pos.x + 5.5f * z, pos.y - 14f * z - bounce),
-                    Offset(pos.x + 9.5f * z + scoopSwing, pos.y - 2f * z),
-                    strokeWidth = 1.8f * z,
-                    cap = StrokeCap.Round
-                )
-                drawRoundRect(
-                    color = Color(0xFF047857),
-                    topLeft = Offset(pos.x + 7.5f * z + scoopSwing, pos.y - 4.2f * z),
-                    size = Size(4.2f * z, 3.2f * z),
-                    cornerRadius = CornerRadius(1f * z, 1f * z)
-                )
-            }
-            StaffRole.CLEANER -> {
-                // Ranger utility belt + duty badge dot + silver wrench!
-                drawLine(
-                    Color(0xFF78350F),
-                    Offset(pos.x - 5.2f * z, pos.y - 10f * z - bounce),
-                    Offset(pos.x + 5.2f * z, pos.y - 10f * z - bounce),
-                    strokeWidth = 1.9f * z
-                )
-                val dutyColor = when (st.duty) {
-                    RangerDuty.REPAIRS -> Color(0xFFF59E0B)
-                    RangerDuty.CLEANING -> Color(0xFF38BDF8)
-                    RangerDuty.FLOATING -> Color(0xFF4ADE80)
-                }
-                drawCircle(dutyColor, radius = 2.2f * z, center = Offset(pos.x, pos.y - 14.5f * z - bounce))
-                // Wrench prop in hand
-                drawLine(
-                    Color(0xFFCBD5E1),
-                    Offset(pos.x + 5.2f * z, pos.y - 13f * z - bounce),
-                    Offset(pos.x + 8.5f * z, pos.y - 17f * z - bounce),
-                    strokeWidth = 2.1f * z,
-                    cap = StrokeCap.Round
-                )
-            }
-            StaffRole.ATTENDANT -> {
-                // Cream barista/treat apron
-                drawRoundRect(
-                    color = Color(0xFFFBF7EE),
-                    topLeft = Offset(pos.x - 3.6f * z, pos.y - 13.5f * z - bounce),
-                    size = Size(7.2f * z, 6.8f * z),
-                    cornerRadius = CornerRadius(1.5f * z, 1.5f * z)
-                )
-            }
-            StaffRole.TRAINER -> {
-                // Whistle lanyard + clipboard
-                drawLine(
-                    Color(0xFFF4B942),
-                    Offset(pos.x - 2f * z, pos.y - 17.5f * z - bounce),
-                    Offset(pos.x, pos.y - 13.2f * z - bounce),
-                    strokeWidth = 1.2f * z
-                )
-                drawCircle(Color(0xFFF4B942), radius = 1.5f * z, center = Offset(pos.x, pos.y - 13.0f * z - bounce))
-            }
-        }
-
-        // Head
-        drawCircle(Color(0xFFF5CBA7), radius = 4.4f * z, center = Offset(pos.x, pos.y - 22.2f * z - bounce))
-
-        // Distinct role cap / wide ranger hat
+        // Crisp duty/tool indicator badge for Ranger & Scooper
         if (st.role == StaffRole.CLEANER) {
-            drawLine(
-                Color(0xFF1B5E20),
-                Offset(pos.x - 7.5f * z, pos.y - 25.0f * z - bounce),
-                Offset(pos.x + 7.5f * z, pos.y - 25.0f * z - bounce),
-                strokeWidth = 2.4f * z,
-                cap = StrokeCap.Round
-            )
-            drawRoundRect(
-                color = Color(0xFF2E7D32),
-                topLeft = Offset(pos.x - 4.2f * z, pos.y - 28.5f * z - bounce),
-                size = Size(8.4f * z, 4.2f * z),
-                cornerRadius = CornerRadius(2f * z, 2f * z)
-            )
-        } else {
-            drawArc(
-                color = st.role.uniformColor,
-                startAngle = 180f,
-                sweepAngle = 180f,
-                useCenter = true,
-                topLeft = Offset(pos.x - 5.2f * z, pos.y - 27.6f * z - bounce),
-                size = Size(10.4f * z, 7.2f * z)
-            )
+            val badgePt = IsoMath.worldToScreen(st.fx, st.fy, 0.52f, camera, size.width, size.height)
+            val dutyColor = when (st.duty) {
+                RangerDuty.REPAIRS -> Color(0xFFF59E0B)
+                RangerDuty.CLEANING -> Color(0xFF38BDF8)
+                RangerDuty.FLOATING -> Color(0xFF4ADE80)
+            }
+            drawCircle(dutyColor, radius = 2.6f * zPersp, center = badgePt)
         }
     }
 

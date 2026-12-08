@@ -144,74 +144,54 @@ object StructureDrawers {
         strokeColor: Color = Color(0x38000000),
         alpha: Float = 1f
     ) {
-        val corners = listOf(
-            x0 to y0,
-            x1 to y0,
-            x1 to y1,
-            x0 to y1
+        val buf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour = false)
+        buf.addBox(
+            cx = (x0 + x1) * 0.5f,
+            cy = (y0 + y1) * 0.5f,
+            zBottom = zBottom,
+            widthX = (x1 - x0).coerceAtLeast(0.02f),
+            depthY = (y1 - y0).coerceAtLeast(0.02f),
+            heightZ = (zTop - zBottom).coerceAtLeast(0.02f),
+            color = leftColor,
+            topColor = topColor,
+            alpha = alpha,
+            strokeAlpha = strokeColor.alpha
         )
-        val topPts = corners.map { (cx, cy) -> IsoMath.worldToScreen(cx, cy, zTop, camera, size.width, size.height) }
-        val botPts = corners.map { (cx, cy) -> IsoMath.worldToScreen(cx, cy, zBottom, camera, size.width, size.height) }
+        buf.flush(this)
+    }
 
-        var frontIdx = 0
-        for (i in 1..3) {
-            if (botPts[i].y > botPts[frontIdx].y) frontIdx = i
+    private fun addRiderTo3DBuffer(
+        buf: LowPoly3D.SceneBuffer,
+        rider: VisitorPair,
+        fx: Float,
+        fy: Float,
+        zBase: Float,
+        yawRad: Float,
+        elapsed: Float,
+        scaleMul: Float = 1.12f
+    ) {
+        val coat = GameCatalog.dogCoatColors[rider.coatColorIndex % GameCatalog.dogCoatColors.size]
+        val accent = when (rider.coatColorIndex % 4) {
+            0 -> Color(0xFFFBF7EE)
+            1 -> Color(0xFF451A03)
+            2 -> Color(0xFFD6C7B2)
+            else -> Color(0xFF334155)
         }
-        val prevIdx = (frontIdx + 3) % 4
-        val nextIdx = (frontIdx + 1) % 4
-
-        val sideAIsLeft = botPts[prevIdx].x < botPts[nextIdx].x
-        // Subtle 360-degree directional sun modulation so rotating feels genuinely 3D
-        val sunRad = (camera.rotationDegrees * (PI / 180.0)).toFloat()
-        val sunShift = 0.96f + 0.08f * cos(sunRad)
-        val leftFaceColor = shadeColor(if (sideAIsLeft) leftColor else rightColor, sunShift)
-        val rightFaceColor = shadeColor(if (sideAIsLeft) rightColor else leftColor, 2f - sunShift)
-
-        val face1 = Path().apply {
-            moveTo(topPts[frontIdx].x, topPts[frontIdx].y)
-            lineTo(topPts[prevIdx].x, topPts[prevIdx].y)
-            lineTo(botPts[prevIdx].x, botPts[prevIdx].y)
-            lineTo(botPts[frontIdx].x, botPts[frontIdx].y)
-            close()
-        }
-        drawPath(face1, leftFaceColor.copy(alpha = leftFaceColor.alpha * alpha))
-        drawPath(face1, strokeColor.copy(alpha = strokeColor.alpha * alpha), style = Stroke(0.9f))
-
-        val face2 = Path().apply {
-            moveTo(topPts[frontIdx].x, topPts[frontIdx].y)
-            lineTo(topPts[nextIdx].x, topPts[nextIdx].y)
-            lineTo(botPts[nextIdx].x, botPts[nextIdx].y)
-            lineTo(botPts[frontIdx].x, botPts[frontIdx].y)
-            close()
-        }
-        drawPath(face2, rightFaceColor.copy(alpha = rightFaceColor.alpha * alpha))
-        drawPath(face2, strokeColor.copy(alpha = strokeColor.alpha * alpha), style = Stroke(0.9f))
-
-        val topFace = Path().apply {
-            moveTo(topPts[0].x, topPts[0].y)
-            lineTo(topPts[1].x, topPts[1].y)
-            lineTo(topPts[2].x, topPts[2].y)
-            lineTo(topPts[3].x, topPts[3].y)
-            close()
-        }
-        drawPath(topFace, topColor.copy(alpha = topColor.alpha * alpha))
-        drawPath(topFace, strokeColor.copy(alpha = strokeColor.alpha * alpha), style = Stroke(0.9f))
-
-        // Crisp sunlit rim highlight along top front edges
-        if (alpha > 0.85f) {
-            drawLine(
-                color = Color(0x38FFFFFF),
-                start = topPts[prevIdx],
-                end = topPts[frontIdx],
-                strokeWidth = 1.1f * camera.zoom.coerceIn(0.8f, 2.0f)
-            )
-            drawLine(
-                color = Color(0x24FFFFFF),
-                start = topPts[frontIdx],
-                end = topPts[nextIdx],
-                strokeWidth = 1.0f * camera.zoom.coerceIn(0.8f, 2.0f)
-            )
-        }
+        val scale = (if (rider.dogSize == DogSize.SMALL) 0.84f else 1.14f) * scaleMul
+        buf.addLowPolyDog(
+            fx = fx,
+            fy = fy,
+            zBase = zBase,
+            yawRad = yawRad,
+            coatColor = coat,
+            accentColor = accent,
+            scale = scale,
+            animPhase = rider.animPhase,
+            elapsed = elapsed,
+            isMoving = false,
+            isRiding = true,
+            castShadow = false
+        )
     }
 
     fun DrawScope.drawFenceSegment(
@@ -765,22 +745,8 @@ object StructureDrawers {
                 }
             }
             StructureType.PUPPY_SLIDE -> {
-                // Enlarged 3x2 Spiral Puppy Slide: bright play deck + stepped climb tower + wide open spiral chute!
-                drawIsoBox(x0 + 0.06f, y0 + 0.06f, x0 + w - 0.06f, y0 + h - 0.06f, 0f, 0.16f, Color(0xFF86EFAC), Color(0xFF4ADE80), Color(0xFF22C55E), camera, alpha = alpha)
-                // Climb stair tower on back-left corner
+                // Full Low-Poly 3D Spiral Puppy Slide (3x2) with faceted helical chute & 3D riding dogs!
                 val towerH = 1.48f + tier * 0.10f
-                drawIsoBox(x0 + 0.14f, y0 + 0.14f, x0 + 0.96f, y0 + 0.94f, 0.16f, towerH, Color(0xFFFDE68A), Color(0xFFF59E0B), Color(0xFFD97706), camera, alpha = alpha)
-                // Playful turret canopy high above launch deck so climbing dogs stay visible
-                drawIsoBox(x0 + 0.08f, y0 + 0.08f, x0 + 1.02f, y0 + 1.00f, towerH + 0.48f, towerH + 0.64f, Color(0xFFEC4899), Color(0xFFDB2777), Color(0xFFBE185D), camera, alpha = alpha)
-                for ((px, py) in listOf(0.18f to 0.18f, 0.92f to 0.18f, 0.18f to 0.90f, 0.92f to 0.90f)) {
-                    val b = IsoMath.worldToScreen(x0 + px, y0 + py, towerH, camera, size.width, size.height)
-                    val t = IsoMath.worldToScreen(x0 + px, y0 + py, towerH + 0.48f, camera, size.width, size.height)
-                    drawLine(Color(0xFF92400E).copy(alpha = alpha), b, t, strokeWidth = 2.2f * z)
-                }
-                // Plush turquoise landing mat at wide slide exit
-                drawIsoBox(x0 + w - 1.06f, y0 + h - 0.94f, x0 + w - 0.14f, y0 + h - 0.14f, 0.16f, 0.28f, Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFF0369A1), camera, alpha = alpha)
-
-                // Wide sweeping open spiral slide chute curving across the enlarged 3x2 footprint
                 val chuteCol = when (tier) {
                     1 -> Color(0xFFF97316)
                     2 -> Color(0xFFEC4899)
@@ -788,257 +754,205 @@ object StructureDrawers {
                     4 -> Color(0xFFA855F7)
                     else -> Color(0xFFF4B942)
                 }
+                val slideBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+                // Soft landing pad + climb tower + pitched 3D pavilion roof
+                slideBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0f, w - 0.16f, h - 0.16f, 0.14f, Color(0xFF94A3B8), topColor = Color(0xFFE2E8F0), alpha = alpha)
+                slideBuf.addBox(x0 + 0.52f, y0 + 0.52f, 0.14f, 0.78f, 0.78f, towerH - 0.14f, Color(0xFFD97706), topColor = Color(0xFFFDE68A), alpha = alpha)
+                slideBuf.addCone(x0 + 0.52f, y0 + 0.52f, towerH + 0.36f, 0.62f, 0.44f, 4, Color(0xFFEF4444), Color(0xFFFBF7EE), yawOffset = 0.785f, alpha = alpha)
+                for ((px, py) in listOf(0.22f to 0.22f, 0.82f to 0.22f, 0.22f to 0.82f, 0.82f to 0.82f)) {
+                    slideBuf.addCylinder(x0 + px, y0 + py, towerH, 0.045f, 0.045f, 0.40f, 5, Color(0xFF78350F), alpha = alpha)
+                }
+
                 fun slidePoint(f: Float): Triple<Float, Float, Float> {
                     val ang = -0.85f + f * 4.15f
                     val radX = w * 0.28f
                     val radY = h * 0.34f
                     val sx = x0 + w * 0.56f + cos(ang) * radX
                     val sy = y0 + h * 0.52f + sin(ang) * radY
-                    val sz = towerH * (1f - f) + 0.22f
+                    val sz = towerH * (1f - f) + 0.20f
                     return Triple(sx, sy, sz)
                 }
+
+                // 3D faceted helical chute boxes + support posts
                 val steps = 16
-                var prevPt: Offset? = null
-                for (i in 0..steps) {
-                    val f = i / steps.toFloat()
-                    val (sx, sy, sz) = slidePoint(f)
-                    val pt = IsoMath.worldToScreen(sx, sy, sz, camera, size.width, size.height)
-                    if (prevPt != null) {
-                        drawLine(shadeColor(chuteCol, 0.70f).copy(alpha = alpha), prevPt, pt, strokeWidth = 14.0f * z, cap = StrokeCap.Round)
-                        drawLine(chuteCol.copy(alpha = alpha), prevPt, pt, strokeWidth = 10.2f * z, cap = StrokeCap.Round)
-                        drawLine(Color(0x99FFFFFF).copy(alpha = alpha), prevPt, pt, strokeWidth = 2.0f * z, cap = StrokeCap.Round)
+                for (i in 0 until steps) {
+                    val f0 = i / steps.toFloat()
+                    val f1 = (i + 1) / steps.toFloat()
+                    val (ax, ay, az) = slidePoint(f0)
+                    val (bx, by, bz) = slidePoint(f1)
+                    val mx = (ax + bx) * 0.5f
+                    val my = (ay + by) * 0.5f
+                    val mz = (az + bz) * 0.5f
+                    val yaw = kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
+                    val segLen = kotlin.math.hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat().coerceAtLeast(0.18f) + 0.08f
+                    slideBuf.addBox(mx, my, mz - 0.08f, segLen, 0.40f, 0.14f, chuteCol, yawRad = yaw, topColor = Color(0xFFFDE047), alpha = alpha)
+                    if (i % 4 == 2) {
+                        slideBuf.addCylinder(mx, my, 0.14f, 0.045f, 0.045f, (mz - 0.18f).coerceAtLeast(0.08f), 5, Color(0xFF64748B), alpha = alpha)
                     }
-                    prevPt = pt
                 }
-                // Real visiting dogs visibly gliding down the open spiral chute!
+                // Foam landing mat at chute exit
+                val (exX, exY, _) = slidePoint(1f)
+                slideBuf.addBox(exX, exY, 0.14f, 0.65f, 0.65f, 0.06f, Color(0xFF22C55E), topColor = Color(0xFF4ADE80), alpha = alpha)
+
+                // Real 3D visiting dogs visibly gliding down the 3D spiral chute!
                 if (!s.isBroken && alpha > 0.9f && activeRiders.isNotEmpty()) {
                     val riders = activeRiders.take(4)
-                    val riderPosList = riders.mapIndexed { idx, rider ->
+                    riders.forEachIndexed { idx, rider ->
                         val f = (elapsedSec * 0.42f + idx * (1f / riders.size) + s.x * 0.17f) % 1f
                         val (rx, ry, rz) = slidePoint(f)
-                        val (nx, ny, _) = slidePoint((f + 0.04f).coerceAtMost(1f))
-                        val curPt = IsoMath.worldToScreen(rx, ry, rz + 0.14f, camera, size.width, size.height)
-                        val nextPt = IsoMath.worldToScreen(nx, ny, rz + 0.14f, camera, size.width, size.height)
-                        Triple(rider, curPt, nextPt.x < curPt.x)
-                    }.sortedBy { it.second.y }
-                    for ((rider, pt, faceLeft) in riderPosList) {
-                        drawRidingDog(rider, pt, z, elapsedSec, rider.id == selectedVisitorId, scaleMul = 1.18f, faceLeft = faceLeft)
+                        val (nx, ny, _) = slidePoint((f + 0.05f).coerceAtMost(1f))
+                        val yaw = kotlin.math.atan2((ny - ry).toDouble(), (nx - rx).toDouble()).toFloat()
+                        addRiderTo3DBuffer(slideBuf, rider, rx, ry, rz + 0.07f, yaw, elapsedSec, scaleMul = 1.15f)
                     }
                 }
+                slideBuf.flush(this)
             }
 
             StructureType.BARK_CAROUSEL -> {
-                // Enlarged 3x3 Bark Carousel with high-clearance lifted canopy so riding dogs are 100% visible!
+                // Full Low-Poly 3D Bark Carousel (3x3) with octagonal turntable, 3D striped circus cone canopy & 3D riding dogs!
+                val carBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
                 val deckH = 0.28f
-                val canopyBottom = 1.98f
-                val canopyTop = 2.38f + tier * 0.06f
+                val canopyBottom = 1.96f
+                val canopyTop = 2.68f + tier * 0.07f
                 val cx = x0 + w * 0.5f
                 val cy = y0 + h * 0.5f
                 val orbitR = min(w, h) * 0.34f
-                drawIsoBox(x0 + 0.08f, y0 + 0.08f, x0 + w - 0.08f, y0 + h - 0.08f, 0f, deckH, Color(0xFFFDE68A), Color(0xFFD97706), Color(0xFFB45309), camera, alpha = alpha)
-                // Inner crimson carpet ring on carousel deck
-                val carpet = Path().apply {
-                    val c0 = IsoMath.worldToScreen(x0 + 0.32f, y0 + 0.32f, deckH + 0.01f, camera, size.width, size.height)
-                    val c1 = IsoMath.worldToScreen(x0 + w - 0.32f, y0 + 0.32f, deckH + 0.01f, camera, size.width, size.height)
-                    val c2 = IsoMath.worldToScreen(x0 + w - 0.32f, y0 + h - 0.32f, deckH + 0.01f, camera, size.width, size.height)
-                    val c3 = IsoMath.worldToScreen(x0 + 0.32f, y0 + h - 0.32f, deckH + 0.01f, camera, size.width, size.height)
-                    moveTo(c0.x, c0.y); lineTo(c1.x, c1.y); lineTo(c2.x, c2.y); lineTo(c3.x, c3.y); close()
-                }
-                drawPath(carpet, Color(0xFFDC2626).copy(alpha = 0.42f * alpha))
-
-                // Depth-sort 6 orbiting seats + center golden pillar so back seats draw behind the pillar & front seats in front!
                 val spinAngle = if (!s.isBroken) elapsedSec * 1.15f + s.x else 0f
+
+                // Octagonal rotating base deck + crimson ring
+                carBuf.addCylinder(cx, cy, 0f, min(w, h) * 0.47f, min(w, h) * 0.46f, deckH, 8, Color(0xFFD97706), Color(0xFFFDE68A), yawOffset = spinAngle * 0.5f, alpha = alpha)
+                carBuf.addCylinder(cx, cy, deckH, min(w, h) * 0.36f, min(w, h) * 0.36f, 0.03f, 8, Color(0xFFDC2626), Color(0xFFEF4444), yawOffset = spinAngle * 0.5f, alpha = alpha)
+                // Gilded octagonal center pillar
+                carBuf.addCylinder(cx, cy, deckH, 0.24f, 0.20f, canopyBottom - deckH, 8, Color(0xFFD97706), Color(0xFFF4B942), yawOffset = spinAngle, alpha = alpha)
+
+                // 6 orbiting 3D brass poles, colorful 3D saddle seats & visible 3D riding dogs!
                 val seatColors = listOf(Color(0xFFEF4444), Color(0xFF38BDF8), Color(0xFF4ADE80), Color(0xFFA855F7), Color(0xFFF97316), Color(0xFFEC4899))
-                val pillarCenterY = IsoMath.worldToScreen(cx, cy, deckH, camera, size.width, size.height).y
-
-                data class CarouselSeatDraw(
-                    val idx: Int,
-                    val screenY: Float,
-                    val poleBot: Offset,
-                    val poleTop: Offset,
-                    val seatPt: Offset,
-                    val dogPt: Offset,
-                    val faceLeft: Boolean,
-                    val rider: VisitorPair?
-                )
-
-                val seats = (0 until 6).map { i ->
+                for (i in 0 until 6) {
                     val ang = spinAngle + i * (2f * PI.toFloat() / 6f)
                     val sx = cx + cos(ang) * orbitR
                     val sy = cy + sin(ang) * orbitR
                     val bob = if (!s.isBroken) 0.16f * sin(elapsedSec * 3.6f + i * 1.1f) else 0f
-                    val seatZ = deckH + 0.42f + bob
-                    val poleBot = IsoMath.worldToScreen(sx, sy, deckH, camera, size.width, size.height)
-                    val poleTop = IsoMath.worldToScreen(sx, sy, canopyBottom, camera, size.width, size.height)
-                    val seatPt = IsoMath.worldToScreen(sx, sy, seatZ, camera, size.width, size.height)
-                    val dogPt = IsoMath.worldToScreen(sx, sy, seatZ + 0.10f, camera, size.width, size.height)
-                    val nextPt = IsoMath.worldToScreen(cx + cos(ang + 0.15f) * orbitR, cy + sin(ang + 0.15f) * orbitR, seatZ, camera, size.width, size.height)
-                    CarouselSeatDraw(i, poleBot.y, poleBot, poleTop, seatPt, dogPt, nextPt.x < seatPt.x, activeRiders.getOrNull(i))
-                }.sortedBy { it.screenY }
-
-                fun drawSeat(sd: CarouselSeatDraw) {
-                    drawLine(Color(0xFFF4B942).copy(alpha = alpha), sd.poleBot, sd.poleTop, strokeWidth = 2.2f * z)
-                    // Colorful saddle seat platform
-                    drawOval(
-                        seatColors[sd.idx % seatColors.size].copy(alpha = alpha),
-                        Offset(sd.seatPt.x - 8.5f * z, sd.seatPt.y - 4.5f * z),
-                        Size(17f * z, 9.0f * z)
-                    )
-                    drawOval(
-                        Color(0xFFFBF7EE).copy(alpha = 0.78f * alpha),
-                        Offset(sd.seatPt.x - 5.2f * z, sd.seatPt.y - 2.6f * z),
-                        Size(10.4f * z, 5.2f * z)
-                    )
-                    if (alpha > 0.9f && sd.rider != null) {
-                        drawRidingDog(sd.rider, sd.dogPt, z, elapsedSec, sd.rider.id == selectedVisitorId, scaleMul = 1.16f, faceLeft = sd.faceLeft)
+                    val seatZ = deckH + 0.38f + bob
+                    carBuf.addCylinder(sx, sy, deckH, 0.035f, 0.035f, canopyBottom - deckH, 5, Color(0xFFF4B942), alpha = alpha)
+                    carBuf.addBox(sx, sy, seatZ, 0.42f, 0.24f, 0.14f, seatColors[i % seatColors.size], yawRad = ang + PI.toFloat() * 0.5f, topColor = Color(0xFFFBF7EE), alpha = alpha)
+                    val rider = activeRiders.getOrNull(i)
+                    if (alpha > 0.9f && rider != null) {
+                        addRiderTo3DBuffer(carBuf, rider, sx, sy, seatZ + 0.14f, ang + PI.toFloat() * 0.5f, elapsedSec, scaleMul = 1.14f)
                     }
                 }
 
-                // Back seats behind center column
-                for (sd in seats) if (sd.screenY <= pillarCenterY) drawSeat(sd)
-                // Slim gilded center column
-                drawIsoBox(cx - 0.20f, cy - 0.20f, cx + 0.20f, cy + 0.20f, deckH, canopyBottom, Color(0xFFF4B942), Color(0xFFD97706), Color(0xFFB45309), camera, alpha = alpha)
-                // Front seats cleanly in front of center column
-                for (sd in seats) if (sd.screenY > pillarCenterY) drawSeat(sd)
-
-                // Lifted high-clearance striped circus canopy roof + golden finial peak
-                drawIsoBox(x0 + 0.04f, y0 + 0.04f, x0 + w - 0.04f, y0 + h - 0.04f, canopyBottom, canopyBottom + 0.16f, Color(0xFFFEF3C7), Color(0xFFEF4444), Color(0xFFDC2626), camera, alpha = alpha)
-                drawIsoBox(x0 + 0.34f, y0 + 0.34f, x0 + w - 0.34f, y0 + h - 0.34f, canopyBottom + 0.16f, canopyTop, Color(0xFFEF4444), Color(0xFFFBF7EE), Color(0xFFDC2626), camera, alpha = alpha)
-                val finial = IsoMath.worldToScreen(cx, cy, canopyTop + 0.32f, camera, size.width, size.height)
-                val roofPeak = IsoMath.worldToScreen(cx, cy, canopyTop, camera, size.width, size.height)
-                drawLine(Color(0xFFF4B942).copy(alpha = alpha), roofPeak, finial, strokeWidth = 3.0f * z, cap = StrokeCap.Round)
-                drawCircle(Color(0xFFF4B942).copy(alpha = alpha), radius = 4.6f * z, center = finial)
+                // High-clearance 10-sided alternating red & cream striped 3D cone canopy + golden finial!
+                carBuf.addCylinder(cx, cy, canopyBottom, min(w, h) * 0.49f, min(w, h) * 0.49f, 0.14f, 10, Color(0xFFDC2626), Color(0xFFFEF3C7), yawOffset = spinAngle * 0.25f, alpha = alpha)
+                carBuf.addCone(cx, cy, canopyBottom + 0.14f, min(w, h) * 0.49f, canopyTop - canopyBottom - 0.14f, 10, Color(0xFFEF4444), Color(0xFFFBF7EE), yawOffset = spinAngle * 0.25f, alpha = alpha)
+                carBuf.addCylinder(cx, cy, canopyTop, 0.05f, 0.02f, 0.34f, 6, Color(0xFFF4B942), Color(0xFFFEF08A), alpha = alpha)
+                carBuf.flush(this)
 
                 // Warm carnival rim lights around canopy edge
                 if (alpha > 0.9f) {
-                    val lightAlpha = if (goldenHour) 0.95f else 0.76f
-                    for ((lx, ly) in listOf(
-                        0.16f to 0.16f, (w * 0.5f) to 0.12f, (w - 0.16f) to 0.16f,
-                        (w - 0.12f) to (h * 0.5f), (w - 0.16f) to (h - 0.16f),
-                        (w * 0.5f) to (h - 0.12f), 0.16f to (h - 0.16f), 0.12f to (h * 0.5f)
-                    )) {
-                        val lp = IsoMath.worldToScreen(x0 + lx, y0 + ly, canopyBottom + 0.06f, camera, size.width, size.height)
-                        if (goldenHour) drawCircle(Color(0x44FBBF24), radius = 10f * z, center = lp)
-                        drawCircle(Color(0xFFFEF08A).copy(alpha = lightAlpha), radius = 2.6f * z, center = lp)
+                    val lightAlpha = if (goldenHour) 0.96f else 0.78f
+                    for (i in 0 until 10) {
+                        val a = spinAngle * 0.25f + (i / 10f) * (2f * PI.toFloat())
+                        val lx = cx + cos(a) * (min(w, h) * 0.48f)
+                        val ly = cy + sin(a) * (min(w, h) * 0.48f)
+                        val lp = IsoMath.worldToScreen(lx, ly, canopyBottom + 0.06f, camera, size.width, size.height)
+                        val pz = IsoMath.perspectiveScale(lx, ly, canopyBottom, camera).coerceIn(0.5f, 4f)
+                        if (goldenHour) drawCircle(Color(0x44FBBF24), radius = 9f * pz, center = lp)
+                        drawCircle(Color(0xFFFEF08A).copy(alpha = lightAlpha), radius = 2.5f * pz, center = lp)
                     }
                 }
             }
 
             StructureType.SPLASH_FLUME -> {
-                // Enlarged 3x2 Splash Flume: wide turquoise lagoon + elevated timber launch tower + sweeping open water chute + yellow paw-rafts!
+                // Full Low-Poly 3D Splash Flume (3x2) with turquoise lagoon, timber tower, 3D water chute & 3D rafts with riding dogs!
+                val flumeBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
                 val poolRim = if (tier >= 4) Color(0xFFF1ECE1) else Color(0xFFCBD5E1)
-                drawIsoBox(x0 + 0.06f, y0 + 0.06f, x0 + w - 0.06f, y0 + h - 0.06f, 0f, 0.24f, poolRim, Color(0xFF94A3B8), Color(0xFF64748B), camera, alpha = alpha)
-                val waterPoly = Path().apply {
-                    val c0 = IsoMath.worldToScreen(x0 + 0.16f, y0 + 0.16f, 0.25f, camera, size.width, size.height)
-                    val c1 = IsoMath.worldToScreen(x0 + w - 0.16f, y0 + 0.16f, 0.25f, camera, size.width, size.height)
-                    val c2 = IsoMath.worldToScreen(x0 + w - 0.16f, y0 + h - 0.16f, 0.25f, camera, size.width, size.height)
-                    val c3 = IsoMath.worldToScreen(x0 + 0.16f, y0 + h - 0.16f, 0.25f, camera, size.width, size.height)
-                    moveTo(c0.x, c0.y); lineTo(c1.x, c1.y); lineTo(c2.x, c2.y); lineTo(c3.x, c3.y); close()
-                }
-                drawPath(waterPoly, Color(0xFF0284C7).copy(alpha = 0.92f * alpha))
+                flumeBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0f, w - 0.12f, h - 0.12f, 0.24f, Color(0xFF94A3B8), topColor = poolRim, alpha = alpha)
+                flumeBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0.22f, w - 0.34f, h - 0.34f, 0.06f, Color(0xFF0284C7), topColor = Color(0xFF38BDF8), alpha = alpha)
 
-                // Elevated launch deck tower on back corner
+                // Timber launch tower + pitched aqua roof
                 val flumeH = 1.48f + tier * 0.09f
-                drawIsoBox(x0 + 0.16f, y0 + 0.16f, x0 + 0.92f, y0 + 0.88f, 0.24f, flumeH, Color(0xFF92400E), Color(0xFF78350F), Color(0xFF5C280B), camera, alpha = alpha)
-                drawIsoBox(x0 + 0.12f, y0 + 0.12f, x0 + 0.96f, y0 + 0.92f, flumeH + 0.44f, flumeH + 0.58f, Color(0xFF0EA5E9), Color(0xFF0284C7), Color(0xFF0369A1), camera, alpha = alpha)
-                for ((px, py) in listOf(0.20f to 0.20f, 0.88f to 0.20f, 0.20f to 0.84f, 0.88f to 0.84f)) {
-                    val b = IsoMath.worldToScreen(x0 + px, y0 + py, flumeH, camera, size.width, size.height)
-                    val t = IsoMath.worldToScreen(x0 + px, y0 + py, flumeH + 0.44f, camera, size.width, size.height)
-                    drawLine(Color(0xFF5C280B).copy(alpha = alpha), b, t, strokeWidth = 2.0f * z)
+                flumeBuf.addBox(x0 + 0.54f, y0 + 0.52f, 0.24f, 0.78f, 0.74f, flumeH - 0.24f, Color(0xFF78350F), topColor = Color(0xFF92400E), alpha = alpha)
+                flumeBuf.addCone(x0 + 0.54f, y0 + 0.52f, flumeH + 0.36f, 0.62f, 0.42f, 4, Color(0xFF0EA5E9), Color(0xFF38BDF8), yawOffset = 0.785f, alpha = alpha)
+                for ((px, py) in listOf(0.22f to 0.22f, 0.84f to 0.22f, 0.22f to 0.82f, 0.84f to 0.82f)) {
+                    flumeBuf.addCylinder(x0 + px, y0 + py, flumeH, 0.04f, 0.04f, 0.38f, 5, Color(0xFF5C280B), alpha = alpha)
                 }
 
-                // Sweeping wide aqua water-slide flume spanning the full 3x2 footprint
                 fun flumePoint(f: Float): Triple<Float, Float, Float> {
                     val fx = x0 + 0.62f + f * (w - 1.18f) + sin(f * PI).toFloat() * 0.38f
                     val fy = y0 + 0.52f + f * (h - 1.00f) - sin(f * PI).toFloat() * 0.24f
                     val fz = flumeH * (1f - f * f) + 0.28f
                     return Triple(fx, fy, fz)
                 }
+
+                // 3D curved aqua water-slide chute segments
                 val segs = 14
-                var prev: Offset? = null
-                for (i in 0..segs) {
-                    val f = i / segs.toFloat()
-                    val (fx, fy, fz) = flumePoint(f)
-                    val pt = IsoMath.worldToScreen(fx, fy, fz, camera, size.width, size.height)
-                    if (prev != null) {
-                        drawLine(Color(0xFF0369A1).copy(alpha = alpha), prev, pt, strokeWidth = 15.0f * z, cap = StrokeCap.Round)
-                        drawLine(Color(0xFF38BDF8).copy(alpha = alpha), prev, pt, strokeWidth = 10.6f * z, cap = StrokeCap.Round)
-                        drawLine(Color(0xBBFFFFFF).copy(alpha = alpha), prev, pt, strokeWidth = 2.2f * z, cap = StrokeCap.Round)
-                    }
-                    prev = pt
+                for (i in 0 until segs) {
+                    val f0 = i / segs.toFloat()
+                    val f1 = (i + 1) / segs.toFloat()
+                    val (ax, ay, az) = flumePoint(f0)
+                    val (bx, by, bz) = flumePoint(f1)
+                    val mx = (ax + bx) * 0.5f
+                    val my = (ay + by) * 0.5f
+                    val mz = (az + bz) * 0.5f
+                    val yaw = kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
+                    val segLen = kotlin.math.hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat().coerceAtLeast(0.16f) + 0.08f
+                    flumeBuf.addBox(mx, my, mz - 0.08f, segLen, 0.46f, 0.14f, Color(0xFF0369A1), yawRad = yaw, topColor = Color(0xFF38BDF8), alpha = alpha)
                 }
 
-                // Animated splash ripples at lagoon entry + yellow paw-rafts carrying real riding dogs!
+                // 3D Yellow Paw-Rafts carrying real 3D dogs!
+                val (endX, endY, _) = flumePoint(1f)
                 if (!s.isBroken && alpha > 0.9f) {
-                    val (endX, endY, _) = flumePoint(1f)
-                    val splashPt = IsoMath.worldToScreen(endX, endY, 0.26f, camera, size.width, size.height)
+                    if (activeRiders.isNotEmpty()) {
+                        val riders = activeRiders.take(3)
+                        riders.forEachIndexed { idx, rider ->
+                            val f = (elapsedSec * 0.50f + idx * (1f / riders.size) + s.y * 0.19f) % 1f
+                            val (rx, ry, rz) = flumePoint(f)
+                            val (nx, ny, _) = flumePoint((f + 0.05f).coerceAtMost(1f))
+                            val yaw = kotlin.math.atan2((ny - ry).toDouble(), (nx - rx).toDouble()).toFloat()
+                            flumeBuf.addCylinder(rx, ry, rz + 0.04f, 0.26f, 0.26f, 0.11f, 8, Color(0xFFEAB308), Color(0xFFFDE047), alpha = alpha)
+                            addRiderTo3DBuffer(flumeBuf, rider, rx, ry, rz + 0.14f, yaw, elapsedSec, scaleMul = 1.12f)
+                        }
+                    } else {
+                        val bob = sin(elapsedSec * 2.5f) * 0.04f
+                        flumeBuf.addCylinder(endX, endY, 0.26f + bob, 0.25f, 0.25f, 0.10f, 8, Color(0xFFEAB308), Color(0xFFFDE047), alpha = alpha)
+                    }
+                }
+                flumeBuf.flush(this)
+
+                if (!s.isBroken && alpha > 0.9f) {
+                    val splashPt = IsoMath.worldToScreen(endX, endY, 0.28f, camera, size.width, size.height)
+                    val pz = IsoMath.perspectiveScale(endX, endY, 0.28f, camera).coerceIn(0.5f, 4f)
                     val rp = (elapsedSec * 1.3f + s.y) % 1f
                     drawOval(
                         color = Color(0xFFE0F2FE).copy(alpha = (1f - rp) * 0.88f),
-                        topLeft = Offset(splashPt.x - (6f + rp * 22f) * z, splashPt.y - (3f + rp * 11f) * z),
-                        size = Size((12f + rp * 44f) * z, (6f + rp * 22f) * z),
-                        style = Stroke(2.0f * z)
+                        topLeft = Offset(splashPt.x - (6f + rp * 20f) * pz, splashPt.y - (3f + rp * 10f) * pz),
+                        size = Size((12f + rp * 40f) * pz, (6f + rp * 20f) * pz),
+                        style = Stroke(2.0f * pz)
                     )
-                    if (activeRiders.isNotEmpty()) {
-                        val riders = activeRiders.take(3)
-                        for ((idx, rider) in riders.withIndex()) {
-                            val f = (elapsedSec * 0.50f + idx * (1f / riders.size) + s.y * 0.19f) % 1f
-                            val (rx, ry, rz) = flumePoint(f)
-                            val (nx, ny, _) = flumePoint((f + 0.04f).coerceAtMost(1f))
-                            val raftPt = IsoMath.worldToScreen(rx, ry, rz + 0.06f, camera, size.width, size.height)
-                            val nextPt = IsoMath.worldToScreen(nx, ny, rz + 0.06f, camera, size.width, size.height)
-                            // Bright inflatable yellow paw-raft
-                            drawOval(Color(0xFFEAB308), Offset(raftPt.x - 10.5f * z, raftPt.y - 5.8f * z), Size(21f * z, 11.6f * z))
-                            drawOval(Color(0xFFFDE047), Offset(raftPt.x - 8.5f * z, raftPt.y - 4.6f * z), Size(17f * z, 9.2f * z))
-                            drawOval(Color(0xFF0284C7), Offset(raftPt.x - 5.2f * z, raftPt.y - 2.6f * z), Size(10.4f * z, 5.2f * z))
-                            // Real dog riding visibly INSIDE the yellow raft!
-                            drawRidingDog(rider, Offset(raftPt.x, raftPt.y + 1.0f * z), z, elapsedSec, rider.id == selectedVisitorId, scaleMul = 1.15f, faceLeft = nextPt.x < raftPt.x)
-                            // Splash spray droplets at bottom of chute
-                            if (f > 0.82f) {
-                                drawCircle(Color(0xFFE0F2FE), radius = 3.2f * z, center = Offset(raftPt.x - 9f * z, raftPt.y - 5f * z))
-                                drawCircle(Color(0xFFBAE6FD), radius = 2.8f * z, center = Offset(raftPt.x + 9f * z, raftPt.y - 6f * z))
-                            }
-                        }
-                    } else {
-                        // Gentle floating empty yellow raft bobbing in the splashdown lagoon when idle
-                        val bob = sin(elapsedSec * 2.5f) * 2f * z
-                        drawOval(Color(0xFFEAB308), Offset(splashPt.x - 9.5f * z, splashPt.y - 5f * z + bob), Size(19f * z, 10f * z))
-                        drawOval(Color(0xFFFDE047), Offset(splashPt.x - 7.5f * z, splashPt.y - 3.8f * z + bob), Size(15f * z, 7.6f * z))
-                        drawOval(Color(0xFF0284C7), Offset(splashPt.x - 4.5f * z, splashPt.y - 2.2f * z + bob), Size(9f * z, 4.4f * z))
-                    }
                 }
             }
 
             StructureType.PAW_COASTER -> {
-                // Enlarged 4x3 Grand Paw-Coaster Track: wide plaza + boarding station + banked undulating loop + open coaster cars with riding dogs!
+                // Full Low-Poly 3D Grand Paw-Coaster (4x3) with 3D truss supports, banked 3D rails & pitched 3D cars carrying visible 3D dogs!
+                val coastBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
                 val cx = x0 + w * 0.5f
                 val cy = y0 + h * 0.5f
                 val rx = w * 0.40f
                 val ry = h * 0.37f
-                // Coaster plaza deck
-                drawIsoBox(x0 + 0.06f, y0 + 0.06f, x0 + w - 0.06f, y0 + h - 0.06f, 0f, 0.16f, Color(0xFF475569), Color(0xFF334155), Color(0xFF1E293B), camera, alpha = alpha)
-                // Coaster boarding station booth on corner
-                drawIsoBox(x0 + 0.16f, y0 + 0.16f, x0 + 0.96f, y0 + 0.78f, 0.16f, 0.78f, Color(0xFFFDE68A), Color(0xFFEF4444), Color(0xFFB91C1C), camera, alpha = alpha)
-                drawIsoBox(x0 + 0.10f, y0 + 0.10f, x0 + 1.02f, y0 + 0.84f, 0.78f, 0.98f, tierAccent, shadeColor(tierAccent, 0.80f), shadeColor(tierAccent, 0.65f), camera, alpha = alpha)
 
-                val trackSteps = 32
+                // Coaster plaza deck + boarding station house with pitched 3D roof
+                coastBuf.addBox(cx, cy, 0f, w - 0.12f, h - 0.12f, 0.16f, Color(0xFF334155), topColor = Color(0xFF475569), alpha = alpha)
+                coastBuf.addBox(x0 + 0.56f, y0 + 0.48f, 0.16f, 0.82f, 0.64f, 0.64f, Color(0xFFEF4444), topColor = Color(0xFFFDE68A), alpha = alpha)
+                coastBuf.addCone(x0 + 0.56f, y0 + 0.48f, 0.80f, 0.62f, 0.34f, 4, tierAccent, Color(0xFFFBF7EE), yawOffset = 0.785f, alpha = alpha)
+
+                val trackSteps = 28
                 fun trackPointAtAngle(ang: Float): Triple<Float, Float, Float> {
                     val tx = cx + cos(ang) * rx
                     val ty = cy + sin(ang) * ry
-                    val hillH = 0.56f + 0.58f * ((sin(ang * 2f) + 1f) * 0.5f) + tier * 0.07f
+                    val hillH = 0.56f + 0.62f * ((sin(ang * 2f) + 1f) * 0.5f) + tier * 0.07f
                     return Triple(tx, ty, hillH)
                 }
 
-                // Draw support pillars first
-                for (i in 0 until trackSteps step 4) {
-                    val ang = (i.toFloat() / trackSteps) * (2f * PI.toFloat())
-                    val (tx, ty, tz) = trackPointAtAngle(ang)
-                    val pBot = IsoMath.worldToScreen(tx, ty, 0.16f, camera, size.width, size.height)
-                    val pTop = IsoMath.worldToScreen(tx, ty, tz, camera, size.width, size.height)
-                    drawLine(Color(0xFF94A3B8).copy(alpha = alpha), pBot, pTop, strokeWidth = 2.4f * z)
-                }
-
-                // Draw wide double banked steel rails
                 val railColor = when (tier) {
                     1 -> Color(0xFFEF4444)
                     2 -> Color(0xFFF97316)
@@ -1046,68 +960,56 @@ object StructureDrawers {
                     4 -> Color(0xFFA855F7)
                     else -> Color(0xFFF4B942)
                 }
+
+                // 3D support columns & faceted banked steel track segments
                 for (i in 0 until trackSteps) {
                     val a0 = (i.toFloat() / trackSteps) * (2f * PI.toFloat())
                     val a1 = (((i + 1) % trackSteps).toFloat() / trackSteps) * (2f * PI.toFloat())
                     val (ax, ay, az) = trackPointAtAngle(a0)
                     val (bx, by, bz) = trackPointAtAngle(a1)
-                    val pa = IsoMath.worldToScreen(ax, ay, az, camera, size.width, size.height)
-                    val pb = IsoMath.worldToScreen(bx, by, bz, camera, size.width, size.height)
-                    drawLine(shadeColor(railColor, 0.68f).copy(alpha = alpha), pa, pb, strokeWidth = 6.8f * z, cap = StrokeCap.Round)
-                    drawLine(railColor.copy(alpha = alpha), pa, pb, strokeWidth = 3.8f * z, cap = StrokeCap.Round)
+                    if (i % 3 == 0) {
+                        coastBuf.addCylinder(ax, ay, 0.16f, 0.055f, 0.045f, (az - 0.18f).coerceAtLeast(0.1f), 5, Color(0xFF94A3B8), alpha = alpha)
+                    }
+                    val mx = (ax + bx) * 0.5f
+                    val my = (ay + by) * 0.5f
+                    val mz = (az + bz) * 0.5f
+                    val yaw = kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
+                    val segLen = kotlin.math.hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat() + 0.06f
+                    coastBuf.addBox(mx, my, mz - 0.06f, segLen, 0.26f, 0.10f, railColor, yawRad = yaw, topColor = Color(0xFFF8FAFC), alpha = alpha)
                 }
 
-                // Open 3-car Paw-Coaster train (plus a 2nd train when >3 dogs ride!) with real visible dogs seated INSIDE each car!
+                // Articulated 3D Paw-Coaster trains carrying real visible 3D dogs!
                 if (!s.isBroken && alpha > 0.9f) {
                     val baseAng = (elapsedSec * 1.85f + s.x) % (2f * PI.toFloat())
                     val carColors = listOf(Color(0xFFF4B942), Color(0xFFEF4444), Color(0xFF38BDF8))
                     val trainCount = if (activeRiders.size > 3) 2 else 1
-
-                    data class CoasterCarDraw(
-                        val screenY: Float,
-                        val pt: Offset,
-                        val faceLeft: Boolean,
-                        val color: Color,
-                        val isLead: Boolean,
-                        val rider: VisitorPair?
-                    )
-
-                    val cars = ArrayList<CoasterCarDraw>(trainCount * 3)
                     for (tIdx in 0 until trainCount) {
                         val tAng = baseAng + tIdx * PI.toFloat()
                         for (carIdx in 0 until 3) {
                             val ang = tAng - carIdx * 0.28f
                             val (tx, ty, tz) = trackPointAtAngle(ang)
                             val (nx, ny, nz) = trackPointAtAngle(ang + 0.12f)
-                            val cPt = IsoMath.worldToScreen(tx, ty, tz + 0.16f, camera, size.width, size.height)
-                            val nPt = IsoMath.worldToScreen(nx, ny, nz + 0.16f, camera, size.width, size.height)
-                            val riderIdx = tIdx * 3 + carIdx
-                            cars.add(
-                                CoasterCarDraw(
-                                    screenY = cPt.y,
-                                    pt = cPt,
-                                    faceLeft = nPt.x < cPt.x,
-                                    color = carColors[carIdx],
-                                    isLead = carIdx == 0,
-                                    rider = activeRiders.getOrNull(riderIdx)
-                                )
+                            val yaw = kotlin.math.atan2((ny - ty).toDouble(), (nx - tx).toDouble()).toFloat()
+                            coastBuf.addBox(
+                                cx = tx,
+                                cy = ty,
+                                zBottom = tz + 0.04f,
+                                widthX = if (carIdx == 0) 0.52f else 0.44f,
+                                depthY = 0.34f,
+                                heightZ = 0.20f,
+                                color = carColors[carIdx],
+                                yawRad = yaw,
+                                topColor = Color(0xFF1E293B),
+                                alpha = alpha
                             )
-                        }
-                    }
-                    cars.sortBy { it.screenY }
-
-                    for (car in cars) {
-                        val cw = (if (car.isLead) 18.5f else 16.0f) * z
-                        val ch = (if (car.isLead) 11.2f else 9.8f) * z
-                        // Open coaster car body
-                        drawOval(Color(0xFF1E293B), Offset(car.pt.x - cw * 0.54f, car.pt.y - ch * 0.48f), Size(cw * 1.08f, ch * 1.08f))
-                        drawOval(car.color, Offset(car.pt.x - cw * 0.5f, car.pt.y - ch * 0.5f), Size(cw, ch))
-                        drawOval(Color(0xFF0F172A), Offset(car.pt.x - cw * 0.30f, car.pt.y - ch * 0.28f), Size(cw * 0.60f, ch * 0.54f))
-                        if (car.rider != null) {
-                            drawRidingDog(car.rider, Offset(car.pt.x, car.pt.y + 0.5f * z), z, elapsedSec, car.rider.id == selectedVisitorId, scaleMul = 1.15f, faceLeft = car.faceLeft)
+                            val rider = activeRiders.getOrNull(tIdx * 3 + carIdx)
+                            if (rider != null) {
+                                addRiderTo3DBuffer(coastBuf, rider, tx, ty, tz + 0.20f, yaw, elapsedSec, scaleMul = 1.12f)
+                            }
                         }
                     }
                 }
+                coastBuf.flush(this)
             }
         }
 

@@ -1528,6 +1528,8 @@ object ParkSimulator {
             dogSize = if (isSmall) DogSize.SMALL else DogSize.LARGE,
             coatColorIndex = Random.nextInt(GameCatalog.dogCoatColors.size),
             shirtColorIndex = Random.nextInt(GameCatalog.ownerShirtColors.size),
+            skinToneIndex = Random.nextInt(GameCatalog.humanSkinTones.size),
+            hairStyleIndex = Random.nextInt(5),
             fx = startX,
             fy = startY,
             ownerFx = ownerStartX,

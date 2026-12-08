@@ -11,23 +11,34 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.tan
 
 /**
- * Pure 2.5D Isometric Projection & Continuous 360-Degree Camera Rotation Math.
- * All tile, entity, edge, depth-sorting, and pointer-picking coordinates flow through
- * trigonometric 2D rotation so every camera angle (0°..360°) stays 100% aligned.
+ * Full 3D Perspective Orbit & Pitch Projection Engine.
+ * Supports smooth 360-degree yaw orbit, 14°..72° pitch tilt down to dog eye-level,
+ * perspective foreshortening, exact ray-to-ground-plane unprojection for tapping/building,
+ * and depth keys aligned with the 3D camera eye vector.
  */
 object IsoMath {
     const val BASE_TILE_W = 68f
     const val BASE_TILE_H = 34f
+    const val BASE_3D_SCALE = 48.08326f // BASE_TILE_W / sqrt(2)
+    const val CAMERA_DIST = 26f         // Virtual 3D camera orbital distance in tile units
     const val MIN_ZOOM = 0.5f
     const val MAX_ZOOM = 4.0f
+    const val MIN_PITCH = 14f           // Dramatic dog eye-level tilt
+    const val MAX_PITCH = 72f           // High tactical overhead angle
+    const val DEFAULT_PITCH = 38f       // Classic toy-diorama 3D tilt
+    const val EYE_LEVEL_PITCH = 18f     // Quick preset for dog-level viewing
+
     private const val CENTER_COORD = GameCatalog.WORLD_SIZE / 2f
     private const val DEG_TO_RAD = (PI / 180.0).toFloat()
+    private const val SQRT1_2 = 0.70710678f
+    private const val MIN_SIN_P_PAN = 0.28f
 
     /**
      * Rotates world grid coordinates (fx, fy) around the world center into camera-space (rx, ry)
-     * for any smooth continuous angle in degrees (0f..360f).
+     * for any smooth continuous yaw angle in degrees (0f..360f).
      */
     fun worldToRotated(fx: Float, fy: Float, rotationDegrees: Float): Pair<Float, Float> {
         val dx = fx - CENTER_COORD
@@ -51,7 +62,39 @@ object IsoMath {
     }
 
     /**
-     * Converts fractional world coordinates (fx, fy) and height z (in tile units) to screen Offset.
+     * Computes 3D camera eye-space coordinates (eyeX, eyeY, eyeDepth) for world point (fx, fy, z).
+     * eyeDepth > 0 means in front of camera; larger eyeDepth = farther away.
+     */
+    fun worldToEye(fx: Float, fy: Float, z: Float, camera: CameraState): Triple<Float, Float, Float> {
+        val (rx, ry) = worldToRotated(fx, fy, camera.rotationDegrees)
+        val pitchRad = camera.clampedPitch * DEG_TO_RAD
+        val sinP = sin(pitchRad)
+        val cosP = cos(pitchRad)
+        val tileScale = BASE_3D_SCALE * camera.zoom
+
+        val u = (rx - ry) * SQRT1_2
+        val v = (rx + ry) * SQRT1_2
+        val panU = camera.panX / tileScale
+        val panV = camera.panY / (tileScale * sinP.coerceAtLeast(MIN_SIN_P_PAN))
+
+        val pu = u + panU
+        val pv = v + panV
+
+        val eyeX = pu
+        val eyeY = -pv * sinP + z * cosP
+        val eyeDepth = CAMERA_DIST - pv * cosP - z * sinP
+        return Triple(eyeX, eyeY, eyeDepth)
+    }
+
+    /**
+     * Returns camera eye depth for 3D painter sorting (smaller eyeDepth = closer to viewer).
+     */
+    fun eyeDepth(fx: Float, fy: Float, z: Float, camera: CameraState): Float =
+        worldToEye(fx, fy, z, camera).third
+
+    /**
+     * Converts fractional world coordinates (fx, fy) and height z (in tile units)
+     * through full 3D perspective projection to screen Offset.
      */
     fun worldToScreen(
         fx: Float,
@@ -61,16 +104,56 @@ object IsoMath {
         canvasWidth: Float,
         canvasHeight: Float
     ): Offset {
-        val (rx, ry) = worldToRotated(fx, fy, camera.rotationDegrees)
-        val halfW = (BASE_TILE_W * 0.5f) * camera.zoom
-        val halfH = (BASE_TILE_H * 0.5f) * camera.zoom
-        val sx = (rx - ry) * halfW + canvasWidth * 0.5f + camera.panX
-        val sy = (rx + ry) * halfH - (z * BASE_TILE_H * camera.zoom) + canvasHeight * 0.5f + camera.panY
+        val (eyeX, eyeY, eyeDepth) = worldToEye(fx, fy, z, camera)
+        val focal = CAMERA_DIST * BASE_3D_SCALE * camera.zoom
+        val safeDepth = eyeDepth.coerceAtLeast(3.2f)
+        val persp = focal / safeDepth
+        val sx = canvasWidth * 0.5f + eyeX * persp
+        val sy = canvasHeight * 0.5f - eyeY * persp
         return Offset(sx, sy)
     }
 
     /**
-     * Converts a screen tap/drag Offset back into fractional world coordinates (fx, fy).
+     * Returns perspective-adjusted pixel scale factor at world point (fx, fy, z)
+     * so sprites, particles, and strokes scale naturally with 3D distance.
+     */
+    fun perspectiveScale(fx: Float, fy: Float, z: Float, camera: CameraState): Float {
+        val depth = worldToEye(fx, fy, z, camera).third.coerceAtLeast(3.2f)
+        return (CAMERA_DIST / depth) * camera.zoom
+    }
+
+    /**
+     * Returns the screen Y coordinate of the 3D ground-plane horizon line.
+     */
+    fun horizonY(camera: CameraState, canvasHeight: Float): Float {
+        val pitchRad = camera.clampedPitch * DEG_TO_RAD
+        val focal = CAMERA_DIST * BASE_3D_SCALE * camera.zoom
+        return canvasHeight * 0.5f - focal * tan(pitchRad)
+    }
+
+    /**
+     * Computes (panX, panY) that centers world point (fx, fy, 0) in the 3D viewport.
+     */
+    fun panForWorldFocus(
+        fx: Float,
+        fy: Float,
+        zoom: Float,
+        rotationDegrees: Float,
+        pitchDegrees: Float
+    ): Pair<Float, Float> {
+        val (rx, ry) = worldToRotated(fx, fy, rotationDegrees)
+        val pitchRad = pitchDegrees.coerceIn(MIN_PITCH, MAX_PITCH) * DEG_TO_RAD
+        val sinP = sin(pitchRad)
+        val tileScale = BASE_3D_SCALE * zoom
+        val u = (rx - ry) * SQRT1_2
+        val v = (rx + ry) * SQRT1_2
+        val panX = -u * tileScale
+        val panY = -v * tileScale * sinP.coerceAtLeast(MIN_SIN_P_PAN)
+        return panX to panY
+    }
+
+    /**
+     * Exact 3D ray-to-ground-plane (z = 0) unprojection from screen coordinates back to world (fx, fy).
      */
     fun screenToWorld(
         screen: Offset,
@@ -78,12 +161,27 @@ object IsoMath {
         canvasWidth: Float,
         canvasHeight: Float
     ): Pair<Float, Float> {
-        val halfW = (BASE_TILE_W * 0.5f) * camera.zoom
-        val halfH = (BASE_TILE_H * 0.5f) * camera.zoom
-        val adjX = (screen.x - canvasWidth * 0.5f - camera.panX) / halfW
-        val adjY = (screen.y - canvasHeight * 0.5f - camera.panY) / halfH
-        val rx = (adjX + adjY) * 0.5f
-        val ry = (adjY - adjX) * 0.5f
+        val pitchRad = camera.clampedPitch * DEG_TO_RAD
+        val sinP = sin(pitchRad)
+        val cosP = cos(pitchRad)
+        val tileScale = BASE_3D_SCALE * camera.zoom
+        val focal = CAMERA_DIST * tileScale
+
+        val sx = (screen.x - canvasWidth * 0.5f) / focal
+        val sy = (canvasHeight * 0.5f - screen.y) / focal
+
+        // Solve sy = (-pv * sinP) / (D - pv * cosP) for pv; clamp denominator above horizon
+        val denom = (sy * cosP - sinP).let { if (it > -0.04f) -0.04f else it }
+        val pv = (sy * CAMERA_DIST) / denom
+        val pu = sx * (CAMERA_DIST - pv * cosP)
+
+        val panU = camera.panX / tileScale
+        val panV = camera.panY / (tileScale * sinP.coerceAtLeast(MIN_SIN_P_PAN))
+        val u = pu - panU
+        val v = pv - panV
+
+        val rx = (u + v) * SQRT1_2
+        val ry = (v - u) * SQRT1_2
         return rotatedToWorld(rx, ry, camera.rotationDegrees)
     }
 
@@ -127,7 +225,7 @@ object IsoMath {
     }
 
     /**
-     * Painter's algorithm depth key (larger value = closer to viewer = drawn later).
+     * Depth key (larger value = closer to viewer = drawn later).
      * Works smoothly for any angle 0°..360°.
      */
     fun depthKey(fx: Float, fy: Float, rotationDegrees: Float): Float {

@@ -17,8 +17,10 @@
 </head>
 <body>
   <div id="app" class="app-root">
-    <!-- Full-Bleed 2.5D Isometric Canvas -->
-    <canvas id="park-canvas" aria-label="Barkitect Tycoon Isometric Dog Park"></canvas>
+    <!-- 3-Layer Full 3D Diorama Stack: Sky Backdrop -> WebGL 3D Scene -> Interactive 2D Overlay -->
+    <canvas id="park-sky-canvas" class="park-bg-canvas" aria-hidden="true"></canvas>
+    <canvas id="park-gl-canvas" class="park-gl-canvas" aria-hidden="true"></canvas>
+    <canvas id="park-canvas" aria-label="Barkitect Tycoon 3D Dog Park"></canvas>
 
     <!-- Photo Filter Vignette Overlay -->
     <div id="photo-filter-layer" class="photo-filter-layer hidden" aria-hidden="true">
@@ -182,6 +184,12 @@
           <button id="cam-rot-cw" class="mini-circle-btn" title="Rotate Right">↻</button>
         </div>
         <div class="compass-sep"></div>
+        <div class="compass-rot-row">
+          <button id="cam-tilt-up" class="mini-circle-btn" title="Tilt Camera Higher (Overhead)">▲</button>
+          <button id="cam-tilt-down" class="mini-circle-btn" title="Tilt Camera Lower (Dog Level)">▼</button>
+        </div>
+        <button id="cam-eye-toggle" class="compass-eye-btn" title="Toggle Dog Eye-Level / 3D Diorama View">3D</button>
+        <div class="compass-sep"></div>
         <button id="cam-zoom-in" class="mini-circle-btn" title="Zoom In">+</button>
         <span id="cam-zoom-lbl" class="compass-zoom">1.0x</span>
         <button id="cam-zoom-out" class="mini-circle-btn" title="Zoom Out">−</button>
@@ -270,6 +278,7 @@
   </div>
 
   <script src="./docs/nav.js"></script>
+  <script src="./docs/render3d.js"></script>
   <script src="./docs/render.js"></script>
   <script src="./docs/game.js"></script>
 </body>

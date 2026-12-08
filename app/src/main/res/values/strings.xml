@@ -25,4 +25,7 @@
     <string name="cd_staff_roster">Open Staff Roster</string>
     <string name="cd_finance_ledger">Open Finance Ledger and Expense Log</string>
     <string name="cd_move_entrance_gate">Move Park Entrance Gate</string>
+    <string name="cd_tilt_up">Tilt 3D camera higher toward overhead view</string>
+    <string name="cd_tilt_down">Tilt 3D camera lower toward dog eye level</string>
+    <string name="cd_toggle_eye_level">Switch between dog eye-level and diorama view</string>
 </resources>

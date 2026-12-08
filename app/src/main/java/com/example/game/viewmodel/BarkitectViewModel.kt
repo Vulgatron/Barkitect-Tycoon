@@ -604,13 +604,11 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
         val visitor = park.visitors.firstOrNull { it.id == visitorId } ?: return
         val cam = park.camera
         val targetZoom = cam.zoom.coerceAtLeast(1.65f)
-        val (rx, ry) = IsoMath.worldToRotated(visitor.fx, visitor.fy, cam.rotationDegrees)
-        val halfW = IsoMath.BASE_TILE_W * 0.5f * targetZoom
-        val halfH = IsoMath.BASE_TILE_H * 0.5f * targetZoom
+        val (rawPanX, rawPanY) = IsoMath.panForWorldFocus(visitor.fx, visitor.fy, targetZoom, cam.rotationDegrees, cam.clampedPitch)
         val panLimitX = 1400f * targetZoom.coerceAtLeast(1f)
         val panLimitY = 950f * targetZoom.coerceAtLeast(1f)
-        val targetPanX = (-(rx - ry) * halfW).coerceIn(-panLimitX, panLimitX)
-        val targetPanY = (-(rx + ry) * halfH).coerceIn(-panLimitY, panLimitY)
+        val targetPanX = rawPanX.coerceIn(-panLimitX, panLimitX)
+        val targetPanY = rawPanY.coerceIn(-panLimitY, panLimitY)
 
         updateActivePark { p ->
             p.copy(
@@ -637,13 +635,11 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
         val s = park.structures.firstOrNull { it.id == structureId } ?: return
         val cam = park.camera
         val targetZoom = cam.zoom.coerceAtLeast(1.70f)
-        val (rx, ry) = IsoMath.worldToRotated(s.centerFx(), s.centerFy(), cam.rotationDegrees)
-        val halfW = IsoMath.BASE_TILE_W * 0.5f * targetZoom
-        val halfH = IsoMath.BASE_TILE_H * 0.5f * targetZoom
+        val (rawPanX, rawPanY) = IsoMath.panForWorldFocus(s.centerFx(), s.centerFy(), targetZoom, cam.rotationDegrees, cam.clampedPitch)
         val panLimitX = 1400f * targetZoom.coerceAtLeast(1f)
         val panLimitY = 950f * targetZoom.coerceAtLeast(1f)
-        val targetPanX = (-(rx - ry) * halfW).coerceIn(-panLimitX, panLimitX)
-        val targetPanY = (-(rx + ry) * halfH).coerceIn(-panLimitY, panLimitY)
+        val targetPanX = rawPanX.coerceIn(-panLimitX, panLimitX)
+        val targetPanY = rawPanY.coerceIn(-panLimitY, panLimitY)
 
         updateActivePark { p ->
             p.copy(
@@ -673,13 +669,11 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
         val staff = park.staff.firstOrNull { it.id == staffId } ?: return
         val cam = park.camera
         val targetZoom = cam.zoom.coerceAtLeast(1.75f)
-        val (rx, ry) = IsoMath.worldToRotated(staff.fx, staff.fy, cam.rotationDegrees)
-        val halfW = IsoMath.BASE_TILE_W * 0.5f * targetZoom
-        val halfH = IsoMath.BASE_TILE_H * 0.5f * targetZoom
+        val (rawPanX, rawPanY) = IsoMath.panForWorldFocus(staff.fx, staff.fy, targetZoom, cam.rotationDegrees, cam.clampedPitch)
         val panLimitX = 1400f * targetZoom.coerceAtLeast(1f)
         val panLimitY = 950f * targetZoom.coerceAtLeast(1f)
-        val targetPanX = (-(rx - ry) * halfW).coerceIn(-panLimitX, panLimitX)
-        val targetPanY = (-(rx + ry) * halfH).coerceIn(-panLimitY, panLimitY)
+        val targetPanX = rawPanX.coerceIn(-panLimitX, panLimitX)
+        val targetPanY = rawPanY.coerceIn(-panLimitY, panLimitY)
 
         updateActivePark { p ->
             p.copy(
@@ -740,9 +734,26 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
         synth.playPlace()
     }
 
+    fun tiltCameraDegrees(deltaDegrees: Float) {
+        updateActivePark { park ->
+            val cam = park.camera
+            val next = (cam.pitchDegrees + deltaDegrees).coerceIn(IsoMath.MIN_PITCH, IsoMath.MAX_PITCH)
+            park.copy(camera = cam.copy(pitchDegrees = next))
+        }
+    }
+
+    fun toggleEyeLevelView() {
+        updateActivePark { park ->
+            val cam = park.camera
+            val nextPitch = if (cam.clampedPitch <= 24f) IsoMath.DEFAULT_PITCH else IsoMath.EYE_LEVEL_PITCH
+            park.copy(camera = cam.copy(pitchDegrees = nextPitch))
+        }
+        synth.playPlace()
+    }
+
     fun resetCameraNorth() {
         updateActivePark { park ->
-            park.copy(camera = park.camera.copy(rotationDegrees = 0f))
+            park.copy(camera = park.camera.copy(rotationDegrees = 0f, pitchDegrees = IsoMath.DEFAULT_PITCH))
         }
         synth.playPlace()
     }
@@ -1391,7 +1402,9 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
             fy = spawnTile.y + 0.5f,
             targetFx = stageTile.x + 0.5f,
             targetFy = stageTile.y + 0.5f,
-            pathWaypoints = initialWaypoints
+            pathWaypoints = initialWaypoints,
+            skinToneIndex = kotlin.random.Random.nextInt(GameCatalog.humanSkinTones.size),
+            hairStyleIndex = kotlin.random.Random.nextInt(5)
         )
         _uiState.update { cur ->
             val p = cur.activePark

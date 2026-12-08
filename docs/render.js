@@ -5,6 +5,26 @@
   const DOG_COATS = ['#d97706', '#f5deb3', '#78350f', '#f8fafc', '#475569', '#b45309', '#e2e8f0', '#92400e'];
   const SHIRT_COLORS = ['#ef4444', '#3b82f6', '#10b981', '#a855f7', '#f59e0b', '#ec4899', '#06b6d4'];
   const TIER_ACCENTS = ['#94a3b8', '#4ade80', '#38bdf8', '#f59e0b', '#c084fc'];
+  const DEFAULT_SKIN_TONES = ['#4a2918', '#6b3a24', '#8d5524', '#a96e42', '#c68642', '#dfaa7b', '#f1c27d', '#fad7b8'];
+  const DEFAULT_HAIR_COLORS = ['#141418', '#2a1b14', '#54331d', '#7c3418', '#d6a548', '#9ca3af'];
+
+  function hashIdx(str, mod) {
+    let h = 0;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+    return Math.abs(h) % mod;
+  }
+
+  function skinFor(entity) {
+    const pal = B.SKIN_TONES || DEFAULT_SKIN_TONES;
+    const idx = typeof entity.skinToneIndex === 'number' ? entity.skinToneIndex : hashIdx(entity.id, pal.length);
+    return pal[Math.abs(idx) % pal.length];
+  }
+
+  function hairFor(name) {
+    const pal = B.HAIR_COLORS || DEFAULT_HAIR_COLORS;
+    return pal[hashIdx(name, pal.length)];
+  }
 
   function shadeHex(hex, factor) {
     const h = hex.replace('#', '');
@@ -677,7 +697,11 @@
       const wave = Math.sin(elapsed * 8 + v.ownerFy) * 2.2 * z;
       drawLine(ctx, { x: ownerPos.x + 4.5 * z, y: ownerPos.y - 15.2 * z - cheerHop }, { x: ownerPos.x + 8 * z + wave, y: ownerPos.y - 22.5 * z - cheerHop }, shirt, 2.2 * z);
     }
-    drawCircle(ctx, ownerPos.x, ownerPos.y - 21.2 * z - bounce * 0.4 - cheerHop, 4.3 * z, '#f5cba7');
+    const skin = skinFor(v);
+    const hair = hairFor(v.ownerName || v.id);
+    const headY = ownerPos.y - 21.2 * z - bounce * 0.4 - cheerHop;
+    drawCircle(ctx, ownerPos.x, headY, 4.3 * z, skin);
+    drawOval(ctx, ownerPos.x, headY - 2.4 * z, 4.4 * z, 2.3 * z, hair);
     if (ownerOnly) return;
 
     // Ground Dog
@@ -726,7 +750,7 @@
     drawLine(ctx, { x: pos.x + 2 * z, y: pos.y - 7 * z }, { x: pos.x + 2 * z - leg, y: pos.y }, '#1e293b', 2.3 * z);
     ctx.fillStyle = roleDef.color;
     ctx.fillRect(pos.x - 5.4 * z, pos.y - 18 * z - bounce, 10.8 * z, 11.4 * z);
-    drawCircle(ctx, pos.x, pos.y - 22 * z - bounce, 4.4 * z, '#f5cba7');
+    drawCircle(ctx, pos.x, pos.y - 22 * z - bounce, 4.4 * z, skinFor(st));
     if (st.role === 'CLEANER') {
       drawLine(ctx, { x: pos.x - 7.5 * z, y: pos.y - 25 * z - bounce }, { x: pos.x + 7.5 * z, y: pos.y - 25 * z - bounce }, '#1b5e20', 2.4 * z);
     } else {
@@ -1034,5 +1058,208 @@
     }
   }
 
-  B.ParkRenderer = { render };
+  function renderHorizonSky(ctx, W, H, state, catalog) {
+    const park = state.parks[state.activeParkId];
+    const theme = catalog.PARKS[park.parkId];
+    const cam = park.camera;
+    const elapsed = state.elapsedSec;
+    const golden = !!state.goldenHour;
+    const hzY = IsoMath.horizonY ? IsoMath.horizonY(cam, H) : H * 0.25;
+
+    // 1. Multi-stop 3D sky gradient tracking pitch horizon
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, golden ? theme.skyGoldenTop : theme.skyDayTop);
+    const hzStop = Math.max(0.12, Math.min(0.75, hzY / Math.max(1, H)));
+    grad.addColorStop(hzStop, golden ? theme.skyGoldenBottom : theme.skyDayBottom);
+    grad.addColorStop(1, golden ? '#2a1c36' : (park.parkId === 'DOWNTOWN_ROOFTOP' ? '#1e293b' : '#1b3a2b'));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Soft low-poly sunlit clouds drifting above horizon
+    const yawShift = (((cam.rotationDegrees % 360) + 360) % 360) / 360;
+    const cloudCol = golden ? 'rgba(255,214,153,0.42)' : 'rgba(255,255,255,0.52)';
+    for (let i = 0; i < 6; i++) {
+      const cx = (((i * 0.21 + elapsed * 0.004 - yawShift * 0.65) % 1.3 + 1.3) % 1.3 - 0.15) * W;
+      const cy = Math.max(24, hzY - 40 - (i % 3) * 34);
+      const cw = 54 + (i % 3) * 24;
+      drawPoly(ctx, [
+        { x: cx - cw * 0.5, y: cy + 8 },
+        { x: cx - cw * 0.28, y: cy - 12 },
+        { x: cx + cw * 0.05, y: cy - 16 },
+        { x: cx + cw * 0.36, y: cy - 6 },
+        { x: cx + cw * 0.5, y: cy + 8 }
+      ], cloudCol);
+    }
+
+    // 3. Rotating low-poly distant hills / skyline silhouette along 3D horizon
+    const baseY = Math.max(H * 0.14, Math.min(H * 0.78, hzY + 28));
+    const ridge1 = golden ? 'rgba(84,46,72,0.55)' : (park.parkId === 'DOWNTOWN_ROOFTOP' ? 'rgba(51,65,85,0.55)' : 'rgba(38,94,74,0.45)');
+    const ridge2 = golden ? 'rgba(58,32,58,0.72)' : (park.parkId === 'DOWNTOWN_ROOFTOP' ? 'rgba(30,41,59,0.72)' : 'rgba(22,64,47,0.62)');
+
+    const drawRidge = (peaks, amp, offsetMul, fill) => {
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      for (let i = 0; i <= peaks; i++) {
+        const u = i / peaks;
+        const ang = (u + yawShift * offsetMul) * Math.PI * 2;
+        const h = (Math.sin(ang * 2) * 0.5 + Math.cos(ang * 3 + 1.1) * 0.35 + 0.65) * amp;
+        ctx.lineTo(u * W, baseY - h);
+      }
+      ctx.lineTo(W, H);
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+    drawRidge(12, 46, 0.9, ridge1);
+    drawRidge(10, 26, 1.35, ridge2);
+
+    // 4. Weather sky tint
+    if (park.weather === 'RAINY') {
+      ctx.fillStyle = 'rgba(30, 58, 95, 0.28)';
+      ctx.fillRect(0, 0, W, H);
+    } else if (park.weather === 'CLOUDY') {
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.16)';
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  function renderOverlay2D(ctx, W, H, state, catalog) {
+    ctx.clearRect(0, 0, W, H);
+    const park = state.parks[state.activeParkId];
+    const cam = park.camera;
+    const elapsed = state.elapsedSec;
+    const z = cam.zoom;
+    const sel = state.inspector;
+
+    // 1. Selection & Move Beacons (pixel-locked to 3D WebGL scene!)
+    if ((sel && sel.kind === 'entrance') || (state.tool.kind === 'relocate' && state.tool.movingGate)) {
+      drawSelectionDiamond(ctx, park.entranceTile.x, park.entranceTile.y, 1, 1, cam, W, H, 'rgb(250,204,21)');
+    }
+    for (const s of park.structures) {
+      const { w, h } = ParkNav.structSize(s, catalog);
+      const isMoving = state.tool.kind === 'relocate' && state.tool.structureId === s.id;
+      if (isMoving || (sel && sel.kind === 'structure' && sel.id === s.id)) {
+        drawSelectionDiamond(ctx, s.x, s.y, w, h, cam, W, H, isMoving ? 'rgb(250,204,21)' : 'rgb(244,185,66)');
+      }
+      // Tier pips & alert badges floating above 3D structures
+      const def = catalog.STRUCTURES[s.type];
+      if (def) {
+        const pipZ = s.type === 'WATER_BOWL' ? 0.82 : s.type === 'BARK_CAROUSEL' ? 3.15 : def.isPaidRide ? 2.45 : 1.65;
+        const bp = IsoMath.worldToScreen(s.x + w * 0.5, s.y + h * 0.5, pipZ, cam, W, H);
+        const sc = Math.max(0.65, Math.min(1.4, bp.scale || z));
+        for (let t = 0; t < s.tier; t++) {
+          const px = bp.x - ((s.tier - 1) * 4 * sc) + t * 8 * sc;
+          drawCircle(ctx, px, bp.y, 3.1 * sc, '#13261c');
+          drawCircle(ctx, px, bp.y, 2.2 * sc, '#f4b942');
+        }
+        if (s.isBroken) {
+          const warn = IsoMath.worldToScreen(s.x + w * 0.5, s.y + h * 0.5, 1.5, cam, W, H);
+          drawCircle(ctx, warn.x, warn.y, 9 * sc, '#e85d56');
+          drawCircle(ctx, warn.x, warn.y, 3 * sc, '#ffffff');
+        } else if (def.requiresAttendant && !s.assignedAttendantId) {
+          const warn = IsoMath.worldToScreen(s.x + w * 0.5, s.y + h * 0.5, 1.5, cam, W, H);
+          drawCircle(ctx, warn.x, warn.y, 7.8 * sc, '#f59e0b');
+          drawCircle(ctx, warn.x, warn.y, 2.6 * sc, '#13261c');
+        }
+      }
+    }
+
+    // Selected visitor / staff highlight ring + drinking water ripples
+    for (const v of park.visitors) {
+      if (sel && sel.kind === 'visitor' && sel.id === v.id) {
+        const p = IsoMath.worldToScreen(v.fx, v.fy, 0.08, cam, W, H);
+        drawCircle(ctx, p.x, p.y, 15 * Math.min(1.6, z), null, '#f4b942', 2.4);
+      }
+      if (v.activity === 'DRINKING') {
+        const p = IsoMath.worldToScreen(v.fx, v.fy, 0.14, cam, W, H);
+        const rp = (elapsed * 2.1 + v.fy) % 1;
+        drawOval(ctx, p.x, p.y, (3 + rp * 9) * z, (1.5 + rp * 4.5) * z, null, `rgba(125,211,252,${(1 - rp) * 0.85})`, 1.4);
+      }
+    }
+    if (sel && sel.kind === 'staff') {
+      const st = park.staff.find((x) => x.id === sel.id);
+      if (st) {
+        const p = IsoMath.worldToScreen(st.fx, st.fy, 0.08, cam, W, H);
+        drawCircle(ctx, p.x, p.y, 16 * Math.min(1.6, z), null, '#38bdf8', 2.4);
+      }
+    }
+
+    // 2. Move / Placement Ghost Preview
+    if (!state.isPhotoMode && state.ghost) {
+      const g = state.ghost;
+      const col = g.valid ? 'rgb(74,222,128)' : 'rgb(232,93,86)';
+      if (state.tool.kind === 'path' && g.tile) {
+        drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, col);
+      } else if (state.tool.kind === 'fence' && g.edge) {
+        drawFence(ctx, { ...g.edge, tier: state.tool.tier, isGate: state.tool.isGate }, cam, W, H, catalog, null, 0.65);
+      } else if (state.tool.kind === 'structure' && g.tile) {
+        const fake = { id: 'ghost', type: state.tool.type, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation, tier: 1, condition: 100 };
+        const { w, h } = ParkNav.structSize(fake, catalog);
+        drawSelectionDiamond(ctx, fake.x, fake.y, w, h, cam, W, H, col);
+      } else if (state.tool.kind === 'relocate') {
+        if (state.tool.movingGate) {
+          for (const plot of park.ownedPlots) {
+            const bx = plot.px * 12;
+            const by = plot.py * 12;
+            for (let dx = 0; dx < 12; dx++) {
+              for (let dy = 0; dy < 12; dy++) {
+                if (ParkNav.isBoundaryEdgeTile(park, bx + dx, by + dy)) {
+                  drawSelectionDiamond(ctx, bx + dx, by + dy, 1, 1, cam, W, H, 'rgb(74,222,128)');
+                }
+              }
+            }
+          }
+          if (g.tile) drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, col);
+        } else if (state.tool.structureId && g.tile) {
+          const orig = park.structures.find((x) => x.id === state.tool.structureId);
+          if (orig) {
+            const fake = { ...orig, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation };
+            const { w, h } = ParkNav.structSize(fake, catalog);
+            drawSelectionDiamond(ctx, fake.x, fake.y, w, h, cam, W, H, col);
+          }
+        }
+      } else if (state.tool.kind === 'bulldoze' && g.tile) {
+        drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, 'rgb(232,93,86)');
+      }
+    }
+
+    // 3. Weather Rain Streaks / Golden Hour Sunlight Glow
+    if (park.weather === 'RAINY') {
+      ctx.strokeStyle = 'rgba(186,230,253,0.44)';
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 45; i++) {
+        const rx = ((i * 73 + elapsed * 140) % (W + 80)) - 40;
+        const ry = ((i * 119 + elapsed * 420) % (H + 80)) - 40;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 6, ry + 18);
+        ctx.stroke();
+      }
+    }
+    if (state.goldenHour) {
+      const rg = ctx.createRadialGradient(W * 0.85, H * 0.12, 10, W * 0.85, H * 0.12, W * 0.9);
+      rg.addColorStop(0, 'rgba(255,183,77,0.22)');
+      rg.addColorStop(0.5, 'rgba(249,115,22,0.08)');
+      rg.addColorStop(1, 'rgba(49,27,71,0.14)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 4. Floating Cash & Happiness Popups
+    ctx.font = `700 ${Math.round(13 * Math.min(1.25, Math.max(0.85, z)))}px -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.textAlign = 'center';
+    for (const pop of park.popups) {
+      const prog = pop.age / pop.maxAge;
+      const p = IsoMath.worldToScreen(pop.fx, pop.fy, 1.0 + prog * 1.1, cam, W, H);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - prog);
+      ctx.fillStyle = 'rgba(11,31,22,0.78)';
+      ctx.fillText(pop.text, p.x + 1, p.y + 1);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, p.x, p.y);
+      ctx.restore();
+    }
+  }
+
+  B.ParkRenderer = { render, renderHorizonSky, renderOverlay2D };
 })();

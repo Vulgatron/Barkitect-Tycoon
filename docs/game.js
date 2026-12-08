@@ -64,15 +64,44 @@
       ATTENDANT: { role: 'ATTENDANT', name: 'Ride Attendant', hire: 220, wage: 60, color: '#f59e0b', desc: 'Staffs paid dog rides & stands' },
       TRAINER: { role: 'TRAINER', name: 'Dog Trainer', hire: 260, wage: 70, color: '#3b82f6', desc: 'Boosts dog fun & star rating' }
     },
-    DOG_NAMES: ['Biscuit', 'Waffles', 'Mochi', 'Pickles', 'Barnaby', 'Luna', 'Noodle', 'Taco', 'Pepper', 'Cheddar', 'Maple', 'Ziggy', 'Clover', 'Otis', 'Koda', 'Bean'],
+    DOG_NAMES: [
+      'Astro', 'Juno', 'Clover', 'Pretzel', 'Sprout', 'Mango', 'Banjo', 'Kiwi',
+      'Boomer', 'Zuzu', 'Churro', 'Pogo', 'Gizmo', 'Sunny', 'Peaches', 'Rascal',
+      'Tater', 'Indie', 'Nimbus', 'Pippa', 'Bandit', 'Roux', 'Cricket', 'Bubbles',
+      'Ozzy', 'Fern', 'Tango', 'Marigold', 'Zephyr', 'Puddles', 'Nacho', 'Dash'
+    ],
+    LEGACY_DOG_NAMES: new Set([
+      'Biscuit', 'Waffles', 'Mochi', 'Pickles', 'Barnaby', 'Luna', 'Noodle', 'Taco',
+      'Pepper', 'Cheddar', 'Maple', 'Ziggy', 'Otis', 'Koda', 'Bean', 'Copper',
+      'Milo', 'Daisy', 'Cooper', 'Bella', 'Charlie', 'Max', 'Buddy', 'Rocky',
+      'Teddy', 'Sadie', 'Bailey', 'Ruby', 'Rosie', 'Lola', 'Tucker', 'Murphy'
+    ]),
     BREEDS: ['Golden Retriever', 'Corgi', 'Australian Shepherd', 'Dachshund', 'Beagle', 'Poodle', 'Shiba Inu', 'Husky', 'French Bulldog', 'Labrador'],
-    OWNER_NAMES: ['Maya', 'Liam', 'Chloe', 'Noah', 'Sofia', 'Ethan', 'Aria', 'Lucas', 'Zoe', 'Mason'],
+    OWNER_NAMES: [
+      'Amara', 'Mateo', 'Priya', 'Kenji', 'Malik', 'Sofia', 'Mei', 'Tariq',
+      'Nadia', 'Carlos', 'Zara', 'Devon', 'Imani', 'Hana', 'Kwame', 'Elena',
+      'Arjun', 'Camila', 'Yusuf', 'Aisha', 'Rafael', 'Tessa', 'Samira', 'Diego'
+    ],
+    STAFF_NAMES: [
+      'Amara', 'Mateo', 'Priya', 'Kenji', 'Malik', 'Sofia', 'Mei', 'Tariq',
+      'Nadia', 'Carlos', 'Imani', 'Kwame', 'Arjun', 'Camila', 'Yusuf', 'Aisha'
+    ],
     WEATHER_TYPES: [
       { id: 'SUNNY', ico: '☀', label: 'Sunny' },
       { id: 'CLOUDY', ico: '⛅', label: 'Breezy' },
       { id: 'RAINY', ico: '🌧', label: 'Showers' }
     ]
   };
+
+  function migrateDogName(name, seedStr) {
+    if (!name || CATALOG.LEGACY_DOG_NAMES.has(name)) {
+      let h = 0;
+      const s = String(seedStr || name || 'dog');
+      for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+      return CATALOG.DOG_NAMES[Math.abs(h) % CATALOG.DOG_NAMES.length];
+    }
+    return name;
+  }
 
   let uidCounter = 1;
   const uid = (p) => `${p}_${Date.now().toString(36)}_${uidCounter++}`;
@@ -92,8 +121,8 @@
     }
     const staff = unlocked && parkId === 'NEIGHBORHOOD_MEADOW'
       ? [
-          { id: uid('emp'), name: 'Sam', role: 'ATTENDANT', level: 1, duty: 'FLOATING', fx: 18.5, fy: 18.5, path: [], animPhase: 0, assignedStructureId: null },
-          { id: uid('emp'), name: 'Riley', role: 'SCOOPER', level: 1, duty: 'CLEANING', fx: 16.5, fy: 20.5, path: [], animPhase: 0, assignedStructureId: null }
+          { id: uid('emp'), name: 'Amara', role: 'ATTENDANT', level: 1, duty: 'FLOATING', fx: 18.5, fy: 18.5, path: [], animPhase: 0, assignedStructureId: null, skinToneIndex: 0, hairStyleIndex: 0 },
+          { id: uid('emp'), name: 'Mateo', role: 'SCOOPER', level: 1, duty: 'CLEANING', fx: 16.5, fy: 20.5, path: [], animPhase: 0, assignedStructureId: null, skinToneIndex: 4, hairStyleIndex: 2 }
         ]
       : [];
 
@@ -116,7 +145,7 @@
       litter: [],
       popups: [],
       socialFeed: [
-        { id: uid('post'), author: 'Maya & Biscuit', text: 'Just spotted the new Spiral Puppy Slide — Biscuit refuses to leave!', likes: 14, liked: false, day: 1, photoData: null }
+        { id: uid('post'), author: 'Amara & Astro', text: 'Just spotted the new Spiral Puppy Slide — Astro refuses to leave!', likes: 14, liked: false, day: 1, photoData: null }
       ],
       unreadSocial: 1,
       blockedStructureIds: [],
@@ -124,7 +153,7 @@
       todayExpense: { wages: 0, upkeep: 0, builds: 0 },
       payrollLog: [],
       history: [{ day: 1, revenue: 120, expense: 65, guests: 8, rating: 1.6 }],
-      camera: { centerIsoX: 0, centerIsoY: 18 * 32, zoom: 1.05, rotationDegrees: 0 }
+      camera: { centerIsoX: 0, centerIsoY: 0, zoom: 1.05, rotationDegrees: 0, pitchDegrees: IsoMath.DEFAULT_PITCH }
     };
     return park;
   }
@@ -169,18 +198,46 @@
   let deferredInstallPrompt = null;
   let toastTimer = null;
 
+  function normalizeLoadedState(loaded) {
+    if (!loaded || !loaded.parks) return createInitialState();
+    for (const pk of Object.values(loaded.parks)) {
+      if (!pk.camera) pk.camera = { centerIsoX: 0, centerIsoY: 0, zoom: 1.05, rotationDegrees: 0, pitchDegrees: IsoMath.DEFAULT_PITCH };
+      if (typeof pk.camera.pitchDegrees !== 'number') {
+        pk.camera.pitchDegrees = IsoMath.DEFAULT_PITCH;
+        // Migrate legacy 2D iso offset (18 * 32 = 576) to 3D centered origin (0, 0)
+        if (Math.abs(pk.camera.centerIsoY || 0) > 260) pk.camera.centerIsoY = 0;
+      }
+      for (const v of pk.visitors || []) {
+        v.dogName = migrateDogName(v.dogName, v.id);
+        if (typeof v.skinToneIndex !== 'number') v.skinToneIndex = Math.floor(Math.random() * 8);
+        if (typeof v.hairStyleIndex !== 'number') v.hairStyleIndex = Math.floor(Math.random() * 5);
+      }
+      for (const st of pk.staff || []) {
+        if (typeof st.skinToneIndex !== 'number') st.skinToneIndex = Math.floor(Math.random() * 8);
+        if (typeof st.hairStyleIndex !== 'number') st.hairStyleIndex = Math.floor(Math.random() * 5);
+      }
+      for (const post of pk.socialFeed || []) {
+        if (post.author && post.author.includes('Biscuit')) {
+          post.author = 'Amara & Astro';
+          post.text = (post.text || '').replace(/Biscuit/g, 'Astro');
+        }
+      }
+    }
+    return loaded;
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && parsed.parks && parsed.parks.NEIGHBORHOOD_MEADOW) {
-          return Object.assign(createInitialState(), parsed, {
+          return normalizeLoadedState(Object.assign(createInitialState(), parsed, {
             tool: { kind: 'inspect' },
             ghost: null,
             activeModal: null,
             isPhotoMode: false
-          });
+          }));
         }
       }
     } catch (_) {}
@@ -264,6 +321,8 @@
       dogSize: Math.random() < 0.45 ? 'SMALL' : 'LARGE',
       coatIdx: Math.floor(Math.random() * 8),
       shirtIdx: Math.floor(Math.random() * 7),
+      skinToneIndex: Math.floor(Math.random() * 8),
+      hairStyleIndex: Math.floor(Math.random() * 5),
       perkedEars: Math.random() < 0.5,
       fx: ex,
       fy: ey,
@@ -925,11 +984,18 @@
       ctxPill.classList.add('hidden');
     }
 
-    // Compass
+    // Compass & 3D Tilt Indicator
     const normDeg = Math.round(((park.camera.rotationDegrees % 360) + 360) % 360);
+    const pitch = IsoMath.clampPitch(park.camera.pitchDegrees);
+    const isEye = pitch <= 24;
     document.getElementById('compass-deg').textContent = `${normDeg}°`;
     document.getElementById('compass-needle').style.transform = `rotate(${-normDeg}deg)`;
     document.getElementById('cam-zoom-lbl').textContent = `${park.camera.zoom.toFixed(1)}x`;
+    const eyeBtn = document.getElementById('cam-eye-toggle');
+    if (eyeBtn) {
+      eyeBtn.textContent = isEye ? 'Eye' : '3D';
+      eyeBtn.classList.toggle('active', isEye);
+    }
 
     // Dock expand/collapse visibility
     const isNarrow = window.innerWidth < 600;
@@ -1083,7 +1149,7 @@
     if (state.cash < def.hire) return showToast(`Need $${def.hire} to hire ${def.name}!`);
     state.cash -= def.hire;
     park.todayExpense.builds += def.hire;
-    const names = ['Alex', 'Jordan', 'Taylor', 'Casey', 'Morgan', 'Avery', 'Quinn', 'Dakota'];
+    const names = CATALOG.STAFF_NAMES;
     park.staff.push({
       id: uid('emp'),
       name: names[Math.floor(Math.random() * names.length)],
@@ -1094,7 +1160,9 @@
       fy: park.entranceTile.y + 0.5,
       path: [],
       animPhase: 0,
-      assignedStructureId: null
+      assignedStructureId: null,
+      skinToneIndex: Math.floor(Math.random() * 8),
+      hairStyleIndex: Math.floor(Math.random() * 5)
     });
     assignAttendants(park);
     showToast(`Hired ${def.name}!`);
@@ -1539,9 +1607,11 @@
 
   function focusWorld(wx, wy) {
     const cam = activePark().camera;
-    const [rx, ry] = IsoMath.rotateWorld(wx, wy, cam.rotationDegrees);
-    cam.centerIsoX = (rx - ry) * 32;
-    cam.centerIsoY = (rx + ry) * 16;
+    const [rx, ry] = IsoMath.rotateWorld(wx, wy, cam.rotationDegrees || 0);
+    const dx = rx - 18;
+    const dy = ry - 18;
+    cam.centerIsoX = (dx - dy) * 0.70710678 * IsoMath.BASE_3D_SCALE;
+    cam.centerIsoY = (dx + dy) * 0.70710678 * IsoMath.BASE_3D_SCALE;
   }
 
   // ---------- PHOTO MODE ----------
@@ -1584,8 +1654,17 @@
   }
 
   function snapPhoto() {
-    const canvas = document.getElementById('park-canvas');
-    const dataUrl = canvas.toDataURL('image/png');
+    const skyCanvas = document.getElementById('park-sky-canvas');
+    const glCanvas = document.getElementById('park-gl-canvas');
+    const overlayCanvas = document.getElementById('park-canvas');
+    const comp = document.createElement('canvas');
+    comp.width = overlayCanvas.width;
+    comp.height = overlayCanvas.height;
+    const cctx = comp.getContext('2d');
+    if (skyCanvas && skyCanvas.width > 0) cctx.drawImage(skyCanvas, 0, 0, comp.width, comp.height);
+    if (glCanvas && glCanvas.width > 0) cctx.drawImage(glCanvas, 0, 0, comp.width, comp.height);
+    cctx.drawImage(overlayCanvas, 0, 0, comp.width, comp.height);
+    const dataUrl = comp.toDataURL('image/png');
     const park = activePark();
     state.savedPhotos.unshift({
       id: uid('ph'),
@@ -1675,9 +1754,11 @@
           if (state.isPhotoMode || state.tool.kind === 'inspect') {
             if (state.oneFingerMode === 'ROTATE') {
               cam.rotationDegrees += dx * 0.35 * (state.invertRotation ? -1 : 1);
+              cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + dy * 0.20);
             } else {
+              const sinP = Math.max(0.32, Math.sin((IsoMath.clampPitch(cam.pitchDegrees) * Math.PI) / 180));
               cam.centerIsoX -= dx / cam.zoom;
-              cam.centerIsoY -= dy / cam.zoom;
+              cam.centerIsoY -= dy / (cam.zoom * sinP);
             }
             updateHud();
           } else if (state.tool.kind === 'path') {
@@ -1768,9 +1849,30 @@
     };
     document.getElementById('weather-close-btn').onclick = () => document.getElementById('weather-popover').classList.add('hidden');
 
-    document.getElementById('compass-reset-btn').onclick = () => { activePark().camera.rotationDegrees = 0; updateHud(); };
+    document.getElementById('compass-reset-btn').onclick = () => {
+      const cam = activePark().camera;
+      cam.rotationDegrees = 0;
+      cam.pitchDegrees = IsoMath.DEFAULT_PITCH;
+      updateHud();
+    };
     document.getElementById('cam-rot-ccw').onclick = () => { activePark().camera.rotationDegrees -= 45; updateHud(); };
     document.getElementById('cam-rot-cw').onclick = () => { activePark().camera.rotationDegrees += 45; updateHud(); };
+    document.getElementById('cam-tilt-up').onclick = () => {
+      const cam = activePark().camera;
+      cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + 8);
+      updateHud();
+    };
+    document.getElementById('cam-tilt-down').onclick = () => {
+      const cam = activePark().camera;
+      cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) - 8);
+      updateHud();
+    };
+    document.getElementById('cam-eye-toggle').onclick = () => {
+      const cam = activePark().camera;
+      const cur = IsoMath.clampPitch(cam.pitchDegrees);
+      cam.pitchDegrees = cur <= 24 ? IsoMath.DEFAULT_PITCH : IsoMath.EYE_LEVEL_PITCH;
+      updateHud();
+    };
     document.getElementById('cam-zoom-in').onclick = () => { activePark().camera.zoom = Math.min(3.5, activePark().camera.zoom * 1.2); updateHud(); };
     document.getElementById('cam-zoom-out').onclick = () => { activePark().camera.zoom = Math.max(0.5, activePark().camera.zoom * 0.84); updateHud(); };
 
@@ -1822,6 +1924,10 @@
 
   // ---------- BOOTSTRAP ----------
   function start() {
+    const skyCanvas = document.getElementById('park-sky-canvas');
+    const skyCtx = skyCanvas ? skyCanvas.getContext('2d') : null;
+    const glCanvas = document.getElementById('park-gl-canvas');
+    const glRenderer = (glCanvas && B.ParkWebGLRenderer) ? new B.ParkWebGLRenderer(glCanvas) : null;
     const canvas = document.getElementById('park-canvas');
     const ctx = canvas.getContext('2d');
     rebuildNav();
@@ -1847,16 +1953,35 @@
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cw = canvas.clientWidth;
       const ch = canvas.clientHeight;
-      if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
-        canvas.width = Math.round(cw * dpr);
-        canvas.height = Math.round(ch * dpr);
+      const pw = Math.max(1, Math.round(cw * dpr));
+      const ph = Math.max(1, Math.round(ch * dpr));
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
+        if (skyCanvas) { skyCanvas.width = pw; skyCanvas.height = ph; }
+        if (glCanvas) { glCanvas.width = pw; glCanvas.height = ph; }
       }
 
       simulateTick(dt);
-      ctx.save();
-      ctx.scale(dpr, dpr);
-      ParkRenderer.render(ctx, cw, ch, state, CATALOG);
-      ctx.restore();
+
+      if (glRenderer && glRenderer.ready && skyCtx) {
+        skyCtx.save();
+        skyCtx.scale(dpr, dpr);
+        ParkRenderer.renderHorizonSky(skyCtx, cw, ch, state, CATALOG);
+        skyCtx.restore();
+
+        glRenderer.render(cw, ch, state, CATALOG);
+
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ParkRenderer.renderOverlay2D(ctx, cw, ch, state, CATALOG);
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ParkRenderer.render(ctx, cw, ch, state, CATALOG);
+        ctx.restore();
+      }
 
       hudAccum += dt;
       if (hudAccum > 0.35) {

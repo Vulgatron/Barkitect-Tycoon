@@ -5,9 +5,15 @@
   const WORLD_SIZE = 36;
   const TILE_W = 64;
   const TILE_H = 32;
-  const HEIGHT_UNIT = 30;
+  const BASE_3D_SCALE = 48.0;
+  const CAMERA_DIST = 26.0;
+  const MIN_PITCH = 14;
+  const MAX_PITCH = 72;
+  const DEFAULT_PITCH = 38;
+  const EYE_LEVEL_PITCH = 18;
   const PIVOT_X = 18;
   const PIVOT_Y = 18;
+  const SQRT1_2 = 0.70710678;
 
   const tileKey = (x, y) => `${x},${y}`;
   const edgeKey = (x, y, horiz) => `${x},${y},${horiz ? 'H' : 'V'}`;
@@ -15,8 +21,19 @@
   const IsoMath = {
     PLOT_SIZE,
     WORLD_SIZE,
+    BASE_3D_SCALE,
+    CAMERA_DIST,
+    MIN_PITCH,
+    MAX_PITCH,
+    DEFAULT_PITCH,
+    EYE_LEVEL_PITCH,
     tileKey,
     edgeKey,
+
+    clampPitch(p) {
+      const val = typeof p === 'number' && !Number.isNaN(p) ? p : DEFAULT_PITCH;
+      return Math.max(MIN_PITCH, Math.min(MAX_PITCH, val));
+    },
 
     rotateWorld(wx, wy, deg) {
       const rad = (deg * Math.PI) / 180;
@@ -31,23 +48,120 @@
       return this.rotateWorld(rx, ry, -deg);
     },
 
+    worldToEye(wx, wy, wz, cam) {
+      const [rx, ry] = this.rotateWorld(wx, wy, cam.rotationDegrees || 0);
+      const dx = rx - PIVOT_X;
+      const dy = ry - PIVOT_Y;
+      const pitchRad = (this.clampPitch(cam.pitchDegrees) * Math.PI) / 180;
+      const sinP = Math.sin(pitchRad);
+      const cosP = Math.cos(pitchRad);
+      const u = (dx - dy) * SQRT1_2;
+      const v = (dx + dy) * SQRT1_2;
+      const pu = u - (cam.centerIsoX || 0) / BASE_3D_SCALE;
+      const pv = v - (cam.centerIsoY || 0) / BASE_3D_SCALE;
+      const eyeX = pu;
+      const eyeY = -pv * sinP + wz * cosP;
+      const eyeDepth = CAMERA_DIST - pv * cosP - wz * sinP;
+      return [eyeX, eyeY, eyeDepth];
+    },
+
     worldToScreen(wx, wy, wz, cam, viewW, viewH) {
-      const [rx, ry] = this.rotateWorld(wx, wy, cam.rotationDegrees);
-      const isoX = (rx - ry) * (TILE_W * 0.5);
-      const isoY = (rx + ry) * (TILE_H * 0.5) - wz * HEIGHT_UNIT;
+      const [eyeX, eyeY, eyeDepth] = this.worldToEye(wx, wy, wz, cam);
+      const focal = CAMERA_DIST * BASE_3D_SCALE * (cam.zoom || 1);
+      const safeDepth = Math.max(2.6, eyeDepth);
+      const persp = focal / safeDepth;
       return {
-        x: viewW * 0.5 + (isoX - cam.centerIsoX) * cam.zoom,
-        y: viewH * 0.5 + (isoY - cam.centerIsoY) * cam.zoom
+        x: viewW * 0.5 + eyeX * persp,
+        y: viewH * 0.5 - eyeY * persp,
+        depth: eyeDepth
       };
     },
 
+    perspectiveScale(wx, wy, wz, cam) {
+      const [, , eyeDepth] = this.worldToEye(wx, wy, wz, cam);
+      return (CAMERA_DIST / Math.max(2.6, eyeDepth)) * (cam.zoom || 1);
+    },
+
+    horizonY(cam, viewH) {
+      const pitchRad = (this.clampPitch(cam.pitchDegrees) * Math.PI) / 180;
+      const focal = CAMERA_DIST * BASE_3D_SCALE * (cam.zoom || 1);
+      return viewH * 0.5 - focal * Math.tan(pitchRad);
+    },
+
     screenToWorld(sx, sy, cam, viewW, viewH) {
-      const isoX = (sx - viewW * 0.5) / cam.zoom + cam.centerIsoX;
-      const isoY = (sy - viewH * 0.5) / cam.zoom + cam.centerIsoY;
-      const rx = (isoX / (TILE_W * 0.5) + isoY / (TILE_H * 0.5)) * 0.5;
-      const ry = (isoY / (TILE_H * 0.5) - isoX / (TILE_W * 0.5)) * 0.5;
-      const [wx, wy] = this.unrotateWorld(rx, ry, cam.rotationDegrees);
+      const pitchRad = (this.clampPitch(cam.pitchDegrees) * Math.PI) / 180;
+      const sinP = Math.sin(pitchRad);
+      const cosP = Math.cos(pitchRad);
+      const focal = CAMERA_DIST * BASE_3D_SCALE * (cam.zoom || 1);
+
+      const nx = (sx - viewW * 0.5) / focal;
+      const ny = (viewH * 0.5 - sy) / focal;
+      const denom = Math.min(-0.04, ny * cosP - sinP);
+      const pv = (ny * CAMERA_DIST) / denom;
+      const pu = nx * (CAMERA_DIST - pv * cosP);
+
+      const u = pu + (cam.centerIsoX || 0) / BASE_3D_SCALE;
+      const v = pv + (cam.centerIsoY || 0) / BASE_3D_SCALE;
+      const rx = (u + v) * SQRT1_2 + PIVOT_X;
+      const ry = (v - u) * SQRT1_2 + PIVOT_Y;
+      const [wx, wy] = this.unrotateWorld(rx, ry, cam.rotationDegrees || 0);
       return { x: wx, y: wy };
+    },
+
+    /**
+     * Produces a column-major 4x4 WebGL View-Projection matrix that matches worldToScreen()
+     * pixel-for-pixel so hardware WebGL 3D meshes and 2D HUD overlays stay 100% locked together.
+     */
+    getGLViewProjMatrix(cam, viewW, viewH) {
+      const yawRad = ((cam.rotationDegrees || 0) * Math.PI) / 180;
+      const cy = Math.cos(yawRad);
+      const sy = Math.sin(yawRad);
+      const pitchRad = (this.clampPitch(cam.pitchDegrees) * Math.PI) / 180;
+      const sinP = Math.sin(pitchRad);
+      const cosP = Math.cos(pitchRad);
+
+      const tx = (cam.centerIsoX || 0) / BASE_3D_SCALE;
+      const ty = (cam.centerIsoY || 0) / BASE_3D_SCALE;
+      const focal = CAMERA_DIST * BASE_3D_SCALE * (cam.zoom || 1);
+      const sx = focal / (viewW * 0.5);
+      const syScale = focal / (viewH * 0.5);
+
+      // u = (dx*(cy - sy) - dy*(sy + cy)) * SQRT1_2
+      // v = (dx*(cy + sy) + dy*(cy - sy)) * SQRT1_2
+      const ux = (cy - sy) * SQRT1_2;
+      const uy = -(cy + sy) * SQRT1_2;
+      const vx = (cy + sy) * SQRT1_2;
+      const vy = (cy - sy) * SQRT1_2;
+
+      const u0 = -PIVOT_X * ux - PIVOT_Y * uy - tx;
+      const v0 = -PIVOT_X * vx - PIVOT_Y * vy - ty;
+
+      // eyeX = ux*wx + uy*wy + u0
+      // eyeY = -sinP*vx*wx - sinP*vy*wy + cosP*wz - sinP*v0
+      // eyeD = -cosP*vx*wx - cosP*vy*wy - sinP*wz + (CAMERA_DIST - cosP*v0)
+      const exX = ux, exY = uy, exZ = 0, exW = u0;
+      const eyX = -sinP * vx, eyY = -sinP * vy, eyZ = cosP, eyW = -sinP * v0;
+      const edX = -cosP * vx, edY = -cosP * vy, edZ = -sinP, edW = CAMERA_DIST - cosP * v0;
+
+      const near = 1.0;
+      const far = 140.0;
+      const zA = (far + near) / (far - near);
+      const zB = (-2.0 * far * near) / (far - near);
+
+      // clipX = sx * eyeX
+      // clipY = syScale * eyeY
+      // clipZ = zA * eyeD + zB
+      // clipW = eyeD
+      return new Float32Array([
+        // Column 0 (wx)
+        sx * exX, syScale * eyX, zA * edX, edX,
+        // Column 1 (wy)
+        sx * exY, syScale * eyY, zA * edY, edY,
+        // Column 2 (wz)
+        sx * exZ, syScale * eyZ, zA * edZ, edZ,
+        // Column 3 (1)
+        sx * exW, syScale * eyW, zA * edW + zB, edW
+      ]);
     },
 
     depthKey(wx, wy, deg) {

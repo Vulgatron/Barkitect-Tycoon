@@ -257,6 +257,8 @@ data class VisitorPair(
     val dogSize: DogSize,
     val coatColorIndex: Int,
     val shirtColorIndex: Int,
+    val skinToneIndex: Int = 0,
+    val hairStyleIndex: Int = 0,
     val fx: Float,
     val fy: Float,
     val ownerFx: Float,
@@ -337,7 +339,9 @@ data class StaffEntity(
     val assignedStructureId: String? = null,
     val patrolPaddockId: String? = null,
     val thoughts: List<String> = listOf("Ready for duty!"),
-    val pathWaypoints: List<GridCoord> = emptyList()
+    val pathWaypoints: List<GridCoord> = emptyList(),
+    val skinToneIndex: Int = 0,
+    val hairStyleIndex: Int = 0
 )
 
 data class LitterItem(
@@ -446,10 +450,14 @@ data class CameraState(
     val panX: Float = 0f,
     val panY: Float = 0f,
     val zoom: Float = 1.05f,
-    val rotationDegrees: Float = 0f // Continuous 0f..360f smooth isometric orbit
+    val rotationDegrees: Float = 0f, // Continuous 0f..360f smooth 3D yaw orbit
+    val pitchDegrees: Float = 38f    // Smooth 3D tilt angle (14° dog-eye .. 72° overhead)
 ) {
     val normalizedDegrees: Float
         get() = ((rotationDegrees % 360f) + 360f) % 360f
+
+    val clampedPitch: Float
+        get() = pitchDegrees.coerceIn(14f, 72f)
 }
 
 enum class WeatherType(
