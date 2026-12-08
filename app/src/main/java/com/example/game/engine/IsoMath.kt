@@ -153,6 +153,47 @@ object IsoMath {
     }
 
     /**
+     * Returns the exact world ground-plane coordinate (fx, fy) currently sitting at the
+     * active focal point (center) of the 3D viewport (eyeX = 0, eyeY = 0, z = 0).
+     */
+    fun cameraFocusWorld(camera: CameraState): Pair<Float, Float> {
+        val pitchRad = camera.clampedPitch * DEG_TO_RAD
+        val sinP = sin(pitchRad).coerceAtLeast(MIN_SIN_P_PAN)
+        val tileScale = BASE_3D_SCALE * camera.zoom
+        val u = -camera.panX / tileScale
+        val v = -camera.panY / (tileScale * sinP)
+        val rx = (u + v) * SQRT1_2
+        val ry = (v - u) * SQRT1_2
+        return rotatedToWorld(rx, ry, camera.rotationDegrees)
+    }
+
+    /**
+     * Orbits, tilts, or zooms the camera directly around the active focal point of the screen,
+     * keeping the currently centered world point pinned cleanly in place.
+     */
+    fun orbitAroundFocus(
+        camera: CameraState,
+        nextRotationDegrees: Float = camera.rotationDegrees,
+        nextPitchDegrees: Float = camera.pitchDegrees,
+        nextZoom: Float = camera.zoom
+    ): CameraState {
+        val (focusFx, focusFy) = cameraFocusWorld(camera)
+        val clampedZoom = nextZoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val clampedPitch = nextPitchDegrees.coerceIn(MIN_PITCH, MAX_PITCH)
+        val normRot = ((nextRotationDegrees % 360f) + 360f) % 360f
+        val (rawPanX, rawPanY) = panForWorldFocus(focusFx, focusFy, clampedZoom, normRot, clampedPitch)
+        val limitX = 1400f * clampedZoom.coerceAtLeast(1f)
+        val limitY = 950f * clampedZoom.coerceAtLeast(1f)
+        return camera.copy(
+            panX = rawPanX.coerceIn(-limitX, limitX),
+            panY = rawPanY.coerceIn(-limitY, limitY),
+            zoom = clampedZoom,
+            rotationDegrees = normRot,
+            pitchDegrees = clampedPitch
+        )
+    }
+
+    /**
      * Exact 3D ray-to-ground-plane (z = 0) unprojection from screen coordinates back to world (fx, fy).
      */
     fun screenToWorld(

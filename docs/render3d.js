@@ -171,20 +171,30 @@
       }
     });
 
-    // 3: DIRT TRAIL (compacted earth + warm pebbles)
+    // 3: DIRT TRAIL (compacted earth + warm pebbles + natural bark mulch flecks)
     fillCell(MAT.DIRT, (ctx, S) => {
-      ctx.fillStyle = '#f5eee4';
+      ctx.fillStyle = '#f2e8da';
       ctx.fillRect(0, 0, S, S);
       const r = rng(303);
-      for (let i = 0; i < 480; i++) {
-        const x = r() * S, y = r() * S, rad = 1.5 + r() * 5;
-        ctx.fillStyle = r() > 0.5 ? 'rgba(120,82,45,0.20)' : 'rgba(255,245,225,0.26)';
+      for (let i = 0; i < 520; i++) {
+        const x = r() * S, y = r() * S, rad = 1.4 + r() * 4.8;
+        ctx.fillStyle = r() > 0.48 ? 'rgba(115,76,40,0.22)' : 'rgba(255,246,228,0.28)';
         ctx.beginPath();
         ctx.arc(x, y, rad, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.strokeStyle = 'rgba(105,72,38,0.24)';
-      ctx.lineWidth = 4;
+      // Subtle woodchip/bark flecks for natural park trails
+      for (let i = 0; i < 85; i++) {
+        const x = r() * S, y = r() * S, ang = r() * Math.PI;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(ang);
+        ctx.fillStyle = r() > 0.5 ? 'rgba(98,62,30,0.26)' : 'rgba(168,124,78,0.24)';
+        ctx.fillRect(-4, -1.3, 8, 2.6);
+        ctx.restore();
+      }
+      ctx.strokeStyle = 'rgba(105,72,38,0.20)';
+      ctx.lineWidth = 3;
       ctx.strokeRect(2, 2, S - 4, S - 4);
     });
 
@@ -284,25 +294,38 @@
       ctx.strokeRect(32, 32, S - 64, S - 64);
     });
 
-    // 8: WATER (shimmering caustics & pool reflections)
+    // 8: WATER (layered turquoise depth + crisp sunlit caustic web & ripple glints)
     fillCell(MAT.WATER, (ctx, S) => {
-      ctx.fillStyle = '#d9f4ff';
+      const grad = ctx.createLinearGradient(0, 0, S, S);
+      grad.addColorStop(0, '#c8f0ff');
+      grad.addColorStop(0.5, '#dff6ff');
+      grad.addColorStop(1, '#bce8fb');
+      ctx.fillStyle = grad;
       ctx.fillRect(0, 0, S, S);
       const r = rng(808);
-      for (let i = 0; i < 24; i++) {
-        const x = r() * S, y = r() * S, rad = 18 + r() * 34;
-        ctx.strokeStyle = 'rgba(255,255,255,0.48)';
-        ctx.lineWidth = 3.5;
+      // Soft underwater caustic light pools
+      for (let i = 0; i < 28; i++) {
+        const x = r() * S, y = r() * S, rad = 16 + r() * 32;
+        ctx.strokeStyle = 'rgba(255,255,255,0.44)';
+        ctx.lineWidth = 2.8;
         ctx.beginPath();
-        ctx.ellipse(x, y, rad, rad * 0.58, r() * 3, 0, Math.PI * 2);
+        ctx.ellipse(x, y, rad, rad * 0.56, r() * 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(14,116,144,0.12)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.ellipse(x + 3, y + 3, rad * 0.85, rad * 0.48, r() * 3, 0, Math.PI * 2);
         ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(255,255,255,0.24)';
-      ctx.fillRect(18, 22, 76, 12);
-      ctx.fillRect(140, 165, 84, 10);
+      // Crisp sunlit wave specular ribbons
+      ctx.fillStyle = 'rgba(255,255,255,0.34)';
+      for (let i = 0; i < 10; i++) {
+        const rx = r() * (S - 50), ry = r() * (S - 12);
+        ctx.fillRect(rx, ry, 28 + r() * 54, 4 + r() * 5);
+      }
     });
 
-    // 9: WOOD (weathered natural cedar planks with grain fibers & subtle knots)
+    // 9: WOOD (weathered natural cedar planks with fine grain fibers, plank bevel highlights & subtle knots)
     fillCell(MAT.WOOD, (ctx, S) => {
       ctx.fillStyle = '#f5e7d5';
       ctx.fillRect(0, 0, S, S);
@@ -310,26 +333,29 @@
       const ph = S / planks;
       const r = rng(909);
       for (let i = 0; i < planks; i++) {
-        const shade = 222 + Math.floor(r() * 30);
-        ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.94)},${Math.round(shade * 0.86)})`;
+        const shade = 220 + Math.floor(r() * 32);
+        ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.94)},${Math.round(shade * 0.85)})`;
         ctx.fillRect(0, i * ph + 2, S, ph - 3);
-        ctx.strokeStyle = 'rgba(92,52,20,0.18)';
-        ctx.lineWidth = 1.5;
-        for (let k = 0; k < 5; k++) {
-          const gy = i * ph + 5 + k * (ph / 5.2);
+        // Subtle top plank bevel sunlight catch
+        ctx.fillStyle = 'rgba(255,250,240,0.22)';
+        ctx.fillRect(0, i * ph + 2.5, S, 3);
+        ctx.strokeStyle = 'rgba(92,52,20,0.19)';
+        ctx.lineWidth = 1.35;
+        for (let k = 0; k < 6; k++) {
+          const gy = i * ph + 5 + k * (ph / 6.1);
           ctx.beginPath();
           ctx.moveTo(0, gy);
           ctx.bezierCurveTo(S * 0.33, gy + (r() - 0.5) * 5, S * 0.66, gy + (r() - 0.5) * 5, S, gy);
           ctx.stroke();
         }
         if (i % 2 === 1) {
-          ctx.strokeStyle = 'rgba(82,45,16,0.28)';
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = 'rgba(82,45,16,0.30)';
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.ellipse(45 + r() * (S - 90), i * ph + ph * 0.5, 9, 4.5, 0.1, 0, Math.PI * 2);
           ctx.stroke();
         }
-        ctx.fillStyle = 'rgba(65,36,12,0.32)';
+        ctx.fillStyle = 'rgba(65,36,12,0.34)';
         ctx.fillRect(0, i * ph, S, 2.5);
       }
     });
@@ -818,12 +844,11 @@
 
     /**
      * Sculpted Anatomical Real-Life 3D Dog (ZERO Minecraft boxes!):
-     * Muscular ribcage + tucked waist + rounded haunches, sloped canine skull, tapered snout,
-     * glossy wet black nose, soulful amber eyes with catchlights, happy pink panting tongue,
-     * breed-matched ears, curly poodle/doodle fleece puffs, articulated 4-leg stride, curved wagging tail,
-     * and colorful nylon park collar with gleaming metal ID tag.
+     * True diagonal canine trot with elliptical paw lift, ribcage breathing, curious idle head glance,
+     * drinking head-dip pose, 3-segment progressive whip wagging tail, soulful amber eyes with catchlights,
+     * breed-matched ears, and colorful nylon collar. Returns exact world 3D collar ring anchor [x, y, z].
      */
-    addDog(fx, fy, zBase, yaw, coatHex, accentHex, scale, animPhase, elapsed, isMoving, isRiding, perkedEars, transBatch, breed = '') {
+    addDog(fx, fy, zBase, yaw, coatHex, accentHex, scale, animPhase, elapsed, isMoving, isRiding, perkedEars, transBatch, breed = '', isDrinking = false) {
       const s = scale;
       const bUp = String(breed || '').toUpperCase();
       const isLongLow = bUp.includes('CORGI') || bUp.includes('DACHSHUND');
@@ -846,8 +871,13 @@
       if (!isRiding && transBatch) {
         transBatch.addCastShadow(fx, fy, 0.28 * s * bodyLenMul, 0.19 * s * bodyWidMul, 0.34);
       }
-      const stride = isMoving ? Math.sin(animPhase * 1.9) : 0;
-      const bounce = isMoving ? Math.abs(Math.sin(animPhase * 1.9)) * 0.042 * s : 0;
+
+      const activeTrot = isMoving && !isRiding && !isDrinking;
+      const trotPhase = animPhase * 2.15;
+      const bounce = activeTrot ? Math.abs(Math.sin(trotPhase)) * 0.038 * s : 0;
+      const hipSway = activeTrot ? Math.sin(trotPhase) * 0.014 * s : 0;
+      const pitchShift = activeTrot ? Math.sin(trotPhase * 2.0) * 0.012 * s : 0;
+      const breath = !activeTrot ? Math.sin(elapsed * 2.5 + fx * 3.1 + fy * 1.7) * 0.007 * s : 0;
       const z = zBase + bounce;
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const pt = (lx, ly) => [fx + lx * cy - ly * sy, fy + lx * sy + ly * cy];
@@ -860,148 +890,170 @@
       const chestFur = isPoodle ? coatSun : accentHex;
       const earCol = isPoodle ? coatSun : coatDark;
 
-      // 1. Articulated 4-Legged Canine Limbs (upper thigh/shoulder + knee/elbow + lower leg + rounded paws!)
+      // 1. Articulated 4-Legged Canine Diagonal Trot with Elliptical Paw-Lift Arc
       const legH = 0.185 * s * legHMul;
       const hipZ = z + legH;
       const legX = 0.145 * s * bodyLenMul;
       const legY = 0.072 * s * bodyWidMul;
       const legSpecs = [
-        [ legX, -legY,  stride * 0.068 * s, true],
-        [ legX,  legY, -stride * 0.068 * s, true],
-        [-legX, -legY, -stride * 0.068 * s, false],
-        [-legX,  legY,  stride * 0.068 * s, false]
+        [ legX, -legY, trotPhase,                 true],  // Front-Left
+        [ legX,  legY, trotPhase + Math.PI,       true],  // Front-Right
+        [-legX, -legY, trotPhase + Math.PI + 0.34, false], // Hind-Left
+        [-legX,  legY, trotPhase + 0.34,          false]  // Hind-Right
       ];
-      for (const [lx, ly, dStep, isFront] of legSpecs) {
-        const [topX, topY] = pt(lx, ly);
-        const kneeOff = isFront ? 0.014 * s : -0.028 * s;
-        const [knX, knY] = pt(lx + dStep * 0.45 + kneeOff, ly);
+      for (const [lx, ly, phase, isFront] of legSpecs) {
+        const dStep = activeTrot ? Math.sin(phase) * 0.078 * s : 0;
+        const lift = activeTrot ? Math.max(0, Math.cos(phase)) : 0;
+        const topZ = hipZ + (isFront ? pitchShift : -pitchShift);
+        const [topX, topY] = pt(lx, ly + (isFront ? hipSway * 0.4 : -hipSway * 0.6));
+        const kneeOff = isFront ? (0.016 * s + lift * 0.022 * s) : (-0.028 * s + lift * 0.018 * s);
+        const [knX, knY] = pt(lx + dStep * 0.48 + kneeOff, ly);
         const [pawX, pawY] = pt(lx + dStep, ly);
-        const kneeZ = z + legH * 0.46 + (dStep > 0 ? dStep * 0.25 : 0);
-        const pawZ = z + 0.022 * s + Math.max(0, dStep * 0.35);
+        const kneeZ = z + legH * 0.46 + lift * 0.036 * s;
+        const pawZ = zBase + 0.022 * s + lift * 0.056 * s;
         const upperR = (isFront ? 0.044 : 0.052) * s * (isPoodle ? 1.15 : 1.0);
         const midR = 0.031 * s * (isPoodle ? 1.18 : 1.0);
         const ankR = 0.024 * s * (isPoodle ? 1.15 : 1.0);
-        this.addCapsule(topX, topY, hipZ, knX, knY, kneeZ, upperR, midR, 7, coatHex);
+        this.addCapsule(topX, topY, topZ, knX, knY, kneeZ, upperR, midR, 7, coatHex);
         this.addCapsule(knX, knY, kneeZ, pawX, pawY, pawZ, midR, ankR, 7, coatHex);
         // Sculpted rounded paw
         this.addEllipsoid(pawX + cy * 0.014 * s, pawY + sy * 0.014 * s, pawZ, 0.038 * s, 0.030 * s, 0.022 * s, 4, 7, coatDark, { yaw });
       }
 
-      // 2. Sculpted Anatomical Torso (deep muscular chest + slimmer tucked waist + rounded haunches — NO blocky saddle!)
-      const chestZ = hipZ + 0.045 * s;
-      const [chX, chY] = pt(0.11 * s * bodyLenMul, 0);
-      this.addEllipsoid(chX, chY, chestZ, 0.145 * s * bodyLenMul, 0.105 * s * bodyWidMul, 0.112 * s, 6, 10, coatHex, { yaw, topColor: coatSun });
-      // Sleek mid-back / tucked waist
+      // 2. Sculpted Anatomical Torso (deep muscular chest + breathing + tucked waist + rounded haunches)
+      const chestZ = hipZ + 0.045 * s + pitchShift;
+      const [chX, chY] = pt(0.11 * s * bodyLenMul, hipSway * 0.45);
+      this.addEllipsoid(chX, chY, chestZ, 0.145 * s * bodyLenMul, (0.105 * bodyWidMul + breath * 0.5) * s, (0.112 + breath * 0.8) * s, 6, 10, coatHex, { yaw, topColor: coatSun });
       const [midX, midY] = pt(-0.02 * s * bodyLenMul, 0);
-      this.addEllipsoid(midX, midY, chestZ + 0.012 * s, 0.135 * s * bodyLenMul, 0.088 * s * bodyWidMul, 0.092 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
-      // Rounded hindquarters / haunches
-      const [rumpX, rumpY] = pt(-0.14 * s * bodyLenMul, 0);
-      this.addEllipsoid(rumpX, rumpY, chestZ + 0.005 * s, 0.115 * s * bodyLenMul, 0.096 * s * bodyWidMul, 0.098 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
-      // Plush chest ruff / fluffy mane (prominent on Spitz, Shepherds & Doodles!)
-      const [ruffX, ruffY] = pt(0.185 * s * bodyLenMul, 0);
+      this.addEllipsoid(midX, midY, chestZ + 0.012 * s - pitchShift * 0.5, 0.135 * s * bodyLenMul, 0.088 * s * bodyWidMul, 0.092 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
+      const [rumpX, rumpY] = pt(-0.14 * s * bodyLenMul, -hipSway * 0.7);
+      this.addEllipsoid(rumpX, rumpY, chestZ + 0.005 * s - pitchShift, 0.115 * s * bodyLenMul, 0.096 * s * bodyWidMul, 0.098 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
+      const [ruffX, ruffY] = pt(0.185 * s * bodyLenMul, hipSway * 0.35);
       this.addEllipsoid(ruffX, ruffY, chestZ + 0.01 * s, (isSpitz || isShepherd ? 0.095 : 0.072) * s, 0.088 * s * bodyWidMul, 0.092 * s, 5, 8, chestFur, { yaw });
 
-      // 3. Smooth Sloped Canine Neck + Vibrant Nylon Collar + Gleaming Metal ID Tag
-      const [neckB_X, neckB_Y] = pt(0.16 * s * bodyLenMul, 0);
-      const headFwd = 0.245 * s * bodyLenMul;
-      const [hdX, hdY] = pt(headFwd, 0);
-      const headZ = chestZ + 0.145 * s;
+      // 3. Smooth Sloped Canine Neck, Curious Head Glance / Drinking Dip, Collar + Metal ID Tag
+      const headTurn = isDrinking ? 0 : (activeTrot ? Math.sin(trotPhase * 0.5 + fx) * 0.08 : Math.sin(elapsed * 0.95 + fx * 2.3 + fy) * 0.26);
+      const headYaw = yaw + headTurn;
+      const hcy = Math.cos(headYaw), hsy = Math.sin(headYaw);
+      const drinkDipZ = isDrinking ? (-0.155 * s + Math.sin(elapsed * 10.5 + fx) * 0.016 * s) : 0;
+      const drinkDipFwd = isDrinking ? 0.072 * s : 0;
+      const headBobZ = activeTrot ? -Math.abs(Math.sin(trotPhase)) * 0.016 * s : breath * 0.6;
+
+      const [neckB_X, neckB_Y] = pt(0.16 * s * bodyLenMul, hipSway * 0.3);
+      const headFwd = 0.245 * s * bodyLenMul + drinkDipFwd;
+      const [hdX, hdY] = pt(headFwd, hipSway * 0.25);
+      const headZ = chestZ + 0.145 * s + headBobZ + drinkDipZ;
+      const hpt = (lx, ly) => [hdX + lx * hcy - ly * hsy, hdY + lx * hsy + ly * hcy];
+
       this.addCapsule(neckB_X, neckB_Y, chestZ + 0.03 * s, hdX, hdY, headZ - 0.02 * s, 0.072 * s, 0.058 * s, 8, coatHex);
 
-      // Vibrant real-world park collar (lime, magenta, sky, crimson) + round silver/gold metal tag
+      // Vibrant real-world park collar + round gleaming metal ID tag
       const collarPalette = ['#ec4899', '#0ea5e9', '#84cc16', '#ef4444', '#f59e0b'];
       const collarCol = collarPalette[Math.abs(Math.round(coatRgb[0] * 17 + coatRgb[1] * 31)) % collarPalette.length];
-      const [colB_X, colB_Y] = pt(0.195 * s * bodyLenMul, 0);
-      const [colT_X, colT_Y] = pt(0.215 * s * bodyLenMul, 0);
-      this.addCapsule(colB_X, colB_Y, chestZ + 0.068 * s, colT_X, colT_Y, chestZ + 0.098 * s, 0.073 * s, 0.069 * s, 9, collarCol, { capEnds: false });
-      const [tgX, tgY] = pt(0.258 * s * bodyLenMul, 0);
-      this.addEllipsoid(tgX, tgY, chestZ + 0.048 * s, 0.018 * s, 0.024 * s, 0.026 * s, 4, 7, '#e2e8f0', { yaw, topColor: '#ffffff' });
+      const colFracB = 0.38, colFracT = 0.62;
+      const colB_X = neckB_X + (hdX - neckB_X) * colFracB;
+      const colB_Y = neckB_Y + (hdY - neckB_Y) * colFracB;
+      const colB_Z = (chestZ + 0.03 * s) + ((headZ - 0.02 * s) - (chestZ + 0.03 * s)) * colFracB;
+      const colT_X = neckB_X + (hdX - neckB_X) * colFracT;
+      const colT_Y = neckB_Y + (hdY - neckB_Y) * colFracT;
+      const colT_Z = (chestZ + 0.03 * s) + ((headZ - 0.02 * s) - (chestZ + 0.03 * s)) * colFracT;
+      this.addCapsule(colB_X, colB_Y, colB_Z, colT_X, colT_Y, colT_Z, 0.073 * s, 0.069 * s, 9, collarCol, { capEnds: false });
+      const [tgX, tgY] = hpt(0.028 * s, 0);
+      this.addEllipsoid(tgX, tgY, colB_Z - 0.022 * s, 0.018 * s, 0.024 * s, 0.026 * s, 4, 7, '#e2e8f0', { yaw: headYaw, topColor: '#ffffff' });
+      // Top-back D-ring anchor for 3D catenary leash
+      const collarAnchor = [colB_X - cy * 0.035 * s, colB_Y - sy * 0.035 * s, colT_Z + 0.038 * s];
 
-      // 4. Sculpted Canine Cranium, Tapered Muzzle, Wet Black Nose, Soulful Eyes & Happy Pink Tongue
+      // 4. Sculpted Canine Cranium, Tapered Muzzle, Wet Black Nose, Soulful Eyes & Panting/Lapping Tongue
       const headWid = (isBulldog ? 0.108 : 0.092) * s;
-      this.addEllipsoid(hdX, hdY, headZ, 0.105 * s, headWid, 0.094 * s, 6, 10, coatHex, { yaw, topColor: coatSun });
+      const snoutTilt = isDrinking ? 0.55 : 0.14;
+      this.addEllipsoid(hdX, hdY, headZ, 0.105 * s, headWid, 0.094 * s, 6, 10, coatHex, { yaw: headYaw, topColor: coatSun });
 
-      // Curly Labradoodle / Poodle fluffy crown & cheek puffs!
       if (isPoodle) {
         this.addEllipsoid(hdX, hdY, headZ + 0.075 * s, 0.088 * s, 0.088 * s, 0.062 * s, 5, 8, coatSun);
         this.addEllipsoid(chX, chY, chestZ + 0.04 * s, 0.15 * s, 0.115 * s, 0.11 * s, 5, 8, coatSun);
       }
 
-      // Tapered organic snout / muzzle
-      const snoutFwd = headFwd + (0.095 * snoutLenMul) * s;
-      const [snX, snY] = pt(snoutFwd, 0);
+      const snoutOff = (0.095 * snoutLenMul) * s;
+      const [snX, snY] = hpt(snoutOff, 0);
+      const snoutZ = headZ - (isDrinking ? 0.044 : 0.018) * s;
       const snoutCol = isPoodle ? coatSun : (isSpitz ? accentHex : coatHex);
-      this.addEllipsoid(snX, snY, headZ - 0.018 * s, 0.076 * s * snoutLenMul, (isBulldog ? 0.072 : 0.052) * s, 0.046 * s, 5, 9, snoutCol, { yaw, tilt: 0.14 });
-      // Cheek / whisker pads
+      this.addEllipsoid(snX, snY, snoutZ, 0.076 * s * snoutLenMul, (isBulldog ? 0.072 : 0.052) * s, 0.046 * s, 5, 9, snoutCol, { yaw: headYaw, tilt: snoutTilt });
       for (const side of [-0.036, 0.036]) {
-        const [chkX, chkY] = pt(headFwd + 0.062 * s, side * s);
-        this.addEllipsoid(chkX, chkY, headZ - 0.028 * s, 0.036 * s, 0.034 * s, 0.032 * s, 4, 7, snoutCol, { yaw });
+        const [chkX, chkY] = hpt(0.062 * s, side * s);
+        this.addEllipsoid(chkX, chkY, snoutZ - 0.010 * s, 0.036 * s, 0.034 * s, 0.032 * s, 4, 7, snoutCol, { yaw: headYaw });
       }
-      // Glossy rounded wet black nose!
-      const [nsX, nsY] = pt(snoutFwd + 0.066 * s * snoutLenMul, 0);
-      this.addEllipsoid(nsX, nsY, headZ - 0.004 * s, 0.026 * s, 0.032 * s, 0.024 * s, 4, 8, '#14171c', { yaw, topColor: '#334155' });
-      // Happy open smiling lower jaw & soft curved pink tongue!
-      const [jawX, jawY] = pt(snoutFwd + 0.025 * s * snoutLenMul, 0);
-      this.addEllipsoid(jawX, jawY, headZ - 0.056 * s, 0.048 * s * snoutLenMul, 0.034 * s, 0.018 * s, 4, 7, '#261818', { yaw, tilt: -0.25 });
-      const [tnX, tnY] = pt(snoutFwd + 0.042 * s * snoutLenMul, 0);
-      this.addEllipsoid(tnX, tnY, headZ - 0.064 * s, 0.034 * s, 0.024 * s, 0.015 * s, 4, 7, '#f472b6', { yaw, tilt: -0.35, topColor: '#fda4af' });
+      const [nsX, nsY] = hpt(snoutOff + 0.066 * s * snoutLenMul, 0);
+      this.addEllipsoid(nsX, nsY, snoutZ + (isDrinking ? -0.022 : 0.014) * s, 0.026 * s, 0.032 * s, 0.024 * s, 4, 8, '#14171c', { yaw: headYaw, topColor: '#334155' });
+      const pantBob = Math.sin(elapsed * (isDrinking ? 15 : 8.5) + fx * 2) * (isDrinking ? 0.018 : 0.006) * s;
+      const [jawX, jawY] = hpt(snoutOff + 0.025 * s * snoutLenMul, 0);
+      this.addEllipsoid(jawX, jawY, snoutZ - 0.038 * s, 0.048 * s * snoutLenMul, 0.034 * s, 0.018 * s, 4, 7, '#261818', { yaw: headYaw, tilt: -0.25 });
+      const [tnX, tnY] = hpt(snoutOff + 0.045 * s * snoutLenMul, 0);
+      this.addEllipsoid(tnX, tnY, snoutZ - 0.048 * s + pantBob, 0.034 * s, 0.024 * s, 0.015 * s, 4, 7, '#f472b6', { yaw: headYaw, tilt: -0.35, topColor: '#fda4af' });
 
-      // Expressive soulful warm amber-brown eyes + glossy white catchlights!
+      // Expressive soulful warm amber-brown eyes + glossy white catchlights
       for (const side of [-0.052, 0.052]) {
-        const [ex, ey] = pt(headFwd + 0.068 * s, side * s);
-        this.addEllipsoid(ex, ey, headZ + 0.028 * s, 0.022 * s, 0.021 * s, 0.023 * s, 4, 8, '#3b1f0b', { yaw, topColor: '#111827' });
-        const [gx, gy] = pt(headFwd + 0.086 * s, side * 1.06 * s);
-        this.addEllipsoid(gx, gy, headZ + 0.038 * s, 0.008 * s, 0.008 * s, 0.008 * s, 3, 5, '#ffffff');
+        const [ex, ey] = hpt(0.068 * s, side * s);
+        this.addEllipsoid(ex, ey, headZ + 0.024 * s, 0.022 * s, 0.021 * s, 0.023 * s, 4, 8, '#3b1f0b', { yaw: headYaw, topColor: '#111827' });
+        const [gx, gy] = hpt(0.086 * s, side * 1.06 * s);
+        this.addEllipsoid(gx, gy, headZ + 0.034 * s, 0.008 * s, 0.008 * s, 0.008 * s, 3, 5, '#ffffff');
       }
 
-      // 5. Organic Sculpted Breed-Matched Ears (perked triangular, playful asymmetric shepherd ear, or draped floppy ears!)
-      const earBob = Math.sin(elapsed * 12 + fx) * 0.014 * s;
+      // 5. Organic Sculpted Breed-Matched Ears with lively trot bounce & occasional curious twitch
+      const earTwitch = Math.pow(Math.max(0, Math.sin(elapsed * 2.1 + fx * 3.7)), 14) * 0.026 * s;
+      const earBob = (activeTrot ? Math.sin(trotPhase * 2.0 + 0.6) * 0.018 * s : 0) + earTwitch;
       for (const side of [-1, 1]) {
-        const [ebX, ebY] = pt(headFwd - 0.022 * s, side * headWid * 0.78);
+        const [ebX, ebY] = hpt(-0.022 * s, side * headWid * 0.78);
         if (usePerked) {
           const earH = (bUp.includes('CORGI') || bUp.includes('FRENCH')) ? 0.135 * s : 0.115 * s;
-          // Playful shepherd slight tilt on one ear like Photo 5!
           const tiltOut = (isShepherd && side < 0) ? 0.075 * s : 0.032 * s;
           const tipZ = (isShepherd && side < 0) ? (headZ + 0.095 * s) : (headZ + 0.065 * s + earH);
-          const [etX, etY] = pt(headFwd - 0.01 * s, side * (headWid * 0.78 + tiltOut));
-          this.addCapsule(ebX, ebY, headZ + 0.055 * s, etX, etY, tipZ + earBob, 0.038 * s, 0.011 * s, 7, earCol);
+          const [etX, etY] = hpt(-0.01 * s, side * (headWid * 0.78 + tiltOut));
+          this.addCapsule(ebX, ebY, headZ + 0.055 * s, etX, etY, tipZ + earBob * (side > 0 ? 1 : 0.4), 0.038 * s, 0.011 * s, 7, earCol);
         } else {
           const earDrop = (bUp.includes('DACHSHUND') || bUp.includes('BEAGLE') || isPoodle) ? 0.14 * s : 0.115 * s;
-          const [etX, etY] = pt(headFwd - 0.015 * s, side * (headWid * 1.05));
+          const flapOut = activeTrot ? Math.abs(Math.sin(trotPhase)) * 0.024 * s : 0;
+          const [etX, etY] = hpt(-0.015 * s, side * (headWid * 1.05 + flapOut));
           this.addCapsule(ebX, ebY, headZ + 0.048 * s, etX, etY, headZ + 0.048 * s - earDrop + earBob, 0.038 * s, 0.028 * s, 7, earCol);
         }
       }
 
-      // 6. Multi-Segment Curved Wagging Tail (graceful organic arc!)
-      const wag = Math.sin(elapsed * (isRiding ? 18 : 11) + fy) * 0.11 * s;
-      const [t0X, t0Y] = pt(-0.22 * s * bodyLenMul, 0);
+      // 6. 3-Segment Progressive Phase-Lagged Whip Wagging Tail
+      const wagFreq = isRiding ? 18 : activeTrot ? 12.5 : 8.5;
+      const wagBase = elapsed * wagFreq + fy * 2.7 + fx * 1.3;
+      const wag1 = Math.sin(wagBase) * 0.068 * s;
+      const wag2 = Math.sin(wagBase - 0.65) * 0.118 * s;
+      const wag3 = Math.sin(wagBase - 1.30) * 0.155 * s;
+      const [t0X, t0Y] = pt(-0.22 * s * bodyLenMul, -hipSway * 0.75);
+      const tailZ0 = chestZ + 0.025 * s - pitchShift;
       if (isSpitz) {
-        const [t1X, t1Y] = pt(-0.29 * s * bodyLenMul, wag * 0.6);
-        const [t2X, t2Y] = pt(-0.18 * s * bodyLenMul, wag);
-        this.addCapsule(t0X, t0Y, chestZ + 0.03 * s, t1X, t1Y, chestZ + 0.16 * s, 0.038 * s, 0.044 * s, 7, accentHex);
-        this.addCapsule(t1X, t1Y, chestZ + 0.16 * s, t2X, t2Y, chestZ + 0.22 * s, 0.044 * s, 0.032 * s, 7, accentHex);
+        const [t1X, t1Y] = pt(-0.29 * s * bodyLenMul, wag1 * 0.85);
+        const [t2X, t2Y] = pt(-0.20 * s * bodyLenMul, wag2 * 0.95);
+        this.addCapsule(t0X, t0Y, tailZ0, t1X, t1Y, tailZ0 + 0.135 * s, 0.038 * s, 0.044 * s, 7, accentHex);
+        this.addCapsule(t1X, t1Y, tailZ0 + 0.135 * s, t2X, t2Y, tailZ0 + 0.195 * s, 0.044 * s, 0.032 * s, 7, accentHex);
       } else if (isBulldog || bUp.includes('CORGI')) {
-        const [t1X, t1Y] = pt(-0.27 * s * bodyLenMul, wag * 0.5);
-        this.addCapsule(t0X, t0Y, chestZ + 0.02 * s, t1X, t1Y, chestZ + 0.06 * s, 0.034 * s, 0.024 * s, 6, accentHex);
+        const [t1X, t1Y] = pt(-0.27 * s * bodyLenMul, wag1 * 0.8);
+        this.addCapsule(t0X, t0Y, tailZ0, t1X, t1Y, tailZ0 + 0.04 * s, 0.034 * s, 0.024 * s, 6, accentHex);
       } else {
-        const [t1X, t1Y] = pt(-0.31 * s * bodyLenMul, wag * 0.6);
-        const [t2X, t2Y] = pt(-0.38 * s * bodyLenMul, wag * 1.35);
-        this.addCapsule(t0X, t0Y, chestZ + 0.02 * s, t1X, t1Y, chestZ + 0.10 * s, 0.032 * s, 0.026 * s, 7, coatHex);
-        this.addCapsule(t1X, t1Y, chestZ + 0.10 * s, t2X, t2Y, chestZ + 0.19 * s, 0.026 * s, 0.015 * s, 7, isPoodle ? coatSun : coatHex);
+        const [t1X, t1Y] = pt(-0.29 * s * bodyLenMul, wag1);
+        const [t2X, t2Y] = pt(-0.35 * s * bodyLenMul, wag2);
+        const [t3X, t3Y] = pt(-0.40 * s * bodyLenMul, wag3);
+        this.addCapsule(t0X, t0Y, tailZ0, t1X, t1Y, tailZ0 + 0.062 * s, 0.032 * s, 0.027 * s, 7, coatHex);
+        this.addCapsule(t1X, t1Y, tailZ0 + 0.062 * s, t2X, t2Y, tailZ0 + 0.125 * s, 0.027 * s, 0.020 * s, 7, isPoodle ? coatSun : coatHex);
+        this.addCapsule(t2X, t2Y, tailZ0 + 0.125 * s, t3X, t3Y, tailZ0 + 0.185 * s, 0.020 * s, 0.013 * s, 6, isPoodle ? coatSun : coatHex);
         if (isPoodle) {
-          this.addEllipsoid(t2X, t2Y, chestZ + 0.20 * s, 0.052 * s, 0.052 * s, 0.052 * s, 5, 8, coatSun);
+          this.addEllipsoid(t3X, t3Y, tailZ0 + 0.195 * s, 0.052 * s, 0.052 * s, 0.052 * s, 5, 8, coatSun);
         }
       }
+      return collarAnchor;
     }
 
     /**
      * Sculpted Lifelike Real-World 3D Human (ZERO Minecraft boxes!):
-     * Natural oval head with expressive eyes, brows, nose, ears, smiling mouth & optional beard,
-     * 8 diverse real-world hairstyles & cultural headwear (afro, wavy long hair, top bun, fade,
-     * ponytail, draped hijab, Sikh turban, curly bob), contoured jackets/sweaters/scarves,
-     * articulated bent-knee legs, articulated arms with hands, and rounded sneakers.
+     * Natural elliptical stride with heel lift, pelvis weight shift, shoulder counter-twist,
+     * realistic leash-holding posture, idle breathing & glance, 8 diverse hairstyles & cultural headwear.
+     * Returns exact world 3D right-hand anchor [x, y, z] for attaching 3D catenary leashes.
      */
-    addPerson(fx, fy, yaw, shirtHex, pantsHex, skinIdx, hairColIdx, hairStyleIdx, animPhase, elapsed, isCheering, staffRole, transBatch) {
+    addPerson(fx, fy, yaw, shirtHex, pantsHex, skinIdx, hairColIdx, hairStyleIdx, animPhase, elapsed, isCheering, staffRole, transBatch, isMoving = true, holdingLeash = false) {
       if (transBatch) transBatch.addCastShadow(fx, fy, 0.24, 0.19, 0.34);
 
       const skinHex = SKIN_TONES[Math.abs(skinIdx) % SKIN_TONES.length];
@@ -1012,167 +1064,222 @@
       const shirtRgb = hexToRgb(shirtHex);
       const jacketHex = toHex(shirtRgb[0] * 0.72, shirtRgb[1] * 0.74, shirtRgb[2] * 0.78);
 
+      const walking = isMoving && !isCheering;
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const pt = (lx, ly) => [fx + lx * cy - ly * sy, fy + lx * sy + ly * cy];
 
-      const hop = isCheering ? Math.abs(Math.sin(elapsed * 5.2 + fx)) * 0.075 : Math.abs(Math.sin(animPhase)) * 0.022;
-      const swing = isCheering ? 0 : Math.sin(animPhase) * 0.085;
+      const strideSin = walking ? Math.sin(animPhase) : 0;
+      const hipSway = walking ? strideSin * 0.015 : 0;
+      const breath = !walking ? Math.sin(elapsed * 2.1 + fx * 2.7 + fy * 1.9) * 0.008 : 0;
+      const hop = isCheering
+        ? Math.abs(Math.sin(elapsed * 5.2 + fx)) * 0.075
+        : walking
+          ? Math.abs(Math.sin(animPhase)) * 0.024
+          : breath * 0.5;
+      const swing = strideSin * 0.095;
+      // Subtle human shoulder counter-rotation opposite to pelvis stride
+      const torsoYaw = yaw - (walking ? strideSin * 0.13 : 0);
+      const tcy = Math.cos(torsoYaw), tsy = Math.sin(torsoYaw);
+      const tpt = (lx, ly) => [fx + lx * tcy - (ly + hipSway) * tsy, fy + lx * tsy + (ly + hipSway) * tcy];
+
       const styleSeed = Math.abs(hairStyleIdx * 7 + skinIdx * 3 + hairColIdx);
       const style = styleSeed % 8;
       const hasScarf = !staffRole && (styleSeed % 3 === 1);
       const hasJacket = !staffRole && (styleSeed % 2 === 0);
       const hasBeard = !staffRole && (style === 6 || (style === 3 && (styleSeed % 2 === 0)));
 
-      // 1. Sculpted Sneakers + Articulated Thighs & Calves
+      // 1. Sculpted Sneakers + Articulated Thighs & Calves with Elliptical Foot Lift
       const hipZ = hop + 0.38;
-      for (const [side, d] of [[-0.068, swing], [0.068, -swing]]) {
-        const [hipX, hipY] = pt(0, side);
-        const [knX, knY] = pt(d * 0.55 + 0.018, side);
+      const legSpecs = [
+        [-0.068,  swing, walking ? Math.max(0,  Math.cos(animPhase)) : 0],
+        [ 0.068, -swing, walking ? Math.max(0, -Math.cos(animPhase)) : 0]
+      ];
+      for (const [side, d, lift] of legSpecs) {
+        const [hipX, hipY] = pt(0, side + hipSway);
+        const [knX, knY] = pt(d * 0.55 + 0.020 + lift * 0.024, side + hipSway * 0.5);
         const [ankX, ankY] = pt(d, side);
-        const kneeZ = hop + 0.21 + Math.max(0, d * 0.18);
-        const footZ = hop + 0.036 + Math.max(0, d * 0.25);
+        const kneeZ = hop + 0.21 + lift * 0.032;
+        const footZ = 0.036 + lift * 0.044;
         this.addCapsule(hipX, hipY, hipZ, knX, knY, kneeZ, 0.056, 0.044, 7, pantsHex);
         this.addCapsule(knX, knY, kneeZ, ankX, ankY, footZ, 0.043, 0.034, 7, pantsHex);
-        // Sculpted sneaker + crisp white rubber sole
-        this.addEllipsoid(ankX + cy * 0.028, ankY + sy * 0.028, footZ - 0.012, 0.068, 0.040, 0.028, 4, 7, '#1f2937', { yaw });
-        this.addEllipsoid(ankX + cy * 0.028, ankY + sy * 0.028, footZ - 0.026, 0.070, 0.042, 0.012, 3, 7, '#f8fafc', { yaw });
+        this.addEllipsoid(ankX + cy * 0.028, ankY + sy * 0.028, footZ - 0.012, 0.068, 0.040, 0.028, 4, 7, '#1f2937', { yaw, tilt: -lift * 0.22 });
+        this.addEllipsoid(ankX + cy * 0.028, ankY + sy * 0.028, footZ - 0.026, 0.070, 0.042, 0.012, 3, 7, '#f8fafc', { yaw, tilt: -lift * 0.22 });
       }
 
-      // 2. Contoured Natural Pelvis, Waist, Chest & Layered Jacket / Cozy Scarf
-      this.addEllipsoid(fx, fy, hipZ + 0.02, 0.095, 0.125, 0.075, 5, 9, pantsHex, { yaw });
+      // 2. Contoured Natural Pelvis, Waist, Chest (with breathing & counter-twist) & Layered Jacket / Cozy Scarf
+      const [pelX, pelY] = pt(0, hipSway);
+      this.addEllipsoid(pelX, pelY, hipZ + 0.02, 0.095, 0.125, 0.075, 5, 9, pantsHex, { yaw });
       const torsoCol = hasJacket ? jacketHex : shirtHex;
-      this.addEllipsoid(fx, fy, hop + 0.53, 0.102, 0.145, 0.175, 6, 10, torsoCol, { yaw });
-      // Rounded shoulder yoke
+      this.addEllipsoid(pelX, pelY, hop + 0.53 + breath * 0.4, 0.102 + breath * 0.3, 0.145 + breath * 0.4, 0.175, 6, 10, torsoCol, { yaw: torsoYaw });
       for (const side of [-0.125, 0.125]) {
-        const [shX, shY] = pt(0, side);
-        this.addEllipsoid(shX, shY, hop + 0.645, 0.058, 0.058, 0.054, 4, 7, torsoCol);
+        const [shX, shY] = tpt(0, side);
+        this.addEllipsoid(shX, shY, hop + 0.645 + breath * 0.5, 0.058, 0.058, 0.054, 4, 7, torsoCol);
       }
-      // Open jacket inner shirt panel OR staff safety sash/belt
       if (staffRole) {
-        this.addEllipsoid(fx, fy, hop + 0.51, 0.108, 0.150, 0.036, 4, 9, staffRole === 'CLEANER' ? '#78350f' : '#fde047', { yaw });
+        this.addEllipsoid(pelX, pelY, hop + 0.51, 0.108, 0.150, 0.036, 4, 9, staffRole === 'CLEANER' ? '#78350f' : '#fde047', { yaw: torsoYaw });
       } else if (hasJacket) {
-        const [inX, inY] = pt(0.055, 0);
-        this.addEllipsoid(inX, inY, hop + 0.54, 0.058, 0.068, 0.155, 5, 8, '#f8fafc', { yaw });
+        const [inX, inY] = tpt(0.055, 0);
+        this.addEllipsoid(inX, inY, hop + 0.54, 0.058, 0.068, 0.155, 5, 8, '#f8fafc', { yaw: torsoYaw });
       }
       if (hasScarf) {
         const scarfCols = ['#9f1239', '#b45309', '#0f766e', '#e7e5e4', '#4338ca'];
         const scarfHex = scarfCols[styleSeed % scarfCols.length];
-        this.addEllipsoid(fx, fy, hop + 0.69, 0.088, 0.102, 0.046, 5, 9, scarfHex, { yaw });
+        this.addEllipsoid(pelX, pelY, hop + 0.69, 0.088, 0.102, 0.046, 5, 9, scarfHex, { yaw: torsoYaw });
       }
 
-      // 3. Articulated Arms (upper arm + elbow bend + forearm + rounded skin hands!)
-      const shZ = hop + 0.64;
-      const [lShX, lShY] = pt(0, -0.145);
-      const [lElX, lElY] = pt(-swing * 0.65 - 0.015, -0.165);
-      const [lHaX, lHaY] = pt(-swing * 1.15 + 0.045, -0.155);
+      // 3. Articulated Arms (natural walking counter-swing OR realistic forward leash-holding grip!)
+      const shZ = hop + 0.64 + breath * 0.5;
+      const [lShX, lShY] = tpt(0, -0.145);
+      const [lElX, lElY] = tpt(-swing * 0.65 - 0.015, -0.165);
+      const [lHaX, lHaY] = tpt(-swing * 1.15 + 0.045, -0.155);
       this.addCapsule(lShX, lShY, shZ, lElX, lElY, hop + 0.50, 0.042, 0.035, 7, torsoCol);
       this.addCapsule(lElX, lElY, hop + 0.50, lHaX, lHaY, hop + 0.39, 0.034, 0.028, 7, torsoCol);
       this.addEllipsoid(lHaX, lHaY, hop + 0.375, 0.032, 0.028, 0.034, 4, 6, skinHex);
 
-      const [rShX, rShY] = pt(0, 0.145);
+      const [rShX, rShY] = tpt(0, 0.145);
+      let rightHandAnchor;
       if (isCheering) {
         const wave = Math.sin(elapsed * 9 + fy) * 0.08;
-        const [rElX, rElY] = pt(0.03, 0.195);
-        const [rHaX, rHaY] = pt(0.05 + wave, 0.215);
+        const [rElX, rElY] = tpt(0.03, 0.195);
+        const [rHaX, rHaY] = tpt(0.05 + wave, 0.215);
         this.addCapsule(rShX, rShY, shZ, rElX, rElY, hop + 0.77, 0.042, 0.035, 7, torsoCol);
         this.addCapsule(rElX, rElY, hop + 0.77, rHaX, rHaY, hop + 0.90, 0.034, 0.028, 7, torsoCol);
         this.addEllipsoid(rHaX, rHaY, hop + 0.92, 0.034, 0.030, 0.036, 4, 6, skinHex);
+        rightHandAnchor = [rHaX, rHaY, hop + 0.92];
+      } else if (holdingLeash) {
+        // Natural relaxed dog-walking grip slightly ahead of waist with subtle stride bob
+        const leashBob = walking ? Math.sin(animPhase) * 0.018 : Math.sin(elapsed * 2.2 + fx) * 0.008;
+        const [rElX, rElY] = tpt(0.055 + leashBob * 0.5, 0.165);
+        const [rHaX, rHaY] = tpt(0.165 + leashBob, 0.132);
+        const rHaZ = hop + 0.435 + leashBob * 0.4;
+        this.addCapsule(rShX, rShY, shZ, rElX, rElY, hop + 0.51, 0.042, 0.035, 7, torsoCol);
+        this.addCapsule(rElX, rElY, hop + 0.51, rHaX, rHaY, rHaZ, 0.034, 0.028, 7, torsoCol);
+        this.addEllipsoid(rHaX, rHaY, rHaZ - 0.008, 0.032, 0.028, 0.034, 4, 6, skinHex);
+        rightHandAnchor = [rHaX, rHaY, rHaZ - 0.008];
       } else {
-        const [rElX, rElY] = pt(swing * 0.65 - 0.015, 0.165);
-        const [rHaX, rHaY] = pt(swing * 1.15 + 0.045, 0.155);
+        const [rElX, rElY] = tpt(swing * 0.65 - 0.015, 0.165);
+        const [rHaX, rHaY] = tpt(swing * 1.15 + 0.045, 0.155);
         this.addCapsule(rShX, rShY, shZ, rElX, rElY, hop + 0.50, 0.042, 0.035, 7, torsoCol);
         this.addCapsule(rElX, rElY, hop + 0.50, rHaX, rHaY, hop + 0.39, 0.034, 0.028, 7, torsoCol);
         this.addEllipsoid(rHaX, rHaY, hop + 0.375, 0.032, 0.028, 0.034, 4, 6, skinHex);
+        rightHandAnchor = [rHaX, rHaY, hop + 0.375];
       }
 
-      // 4. Smooth Neck & Sculpted Realistic Oval Head + Facial Features!
-      const headCz = hop + 0.815;
-      this.addCapsule(fx, fy, hop + 0.675, fx, fy, hop + 0.755, 0.044, 0.040, 8, skinHex, { capEnds: false });
-      // Natural oval skull + jawline
-      this.addEllipsoid(fx, fy, headCz, 0.095, 0.086, 0.112, 6, 10, skinHex, { yaw });
-      // Ears
+      // 4. Smooth Neck & Sculpted Realistic Oval Head + Subtle Natural Glance
+      const headLook = isCheering ? Math.sin(elapsed * 3.0 + fx) * 0.12 : (!walking ? Math.sin(elapsed * 0.75 + fy * 2.1 + fx) * 0.22 : Math.sin(animPhase * 0.5) * 0.05);
+      const headYaw = yaw + headLook;
+      const hcy = Math.cos(headYaw), hsy = Math.sin(headYaw);
+      const hpt = (lx, ly) => [pelX + lx * hcy - ly * hsy, pelY + lx * hsy + ly * hcy];
+
+      const headCz = hop + 0.815 + breath * 0.5;
+      this.addCapsule(pelX, pelY, hop + 0.675, pelX, pelY, hop + 0.755, 0.044, 0.040, 8, skinHex, { capEnds: false });
+      this.addEllipsoid(pelX, pelY, headCz, 0.095, 0.086, 0.112, 6, 10, skinHex, { yaw: headYaw });
       for (const side of [-0.086, 0.086]) {
-        const [erX, erY] = pt(-0.008, side);
-        this.addEllipsoid(erX, erY, headCz - 0.004, 0.016, 0.014, 0.026, 3, 6, skinWarm, { yaw });
+        const [erX, erY] = hpt(-0.008, side);
+        this.addEllipsoid(erX, erY, headCz - 0.004, 0.016, 0.014, 0.026, 3, 6, skinWarm, { yaw: headYaw });
       }
-      // Sculpted nose
-      const [nsX, nsY] = pt(0.094, 0);
-      this.addEllipsoid(nsX, nsY, headCz - 0.008, 0.018, 0.014, 0.020, 4, 6, skinWarm, { yaw });
-      // Expressive eyes (white sclera + dark pupil) & eyebrows
+      const [nsX, nsY] = hpt(0.094, 0);
+      this.addEllipsoid(nsX, nsY, headCz - 0.008, 0.018, 0.014, 0.020, 4, 6, skinWarm, { yaw: headYaw });
       for (const side of [-0.032, 0.032]) {
-        const [ewX, ewY] = pt(0.084, side);
-        this.addEllipsoid(ewX, ewY, headCz + 0.018, 0.011, 0.016, 0.012, 3, 6, '#f8fafc', { yaw });
-        const [epX, epY] = pt(0.091, side);
-        this.addEllipsoid(epX, epY, headCz + 0.018, 0.009, 0.009, 0.010, 3, 6, '#14171c', { yaw });
-        const [brX, brY] = pt(0.084, side);
-        this.addEllipsoid(brX, brY, headCz + 0.036, 0.010, 0.022, 0.006, 3, 5, hairHex, { yaw });
+        const [ewX, ewY] = hpt(0.084, side);
+        this.addEllipsoid(ewX, ewY, headCz + 0.018, 0.011, 0.016, 0.012, 3, 6, '#f8fafc', { yaw: headYaw });
+        const [epX, epY] = hpt(0.091, side);
+        this.addEllipsoid(epX, epY, headCz + 0.018, 0.009, 0.009, 0.010, 3, 6, '#14171c', { yaw: headYaw });
+        const [brX, brY] = hpt(0.084, side);
+        this.addEllipsoid(brX, brY, headCz + 0.036, 0.010, 0.022, 0.006, 3, 5, hairHex, { yaw: headYaw });
       }
-      // Warm friendly smile
-      const [smX, smY] = pt(0.083, 0);
-      this.addEllipsoid(smX, smY, headCz - 0.044, 0.012, 0.026, 0.009, 3, 6, '#be4b5a', { yaw });
-      // Optional groomed beard / jawline stubble (like the people reference photos!)
+      const [smX, smY] = hpt(0.083, 0);
+      this.addEllipsoid(smX, smY, headCz - 0.044, 0.012, 0.026, 0.009, 3, 6, '#be4b5a', { yaw: headYaw });
       if (hasBeard) {
-        const [bdX, bdY] = pt(0.032, 0);
-        this.addEllipsoid(bdX, bdY, headCz - 0.056, 0.072, 0.074, 0.058, 5, 8, hairHex, { yaw });
+        const [bdX, bdY] = hpt(0.032, 0);
+        this.addEllipsoid(bdX, bdY, headCz - 0.056, 0.072, 0.074, 0.058, 5, 8, hairHex, { yaw: headYaw });
       }
 
       // 5. Staff Uniform Hats OR 8 Realistic Sculpted Hairstyles & Cultural Headwear
       if (staffRole === 'CLEANER') {
-        this.addCylinder(fx, fy, headCz + 0.075, 0.165, 0.155, 0.024, 10, '#1b5e20', '#2e7d32');
-        this.addEllipsoid(fx, fy, headCz + 0.115, 0.098, 0.092, 0.062, 5, 8, '#1b5e20', { topColor: '#2e7d32' });
+        this.addCylinder(pelX, pelY, headCz + 0.075, 0.165, 0.155, 0.024, 10, '#1b5e20', '#2e7d32');
+        this.addEllipsoid(pelX, pelY, headCz + 0.115, 0.098, 0.092, 0.062, 5, 8, '#1b5e20', { topColor: '#2e7d32' });
       } else if (staffRole) {
-        this.addEllipsoid(fx, fy, headCz + 0.068, 0.104, 0.096, 0.065, 5, 9, shirtHex);
-        const [bx, by] = pt(0.092, 0);
-        this.addEllipsoid(bx, by, headCz + 0.058, 0.065, 0.078, 0.012, 3, 7, shirtHex, { yaw, tilt: 0.15 });
+        this.addEllipsoid(pelX, pelY, headCz + 0.068, 0.104, 0.096, 0.065, 5, 9, shirtHex);
+        const [bx, by] = hpt(0.092, 0);
+        this.addEllipsoid(bx, by, headCz + 0.058, 0.065, 0.078, 0.012, 3, 7, shirtHex, { yaw: headYaw, tilt: 0.15 });
       } else if (style === 0) {
-        // Voluminous natural curly afro cloud
-        this.addEllipsoid(fx - cy * 0.015, fy - sy * 0.015, headCz + 0.055, 0.125, 0.128, 0.115, 6, 10, hairHex);
-        this.addEllipsoid(fx - cy * 0.045, fy - sy * 0.045, headCz + 0.02, 0.105, 0.118, 0.095, 5, 8, hairHex);
+        this.addEllipsoid(pelX - hcy * 0.015, pelY - hsy * 0.015, headCz + 0.055, 0.125, 0.128, 0.115, 6, 10, hairHex);
+        this.addEllipsoid(pelX - hcy * 0.045, pelY - hsy * 0.045, headCz + 0.02, 0.105, 0.118, 0.095, 5, 8, hairHex);
       } else if (style === 1) {
-        // Long flowing wavy hair framing shoulders
-        this.addEllipsoid(fx - cy * 0.015, fy - sy * 0.015, headCz + 0.042, 0.106, 0.104, 0.088, 5, 9, hairHex, { yaw });
-        const [bkX, bkY] = pt(-0.058, 0);
-        this.addEllipsoid(bkX, bkY, headCz - 0.065, 0.072, 0.112, 0.145, 5, 9, hairHex, { yaw });
+        this.addEllipsoid(pelX - hcy * 0.015, pelY - hsy * 0.015, headCz + 0.042, 0.106, 0.104, 0.088, 5, 9, hairHex, { yaw: headYaw });
+        const [bkX, bkY] = hpt(-0.058, 0);
+        this.addEllipsoid(bkX, bkY, headCz - 0.065, 0.072, 0.112, 0.145, 5, 9, hairHex, { yaw: headYaw });
         for (const side of [-0.088, 0.088]) {
-          const [sdX, sdY] = pt(0.005, side);
+          const [sdX, sdY] = hpt(0.005, side);
           this.addCapsule(sdX, sdY, headCz + 0.04, sdX, sdY, headCz - 0.14, 0.036, 0.028, 6, hairHex);
         }
       } else if (style === 2) {
-        // Sleek crown + high sculpted bun
-        this.addEllipsoid(fx - cy * 0.012, fy - sy * 0.012, headCz + 0.048, 0.100, 0.094, 0.076, 5, 9, hairHex, { yaw });
-        const [bnX, bnY] = pt(-0.045, 0);
+        this.addEllipsoid(pelX - hcy * 0.012, pelY - hsy * 0.012, headCz + 0.048, 0.100, 0.094, 0.076, 5, 9, hairHex, { yaw: headYaw });
+        const [bnX, bnY] = hpt(-0.045, 0);
         this.addEllipsoid(bnX, bnY, headCz + 0.135, 0.052, 0.052, 0.048, 4, 8, hairHex);
       } else if (style === 3) {
-        // Short tapered crop / fade
-        this.addEllipsoid(fx - cy * 0.012, fy - sy * 0.012, headCz + 0.056, 0.099, 0.092, 0.068, 5, 9, hairHex, { yaw });
+        this.addEllipsoid(pelX - hcy * 0.012, pelY - hsy * 0.012, headCz + 0.056, 0.099, 0.092, 0.068, 5, 9, hairHex, { yaw: headYaw });
       } else if (style === 4) {
-        // Flowing sporty ponytail
-        this.addEllipsoid(fx - cy * 0.012, fy - sy * 0.012, headCz + 0.048, 0.100, 0.094, 0.076, 5, 9, hairHex, { yaw });
-        const [p0X, p0Y] = pt(-0.095, 0);
-        const [p1X, p1Y] = pt(-0.145, 0);
+        this.addEllipsoid(pelX - hcy * 0.012, pelY - hsy * 0.012, headCz + 0.048, 0.100, 0.094, 0.076, 5, 9, hairHex, { yaw: headYaw });
+        const [p0X, p0Y] = hpt(-0.095, 0);
+        const [p1X, p1Y] = hpt(-0.145, 0);
         this.addCapsule(p0X, p0Y, headCz + 0.05, p1X, p1Y, headCz - 0.09, 0.038, 0.020, 6, hairHex);
       } else if (style === 5) {
-        // Draped Hijab / Headscarf framing the face & shoulders (like Photo 2!)
         const hijabCols = ['#d8a7b1', '#7f1d1d', '#1e3a5f', '#4d6b57', '#d6c2a5'];
         const hijabHex = hijabCols[styleSeed % hijabCols.length];
-        this.addEllipsoid(fx - cy * 0.016, fy - sy * 0.016, headCz + 0.012, 0.106, 0.105, 0.118, 6, 10, hijabHex, { yaw });
-        this.addEllipsoid(fx, fy, hop + 0.675, 0.108, 0.132, 0.062, 5, 9, hijabHex, { yaw });
+        this.addEllipsoid(pelX - hcy * 0.016, pelY - hsy * 0.016, headCz + 0.012, 0.106, 0.105, 0.118, 6, 10, hijabHex, { yaw: headYaw });
+        this.addEllipsoid(pelX, pelY, hop + 0.675, 0.108, 0.132, 0.062, 5, 9, hijabHex, { yaw: torsoYaw });
       } else if (style === 6) {
-        // Wrapped Sikh Turban / Dastar (like Photo 2!)
         const turbCols = ['#7f1d1d', '#1e293b', '#1e3a5f', '#b45309'];
         const turbHex = turbCols[styleSeed % turbCols.length];
-        this.addEllipsoid(fx, fy, headCz + 0.078, 0.115, 0.112, 0.088, 6, 10, turbHex, { yaw });
-        this.addEllipsoid(fx + cy * 0.025, fy + sy * 0.025, headCz + 0.065, 0.105, 0.108, 0.052, 5, 9, turbHex, { yaw, tilt: 0.22 });
+        this.addEllipsoid(pelX, pelY, headCz + 0.078, 0.115, 0.112, 0.088, 6, 10, turbHex, { yaw: headYaw });
+        this.addEllipsoid(pelX + hcy * 0.025, pelY + hsy * 0.025, headCz + 0.065, 0.105, 0.108, 0.052, 5, 9, turbHex, { yaw: headYaw, tilt: 0.22 });
       } else {
-        // Layered curly shoulder-length bob framing cheeks (like center woman in Photo 2!)
-        this.addEllipsoid(fx - cy * 0.018, fy - sy * 0.018, headCz + 0.048, 0.112, 0.114, 0.092, 5, 9, hairHex, { yaw });
+        this.addEllipsoid(pelX - hcy * 0.018, pelY - hsy * 0.018, headCz + 0.048, 0.112, 0.114, 0.092, 5, 9, hairHex, { yaw: headYaw });
         for (const side of [-0.096, 0.096]) {
-          const [clX, clY] = pt(-0.025, side);
-          this.addEllipsoid(clX, clY, headCz - 0.022, 0.058, 0.048, 0.088, 5, 8, hairHex, { yaw });
+          const [clX, clY] = hpt(-0.025, side);
+          this.addEllipsoid(clX, clY, headCz - 0.022, 0.058, 0.048, 0.088, 5, 8, hairHex, { yaw: headYaw });
         }
-        const [bkX, bkY] = pt(-0.065, 0);
-        this.addEllipsoid(bkX, bkY, headCz - 0.025, 0.068, 0.108, 0.098, 5, 8, hairHex, { yaw });
+        const [bkX, bkY] = hpt(-0.065, 0);
+        this.addEllipsoid(bkX, bkY, headCz - 0.025, 0.068, 0.108, 0.098, 5, 8, hairHex, { yaw: headYaw });
       }
+
+      return rightHandAnchor;
+    }
+
+    /**
+     * True 3D Catenary Dog Leash connecting owner's animated right hand directly to dog's animated collar,
+     * complete with natural gravity sag, walking bounce sway, and brass snap clasp.
+     */
+    addLeash(handPt, collarPt, elapsed, seed = 0, colorHex = '#5a3a22') {
+      if (!handPt || !collarPt) return;
+      const dx = collarPt[0] - handPt[0];
+      const dy = collarPt[1] - handPt[1];
+      const dz = collarPt[2] - handPt[2];
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 0.04 || dist > 2.8) return;
+
+      const sag = Math.max(0.022, Math.min(0.18, 0.21 - dist * 0.085));
+      const sway = Math.sin(elapsed * 5.0 + seed) * 0.014;
+      const perpLen = Math.hypot(dx, dy) || 1;
+      const px = -dy / perpLen;
+      const py = dx / perpLen;
+      const segs = 6;
+      let prev = handPt;
+      for (let i = 1; i <= segs; i++) {
+        const t = i / segs;
+        const arch = 4 * t * (1 - t); // Parabolic catenary weight curve (0 at ends, 1 at midpoint)
+        const cur = [
+          handPt[0] + dx * t + px * sway * arch,
+          handPt[1] + dy * t + py * sway * arch,
+          Math.max(0.03, handPt[2] + dz * t - sag * arch)
+        ];
+        this.addCapsule(prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], 0.011, 0.011, 5, colorHex, { capEnds: false });
+        prev = cur;
+      }
+      // Small brass snap clasp right at the dog's collar D-ring
+      this.addEllipsoid(collarPt[0], collarPt[1], collarPt[2], 0.016, 0.016, 0.016, 3, 5, '#eab308', { topColor: '#fef08a' });
     }
 
     // Continuous swept 3D molded fiberglass U-trough playground slide chute (smooth per-vertex normals,
@@ -1290,6 +1397,8 @@
     uniform vec3 uSunDir;
     uniform vec3 uViewDir;
     uniform vec3 uWarmTint;
+    uniform vec2 uFocusPos;
+    uniform vec3 uFogColor;
     varying vec3 vNormal;
     varying vec3 vWorldPos;
     varying vec2 vUv;
@@ -1310,9 +1419,13 @@
       // Per-fragment Blinn-Phong specular gloss + sunlit Fresnel rim light
       vec3 halfVec = normalize(uSunDir + uViewDir);
       float spec = pow(max(dot(n, halfVec), 0.0), 34.0) * 0.24;
-      float fresnel = pow(1.0 - max(dot(n, uViewDir), 0.0), 3.0) * 0.12 * (0.4 + 0.6 * hemi);
+      float fresnel = pow(1.0 - max(dot(n, uViewDir), 0.0), 3.0) * 0.13 * (0.4 + 0.6 * hemi);
       vec3 lit = (tex.rgb * vCol.rgb) * light * hemiCol * uWarmTint;
       vec3 rgb = clamp(lit + vec3(spec * uWarmTint.r, spec * uWarmTint.g, spec * uWarmTint.b) + vec3(fresnel * 0.95, fresnel * 0.98, fresnel * 1.02), 0.0, 1.0);
+      // Natural sunlit aerial perspective haze on distant surrounding hills, cottages, lake & towers
+      float distFromFocus = length(vWorldPos.xy - uFocusPos);
+      float fogAmt = smoothstep(24.0, 68.0, distFromFocus) * 0.42;
+      rgb = mix(rgb, uFogColor, fogAmt);
       gl_FragColor = vec4(rgb, vCol.a * tex.a);
     }
   `;
@@ -1362,6 +1475,8 @@
         this.uSunDir = gl.getUniformLocation(prog, 'uSunDir');
         this.uViewDir = gl.getUniformLocation(prog, 'uViewDir');
         this.uWarmTint = gl.getUniformLocation(prog, 'uWarmTint');
+        this.uFocusPos = gl.getUniformLocation(prog, 'uFocusPos');
+        this.uFogColor = gl.getUniformLocation(prog, 'uFogColor');
         this.uAtlas = gl.getUniformLocation(prog, 'uAtlas');
 
         // Upload procedural 1024x1024 PBR-inspired material atlas
@@ -2245,50 +2360,92 @@
         batch.addCylinder(l.fx, l.fy, 0.035, 0.11, 0.05, 0.12, 6, '#6b4423', '#78350f');
       }
 
-      // 8. Lifelike Articulated 3D Visitors (Diverse 8-Tone Owners + Lifelike 3D Dogs)
+      // 8. Lifelike Articulated 3D Visitors (Smooth Steering + Biomechanical Gaits + True 3D Catenary Leashes)
       for (const v of park.visitors) {
         const isRiding = v.activity === 'PLAYING' && v.activeRideStructureId && structIds.has(v.activeRideStructureId);
+        const isDrinking = v.activity === 'DRINKING';
+        const isLeashed = !isRiding && v.activity !== 'PLAYING';
         const h = hashStr(v.id);
         const skinIdx = typeof v.skinToneIndex === 'number' ? v.skinToneIndex : (h % SKIN_TONES.length);
-        const hairStyleIdx = typeof v.hairStyleIndex === 'number' ? v.hairStyleIndex : (Math.floor(h / 11) % 5);
+        const hairStyleIdx = typeof v.hairStyleIndex === 'number' ? v.hairStyleIndex : (Math.floor(h / 11) % 8);
         const hairColorIdx = hashStr(v.ownerName) % HAIR_COLORS.length;
         const shirtHex = SHIRT_COLORS[(v.shirtIdx || 0) % SHIRT_COLORS.length];
         const pantsHex = PANTS_COLORS[h % PANTS_COLORS.length];
-        const ownerYaw = Math.atan2(v.fy - v.ownerFy, v.fx - v.ownerFx);
+        const ownerYaw = typeof v.ownerYaw === 'number' ? v.ownerYaw : Math.atan2(v.fy - v.ownerFy, v.fx - v.ownerFx);
+        const wp = v.path && v.path.length > 0 ? v.path[0] : null;
+        const dogMoving = typeof v.isMovingNow === 'boolean'
+          ? v.isMovingNow
+          : (v.activity !== 'DRINKING' && v.activity !== 'RESTING' && !!wp);
+        const ownerMoving = typeof v.ownerMovingNow === 'boolean' ? v.ownerMovingNow : dogMoving;
 
-        batch.addPerson(
+        const handPt = batch.addPerson(
           v.ownerFx, v.ownerFy, ownerYaw,
           shirtHex, pantsHex, skinIdx, hairColorIdx, hairStyleIdx,
-          v.animPhase || 0, elapsed, isRiding, null, trans
+          v.animPhase || 0, elapsed, isRiding, null, trans,
+          ownerMoving, isLeashed
         );
 
         if (!isRiding) {
           const coat = DOG_COATS[(v.coatIdx || 0) % DOG_COATS.length];
           const accent = DOG_ACCENTS[(v.coatIdx || 0) % DOG_ACCENTS.length];
           const dogScale = v.dogSize === 'SMALL' ? 0.84 : 1.16;
-          const wp = v.path && v.path.length > 0 ? v.path[0] : null;
-          const dogYaw = wp ? Math.atan2(wp.y + 0.5 - v.fy, wp.x + 0.5 - v.fx) : ownerYaw;
+          const dogYaw = typeof v.yaw === 'number'
+            ? v.yaw
+            : (wp ? Math.atan2(wp.y + 0.5 - v.fy, wp.x + 0.5 - v.fx) : ownerYaw);
           const leapZ = v.activity === 'PLAYING' ? Math.abs(Math.sin((v.animPhase || 0) * 1.4)) * 0.22 : 0;
-          const moving = v.activity !== 'DRINKING' && v.activity !== 'RESTING' && !!wp;
-          batch.addDog(v.fx, v.fy, leapZ, dogYaw, coat, accent, dogScale, v.animPhase || 0, elapsed, moving, false, !!v.perkedEars, trans, v.dogBreed || '');
+          const collarPt = batch.addDog(
+            v.fx, v.fy, leapZ, dogYaw, coat, accent, dogScale,
+            v.animPhase || 0, elapsed, dogMoving, false, !!v.perkedEars,
+            trans, v.dogBreed || '', isDrinking
+          );
+          if (isLeashed) {
+            const leashCols = ['#5a3a22', '#3f2e21', '#7c2d12', '#1e3a5f'];
+            batch.addLeash(handPt, collarPt, elapsed, h * 0.13, leashCols[h % leashCols.length]);
+          }
         }
       }
 
-      // 9. Diverse Articulated 3D Staff
+      // 9. Diverse Articulated 3D Staff (Smooth Steering + Natural Walking Gait)
       for (const st of park.staff) {
         const roleDef = (catalog.STAFF_ROLES || {})[st.role];
         const h = hashStr(st.id);
         const skinIdx = typeof st.skinToneIndex === 'number' ? st.skinToneIndex : (h % SKIN_TONES.length);
-        const hairStyleIdx = typeof st.hairStyleIndex === 'number' ? st.hairStyleIndex : (Math.floor(h / 13) % 5);
+        const hairStyleIdx = typeof st.hairStyleIndex === 'number' ? st.hairStyleIndex : (Math.floor(h / 13) % 8);
         const hairColorIdx = hashStr(st.name) % HAIR_COLORS.length;
         const wp = st.path && st.path.length > 0 ? st.path[0] : null;
-        const yaw = wp ? Math.atan2(wp.y + 0.5 - st.fy, wp.x + 0.5 - st.fx) : 0.4;
+        const yaw = typeof st.yaw === 'number' ? st.yaw : (wp ? Math.atan2(wp.y + 0.5 - st.fy, wp.x + 0.5 - st.fx) : 0.4);
+        const staffMoving = typeof st.isMovingNow === 'boolean' ? st.isMovingNow : !!wp;
         batch.addPerson(
           st.fx, st.fy, yaw,
           roleDef ? roleDef.color : '#22c55e', '#1e293b',
           skinIdx, hairColorIdx, hairStyleIdx,
-          st.animPhase || 0, elapsed, false, st.role, trans
+          st.animPhase || 0, elapsed, false, st.role, trans,
+          staffMoving, false
         );
+      }
+
+      // 10. Animated Sunlit Butterflies & Golden Pollen Motes (when weather is clear/sunny)
+      if (!park.weather || park.weather.current === 'SUNNY') {
+        const bColors = ['#fbbf24', '#fb923c', '#38bdf8', '#f472b6', '#fef08a'];
+        const plotSz = catalog.PLOT_SIZE || 12;
+        const firstPlot = park.ownedPlots && park.ownedPlots[0] ? park.ownedPlots[0] : { px: 1, py: 1 };
+        const baseX = (firstPlot.px + 0.5) * plotSz;
+        const baseY = (firstPlot.py + 0.5) * plotSz;
+        for (let bi = 0; bi < 6; bi++) {
+          const t = elapsed * (0.42 + (bi % 3) * 0.11) + bi * 2.1;
+          const bx = baseX + Math.cos(t) * (2.6 + (bi % 3) * 1.1) + Math.sin(t * 2.3) * 0.6;
+          const by = baseY + Math.sin(t * 0.85) * (2.4 + (bi % 2) * 1.2) + Math.cos(t * 1.9) * 0.5;
+          const bz = 0.55 + Math.sin(elapsed * 2.6 + bi * 1.7) * 0.22 + (bi % 2) * 0.18;
+          const flap = Math.sin(elapsed * 16.0 + bi * 3.1) * 0.055;
+          const col = bColors[bi % bColors.length];
+          const dir = Math.atan2(Math.cos(t * 0.85), -Math.sin(t));
+          const bc = Math.cos(dir), bs = Math.sin(dir);
+          // Delicate fluttering left & right wings
+          const wLx = bx - bs * 0.055, wLy = by + bc * 0.055;
+          const wRx = bx + bs * 0.055, wRy = by - bc * 0.055;
+          batch.addEllipsoid(wLx, wLy, bz + flap, 0.042, 0.028, 0.010, 2, 5, col, { yaw: dir });
+          batch.addEllipsoid(wRx, wRy, bz + flap, 0.042, 0.028, 0.010, 2, 5, col, { yaw: dir });
+        }
       }
 
       // Upload and draw textured WebGL batches
@@ -2299,6 +2456,19 @@
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
       gl.uniform1i(this.uAtlas, 0);
+
+      // Upload active screen focus world coordinate & sunlit aerial perspective haze color
+      const focusW = IsoMath.cameraFocusWorld ? IsoMath.cameraFocusWorld(cam) : { x: 18, y: 18 };
+      gl.uniform2f(this.uFocusPos, focusW.x, focusW.y);
+      if (goldenHour) {
+        gl.uniform3f(this.uFogColor, 0.96, 0.78, 0.60);
+      } else if (park.parkId === 'LAKESIDE_RETREAT') {
+        gl.uniform3f(this.uFogColor, 0.76, 0.89, 0.96);
+      } else if (park.parkId === 'DOWNTOWN_ROOFTOP') {
+        gl.uniform3f(this.uFogColor, 0.80, 0.87, 0.94);
+      } else {
+        gl.uniform3f(this.uFogColor, 0.79, 0.90, 0.86);
+      }
 
       // Upload camera view direction for dynamic per-fragment specular & Fresnel rim highlights
       const yawR = ((cam.rotationDegrees || 45) * Math.PI) / 180;

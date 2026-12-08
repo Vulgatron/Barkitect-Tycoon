@@ -108,6 +108,28 @@
       return { x: wx, y: wy };
     },
 
+    cameraFocusWorld(cam) {
+      const u = (cam.centerIsoX || 0) / BASE_3D_SCALE;
+      const v = (cam.centerIsoY || 0) / BASE_3D_SCALE;
+      const rx = (u + v) * SQRT1_2 + PIVOT_X;
+      const ry = (v - u) * SQRT1_2 + PIVOT_Y;
+      return this.unrotateWorld(rx, ry, cam.rotationDegrees || 0);
+    },
+
+    setCameraFocusWorld(cam, wx, wy) {
+      const [rx, ry] = this.rotateWorld(wx, wy, cam.rotationDegrees || 0);
+      const dx = rx - PIVOT_X;
+      const dy = ry - PIVOT_Y;
+      cam.centerIsoX = (dx - dy) * SQRT1_2 * BASE_3D_SCALE;
+      cam.centerIsoY = (dx + dy) * SQRT1_2 * BASE_3D_SCALE;
+    },
+
+    rotateAroundFocus(cam, nextRotationDegrees) {
+      const [fx, fy] = this.cameraFocusWorld(cam);
+      cam.rotationDegrees = ((nextRotationDegrees % 360) + 360) % 360;
+      this.setCameraFocusWorld(cam, fx, fy);
+    },
+
     /**
      * Produces a column-major 4x4 WebGL View-Projection matrix that matches worldToScreen()
      * pixel-for-pixel so hardware WebGL 3D meshes and 2D HUD overlays stay 100% locked together.

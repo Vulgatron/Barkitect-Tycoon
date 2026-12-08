@@ -748,7 +748,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
     fun zoomCamera(factor: Float) {
         updateActivePark { park ->
             val cam = park.camera
-            park.copy(camera = cam.copy(zoom = (cam.zoom * factor).coerceIn(IsoMath.MIN_ZOOM, IsoMath.MAX_ZOOM)))
+            val nextZoom = (cam.zoom * factor).coerceIn(IsoMath.MIN_ZOOM, IsoMath.MAX_ZOOM)
+            park.copy(camera = IsoMath.orbitAroundFocus(cam, nextZoom = nextZoom))
         }
     }
 
@@ -757,7 +758,7 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
             val park = st.activePark
             val cam = park.camera
             val next = ((cam.rotationDegrees + deltaDegrees) % 360f + 360f) % 360f
-            val nextPark = park.copy(camera = cam.copy(rotationDegrees = next))
+            val nextPark = park.copy(camera = IsoMath.orbitAroundFocus(cam, nextRotationDegrees = next))
             val nextOnb = if (st.franchise.onboardingStep == 1 && abs(deltaDegrees) >= 3f) 2 else st.franchise.onboardingStep
             st.copy(
                 franchise = st.franchise.copy(
@@ -778,7 +779,7 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
             val park = st.activePark
             val cam = park.camera
             val next = (cam.pitchDegrees + deltaDegrees).coerceIn(IsoMath.MIN_PITCH, IsoMath.MAX_PITCH)
-            val nextPark = park.copy(camera = cam.copy(pitchDegrees = next))
+            val nextPark = park.copy(camera = IsoMath.orbitAroundFocus(cam, nextPitchDegrees = next))
             val nextOnb = if (st.franchise.onboardingStep == 1 && abs(deltaDegrees) >= 2f) 2 else st.franchise.onboardingStep
             st.copy(
                 franchise = st.franchise.copy(
@@ -794,7 +795,7 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
             val park = st.activePark
             val cam = park.camera
             val nextPitch = if (cam.clampedPitch <= 24f) IsoMath.DEFAULT_PITCH else IsoMath.EYE_LEVEL_PITCH
-            val nextPark = park.copy(camera = cam.copy(pitchDegrees = nextPitch))
+            val nextPark = park.copy(camera = IsoMath.orbitAroundFocus(cam, nextPitchDegrees = nextPitch))
             val nextOnb = if (st.franchise.onboardingStep == 1) 2 else st.franchise.onboardingStep
             st.copy(
                 franchise = st.franchise.copy(
@@ -808,7 +809,13 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun resetCameraNorth() {
         updateActivePark { park ->
-            park.copy(camera = park.camera.copy(rotationDegrees = 0f, pitchDegrees = IsoMath.DEFAULT_PITCH))
+            park.copy(
+                camera = IsoMath.orbitAroundFocus(
+                    park.camera,
+                    nextRotationDegrees = 0f,
+                    nextPitchDegrees = IsoMath.DEFAULT_PITCH
+                )
+            )
         }
         synth.playPlace()
     }

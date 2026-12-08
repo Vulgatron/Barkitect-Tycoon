@@ -1407,24 +1407,8 @@
       }
     }
 
-    // Curved slack leashes, selected visitor highlight ring & drinking water ripples
+    // Selected visitor highlight ring & drinking water ripples (leashes are rendered in true 3D by WebGL!)
     for (const v of park.visitors) {
-      if (v.activity !== 'PLAYING') {
-        const hand = IsoMath.worldToScreen(v.ownerFx, v.ownerFy, 0.38, cam, W, H);
-        const collar = IsoMath.worldToScreen(v.fx, v.fy, 0.24, cam, W, H);
-        const dist = Math.hypot(hand.x - collar.x, hand.y - collar.y);
-        if (dist < 110 * Math.max(0.8, z)) {
-          const midX = (hand.x + collar.x) * 0.5;
-          const midY = (hand.y + collar.y) * 0.5 + Math.min(14 * z, dist * 0.22);
-          ctx.beginPath();
-          ctx.moveTo(hand.x, hand.y);
-          ctx.quadraticCurveTo(midX, midY, collar.x, collar.y);
-          ctx.strokeStyle = 'rgba(75,54,33,0.86)';
-          ctx.lineWidth = Math.max(1.1, Math.min(3.0, 1.55 * z));
-          ctx.lineCap = 'round';
-          ctx.stroke();
-        }
-      }
       if (sel && sel.kind === 'visitor' && sel.id === v.id) {
         const p = IsoMath.worldToScreen(v.fx, v.fy, 0.08, cam, W, H);
         drawCircle(ctx, p.x, p.y, 15 * Math.min(1.6, z), null, '#f4b942', 2.4);

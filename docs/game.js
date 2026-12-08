@@ -415,8 +415,20 @@
     }
   }
 
+  function lerpAngle(cur, target, t) {
+    if (typeof cur !== 'number' || Number.isNaN(cur)) return target;
+    let diff = (target - cur) % (Math.PI * 2);
+    if (diff > Math.PI) diff -= Math.PI * 2;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    return cur + diff * t;
+  }
+
   function stepEntityAlongPath(ent, speed, dt, park, isVisitor) {
-    if (!ent.path || ent.path.length === 0) return true;
+    if (!ent.path || ent.path.length === 0) {
+      ent.isMovingNow = false;
+      ent.ownerMovingNow = false;
+      return true;
+    }
     const next = ent.path[0];
     const tx = next.x + 0.5;
     const ty = next.y + 0.5;
@@ -424,6 +436,8 @@
     const curY = Math.floor(ent.fy);
     if ((curX !== next.x || curY !== next.y) && !navCache.canStep(curX, curY, next.x, next.y)) {
       ent.path = [];
+      ent.isMovingNow = false;
+      ent.ownerMovingNow = false;
       return true;
     }
     const pathTier = park.pathTiles[IsoMath.tileKey(curX, curY)] || 0;
@@ -432,6 +446,11 @@
     const dx = tx - ent.fx;
     const dy = ty - ent.fy;
     const dist = Math.hypot(dx, dy);
+    const turnBlend = Math.min(1, 1 - Math.exp(-9.5 * dt));
+    if (dist > 0.002) {
+      const targetYaw = Math.atan2(dy, dx);
+      ent.yaw = lerpAngle(ent.yaw, targetYaw, turnBlend);
+    }
     if (dist <= step) {
       ent.fx = tx;
       ent.fy = ty;
@@ -440,12 +459,16 @@
       ent.fx += (dx / dist) * step;
       ent.fy += (dy / dist) * step;
     }
-    ent.animPhase += dt * 9 * mult;
+    ent.isMovingNow = true;
+    ent.animPhase = (ent.animPhase || 0) + dt * 8.6 * mult;
     if (isVisitor) {
-      // Owner stays safely on walkable tiles trailing behind dog
+      // Owner stays safely on walkable tiles trailing smoothly behind dog
       const odx = ent.fx - ent.ownerFx;
       const ody = ent.fy - ent.ownerFy;
       const od = Math.hypot(odx, ody);
+      if (od > 0.02) {
+        ent.ownerYaw = lerpAngle(ent.ownerYaw, Math.atan2(ody, odx), turnBlend * 0.85);
+      }
       if (od > 0.45) {
         const nx = ent.ownerFx + (odx / od) * step * 0.92;
         const ny = ent.ownerFy + (ody / od) * step * 0.92;
@@ -456,7 +479,12 @@
         if (navCache.isWalkable(ntx, nty) && ((ntx === otx && nty === oty) || navCache.canStep(otx, oty, ntx, nty))) {
           ent.ownerFx = nx;
           ent.ownerFy = ny;
+          ent.ownerMovingNow = true;
+        } else {
+          ent.ownerMovingNow = false;
         }
+      } else {
+        ent.ownerMovingNow = false;
       }
     }
     return ent.path.length === 0;
@@ -1878,7 +1906,7 @@
           let da = ((ang - pinchAng) * 180) / Math.PI;
           if (da > 180) da -= 360;
           if (da < -180) da += 360;
-          cam.rotationDegrees += da * (state.invertRotation ? -1 : 1);
+          IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + da * (state.invertRotation ? -1 : 1));
         }
         pinchDist = d;
         pinchAng = ang;
@@ -1894,7 +1922,7 @@
         if (moved > 8) {
           if (state.isPhotoMode || state.tool.kind === 'inspect') {
             if (state.oneFingerMode === 'ROTATE') {
-              cam.rotationDegrees += dx * 0.35 * (state.invertRotation ? -1 : 1);
+              IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + dx * 0.35 * (state.invertRotation ? -1 : 1));
               cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + dy * 0.20);
               if (state.tutorialStep === 1 && moved > 24) state.tutorialStep = 2;
             } else {
@@ -1993,12 +2021,22 @@
 
     document.getElementById('compass-reset-btn').onclick = () => {
       const cam = activePark().camera;
-      cam.rotationDegrees = 0;
+      IsoMath.rotateAroundFocus(cam, 0);
       cam.pitchDegrees = IsoMath.DEFAULT_PITCH;
       updateHud();
     };
-    document.getElementById('cam-rot-ccw').onclick = () => { activePark().camera.rotationDegrees -= 45; if (state.tutorialStep === 1) state.tutorialStep = 2; updateHud(); };
-    document.getElementById('cam-rot-cw').onclick = () => { activePark().camera.rotationDegrees += 45; if (state.tutorialStep === 1) state.tutorialStep = 2; updateHud(); };
+    document.getElementById('cam-rot-ccw').onclick = () => {
+      const cam = activePark().camera;
+      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 45);
+      if (state.tutorialStep === 1) state.tutorialStep = 2;
+      updateHud();
+    };
+    document.getElementById('cam-rot-cw').onclick = () => {
+      const cam = activePark().camera;
+      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 45);
+      if (state.tutorialStep === 1) state.tutorialStep = 2;
+      updateHud();
+    };
     document.getElementById('cam-tilt-up').onclick = () => {
       const cam = activePark().camera;
       cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + 8);
@@ -2051,8 +2089,14 @@
     document.getElementById('photo-freeze-btn').onclick = () => { state.simSpeed = state.simSpeed === 0 ? 1 : 0; updateHud(); };
     document.getElementById('photo-grid-btn').onclick = () => { state.photoGrid = !state.photoGrid; updatePhotoOverlay(); };
     document.getElementById('photo-stamp-btn').onclick = () => { state.photoStamp = !state.photoStamp; updatePhotoOverlay(); };
-    document.getElementById('photo-rot-l').onclick = () => { activePark().camera.rotationDegrees -= 30; };
-    document.getElementById('photo-rot-r').onclick = () => { activePark().camera.rotationDegrees += 30; };
+    document.getElementById('photo-rot-l').onclick = () => {
+      const cam = activePark().camera;
+      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 30);
+    };
+    document.getElementById('photo-rot-r').onclick = () => {
+      const cam = activePark().camera;
+      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 30);
+    };
 
     // Keyboard shortcuts (WASD pan, Q/E rotate, R rotate item, Space pause)
     window.addEventListener('keydown', (e) => {
@@ -2062,8 +2106,8 @@
       else if (e.key === 's' || e.key === 'ArrowDown') cam.centerIsoY += 32 / cam.zoom;
       else if (e.key === 'a' || e.key === 'ArrowLeft') cam.centerIsoX -= 32 / cam.zoom;
       else if (e.key === 'd' || e.key === 'ArrowRight') cam.centerIsoX += 32 / cam.zoom;
-      else if (e.key === 'q') { cam.rotationDegrees -= 30; updateHud(); }
-      else if (e.key === 'e') { cam.rotationDegrees += 30; updateHud(); }
+      else if (e.key === 'q') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 30); updateHud(); }
+      else if (e.key === 'e') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 30); updateHud(); }
       else if (e.key === 'r') { state.itemRotation = (state.itemRotation + 1) % 4; updateHud(); }
       else if (e.key === ' ') { state.simSpeed = state.simSpeed === 0 ? 1 : 0; updateHud(); }
       else if (e.key === 'Escape') { closeModal(); setTool({ kind: 'inspect' }); }

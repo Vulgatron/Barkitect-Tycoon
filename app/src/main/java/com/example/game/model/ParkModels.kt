@@ -290,7 +290,9 @@ data class VisitorPair(
     val thoughts: List<String> = emptyList(),
     val pathWaypoints: List<GridCoord> = emptyList(),
     val playReturnTile: GridCoord? = null,
-    val activeRideStructureId: String? = null
+    val activeRideStructureId: String? = null,
+    val headingRad: Float = 0f,
+    val ownerHeadingRad: Float = 0f
 )
 
 enum class StaffActivity(val label: String) {
@@ -341,7 +343,8 @@ data class StaffEntity(
     val thoughts: List<String> = listOf("Ready for duty!"),
     val pathWaypoints: List<GridCoord> = emptyList(),
     val skinToneIndex: Int = 0,
-    val hairStyleIndex: Int = 0
+    val hairStyleIndex: Int = 0,
+    val headingRad: Float = 0f
 )
 
 data class LitterItem(

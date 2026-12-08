@@ -540,7 +540,13 @@ object ParkSimulator {
                         )
                     }
                 } else {
-                    v = v.copy(ownerFx = safeOx, ownerFy = safeOy, activityTimer = nextTimer)
+                    val lookOwner = kotlin.math.atan2((v.fy - safeOy).toDouble(), (v.fx - safeOx).toDouble()).toFloat()
+                    v = v.copy(
+                        ownerFx = safeOx,
+                        ownerFy = safeOy,
+                        ownerHeadingRad = lerpAngle(v.ownerHeadingRad, lookOwner, (dt * 6f).coerceIn(0f, 1f)),
+                        activityTimer = nextTimer
+                    )
                 }
             } else {
                 // Ensure dog is never left on a play ride surface when not actively playing
@@ -619,11 +625,24 @@ object ParkSimulator {
                             anchorFy = stepRes.fy,
                             maxStep = moveSpeed * 0.96f * dt
                         )
+                        val ddx = stepRes.fx - v.fx
+                        val ddy = stepRes.fy - v.fy
+                        val turnBlend = (1f - kotlin.math.exp(-9.5f * dt)).coerceIn(0.08f, 1f)
+                        val nextDogYaw = if (ddx * ddx + ddy * ddy > 1e-6f) {
+                            lerpAngle(v.headingRad, kotlin.math.atan2(ddy.toDouble(), ddx.toDouble()).toFloat(), turnBlend)
+                        } else v.headingRad
+                        val odx = stepRes.fx - nox
+                        val ody = stepRes.fy - noy
+                        val nextOwnerYaw = if (odx * odx + ody * ody > 1e-5f) {
+                            lerpAngle(v.ownerHeadingRad, kotlin.math.atan2(ody.toDouble(), odx.toDouble()).toFloat(), turnBlend * 0.85f)
+                        } else v.ownerHeadingRad
                         v = v.copy(
                             fx = stepRes.fx,
                             fy = stepRes.fy,
                             ownerFx = nox,
                             ownerFy = noy,
+                            headingRad = nextDogYaw,
+                            ownerHeadingRad = nextOwnerYaw,
                             pathWaypoints = if (stepRes.needsRepath) emptyList() else stepRes.remainingWaypoints
                         )
                         updatedVisitors.add(v)
@@ -1728,12 +1747,18 @@ object ParkSimulator {
             )
         }
         val stepRes = nav.advanceAlongWaypoints(st.fx, st.fy, waypoints, speed * dt)
+        val sdx = stepRes.fx - st.fx
+        val sdy = stepRes.fy - st.fy
+        val nextYaw = if (sdx * sdx + sdy * sdy > 1e-6f) {
+            lerpAngle(st.headingRad, kotlin.math.atan2(sdy.toDouble(), sdx.toDouble()).toFloat(), (1f - kotlin.math.exp(-9f * dt)).coerceIn(0.08f, 1f))
+        } else st.headingRad
         return st.copy(
             fx = stepRes.fx,
             fy = stepRes.fy,
             targetFx = destTile.x + 0.5f,
             targetFy = destTile.y + 0.5f,
             targetId = targetId,
+            headingRad = nextYaw,
             pathWaypoints = if (stepRes.needsRepath) emptyList() else stepRes.remainingWaypoints,
             activity = activity,
             thoughts = listOf(thought)
@@ -1750,9 +1775,15 @@ object ParkSimulator {
         val curTile = GridCoord(floor(st.fx).toInt(), floor(st.fy).toInt())
         if (st.pathWaypoints.isNotEmpty()) {
             val stepRes = nav.advanceAlongWaypoints(st.fx, st.fy, st.pathWaypoints, speed * dt)
+            val sdx = stepRes.fx - st.fx
+            val sdy = stepRes.fy - st.fy
+            val nextYaw = if (sdx * sdx + sdy * sdy > 1e-6f) {
+                lerpAngle(st.headingRad, kotlin.math.atan2(sdy.toDouble(), sdx.toDouble()).toFloat(), (1f - kotlin.math.exp(-9f * dt)).coerceIn(0.08f, 1f))
+            } else st.headingRad
             return st.copy(
                 fx = stepRes.fx,
                 fy = stepRes.fy,
+                headingRad = nextYaw,
                 pathWaypoints = if (stepRes.needsRepath) emptyList() else stepRes.remainingWaypoints,
                 activity = StaffActivity.PATROLLING,
                 thoughts = listOf(thought)
@@ -1768,6 +1799,13 @@ object ParkSimulator {
             activity = StaffActivity.PATROLLING,
             thoughts = listOf(thought)
         )
+    }
+
+    private fun lerpAngle(current: Float, target: Float, factor: Float): Float {
+        var diff = (target - current) % (2f * kotlin.math.PI.toFloat())
+        if (diff > kotlin.math.PI.toFloat()) diff -= 2f * kotlin.math.PI.toFloat()
+        if (diff < -kotlin.math.PI.toFloat()) diff += 2f * kotlin.math.PI.toFloat()
+        return current + diff * factor
     }
 
     private fun addThought(v: VisitorPair, thought: String, showBubble: Boolean): VisitorPair {

@@ -188,10 +188,31 @@ object IsoParkRenderer {
             }
         }
 
-        // 5. Water Splash Particles
+        // 5. Water Splash Particles & Sunlit Meadow Butterflies (1-to-1 with WebGL!)
         for (p in park.particles) {
             val pos = IsoMath.worldToScreen(p.fx, p.fy, p.z, camera, size.width, size.height)
             drawCircle(p.color.copy(alpha = (1f - p.age / 0.75f).coerceIn(0f, 1f)), radius = 2.6f * camera.zoom, center = pos)
+        }
+        if (park.weatherState.current == WeatherType.SUNNY) {
+            val bBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, franchise.goldenHour)
+            val bColors = listOf(Color(0xFFFBBF24), Color(0xFFFB923C), Color(0xFF38BDF8), Color(0xFFF472B6), Color(0xFFFEF08A))
+            val firstPlot = park.ownedPlots.firstOrNull() ?: PlotCoord(1, 1)
+            val baseX = (firstPlot.px + 0.5f) * GameCatalog.PLOT_SIZE
+            val baseY = (firstPlot.py + 0.5f) * GameCatalog.PLOT_SIZE
+            for (bi in 0 until 6) {
+                val t = elapsed * (0.42f + (bi % 3) * 0.11f) + bi * 2.1f
+                val bx = baseX + kotlin.math.cos(t) * (2.6f + (bi % 3) * 1.1f) + sin(t * 2.3f) * 0.6f
+                val by = baseY + sin(t * 0.85f) * (2.4f + (bi % 2) * 1.2f) + kotlin.math.cos(t * 1.9f) * 0.5f
+                val bz = 0.55f + sin(elapsed * 2.6f + bi * 1.7f) * 0.22f + (bi % 2) * 0.18f
+                val flap = sin(elapsed * 16.0f + bi * 3.1f) * 0.055f
+                val dir = kotlin.math.atan2(kotlin.math.cos(t * 0.85f).toDouble(), (-sin(t)).toDouble()).toFloat()
+                val bc = kotlin.math.cos(dir)
+                val bs = sin(dir)
+                val col = bColors[bi % bColors.size]
+                bBuf.addEllipsoid(bx - bs * 0.055f, by + bc * 0.055f, bz + flap, 0.042f, 0.028f, 0.010f, 2, 4, col, yawRad = dir, gloss = 0.18f)
+                bBuf.addEllipsoid(bx + bs * 0.055f, by - bc * 0.055f, bz + flap, 0.042f, 0.028f, 0.010f, 2, 4, col, yawRad = dir, gloss = 0.18f)
+            }
+            bBuf.flush(this)
         }
 
         // 6. Placement Preview Ghosts, Boundary Edge Highlights & Drag Footprints with 4-Way Entry Arrows
@@ -772,25 +793,6 @@ object IsoParkRenderer {
             camera
         ).coerceIn(0.45f, 4.5f)
 
-        if (!ownerOnly && v.activity != VisitorActivity.PLAYING) {
-            val ownerHand = IsoMath.worldToScreen(v.ownerFx, v.ownerFy, 0.36f, camera, size.width, size.height)
-            val dogCollar = IsoMath.worldToScreen(v.fx, v.fy, 0.24f, camera, size.width, size.height)
-            val dist = kotlin.math.hypot((ownerHand.x - dogCollar.x).toDouble(), (ownerHand.y - dogCollar.y).toDouble()).toFloat()
-            if (dist < 110f * zPersp) {
-                val midX = (ownerHand.x + dogCollar.x) * 0.5f
-                val midY = (ownerHand.y + dogCollar.y) * 0.5f + (dist * 0.22f).coerceAtMost(14f * zPersp)
-                val leashPath = Path().apply {
-                    moveTo(ownerHand.x, ownerHand.y)
-                    quadraticBezierTo(midX, midY, dogCollar.x, dogCollar.y)
-                }
-                drawPath(
-                    path = leashPath,
-                    color = Color(0xDD4B3621),
-                    style = Stroke(width = (1.55f * zPersp).coerceIn(1.0f, 3.2f), cap = StrokeCap.Round)
-                )
-            }
-        }
-
         if (selected) {
             drawCircle(
                 Color(0xFFF4B942),
@@ -801,20 +803,29 @@ object IsoParkRenderer {
         }
 
         val buf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+        val isDrinking = v.activity == VisitorActivity.DRINKING
+        val isLeashed = !ownerOnly && v.activity != VisitorActivity.PLAYING
+        val isMoving = v.activity != VisitorActivity.DRINKING && v.activity != VisitorActivity.RESTING &&
+            (v.pathWaypoints.isNotEmpty() || kotlin.math.hypot((v.targetFx - v.fx).toDouble(), (v.targetFy - v.fy).toDouble()) > 0.15)
 
         // --- Diverse Articulated 3D Low-Poly Owner ---
         val shirt = GameCatalog.ownerShirtColors[v.shirtColorIndex % GameCatalog.ownerShirtColors.size]
         val pantsPalette = listOf(Color(0xFF334155), Color(0xFF1E3A5F), Color(0xFF475569), Color(0xFF57534E))
-        val pants = pantsPalette[kotlin.math.abs(v.id.hashCode()) % pantsPalette.size]
-        val ownerYaw = kotlin.math.atan2((v.fy - v.ownerFy).toDouble(), (v.fx - v.ownerFx).toDouble()).toFloat()
+        val idHash = kotlin.math.abs(v.id.hashCode())
+        val pants = pantsPalette[idHash % pantsPalette.size]
+        val ownerYaw = if (v.ownerHeadingRad != 0f) {
+            v.ownerHeadingRad
+        } else {
+            kotlin.math.atan2((v.fy - v.ownerFy).toDouble(), (v.fx - v.ownerFx).toDouble()).toFloat()
+        }
         val skinIdx = if (v.skinToneIndex != 0 || v.hairStyleIndex != 0) {
             v.skinToneIndex
         } else {
-            kotlin.math.abs(v.id.hashCode()) % GameCatalog.humanSkinTones.size
+            idHash % GameCatalog.humanSkinTones.size
         }
         val hairColorIdx = kotlin.math.abs(v.ownerName.hashCode() + v.shirtColorIndex) % GameCatalog.humanHairColors.size
 
-        buf.addLowPolyPerson(
+        val handAnchor = buf.addLowPolyPerson(
             fx = v.ownerFx,
             fy = v.ownerFy,
             yawRad = ownerYaw,
@@ -826,7 +837,9 @@ object IsoParkRenderer {
             animPhase = v.animPhase,
             elapsed = elapsed,
             isCheering = ownerOnly,
-            staffRole = null
+            staffRole = null,
+            isMoving = isMoving,
+            holdingLeash = isLeashed
         )
 
         if (!ownerOnly) {
@@ -840,10 +853,13 @@ object IsoParkRenderer {
             }
             val dogScale = if (v.dogSize == DogSize.SMALL) 0.82f else 1.15f
             val playLeapZ = if (v.activity == VisitorActivity.PLAYING) abs(sin(v.animPhase * 1.4f)) * 0.22f else 0f
-            val dogYaw = kotlin.math.atan2((v.targetFy - v.fy).toDouble(), (v.targetFx - v.fx).toDouble()).toFloat()
-            val isMoving = v.activity != VisitorActivity.DRINKING && v.activity != VisitorActivity.RESTING
+            val dogYaw = if (v.headingRad != 0f) {
+                v.headingRad
+            } else {
+                kotlin.math.atan2((v.targetFy - v.fy).toDouble(), (v.targetFx - v.fx).toDouble()).toFloat()
+            }
 
-            buf.addLowPolyDog(
+            val collarAnchor = buf.addLowPolyDog(
                 fx = v.fx,
                 fy = v.fy,
                 zBase = playLeapZ,
@@ -857,25 +873,29 @@ object IsoParkRenderer {
                 isRiding = false,
                 castShadow = true,
                 perkedEars = (v.dogBreed.hashCode() and 1) == 0,
-                breed = v.dogBreed
+                breed = v.dogBreed,
+                isDrinking = isDrinking
             )
+
+            // True 3D Catenary Leash connecting owner's animated hand directly to dog's collar!
+            if (isLeashed) {
+                val leashColors = listOf(Color(0xFF5A3A22), Color(0xFF3F2E21), Color(0xFF7C2D12), Color(0xFF1E3A5F))
+                buf.addLeash3D(
+                    handPt = handAnchor,
+                    collarPt = collarAnchor,
+                    elapsed = elapsed,
+                    seed = (idHash % 97) * 0.13f,
+                    color = leashColors[idHash % leashColors.size]
+                )
+            }
         }
 
         buf.flush(this)
 
         if (ownerOnly) return
 
-        // Explicit 3D drinking visual cues (lapping tongue + expanding water ripples + droplets)
-        if (v.activity == VisitorActivity.DRINKING) {
-            val headPt = IsoMath.worldToScreen(v.fx, v.fy, 0.24f, camera, size.width, size.height)
-            val lapPulse = (sin(elapsed * 14f + v.fx) + 1f) * 0.5f
-            drawLine(
-                color = Color(0xFFFB7185),
-                start = Offset(headPt.x + 3.5f * zPersp, headPt.y + 1.5f * zPersp),
-                end = Offset(headPt.x + 4.4f * zPersp, headPt.y + (3.6f + lapPulse * 2.4f) * zPersp),
-                strokeWidth = 2.0f * zPersp,
-                cap = StrokeCap.Round
-            )
+        // Expanding water ripples when dog is actively drinking (tongue is animated in 3D!)
+        if (isDrinking) {
             val rp = (elapsed * 2.2f + v.fy) % 1f
             drawOval(
                 color = Color(0xFF7DD3FC).copy(alpha = (1f - rp) * 0.85f),
@@ -913,7 +933,13 @@ object IsoParkRenderer {
         }
 
         val buf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
-        val yaw = kotlin.math.atan2((st.targetFy - st.fy).toDouble(), (st.targetFx - st.fx).toDouble()).toFloat()
+        val yaw = if (st.headingRad != 0f) {
+            st.headingRad
+        } else {
+            kotlin.math.atan2((st.targetFy - st.fy).toDouble(), (st.targetFx - st.fx).toDouble()).toFloat()
+        }
+        val staffMoving = st.pathWaypoints.isNotEmpty() ||
+            kotlin.math.hypot((st.targetFx - st.fx).toDouble(), (st.targetFy - st.fy).toDouble()) > 0.15
         val hairColorIdx = kotlin.math.abs(st.name.hashCode()) % GameCatalog.humanHairColors.size
 
         buf.addLowPolyPerson(
@@ -928,7 +954,9 @@ object IsoParkRenderer {
             animPhase = st.animPhase,
             elapsed = elapsed,
             isCheering = false,
-            staffRole = st.role
+            staffRole = st.role,
+            isMoving = staffMoving,
+            holdingLeash = false
         )
         buf.flush(this)
 
