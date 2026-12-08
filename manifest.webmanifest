@@ -1,0 +1,26 @@
+{
+  "name": "Barkitect Tycoon",
+  "short_name": "Barkitect",
+  "description": "Design, build, and manage bustling 2.5D isometric dog parks with thrilling dog rides, staff, weather, and BarkCam photography.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0B1F16",
+  "theme_color": "#0B1F16",
+  "categories": ["games", "simulation"],
+  "icons": [
+    {
+      "src": "./docs/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./docs/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
