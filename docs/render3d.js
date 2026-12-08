@@ -95,72 +95,80 @@
       ctx.fillRect(0, 0, S, S);
     });
 
-    // 1: GRASS_A (natural sunlit organic turf with fine grass blades & soft clover variation)
+    // 1: GRASS_A (seamless natural sunlit lawn with fine directional grass blades & subtle organic moss mottling — zero tile borders!)
     fillCell(MAT.GRASS_A, (ctx, S) => {
-      ctx.fillStyle = '#f3f8ed';
+      ctx.fillStyle = '#eff7e6';
       ctx.fillRect(0, 0, S, S);
       const r = rng(101);
-      for (let i = 0; i < 480; i++) {
-        const x = r() * S, y = r() * S, rad = 3 + r() * 13;
-        ctx.fillStyle = r() > 0.5 ? 'rgba(255,255,232,0.16)' : 'rgba(38,94,42,0.09)';
-        ctx.beginPath();
-        ctx.arc(x, y, rad, 0, Math.PI * 2);
-        ctx.fill();
+      // Soft organic sunlight & shade dappling (wrapped smoothly across cell edges)
+      for (let i = 0; i < 360; i++) {
+        const x = r() * S, y = r() * S, rad = 6 + r() * 18;
+        ctx.fillStyle = r() > 0.48 ? 'rgba(255,254,232,0.13)' : 'rgba(34,88,36,0.075)';
+        for (const ox of [-S, 0, S]) {
+          for (const oy of [-S, 0, S]) {
+            if (x + ox + rad >= 0 && x + ox - rad <= S && y + oy + rad >= 0 && y + oy - rad <= S) {
+              ctx.beginPath();
+              ctx.arc(x + ox, y + oy, rad, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
       }
-      ctx.strokeStyle = 'rgba(32,86,36,0.22)';
-      ctx.lineWidth = 1.8;
-      for (let i = 0; i < 72; i++) {
-        const x = 8 + r() * (S - 16), y = 14 + r() * (S - 20);
+      // Fine dense real-life grass blades
+      for (let i = 0; i < 420; i++) {
+        const x = r() * S, y = r() * S;
+        const lean = (r() - 0.5) * 6;
+        const h = 5 + r() * 9;
+        ctx.strokeStyle = r() > 0.42 ? 'rgba(32,90,34,0.20)' : 'rgba(182,226,120,0.22)';
+        ctx.lineWidth = 1.15 + r() * 0.8;
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x - 3, y - 9);
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + 3.2, y - 8);
+        ctx.lineTo(x + lean, y - h);
         ctx.stroke();
       }
-      ctx.strokeStyle = 'rgba(20,55,25,0.05)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(1, 1, S - 2, S - 2);
     });
 
-    // 2: GRASS_B (lush meadow turf with swaying blades, clover & delicate wildflowers)
+    // 2: GRASS_B (lush seamless meadow grass with rich fine blades, clover clusters & scattered tiny white/yellow blossoms)
     fillCell(MAT.GRASS_B, (ctx, S) => {
-      ctx.fillStyle = '#ebf4e3';
+      ctx.fillStyle = '#eaf4df';
       ctx.fillRect(0, 0, S, S);
       const r = rng(202);
-      for (let i = 0; i < 440; i++) {
-        const x = r() * S, y = r() * S, rad = 4 + r() * 14;
-        ctx.fillStyle = r() > 0.5 ? 'rgba(255,255,238,0.13)' : 'rgba(28,78,34,0.10)';
-        ctx.beginPath();
-        ctx.arc(x, y, rad, 0, Math.PI * 2);
-        ctx.fill();
+      for (let i = 0; i < 340; i++) {
+        const x = r() * S, y = r() * S, rad = 7 + r() * 17;
+        ctx.fillStyle = r() > 0.5 ? 'rgba(255,255,236,0.11)' : 'rgba(28,82,32,0.08)';
+        for (const ox of [-S, 0, S]) {
+          for (const oy of [-S, 0, S]) {
+            if (x + ox + rad >= 0 && x + ox - rad <= S && y + oy + rad >= 0 && y + oy - rad <= S) {
+              ctx.beginPath();
+              ctx.arc(x + ox, y + oy, rad, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
       }
-      ctx.strokeStyle = 'rgba(28,80,32,0.24)';
-      ctx.lineWidth = 1.8;
-      for (let i = 0; i < 82; i++) {
-        const x = 8 + r() * (S - 16), y = 14 + r() * (S - 20);
+      for (let i = 0; i < 460; i++) {
+        const x = r() * S, y = r() * S;
+        const lean = (r() - 0.5) * 6.5;
+        const h = 5 + r() * 10;
+        ctx.strokeStyle = r() > 0.38 ? 'rgba(28,82,30,0.22)' : 'rgba(176,222,112,0.20)';
+        ctx.lineWidth = 1.1 + r() * 0.85;
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x - 2.6, y - 10);
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + 3, y - 8);
+        ctx.lineTo(x + lean, y - h);
         ctx.stroke();
       }
-      // Delicate meadow daisy & buttercup blossoms
-      for (let i = 0; i < 6; i++) {
-        const x = 24 + r() * (S - 48), y = 24 + r() * (S - 48);
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.85)' : 'rgba(254,240,138,0.85)';
+      // Subtle scattered clover & daisy blossoms
+      for (let i = 0; i < 7; i++) {
+        const x = 18 + r() * (S - 36), y = 18 + r() * (S - 36);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.82)' : 'rgba(254,240,138,0.82)';
         ctx.beginPath();
-        ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+        ctx.arc(x, y, 3.2, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = 'rgba(245,158,11,0.9)';
+        ctx.fillStyle = 'rgba(245,158,11,0.88)';
         ctx.beginPath();
-        ctx.arc(x, y, 1.7, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.3, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.strokeStyle = 'rgba(20,55,25,0.05)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(1, 1, S - 2, S - 2);
     });
 
     // 3: DIRT TRAIL (compacted earth + warm pebbles)
@@ -490,27 +498,213 @@
       this.vertCount += 3;
     }
 
+    pushSmoothTri(p0, p1, p2, n0, n1, n2, uv0, uv1, uv2, rgb, alpha = 1) {
+      this.ensure(3);
+      const d = this.data;
+      let o = this.vertCount * FLOATS_PER_VERT;
+      const r = rgb[0], g = rgb[1], b = rgb[2];
+      const pts = [p0, p1, p2];
+      const nrm = [n0, n1, n2];
+      const uvs = [uv0, uv1, uv2];
+      for (let i = 0; i < 3; i++) {
+        d[o++] = pts[i][0]; d[o++] = pts[i][1]; d[o++] = pts[i][2];
+        d[o++] = nrm[i][0]; d[o++] = nrm[i][1]; d[o++] = nrm[i][2];
+        d[o++] = uvs[i][0]; d[o++] = uvs[i][1];
+        d[o++] = r;         d[o++] = g;         d[o++] = b;         d[o++] = alpha;
+      }
+      this.vertCount += 3;
+    }
+
+    pushSmoothQuad(p0, p1, p2, p3, n0, n1, n2, n3, rgb, alpha = 1, matIdx = MAT.PLAIN) {
+      const [u0, v0, u1, v1] = matUV(matIdx);
+      this.pushSmoothTri(p0, p1, p2, n0, n1, n2, [u0, v0], [u1, v0], [u1, v1], rgb, alpha);
+      this.pushSmoothTri(p0, p2, p3, n0, n2, n3, [u0, v0], [u1, v1], [u0, v1], rgb, alpha);
+    }
+
+    pushQuadSubUV(p0, p1, p2, p3, rgb, alpha = 1, matIdx = MAT.PLAIN, su0 = 0, sv0 = 0, su1 = 1, sv1 = 1) {
+      const [u0, v0, u1, v1] = matUV(matIdx);
+      const du = u1 - u0, dv = v1 - v0;
+      const a0 = u0 + du * su0, b0 = v0 + dv * sv0;
+      const a1 = u0 + du * su1, b1 = v0 + dv * sv1;
+      this.pushTriUV(p0, p1, p2, [a0, b0], [a1, b0], [a1, b1], rgb, alpha);
+      this.pushTriUV(p0, p2, p3, [a0, b0], [a1, b1], [a0, b1], rgb, alpha);
+    }
+
     pushQuad(p0, p1, p2, p3, rgb, alpha = 1, matIdx = MAT.PLAIN) {
       const [u0, v0, u1, v1] = matUV(matIdx);
       this.pushTriUV(p0, p1, p2, [u0, v0], [u1, v0], [u1, v1], rgb, alpha);
       this.pushTriUV(p0, p2, p3, [u0, v0], [u1, v1], [u0, v1], rgb, alpha);
     }
 
-    addCastShadow(cx, cy, rx, ry, alpha = 0.24, z = 0.036) {
-      // Soft directional afternoon shadow offset along sun direction
-      const sx = cx + 0.14;
-      const sy = cy + 0.11;
-      const segs = 10;
+    addCastShadow(cx, cy, rx, ry, alpha = 0.34, z = 0.062) {
+      // Soft feathered ground contact + directional afternoon shadow (visible cleanly over BOTH grass & paved paths!)
+      const sx = cx + 0.11;
+      const sy = cy + 0.09;
+      const segs = 14;
       const [u0, v0] = matUV(MAT.PLAIN);
       const uv = [u0 + 0.02, v0 + 0.02];
-      const rgb = [0.05, 0.12, 0.08];
+      const rgb = [0.03, 0.07, 0.05];
+      const nUp = [0, 0, 1];
       const center = [sx, sy, z];
+      this.ensure(segs * 3);
+      const d = this.data;
+      let o = this.vertCount * FLOATS_PER_VERT;
       for (let i = 0; i < segs; i++) {
         const a0 = (i / segs) * Math.PI * 2;
         const a1 = ((i + 1) / segs) * Math.PI * 2;
-        const p0 = [sx + Math.cos(a0) * rx, sy + Math.sin(a0) * ry, z];
-        const p1 = [sx + Math.cos(a1) * rx, sy + Math.sin(a1) * ry, z];
-        this.pushTriUV(center, p0, p1, uv, uv, uv, rgb, alpha);
+        const p0 = [sx + Math.cos(a0) * rx * 1.18, sy + Math.sin(a0) * ry * 1.18, z];
+        const p1 = [sx + Math.cos(a1) * rx * 1.18, sy + Math.sin(a1) * ry * 1.18, z];
+        // Center vertex opaque shadow, outer ring fades smoothly to 0 alpha!
+        d[o++] = center[0]; d[o++] = center[1]; d[o++] = center[2];
+        d[o++] = nUp[0]; d[o++] = nUp[1]; d[o++] = nUp[2];
+        d[o++] = uv[0]; d[o++] = uv[1];
+        d[o++] = rgb[0]; d[o++] = rgb[1]; d[o++] = rgb[2]; d[o++] = alpha;
+
+        d[o++] = p0[0]; d[o++] = p0[1]; d[o++] = p0[2];
+        d[o++] = nUp[0]; d[o++] = nUp[1]; d[o++] = nUp[2];
+        d[o++] = uv[0]; d[o++] = uv[1];
+        d[o++] = rgb[0]; d[o++] = rgb[1]; d[o++] = rgb[2]; d[o++] = 0.0;
+
+        d[o++] = p1[0]; d[o++] = p1[1]; d[o++] = p1[2];
+        d[o++] = nUp[0]; d[o++] = nUp[1]; d[o++] = nUp[2];
+        d[o++] = uv[0]; d[o++] = uv[1];
+        d[o++] = rgb[0]; d[o++] = rgb[1]; d[o++] = rgb[2]; d[o++] = 0.0;
+      }
+      this.vertCount += segs * 3;
+    }
+
+    /**
+     * Smooth-normal UV Ellipsoid / Sphere for lifelike organic anatomy, heads, dog bodies, fur puffs & rounded canopies.
+     */
+    addEllipsoid(cx, cy, cz, rx, ry, rz, latSegs, lonSegs, colorHex, opts = {}) {
+      const yaw = opts.yaw || 0;
+      const tilt = opts.tilt || 0;
+      const alpha = opts.alpha ?? 1;
+      const mat = opts.mat ?? MAT.PLAIN;
+      const baseRgb = hexToRgb(colorHex);
+      const topRgb = opts.topColor ? hexToRgb(opts.topColor) : baseRgb;
+      const cyw = Math.cos(yaw), syw = Math.sin(yaw);
+      const ct = Math.cos(tilt), st = Math.sin(tilt);
+      const [u0, v0, u1, v1] = matUV(mat);
+      const uMid = (u0 + u1) * 0.5, vMid = (v0 + v1) * 0.5;
+
+      const xformPos = (lx, ly, lz) => {
+        const tx = lx * ct - lz * st;
+        const tz = lx * st + lz * ct;
+        return [cx + tx * cyw - ly * syw, cy + tx * syw + ly * cyw, cz + tz];
+      };
+      const xformNorm = (nx, ny, nz) => {
+        const tx = nx * ct - nz * st;
+        const tz = nx * st + nz * ct;
+        const wx = tx * cyw - ny * syw;
+        const wy = tx * syw + ny * cyw;
+        const len = Math.hypot(wx, wy, tz) || 1;
+        return [wx / len, wy / len, tz / len];
+      };
+
+      const invRx = 1 / Math.max(0.001, rx);
+      const invRy = 1 / Math.max(0.001, ry);
+      const invRz = 1 / Math.max(0.001, rz);
+
+      const ringPts = [];
+      const ringNrm = [];
+      for (let lat = 0; lat <= latSegs; lat++) {
+        const theta = -Math.PI * 0.5 + (lat / latSegs) * Math.PI;
+        const cTh = Math.cos(theta), sTh = Math.sin(theta);
+        const pts = [];
+        const nrm = [];
+        for (let lon = 0; lon <= lonSegs; lon++) {
+          const phi = (lon / lonSegs) * Math.PI * 2;
+          const cPh = Math.cos(phi), sPh = Math.sin(phi);
+          const lx = rx * cTh * cPh;
+          const ly = ry * cTh * sPh;
+          const lz = rz * sTh;
+          pts.push(xformPos(lx, ly, lz));
+          nrm.push(xformNorm(cTh * cPh * invRx, cTh * sPh * invRy, sTh * invRz));
+        }
+        ringPts.push(pts);
+        ringNrm.push(nrm);
+      }
+
+      const uvC = [uMid, vMid];
+      for (let lat = 0; lat < latSegs; lat++) {
+        const tBlend = (lat + 0.5) / latSegs;
+        const rgb = opts.topColor
+          ? [
+              baseRgb[0] + (topRgb[0] - baseRgb[0]) * tBlend,
+              baseRgb[1] + (topRgb[1] - baseRgb[1]) * tBlend,
+              baseRgb[2] + (topRgb[2] - baseRgb[2]) * tBlend
+            ]
+          : baseRgb;
+        for (let lon = 0; lon < lonSegs; lon++) {
+          const p00 = ringPts[lat][lon],     p10 = ringPts[lat][lon + 1];
+          const p01 = ringPts[lat + 1][lon], p11 = ringPts[lat + 1][lon + 1];
+          const n00 = ringNrm[lat][lon],     n10 = ringNrm[lat][lon + 1];
+          const n01 = ringNrm[lat + 1][lon], n11 = ringNrm[lat + 1][lon + 1];
+          if (lat > 0) {
+            this.pushSmoothTri(p00, p10, p11, n00, n10, n11, uvC, uvC, uvC, rgb, alpha);
+          }
+          if (lat < latSegs - 1) {
+            this.pushSmoothTri(p00, p11, p01, n00, n11, n01, uvC, uvC, uvC, rgb, alpha);
+          }
+        }
+      }
+    }
+
+    /**
+     * Smooth tapered 3D Capsule / Limb connecting arbitrary 3D points (x0,y0,z0) -> (x1,y1,z1)
+     * with smooth radial normals and rounded hemispherical caps.
+     */
+    addCapsule(x0, y0, z0, x1, y1, z1, r0, r1, sides, colorHex, opts = {}) {
+      const alpha = opts.alpha ?? 1;
+      const mat = opts.mat ?? MAT.PLAIN;
+      const capEnds = opts.capEnds !== false;
+      const rgb = hexToRgb(colorHex);
+      const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 0.0005) return;
+      const ax = dx / len, ay = dy / len, az = dz / len;
+
+      // Build orthonormal basis (u, v, axis)
+      let ux, uy, uz;
+      if (Math.abs(az) < 0.92) {
+        ux = -ay; uy = ax; uz = 0;
+      } else {
+        ux = 1; uy = 0; uz = 0;
+      }
+      const uLen = Math.hypot(ux, uy, uz) || 1;
+      ux /= uLen; uy /= uLen; uz /= uLen;
+      const vx = ay * uz - az * uy;
+      const vy = az * ux - ax * uz;
+      const vz = ax * uy - ay * ux;
+
+      const [u0, v0, u1, v1] = matUV(mat);
+      const uvC = [(u0 + u1) * 0.5, (v0 + v1) * 0.5];
+      const ring0 = [], ring1 = [], norms = [];
+      for (let i = 0; i <= sides; i++) {
+        const a = (i / sides) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const nx = ux * ca + vx * sa;
+        const ny = uy * ca + vy * sa;
+        const nz = uz * ca + vz * sa;
+        norms.push([nx, ny, nz]);
+        ring0.push([x0 + nx * r0, y0 + ny * r0, z0 + nz * r0]);
+        ring1.push([x1 + nx * r1, y1 + ny * r1, z1 + nz * r1]);
+      }
+
+      for (let i = 0; i < sides; i++) {
+        this.pushSmoothQuad(ring0[i], ring0[i + 1], ring1[i + 1], ring1[i], norms[i], norms[i + 1], norms[i + 1], norms[i], rgb, alpha, mat);
+      }
+
+      if (capEnds) {
+        const tip0 = [x0 - ax * r0 * 0.72, y0 - ay * r0 * 0.72, z0 - az * r0 * 0.72];
+        const tip1 = [x1 + ax * r1 * 0.72, y1 + ay * r1 * 0.72, z1 + az * r1 * 0.72];
+        const nTip0 = [-ax, -ay, -az];
+        const nTip1 = [ax, ay, az];
+        for (let i = 0; i < sides; i++) {
+          this.pushSmoothTri(tip0, ring0[i + 1], ring0[i], nTip0, norms[i + 1], norms[i], uvC, uvC, uvC, rgb, alpha);
+          this.pushSmoothTri(tip1, ring1[i], ring1[i + 1], nTip1, norms[i], norms[i + 1], uvC, uvC, uvC, rgb, alpha);
+        }
       }
     }
 
@@ -548,17 +742,22 @@
       const topC = [cx, cy, zBase + height];
       const [u0, v0, u1, v1] = matUV(mat);
       const uMid = (u0 + u1) * 0.5, vMid = (v0 + v1) * 0.5;
+      const nUp = [0, 0, 1];
 
       for (let i = 0; i < sides; i++) {
         const a0 = yaw + (i / sides) * Math.PI * 2;
         const a1 = yaw + ((i + 1) / sides) * Math.PI * 2;
-        const b0 = [cx + Math.cos(a0) * rBot, cy + Math.sin(a0) * rBot, zBase];
-        const b1 = [cx + Math.cos(a1) * rBot, cy + Math.sin(a1) * rBot, zBase];
-        const t0 = [cx + Math.cos(a0) * rTop, cy + Math.sin(a0) * rTop, zBase + height];
-        const t1 = [cx + Math.cos(a1) * rTop, cy + Math.sin(a1) * rTop, zBase + height];
-        this.pushQuad(b0, b1, t1, t0, sRgb, alpha, mat);
+        const c0 = Math.cos(a0), s0 = Math.sin(a0);
+        const c1 = Math.cos(a1), s1 = Math.sin(a1);
+        const b0 = [cx + c0 * rBot, cy + s0 * rBot, zBase];
+        const b1 = [cx + c1 * rBot, cy + s1 * rBot, zBase];
+        const t0 = [cx + c0 * rTop, cy + s0 * rTop, zBase + height];
+        const t1 = [cx + c1 * rTop, cy + s1 * rTop, zBase + height];
+        const n0 = [c0, s0, 0.12];
+        const n1 = [c1, s1, 0.12];
+        this.pushSmoothQuad(b0, b1, t1, t0, n0, n1, n1, n0, sRgb, alpha, mat);
         if (rTop > 0.002) {
-          this.pushTriUV(topC, t0, t1, [uMid, vMid], [u0, v0], [u1, v0], tRgb, alpha);
+          this.pushSmoothTri(topC, t0, t1, nUp, nUp, nUp, [uMid, vMid], [u0, v0], [u1, v0], tRgb, alpha);
         }
       }
     }
@@ -581,231 +780,487 @@
     addTree(cx, cy, scale, foliageHex, sway, transBatch, deciduous = true) {
       const sw = sway * 0.048 * scale;
       if (deciduous) {
-        if (transBatch) transBatch.addCastShadow(cx + 0.16 * scale, cy + 0.12 * scale, 0.66 * scale, 0.54 * scale, 0.23);
-        // Flared root collar, textured bark trunk & branching boughs
-        this.addCylinder(cx, cy, 0, 0.17 * scale, 0.11 * scale, 0.28 * scale, 6, '#693d1f', '#5c341a', 0, 1, MAT.WOOD);
-        this.addCylinder(cx, cy, 0.26 * scale, 0.11 * scale, 0.08 * scale, 0.50 * scale, 6, '#784826', '#6b3e1f', 0, 1, MAT.WOOD);
-        this.addBox(cx + 0.10 * scale, cy - 0.04 * scale, 0.62 * scale, 0.24 * scale, 0.06 * scale, 0.07 * scale, '#6b3e1f', { yaw: 0.45, tilt: -0.35, mat: MAT.WOOD });
-        this.addBox(cx - 0.09 * scale, cy + 0.06 * scale, 0.64 * scale, 0.22 * scale, 0.06 * scale, 0.07 * scale, '#6b3e1f', { yaw: -0.65, tilt: 0.35, mat: MAT.WOOD });
-        // Layered deciduous oak/maple foliage clusters swaying softly in the breeze
-        this.addCylinder(cx - 0.24 * scale + sw * 0.7, cy + 0.16 * scale, 0.62 * scale, 0.34 * scale, 0.26 * scale, 0.40 * scale, 7, '#225e37', foliageHex, 0.2);
-        this.addCylinder(cx + 0.25 * scale + sw * 0.85, cy - 0.14 * scale, 0.65 * scale, 0.32 * scale, 0.24 * scale, 0.38 * scale, 7, foliageHex, '#52b068', 0.6);
-        this.addCylinder(cx + sw, cy, 0.70 * scale, 0.44 * scale, 0.34 * scale, 0.46 * scale, 8, foliageHex, '#5cc272', 0.4);
-        this.addCone(cx + sw * 1.2, cy - 0.04 * scale, 1.06 * scale, 0.38 * scale, 0.38 * scale, 7, '#64c978', foliageHex, 0.9);
+        if (transBatch) transBatch.addCastShadow(cx + 0.16 * scale, cy + 0.12 * scale, 0.74 * scale, 0.62 * scale, 0.28);
+        // Tapered organic bark trunk & diverging woody boughs
+        this.addCylinder(cx, cy, 0, 0.16 * scale, 0.10 * scale, 0.30 * scale, 8, '#693d1f', '#5c341a', 0, 1, MAT.WOOD);
+        this.addCylinder(cx, cy, 0.28 * scale, 0.10 * scale, 0.072 * scale, 0.48 * scale, 8, '#784826', '#6b3e1f', 0, 1, MAT.WOOD);
+        this.addCapsule(cx, cy, 0.62 * scale, cx + 0.24 * scale, cy - 0.14 * scale, 0.90 * scale, 0.055 * scale, 0.028 * scale, 6, '#6b3e1f', { mat: MAT.WOOD });
+        this.addCapsule(cx, cy, 0.65 * scale, cx - 0.22 * scale, cy + 0.16 * scale, 0.92 * scale, 0.052 * scale, 0.026 * scale, 6, '#6b3e1f', { mat: MAT.WOOD });
+        // Lush rounded multi-cloud deciduous oak/maple foliage (smooth organic ellipsoids!)
+        this.addEllipsoid(cx - 0.28 * scale + sw * 0.7, cy + 0.18 * scale, 0.94 * scale, 0.38 * scale, 0.34 * scale, 0.28 * scale, 5, 9, '#215c34', { topColor: foliageHex });
+        this.addEllipsoid(cx + 0.28 * scale + sw * 0.85, cy - 0.16 * scale, 0.98 * scale, 0.36 * scale, 0.34 * scale, 0.28 * scale, 5, 9, foliageHex, { topColor: '#58bd6d' });
+        this.addEllipsoid(cx - 0.14 * scale + sw * 0.9, cy - 0.24 * scale, 1.04 * scale, 0.34 * scale, 0.32 * scale, 0.26 * scale, 5, 9, '#2c7742', { topColor: '#52b068' });
+        this.addEllipsoid(cx + 0.12 * scale + sw, cy + 0.22 * scale, 1.06 * scale, 0.34 * scale, 0.32 * scale, 0.26 * scale, 5, 9, foliageHex, { topColor: '#66cc78' });
+        this.addEllipsoid(cx + sw * 1.15, cy, 1.24 * scale, 0.44 * scale, 0.42 * scale, 0.34 * scale, 6, 10, foliageHex, { topColor: '#76d684' });
       } else {
-        if (transBatch) transBatch.addCastShadow(cx + 0.18 * scale, cy + 0.14 * scale, 0.58 * scale, 0.48 * scale, 0.23);
+        if (transBatch) transBatch.addCastShadow(cx + 0.18 * scale, cy + 0.14 * scale, 0.62 * scale, 0.52 * scale, 0.28);
         const trunkH = 0.56 * scale;
-        this.addCylinder(cx, cy, 0, 0.14 * scale, 0.09 * scale, trunkH, 6, '#6b3e1f', '#5c341a', 0, 1, MAT.WOOD);
-        this.addCone(cx + sw * 0.4, cy, trunkH * 0.78, 0.64 * scale, 0.72 * scale, 7, '#185436', foliageHex, 0.2);
-        this.addCone(cx + sw * 0.8, cy, trunkH + 0.34 * scale, 0.50 * scale, 0.64 * scale, 7, foliageHex, '#2b8a54', 0.7);
-        this.addCone(cx + sw * 1.15, cy, trunkH + 0.72 * scale, 0.36 * scale, 0.54 * scale, 7, '#3da166', foliageHex, 1.1);
-        this.addCone(cx + sw * 1.45, cy, trunkH + 1.06 * scale, 0.22 * scale, 0.40 * scale, 6, '#56bd7c', '#3da166', 1.5);
+        this.addCylinder(cx, cy, 0, 0.14 * scale, 0.085 * scale, trunkH, 8, '#6b3e1f', '#5c341a', 0, 1, MAT.WOOD);
+        this.addCone(cx + sw * 0.4, cy, trunkH * 0.78, 0.64 * scale, 0.74 * scale, 9, '#185436', foliageHex, 0.2);
+        this.addCone(cx + sw * 0.8, cy, trunkH + 0.34 * scale, 0.50 * scale, 0.64 * scale, 9, foliageHex, '#2b8a54', 0.7);
+        this.addCone(cx + sw * 1.15, cy, trunkH + 0.72 * scale, 0.36 * scale, 0.54 * scale, 8, '#3da166', foliageHex, 1.1);
+        this.addCone(cx + sw * 1.45, cy, trunkH + 1.06 * scale, 0.22 * scale, 0.40 * scale, 7, '#56bd7c', '#3da166', 1.5);
       }
     }
 
     addShrub(cx, cy, scale, flowerHex, transBatch) {
       const s = scale || 1;
-      if (transBatch) transBatch.addCastShadow(cx, cy, 0.30 * s, 0.25 * s, 0.18);
-      this.addCylinder(cx, cy, 0, 0.26 * s, 0.20 * s, 0.24 * s, 7, '#276e3c', '#3d9952');
-      this.addCylinder(cx + 0.11 * s, cy - 0.07 * s, 0.04 * s, 0.17 * s, 0.12 * s, 0.22 * s, 6, '#388e4c', '#4fb364');
+      if (transBatch) transBatch.addCastShadow(cx, cy, 0.34 * s, 0.28 * s, 0.24);
+      this.addEllipsoid(cx, cy, 0.14 * s, 0.28 * s, 0.25 * s, 0.18 * s, 5, 8, '#236636', { topColor: '#48ab5c' });
+      this.addEllipsoid(cx + 0.14 * s, cy - 0.08 * s, 0.13 * s, 0.20 * s, 0.18 * s, 0.15 * s, 4, 7, '#2f8245', { topColor: '#5ec271' });
+      this.addEllipsoid(cx - 0.13 * s, cy + 0.09 * s, 0.11 * s, 0.18 * s, 0.16 * s, 0.13 * s, 4, 7, '#1f5e32', { topColor: '#43a056' });
       if (flowerHex) {
-        this.addBox(cx - 0.09 * s, cy + 0.06 * s, 0.23 * s, 0.075 * s, 0.075 * s, 0.055 * s, flowerHex);
-        this.addBox(cx + 0.10 * s, cy - 0.03 * s, 0.24 * s, 0.065 * s, 0.065 * s, 0.055 * s, flowerHex);
-        this.addBox(cx, cy - 0.09 * s, 0.21 * s, 0.065 * s, 0.065 * s, 0.055 * s, flowerHex);
+        this.addEllipsoid(cx - 0.10 * s, cy + 0.07 * s, 0.25 * s, 0.042 * s, 0.042 * s, 0.032 * s, 3, 6, flowerHex);
+        this.addEllipsoid(cx + 0.12 * s, cy - 0.04 * s, 0.24 * s, 0.038 * s, 0.038 * s, 0.030 * s, 3, 6, flowerHex);
+        this.addEllipsoid(cx, cy - 0.10 * s, 0.23 * s, 0.038 * s, 0.038 * s, 0.030 * s, 3, 6, flowerHex);
       }
     }
 
+    /**
+     * Sculpted Anatomical Real-Life 3D Dog (ZERO Minecraft boxes!):
+     * Muscular ribcage + tucked waist + rounded haunches, sloped canine skull, tapered snout,
+     * glossy wet black nose, soulful amber eyes with catchlights, happy pink panting tongue,
+     * breed-matched ears, curly poodle/doodle fleece puffs, articulated 4-leg stride, curved wagging tail,
+     * and colorful nylon park collar with gleaming metal ID tag.
+     */
     addDog(fx, fy, zBase, yaw, coatHex, accentHex, scale, animPhase, elapsed, isMoving, isRiding, perkedEars, transBatch, breed = '') {
       const s = scale;
       const bUp = String(breed || '').toUpperCase();
       const isLongLow = bUp.includes('CORGI') || bUp.includes('DACHSHUND');
       const isSpitz = bUp.includes('HUSKY') || bUp.includes('SHIBA') || bUp.includes('SAMOYED') || bUp.includes('POMERANIAN');
-      const isPoodle = bUp.includes('POODLE') || bUp.includes('BICHON');
+      const isPoodle = bUp.includes('POODLE') || bUp.includes('DOODLE') || bUp.includes('BICHON');
       const isBulldog = bUp.includes('FRENCH') || bUp.includes('BULLDOG') || bUp.includes('PUG');
+      const isShepherd = bUp.includes('SHEPHERD') || bUp.includes('COLLIE');
       const usePerked =
-        (bUp.includes('CORGI') || isSpitz || bUp.includes('SHEPHERD') || bUp.includes('FRENCH') || bUp.includes('TERRIER'))
+        (bUp.includes('CORGI') || isSpitz || isShepherd || bUp.includes('FRENCH') || bUp.includes('TERRIER'))
           ? true
           : (bUp.includes('DACHSHUND') || bUp.includes('RETRIEVER') || bUp.includes('LABRADOR') || bUp.includes('BEAGLE') || isPoodle || bUp.includes('SPANIEL'))
             ? false
             : !!perkedEars;
 
-      const bodyLenMul = isLongLow ? 1.28 : isBulldog ? 0.85 : 1.0;
-      const bodyWidMul = isBulldog ? 1.18 : isPoodle ? 0.90 : 1.0;
-      const legHMul = isLongLow ? 0.65 : isPoodle ? 1.18 : isBulldog ? 0.82 : 1.0;
-      const snoutLenMul = isBulldog ? 0.56 : (isPoodle || bUp.includes('SHEPHERD') || bUp.includes('COLLIE')) ? 1.16 : 1.0;
+      const bodyLenMul = isLongLow ? 1.24 : isBulldog ? 0.86 : 1.02;
+      const bodyWidMul = isBulldog ? 1.18 : isPoodle ? 0.94 : 1.0;
+      const legHMul = isLongLow ? 0.64 : isPoodle ? 1.16 : isBulldog ? 0.82 : 1.0;
+      const snoutLenMul = isBulldog ? 0.54 : (isPoodle || isShepherd) ? 1.16 : 1.0;
 
       if (!isRiding && transBatch) {
-        transBatch.addCastShadow(fx, fy, 0.25 * s * bodyLenMul, 0.17 * s * bodyWidMul, 0.25);
+        transBatch.addCastShadow(fx, fy, 0.28 * s * bodyLenMul, 0.19 * s * bodyWidMul, 0.34);
       }
-      const stride = isMoving ? Math.sin(animPhase * 1.8) : 0;
-      const bounce = isMoving ? Math.abs(Math.sin(animPhase * 1.8)) * 0.05 * s : 0;
+      const stride = isMoving ? Math.sin(animPhase * 1.9) : 0;
+      const bounce = isMoving ? Math.abs(Math.sin(animPhase * 1.9)) * 0.042 * s : 0;
       const z = zBase + bounce;
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const pt = (lx, ly) => [fx + lx * cy - ly * sy, fy + lx * sy + ly * cy];
 
-      // 4 articulated trotting legs + darker paws
-      const legH = 0.16 * s * legHMul;
-      const legW = 0.056 * s;
-      const legX = 0.14 * s * bodyLenMul;
-      const legY = 0.075 * s * bodyWidMul;
-      const legs = [
-        [legX, -legY, stride * 0.045 * s],
-        [legX,  legY, -stride * 0.045 * s],
-        [-legX, -legY, -stride * 0.045 * s],
-        [-legX,  legY, stride * 0.045 * s]
+      // Subtle lighter sunlit back tint & warm belly blend derived from coat
+      const coatRgb = hexToRgb(coatHex);
+      const toHex = (r, g, b) => '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0')).join('');
+      const coatSun = toHex(coatRgb[0] * 1.12 + 0.03, coatRgb[1] * 1.10 + 0.02, coatRgb[2] * 1.06 + 0.01);
+      const coatDark = toHex(coatRgb[0] * 0.76, coatRgb[1] * 0.75, coatRgb[2] * 0.74);
+      const chestFur = isPoodle ? coatSun : accentHex;
+      const earCol = isPoodle ? coatSun : coatDark;
+
+      // 1. Articulated 4-Legged Canine Limbs (upper thigh/shoulder + knee/elbow + lower leg + rounded paws!)
+      const legH = 0.185 * s * legHMul;
+      const hipZ = z + legH;
+      const legX = 0.145 * s * bodyLenMul;
+      const legY = 0.072 * s * bodyWidMul;
+      const legSpecs = [
+        [ legX, -legY,  stride * 0.068 * s, true],
+        [ legX,  legY, -stride * 0.068 * s, true],
+        [-legX, -legY, -stride * 0.068 * s, false],
+        [-legX,  legY,  stride * 0.068 * s, false]
       ];
-      for (const [lx, ly, dStep] of legs) {
-        const [wx, wy] = pt(lx + dStep, ly);
-        this.addBox(wx, wy, z, legW * 1.1, legW * 1.1, 0.036 * s, '#2f241c', { yaw });
-        this.addBox(wx, wy, z + 0.032 * s, legW, legW, Math.max(0.05 * s, legH - 0.025 * s), coatHex, { yaw });
+      for (const [lx, ly, dStep, isFront] of legSpecs) {
+        const [topX, topY] = pt(lx, ly);
+        const kneeOff = isFront ? 0.014 * s : -0.028 * s;
+        const [knX, knY] = pt(lx + dStep * 0.45 + kneeOff, ly);
+        const [pawX, pawY] = pt(lx + dStep, ly);
+        const kneeZ = z + legH * 0.46 + (dStep > 0 ? dStep * 0.25 : 0);
+        const pawZ = z + 0.022 * s + Math.max(0, dStep * 0.35);
+        const upperR = (isFront ? 0.044 : 0.052) * s * (isPoodle ? 1.15 : 1.0);
+        const midR = 0.031 * s * (isPoodle ? 1.18 : 1.0);
+        const ankR = 0.024 * s * (isPoodle ? 1.15 : 1.0);
+        this.addCapsule(topX, topY, hipZ, knX, knY, kneeZ, upperR, midR, 7, coatHex);
+        this.addCapsule(knX, knY, kneeZ, pawX, pawY, pawZ, midR, ankR, 7, coatHex);
+        // Sculpted rounded paw
+        this.addEllipsoid(pawX + cy * 0.014 * s, pawY + sy * 0.014 * s, pawZ, 0.038 * s, 0.030 * s, 0.022 * s, 4, 7, coatDark, { yaw });
       }
 
-      // Sculpted torso, sunlit fur ridge, chest ruff & saddle patch
-      const bodyLen = 0.42 * s * bodyLenMul;
-      const bodyWid = 0.21 * s * bodyWidMul;
-      this.addBox(fx, fy, z + legH * 0.84, bodyLen, bodyWid, 0.19 * s, coatHex, { yaw });
-      const [px, py] = pt(-0.02 * s * bodyLenMul, 0);
-      this.addBox(px, py, z + legH * 0.88 + 0.16 * s, 0.21 * s * bodyLenMul, bodyWid * 0.85, 0.042 * s, accentHex, { yaw });
-      const [chx, chy] = pt(0.16 * s * bodyLenMul, 0);
-      this.addBox(chx, chy, z + legH * 0.86, (isSpitz ? 0.15 : 0.12) * s, bodyWid * 0.92, 0.16 * s, accentHex, { yaw });
+      // 2. Sculpted Anatomical Torso (deep muscular chest + slimmer tucked waist + rounded haunches — NO blocky saddle!)
+      const chestZ = hipZ + 0.045 * s;
+      const [chX, chY] = pt(0.11 * s * bodyLenMul, 0);
+      this.addEllipsoid(chX, chY, chestZ, 0.145 * s * bodyLenMul, 0.105 * s * bodyWidMul, 0.112 * s, 6, 10, coatHex, { yaw, topColor: coatSun });
+      // Sleek mid-back / tucked waist
+      const [midX, midY] = pt(-0.02 * s * bodyLenMul, 0);
+      this.addEllipsoid(midX, midY, chestZ + 0.012 * s, 0.135 * s * bodyLenMul, 0.088 * s * bodyWidMul, 0.092 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
+      // Rounded hindquarters / haunches
+      const [rumpX, rumpY] = pt(-0.14 * s * bodyLenMul, 0);
+      this.addEllipsoid(rumpX, rumpY, chestZ + 0.005 * s, 0.115 * s * bodyLenMul, 0.096 * s * bodyWidMul, 0.098 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
+      // Plush chest ruff / fluffy mane (prominent on Spitz, Shepherds & Doodles!)
+      const [ruffX, ruffY] = pt(0.185 * s * bodyLenMul, 0);
+      this.addEllipsoid(ruffX, ruffY, chestZ + 0.01 * s, (isSpitz || isShepherd ? 0.095 : 0.072) * s, 0.088 * s * bodyWidMul, 0.092 * s, 5, 8, chestFur, { yaw });
 
-      // Collar + brass ID tag
-      const [clx, cly] = pt(0.18 * s * bodyLenMul, 0);
-      this.addBox(clx, cly, z + legH + 0.11 * s, 0.07 * s, bodyWid * 1.02, 0.065 * s, s < 0.95 ? '#0ea5e9' : '#ef4444', { yaw });
-      const [tgx, tgy] = pt(0.22 * s * bodyLenMul, 0);
-      this.addBox(tgx, tgy, z + legH + 0.08 * s, 0.04 * s, 0.04 * s, 0.04 * s, '#f4b942', { yaw });
+      // 3. Smooth Sloped Canine Neck + Vibrant Nylon Collar + Gleaming Metal ID Tag
+      const [neckB_X, neckB_Y] = pt(0.16 * s * bodyLenMul, 0);
+      const headFwd = 0.245 * s * bodyLenMul;
+      const [hdX, hdY] = pt(headFwd, 0);
+      const headZ = chestZ + 0.145 * s;
+      this.addCapsule(neckB_X, neckB_Y, chestZ + 0.03 * s, hdX, hdY, headZ - 0.02 * s, 0.072 * s, 0.058 * s, 8, coatHex);
 
-      // Head, breed-proportioned snout, black nose, glossy eyes with catchlights & happy tongue
-      const headFwd = 0.24 * s * bodyLenMul;
-      const [hx, hy] = pt(headFwd, 0);
-      const headZ = z + legH + 0.15 * s;
-      const headWid = (isBulldog ? 0.215 : 0.19) * s;
-      this.addBox(hx, hy, headZ, 0.20 * s, headWid, 0.19 * s, coatHex, { yaw });
+      // Vibrant real-world park collar (lime, magenta, sky, crimson) + round silver/gold metal tag
+      const collarPalette = ['#ec4899', '#0ea5e9', '#84cc16', '#ef4444', '#f59e0b'];
+      const collarCol = collarPalette[Math.abs(Math.round(coatRgb[0] * 17 + coatRgb[1] * 31)) % collarPalette.length];
+      const [colB_X, colB_Y] = pt(0.195 * s * bodyLenMul, 0);
+      const [colT_X, colT_Y] = pt(0.215 * s * bodyLenMul, 0);
+      this.addCapsule(colB_X, colB_Y, chestZ + 0.068 * s, colT_X, colT_Y, chestZ + 0.098 * s, 0.073 * s, 0.069 * s, 9, collarCol, { capEnds: false });
+      const [tgX, tgY] = pt(0.258 * s * bodyLenMul, 0);
+      this.addEllipsoid(tgX, tgY, chestZ + 0.048 * s, 0.018 * s, 0.024 * s, 0.026 * s, 4, 7, '#e2e8f0', { yaw, topColor: '#ffffff' });
+
+      // 4. Sculpted Canine Cranium, Tapered Muzzle, Wet Black Nose, Soulful Eyes & Happy Pink Tongue
+      const headWid = (isBulldog ? 0.108 : 0.092) * s;
+      this.addEllipsoid(hdX, hdY, headZ, 0.105 * s, headWid, 0.094 * s, 6, 10, coatHex, { yaw, topColor: coatSun });
+
+      // Curly Labradoodle / Poodle fluffy crown & cheek puffs!
       if (isPoodle) {
-        this.addCylinder(hx, hy, headZ + 0.17 * s, 0.105 * s, 0.09 * s, 0.09 * s, 7, coatHex, coatHex);
+        this.addEllipsoid(hdX, hdY, headZ + 0.075 * s, 0.088 * s, 0.088 * s, 0.062 * s, 5, 8, coatSun);
+        this.addEllipsoid(chX, chY, chestZ + 0.04 * s, 0.15 * s, 0.115 * s, 0.11 * s, 5, 8, coatSun);
       }
 
-      const snoutFwd = headFwd + (0.11 * snoutLenMul) * s;
-      const [sx, sy2] = pt(snoutFwd, 0);
-      this.addBox(sx, sy2, headZ + 0.025 * s, 0.11 * s * snoutLenMul, (isBulldog ? 0.14 : 0.11) * s, 0.095 * s, accentHex, { yaw });
-      const [nx, ny] = pt(snoutFwd + 0.055 * s * snoutLenMul, 0);
-      this.addBox(nx, ny, headZ + 0.08 * s, 0.045 * s, 0.055 * s, 0.045 * s, '#1f2937', { yaw });
-      if (isRiding || isMoving) {
-        const [tnx, tny] = pt(snoutFwd + 0.03 * s * snoutLenMul, 0);
-        this.addBox(tnx, tny, headZ + 0.005 * s, 0.05 * s, 0.04 * s, 0.03 * s, '#fb7185', { yaw });
+      // Tapered organic snout / muzzle
+      const snoutFwd = headFwd + (0.095 * snoutLenMul) * s;
+      const [snX, snY] = pt(snoutFwd, 0);
+      const snoutCol = isPoodle ? coatSun : (isSpitz ? accentHex : coatHex);
+      this.addEllipsoid(snX, snY, headZ - 0.018 * s, 0.076 * s * snoutLenMul, (isBulldog ? 0.072 : 0.052) * s, 0.046 * s, 5, 9, snoutCol, { yaw, tilt: 0.14 });
+      // Cheek / whisker pads
+      for (const side of [-0.036, 0.036]) {
+        const [chkX, chkY] = pt(headFwd + 0.062 * s, side * s);
+        this.addEllipsoid(chkX, chkY, headZ - 0.028 * s, 0.036 * s, 0.034 * s, 0.032 * s, 4, 7, snoutCol, { yaw });
       }
-      // Glossy dark eyes + crisp white catchlight specks
-      for (const side of [-0.065, 0.065]) {
-        const [ex, ey] = pt(headFwd + 0.09 * s, side * s);
-        this.addBox(ex, ey, headZ + 0.11 * s, 0.032 * s, 0.032 * s, 0.035 * s, '#111827', { yaw });
-        const [gx, gy] = pt(headFwd + 0.105 * s, side * 1.08 * s);
-        this.addBox(gx, gy, headZ + 0.132 * s, 0.013 * s, 0.013 * s, 0.013 * s, '#ffffff', { yaw });
+      // Glossy rounded wet black nose!
+      const [nsX, nsY] = pt(snoutFwd + 0.066 * s * snoutLenMul, 0);
+      this.addEllipsoid(nsX, nsY, headZ - 0.004 * s, 0.026 * s, 0.032 * s, 0.024 * s, 4, 8, '#14171c', { yaw, topColor: '#334155' });
+      // Happy open smiling lower jaw & soft curved pink tongue!
+      const [jawX, jawY] = pt(snoutFwd + 0.025 * s * snoutLenMul, 0);
+      this.addEllipsoid(jawX, jawY, headZ - 0.056 * s, 0.048 * s * snoutLenMul, 0.034 * s, 0.018 * s, 4, 7, '#261818', { yaw, tilt: -0.25 });
+      const [tnX, tnY] = pt(snoutFwd + 0.042 * s * snoutLenMul, 0);
+      this.addEllipsoid(tnX, tnY, headZ - 0.064 * s, 0.034 * s, 0.024 * s, 0.015 * s, 4, 7, '#f472b6', { yaw, tilt: -0.35, topColor: '#fda4af' });
+
+      // Expressive soulful warm amber-brown eyes + glossy white catchlights!
+      for (const side of [-0.052, 0.052]) {
+        const [ex, ey] = pt(headFwd + 0.068 * s, side * s);
+        this.addEllipsoid(ex, ey, headZ + 0.028 * s, 0.022 * s, 0.021 * s, 0.023 * s, 4, 8, '#3b1f0b', { yaw, topColor: '#111827' });
+        const [gx, gy] = pt(headFwd + 0.086 * s, side * 1.06 * s);
+        this.addEllipsoid(gx, gy, headZ + 0.038 * s, 0.008 * s, 0.008 * s, 0.008 * s, 3, 5, '#ffffff');
       }
 
-      // Breed-matched Perked Triangular, Bat, or Floppy/Curly ears
-      const earBob = Math.sin(elapsed * 12 + fx) * 0.015 * s;
-      for (const side of [-0.085, 0.085]) {
-        const [ex, ey] = pt(headFwd - 0.04 * s, side * (isBulldog ? 1.12 : 1.0) * s);
+      // 5. Organic Sculpted Breed-Matched Ears (perked triangular, playful asymmetric shepherd ear, or draped floppy ears!)
+      const earBob = Math.sin(elapsed * 12 + fx) * 0.014 * s;
+      for (const side of [-1, 1]) {
+        const [ebX, ebY] = pt(headFwd - 0.022 * s, side * headWid * 0.78);
         if (usePerked) {
-          const earH = (bUp.includes('CORGI') || bUp.includes('FRENCH')) ? 0.135 * s : 0.11 * s;
-          this.addCone(ex, ey, headZ + 0.18 * s + earBob, 0.048 * s, earH, 4, accentHex, coatHex, yaw);
+          const earH = (bUp.includes('CORGI') || bUp.includes('FRENCH')) ? 0.135 * s : 0.115 * s;
+          // Playful shepherd slight tilt on one ear like Photo 5!
+          const tiltOut = (isShepherd && side < 0) ? 0.075 * s : 0.032 * s;
+          const tipZ = (isShepherd && side < 0) ? (headZ + 0.095 * s) : (headZ + 0.065 * s + earH);
+          const [etX, etY] = pt(headFwd - 0.01 * s, side * (headWid * 0.78 + tiltOut));
+          this.addCapsule(ebX, ebY, headZ + 0.055 * s, etX, etY, tipZ + earBob, 0.038 * s, 0.011 * s, 7, earCol);
         } else {
-          const earDrop = (bUp.includes('DACHSHUND') || bUp.includes('BEAGLE') || isPoodle) ? 0.155 * s : 0.13 * s;
-          this.addBox(ex, ey, headZ + 0.03 * s + earBob, 0.068 * s, 0.048 * s, earDrop, accentHex, { yaw });
+          const earDrop = (bUp.includes('DACHSHUND') || bUp.includes('BEAGLE') || isPoodle) ? 0.14 * s : 0.115 * s;
+          const [etX, etY] = pt(headFwd - 0.015 * s, side * (headWid * 1.05));
+          this.addCapsule(ebX, ebY, headZ + 0.048 * s, etX, etY, headZ + 0.048 * s - earDrop + earBob, 0.038 * s, 0.028 * s, 7, earCol);
         }
       }
 
-      // Breed-matched Tail (curled Spitz tail, stubby Corgi/Frenchie nub, Poodle pom-pom, or wagging feathered tail)
-      const wag = Math.sin(elapsed * (isRiding ? 18 : 11) + fy) * 0.45;
-      const [tx, ty] = pt(-0.24 * s * bodyLenMul, 0);
+      // 6. Multi-Segment Curved Wagging Tail (graceful organic arc!)
+      const wag = Math.sin(elapsed * (isRiding ? 18 : 11) + fy) * 0.11 * s;
+      const [t0X, t0Y] = pt(-0.22 * s * bodyLenMul, 0);
       if (isSpitz) {
-        this.addBox(tx, ty, z + legH + 0.15 * s, 0.072 * s, 0.072 * s, 0.18 * s, accentHex, { yaw: yaw + wag * 0.45, tilt: 0.48 });
-        const [tipX, tipY] = pt(-0.17 * s * bodyLenMul, 0);
-        this.addBox(tipX, tipY, z + legH + 0.28 * s, 0.082 * s, 0.082 * s, 0.075 * s, accentHex, { yaw });
+        const [t1X, t1Y] = pt(-0.29 * s * bodyLenMul, wag * 0.6);
+        const [t2X, t2Y] = pt(-0.18 * s * bodyLenMul, wag);
+        this.addCapsule(t0X, t0Y, chestZ + 0.03 * s, t1X, t1Y, chestZ + 0.16 * s, 0.038 * s, 0.044 * s, 7, accentHex);
+        this.addCapsule(t1X, t1Y, chestZ + 0.16 * s, t2X, t2Y, chestZ + 0.22 * s, 0.044 * s, 0.032 * s, 7, accentHex);
       } else if (isBulldog || bUp.includes('CORGI')) {
-        this.addBox(tx, ty, z + legH + 0.12 * s, 0.068 * s, 0.068 * s, 0.075 * s, accentHex, { yaw: yaw + wag * 0.5 });
+        const [t1X, t1Y] = pt(-0.27 * s * bodyLenMul, wag * 0.5);
+        this.addCapsule(t0X, t0Y, chestZ + 0.02 * s, t1X, t1Y, chestZ + 0.06 * s, 0.034 * s, 0.024 * s, 6, accentHex);
       } else {
-        this.addBox(tx, ty, z + legH + 0.14 * s, 0.055 * s, 0.055 * s, 0.18 * s, coatHex, { yaw: yaw + wag, tilt: -0.58 });
+        const [t1X, t1Y] = pt(-0.31 * s * bodyLenMul, wag * 0.6);
+        const [t2X, t2Y] = pt(-0.38 * s * bodyLenMul, wag * 1.35);
+        this.addCapsule(t0X, t0Y, chestZ + 0.02 * s, t1X, t1Y, chestZ + 0.10 * s, 0.032 * s, 0.026 * s, 7, coatHex);
+        this.addCapsule(t1X, t1Y, chestZ + 0.10 * s, t2X, t2Y, chestZ + 0.19 * s, 0.026 * s, 0.015 * s, 7, isPoodle ? coatSun : coatHex);
         if (isPoodle) {
-          const [pomX, pomY] = pt(-0.29 * s * bodyLenMul, 0);
-          this.addCylinder(pomX, pomY, z + legH + 0.27 * s, 0.056 * s, 0.056 * s, 0.065 * s, 6, coatHex, coatHex);
+          this.addEllipsoid(t2X, t2Y, chestZ + 0.20 * s, 0.052 * s, 0.052 * s, 0.052 * s, 5, 8, coatSun);
         }
       }
     }
 
+    /**
+     * Sculpted Lifelike Real-World 3D Human (ZERO Minecraft boxes!):
+     * Natural oval head with expressive eyes, brows, nose, ears, smiling mouth & optional beard,
+     * 8 diverse real-world hairstyles & cultural headwear (afro, wavy long hair, top bun, fade,
+     * ponytail, draped hijab, Sikh turban, curly bob), contoured jackets/sweaters/scarves,
+     * articulated bent-knee legs, articulated arms with hands, and rounded sneakers.
+     */
     addPerson(fx, fy, yaw, shirtHex, pantsHex, skinIdx, hairColIdx, hairStyleIdx, animPhase, elapsed, isCheering, staffRole, transBatch) {
-      if (transBatch) transBatch.addCastShadow(fx, fy, 0.22, 0.18, 0.25);
+      if (transBatch) transBatch.addCastShadow(fx, fy, 0.24, 0.19, 0.34);
 
       const skinHex = SKIN_TONES[Math.abs(skinIdx) % SKIN_TONES.length];
       const hairHex = HAIR_COLORS[Math.abs(hairColIdx) % HAIR_COLORS.length];
+      const skinRgb = hexToRgb(skinHex);
+      const toHex = (r, g, b) => '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0')).join('');
+      const skinWarm = toHex(skinRgb[0] * 0.90, skinRgb[1] * 0.84, skinRgb[2] * 0.82);
+      const shirtRgb = hexToRgb(shirtHex);
+      const jacketHex = toHex(shirtRgb[0] * 0.72, shirtRgb[1] * 0.74, shirtRgb[2] * 0.78);
+
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const pt = (lx, ly) => [fx + lx * cy - ly * sy, fy + lx * sy + ly * cy];
 
-      const hop = isCheering ? Math.abs(Math.sin(elapsed * 5.2 + fx)) * 0.09 : Math.abs(Math.sin(animPhase)) * 0.025;
-      const swing = isCheering ? 0 : Math.sin(animPhase) * 0.06;
+      const hop = isCheering ? Math.abs(Math.sin(elapsed * 5.2 + fx)) * 0.075 : Math.abs(Math.sin(animPhase)) * 0.022;
+      const swing = isCheering ? 0 : Math.sin(animPhase) * 0.085;
+      const styleSeed = Math.abs(hairStyleIdx * 7 + skinIdx * 3 + hairColIdx);
+      const style = styleSeed % 8;
+      const hasScarf = !staffRole && (styleSeed % 3 === 1);
+      const hasJacket = !staffRole && (styleSeed % 2 === 0);
+      const hasBeard = !staffRole && (style === 6 || (style === 3 && (styleSeed % 2 === 0)));
 
-      // Shoes + Legs
+      // 1. Sculpted Sneakers + Articulated Thighs & Calves
+      const hipZ = hop + 0.38;
       for (const [side, d] of [[-0.068, swing], [0.068, -swing]]) {
-        const [lx, ly] = pt(d, side);
-        this.addBox(lx, ly, hop, 0.11, 0.085, 0.055, '#1e293b', { yaw });
-        this.addBox(lx, ly, hop + 0.055, 0.085, 0.085, 0.27, pantsHex, { yaw });
+        const [hipX, hipY] = pt(0, side);
+        const [knX, knY] = pt(d * 0.55 + 0.018, side);
+        const [ankX, ankY] = pt(d, side);
+        const kneeZ = hop + 0.21 + Math.max(0, d * 0.18);
+        const footZ = hop + 0.036 + Math.max(0, d * 0.25);
+        this.addCapsule(hipX, hipY, hipZ, knX, knY, kneeZ, 0.056, 0.044, 7, pantsHex);
+        this.addCapsule(knX, knY, kneeZ, ankX, ankY, footZ, 0.043, 0.034, 7, pantsHex);
+        // Sculpted sneaker + crisp white rubber sole
+        this.addEllipsoid(ankX + cy * 0.028, ankY + sy * 0.028, footZ - 0.012, 0.068, 0.040, 0.028, 4, 7, '#1f2937', { yaw });
+        this.addEllipsoid(ankX + cy * 0.028, ankY + sy * 0.028, footZ - 0.026, 0.070, 0.042, 0.012, 3, 7, '#f8fafc', { yaw });
       }
 
-      // Layered Torso (shirt + subtle collar / staff high-vis vest accent)
-      this.addBox(fx, fy, hop + 0.32, 0.21, 0.27, 0.36, shirtHex, { yaw });
+      // 2. Contoured Natural Pelvis, Waist, Chest & Layered Jacket / Cozy Scarf
+      this.addEllipsoid(fx, fy, hipZ + 0.02, 0.095, 0.125, 0.075, 5, 9, pantsHex, { yaw });
+      const torsoCol = hasJacket ? jacketHex : shirtHex;
+      this.addEllipsoid(fx, fy, hop + 0.53, 0.102, 0.145, 0.175, 6, 10, torsoCol, { yaw });
+      // Rounded shoulder yoke
+      for (const side of [-0.125, 0.125]) {
+        const [shX, shY] = pt(0, side);
+        this.addEllipsoid(shX, shY, hop + 0.645, 0.058, 0.058, 0.054, 4, 7, torsoCol);
+      }
+      // Open jacket inner shirt panel OR staff safety sash/belt
       if (staffRole) {
-        this.addBox(fx, fy, hop + 0.42, 0.225, 0.285, 0.06, '#fde047', { yaw });
+        this.addEllipsoid(fx, fy, hop + 0.51, 0.108, 0.150, 0.036, 4, 9, staffRole === 'CLEANER' ? '#78350f' : '#fde047', { yaw });
+      } else if (hasJacket) {
+        const [inX, inY] = pt(0.055, 0);
+        this.addEllipsoid(inX, inY, hop + 0.54, 0.058, 0.068, 0.155, 5, 8, '#f8fafc', { yaw });
+      }
+      if (hasScarf) {
+        const scarfCols = ['#9f1239', '#b45309', '#0f766e', '#e7e5e4', '#4338ca'];
+        const scarfHex = scarfCols[styleSeed % scarfCols.length];
+        this.addEllipsoid(fx, fy, hop + 0.69, 0.088, 0.102, 0.046, 5, 9, scarfHex, { yaw });
       }
 
-      // Arms (shirt sleeve + skin hand)
-      const [lax, lay] = pt(0, -0.17);
-      this.addBox(lax, lay, hop + 0.42, 0.078, 0.072, 0.23, shirtHex, { yaw, tilt: -swing * 2.2 });
-      this.addBox(lax, lay, hop + 0.35, 0.068, 0.065, 0.08, skinHex, { yaw });
-      const [rax, ray] = pt(0, 0.17);
+      // 3. Articulated Arms (upper arm + elbow bend + forearm + rounded skin hands!)
+      const shZ = hop + 0.64;
+      const [lShX, lShY] = pt(0, -0.145);
+      const [lElX, lElY] = pt(-swing * 0.65 - 0.015, -0.165);
+      const [lHaX, lHaY] = pt(-swing * 1.15 + 0.045, -0.155);
+      this.addCapsule(lShX, lShY, shZ, lElX, lElY, hop + 0.50, 0.042, 0.035, 7, torsoCol);
+      this.addCapsule(lElX, lElY, hop + 0.50, lHaX, lHaY, hop + 0.39, 0.034, 0.028, 7, torsoCol);
+      this.addEllipsoid(lHaX, lHaY, hop + 0.375, 0.032, 0.028, 0.034, 4, 6, skinHex);
+
+      const [rShX, rShY] = pt(0, 0.145);
       if (isCheering) {
-        this.addBox(rax, ray, hop + 0.62, 0.075, 0.075, 0.25, shirtHex, { yaw, tilt: 0.3 + Math.sin(elapsed * 9 + fy) * 0.28 });
-        this.addBox(rax, ray, hop + 0.85, 0.065, 0.065, 0.075, skinHex, { yaw });
+        const wave = Math.sin(elapsed * 9 + fy) * 0.08;
+        const [rElX, rElY] = pt(0.03, 0.195);
+        const [rHaX, rHaY] = pt(0.05 + wave, 0.215);
+        this.addCapsule(rShX, rShY, shZ, rElX, rElY, hop + 0.77, 0.042, 0.035, 7, torsoCol);
+        this.addCapsule(rElX, rElY, hop + 0.77, rHaX, rHaY, hop + 0.90, 0.034, 0.028, 7, torsoCol);
+        this.addEllipsoid(rHaX, rHaY, hop + 0.92, 0.034, 0.030, 0.036, 4, 6, skinHex);
       } else {
-        this.addBox(rax, ray, hop + 0.42, 0.078, 0.072, 0.23, shirtHex, { yaw, tilt: swing * 2.2 });
-        this.addBox(rax, ray, hop + 0.35, 0.068, 0.065, 0.08, skinHex, { yaw });
+        const [rElX, rElY] = pt(swing * 0.65 - 0.015, 0.165);
+        const [rHaX, rHaY] = pt(swing * 1.15 + 0.045, 0.155);
+        this.addCapsule(rShX, rShY, shZ, rElX, rElY, hop + 0.50, 0.042, 0.035, 7, torsoCol);
+        this.addCapsule(rElX, rElY, hop + 0.50, rHaX, rHaY, hop + 0.39, 0.034, 0.028, 7, torsoCol);
+        this.addEllipsoid(rHaX, rHaY, hop + 0.375, 0.032, 0.028, 0.034, 4, 6, skinHex);
       }
 
-      // Neck & Head with inclusive 8-tone skin
-      const headZ = hop + 0.70;
-      this.addCylinder(fx, fy, hop + 0.67, 0.048, 0.048, 0.04, 6, skinHex, skinHex);
-      this.addBox(fx, fy, headZ, 0.21, 0.21, 0.22, skinHex, { yaw });
+      // 4. Smooth Neck & Sculpted Realistic Oval Head + Facial Features!
+      const headCz = hop + 0.815;
+      this.addCapsule(fx, fy, hop + 0.675, fx, fy, hop + 0.755, 0.044, 0.040, 8, skinHex, { capEnds: false });
+      // Natural oval skull + jawline
+      this.addEllipsoid(fx, fy, headCz, 0.095, 0.086, 0.112, 6, 10, skinHex, { yaw });
+      // Ears
+      for (const side of [-0.086, 0.086]) {
+        const [erX, erY] = pt(-0.008, side);
+        this.addEllipsoid(erX, erY, headCz - 0.004, 0.016, 0.014, 0.026, 3, 6, skinWarm, { yaw });
+      }
+      // Sculpted nose
+      const [nsX, nsY] = pt(0.094, 0);
+      this.addEllipsoid(nsX, nsY, headCz - 0.008, 0.018, 0.014, 0.020, 4, 6, skinWarm, { yaw });
+      // Expressive eyes (white sclera + dark pupil) & eyebrows
+      for (const side of [-0.032, 0.032]) {
+        const [ewX, ewY] = pt(0.084, side);
+        this.addEllipsoid(ewX, ewY, headCz + 0.018, 0.011, 0.016, 0.012, 3, 6, '#f8fafc', { yaw });
+        const [epX, epY] = pt(0.091, side);
+        this.addEllipsoid(epX, epY, headCz + 0.018, 0.009, 0.009, 0.010, 3, 6, '#14171c', { yaw });
+        const [brX, brY] = pt(0.084, side);
+        this.addEllipsoid(brX, brY, headCz + 0.036, 0.010, 0.022, 0.006, 3, 5, hairHex, { yaw });
+      }
+      // Warm friendly smile
+      const [smX, smY] = pt(0.083, 0);
+      this.addEllipsoid(smX, smY, headCz - 0.044, 0.012, 0.026, 0.009, 3, 6, '#be4b5a', { yaw });
+      // Optional groomed beard / jawline stubble (like the people reference photos!)
+      if (hasBeard) {
+        const [bdX, bdY] = pt(0.032, 0);
+        this.addEllipsoid(bdX, bdY, headCz - 0.056, 0.072, 0.074, 0.058, 5, 8, hairHex, { yaw });
+      }
 
-      // Staff headwear or 5 realistic sculpted hairstyles
+      // 5. Staff Uniform Hats OR 8 Realistic Sculpted Hairstyles & Cultural Headwear
       if (staffRole === 'CLEANER') {
-        this.addCylinder(fx, fy, headZ + 0.20, 0.21, 0.20, 0.045, 8, '#1b5e20', '#2e7d32');
-        this.addCylinder(fx, fy, headZ + 0.24, 0.13, 0.10, 0.09, 6, '#1b5e20', '#2e7d32');
+        this.addCylinder(fx, fy, headCz + 0.075, 0.165, 0.155, 0.024, 10, '#1b5e20', '#2e7d32');
+        this.addEllipsoid(fx, fy, headCz + 0.115, 0.098, 0.092, 0.062, 5, 8, '#1b5e20', { topColor: '#2e7d32' });
       } else if (staffRole) {
-        this.addCylinder(fx, fy, headZ + 0.20, 0.145, 0.125, 0.085, 8, shirtHex, '#fbf7ee');
-        const [bx, by] = pt(0.11, 0);
-        this.addBox(bx, by, headZ + 0.20, 0.12, 0.16, 0.03, shirtHex, { yaw });
-      } else {
-        const style = Math.abs(hairStyleIdx) % 5;
-        if (style === 0) {
-          // Natural full afro / textured coils
-          this.addCylinder(fx, fy, headZ + 0.12, 0.17, 0.175, 0.19, 8, hairHex, hairHex);
-        } else if (style === 1) {
-          // Top-knot bun + smooth crown
-          this.addBox(fx, fy, headZ + 0.17, 0.22, 0.22, 0.075, hairHex, { yaw });
-          this.addCylinder(fx, fy, headZ + 0.24, 0.08, 0.07, 0.10, 6, hairHex, hairHex);
-        } else if (style === 2) {
-          // Short tapered crop / fade
-          this.addBox(fx, fy, headZ + 0.18, 0.215, 0.215, 0.065, hairHex, { yaw });
-        } else if (style === 3) {
-          // Chin-length bob
-          this.addBox(fx, fy, headZ + 0.17, 0.23, 0.24, 0.08, hairHex, { yaw });
-          const [bx, by] = pt(-0.075, 0);
-          this.addBox(bx, by, headZ + 0.01, 0.10, 0.24, 0.18, hairHex, { yaw });
-        } else {
-          // High ponytail
-          this.addBox(fx, fy, headZ + 0.17, 0.22, 0.22, 0.075, hairHex, { yaw });
-          const [px, py] = pt(-0.14, 0);
-          this.addBox(px, py, headZ + 0.04, 0.085, 0.095, 0.18, hairHex, { yaw, tilt: -0.25 });
+        this.addEllipsoid(fx, fy, headCz + 0.068, 0.104, 0.096, 0.065, 5, 9, shirtHex);
+        const [bx, by] = pt(0.092, 0);
+        this.addEllipsoid(bx, by, headCz + 0.058, 0.065, 0.078, 0.012, 3, 7, shirtHex, { yaw, tilt: 0.15 });
+      } else if (style === 0) {
+        // Voluminous natural curly afro cloud
+        this.addEllipsoid(fx - cy * 0.015, fy - sy * 0.015, headCz + 0.055, 0.125, 0.128, 0.115, 6, 10, hairHex);
+        this.addEllipsoid(fx - cy * 0.045, fy - sy * 0.045, headCz + 0.02, 0.105, 0.118, 0.095, 5, 8, hairHex);
+      } else if (style === 1) {
+        // Long flowing wavy hair framing shoulders
+        this.addEllipsoid(fx - cy * 0.015, fy - sy * 0.015, headCz + 0.042, 0.106, 0.104, 0.088, 5, 9, hairHex, { yaw });
+        const [bkX, bkY] = pt(-0.058, 0);
+        this.addEllipsoid(bkX, bkY, headCz - 0.065, 0.072, 0.112, 0.145, 5, 9, hairHex, { yaw });
+        for (const side of [-0.088, 0.088]) {
+          const [sdX, sdY] = pt(0.005, side);
+          this.addCapsule(sdX, sdY, headCz + 0.04, sdX, sdY, headCz - 0.14, 0.036, 0.028, 6, hairHex);
         }
+      } else if (style === 2) {
+        // Sleek crown + high sculpted bun
+        this.addEllipsoid(fx - cy * 0.012, fy - sy * 0.012, headCz + 0.048, 0.100, 0.094, 0.076, 5, 9, hairHex, { yaw });
+        const [bnX, bnY] = pt(-0.045, 0);
+        this.addEllipsoid(bnX, bnY, headCz + 0.135, 0.052, 0.052, 0.048, 4, 8, hairHex);
+      } else if (style === 3) {
+        // Short tapered crop / fade
+        this.addEllipsoid(fx - cy * 0.012, fy - sy * 0.012, headCz + 0.056, 0.099, 0.092, 0.068, 5, 9, hairHex, { yaw });
+      } else if (style === 4) {
+        // Flowing sporty ponytail
+        this.addEllipsoid(fx - cy * 0.012, fy - sy * 0.012, headCz + 0.048, 0.100, 0.094, 0.076, 5, 9, hairHex, { yaw });
+        const [p0X, p0Y] = pt(-0.095, 0);
+        const [p1X, p1Y] = pt(-0.145, 0);
+        this.addCapsule(p0X, p0Y, headCz + 0.05, p1X, p1Y, headCz - 0.09, 0.038, 0.020, 6, hairHex);
+      } else if (style === 5) {
+        // Draped Hijab / Headscarf framing the face & shoulders (like Photo 2!)
+        const hijabCols = ['#d8a7b1', '#7f1d1d', '#1e3a5f', '#4d6b57', '#d6c2a5'];
+        const hijabHex = hijabCols[styleSeed % hijabCols.length];
+        this.addEllipsoid(fx - cy * 0.016, fy - sy * 0.016, headCz + 0.012, 0.106, 0.105, 0.118, 6, 10, hijabHex, { yaw });
+        this.addEllipsoid(fx, fy, hop + 0.675, 0.108, 0.132, 0.062, 5, 9, hijabHex, { yaw });
+      } else if (style === 6) {
+        // Wrapped Sikh Turban / Dastar (like Photo 2!)
+        const turbCols = ['#7f1d1d', '#1e293b', '#1e3a5f', '#b45309'];
+        const turbHex = turbCols[styleSeed % turbCols.length];
+        this.addEllipsoid(fx, fy, headCz + 0.078, 0.115, 0.112, 0.088, 6, 10, turbHex, { yaw });
+        this.addEllipsoid(fx + cy * 0.025, fy + sy * 0.025, headCz + 0.065, 0.105, 0.108, 0.052, 5, 9, turbHex, { yaw, tilt: 0.22 });
+      } else {
+        // Layered curly shoulder-length bob framing cheeks (like center woman in Photo 2!)
+        this.addEllipsoid(fx - cy * 0.018, fy - sy * 0.018, headCz + 0.048, 0.112, 0.114, 0.092, 5, 9, hairHex, { yaw });
+        for (const side of [-0.096, 0.096]) {
+          const [clX, clY] = pt(-0.025, side);
+          this.addEllipsoid(clX, clY, headCz - 0.022, 0.058, 0.048, 0.088, 5, 8, hairHex, { yaw });
+        }
+        const [bkX, bkY] = pt(-0.065, 0);
+        this.addEllipsoid(bkX, bkY, headCz - 0.025, 0.068, 0.108, 0.098, 5, 8, hairHex, { yaw });
+      }
+    }
+
+    // Continuous swept 3D molded fiberglass U-trough playground slide chute (smooth per-vertex normals,
+    // rolled outer lips, flared exit scoop, and closed underside shell — zero blocky disconnected boxes!)
+    addSculptedSlideChute(samplePtFn, steps, baseHalfW, baseWallH, colorHex, alpha = 1) {
+      const rgb = hexToRgb(colorHex);
+      const underRgb = rgb.map((c) => c * 0.84);
+      const rings = [];
+      const norms = [];
+      const uvs = [];
+      const [u0, v0, u1, v1] = matUV(MAT.PLAIN);
+
+      for (let i = 0; i <= steps; i++) {
+        const f = i / steps;
+        const p = samplePtFn(f);
+        const pPrev = samplePtFn(Math.max(0, f - 0.02));
+        const pNext = samplePtFn(Math.min(1, f + 0.02));
+        // Horizontal forward tangent (keeps U-trough upright & naturally banked along curves)
+        let tx = pNext[0] - pPrev[0];
+        let ty = pNext[1] - pPrev[1];
+        const tLen = Math.hypot(tx, ty) || 1;
+        tx /= tLen;
+        ty /= tLen;
+        // Right lateral vector perpendicular to horizontal path
+        const rx = ty;
+        const ry = -tx;
+
+        // Smooth flare into wide rounded exit scoop over final 24% of chute
+        const flare = f > 0.76 ? Math.pow((f - 0.76) / 0.24, 1.45) : 0;
+        const hw = baseHalfW * (1 + flare * 0.44);
+        const wh = baseWallH * (1 + flare * 0.14);
+
+        // 8-point closed U-trough profile: [lateral offset, vertical offset, normal lateral, normal vertical]
+        const profile = [
+          [-hw - 0.055, wh * 0.52, -0.92, -0.38], // 0: outer-left lip underside
+          [-hw - 0.020, wh, -0.52, 0.85],         // 1: top-left rolled lip
+          [-hw + 0.048, wh * 0.26, 0.76, 0.65],   // 2: inner-left wall curve
+          [0, 0, 0, 1.0],                         // 3: smooth trough centerline floor
+          [hw - 0.048, wh * 0.26, -0.76, 0.65],   // 4: inner-right wall curve
+          [hw + 0.020, wh, 0.52, 0.85],           // 5: top-right rolled lip
+          [hw + 0.055, wh * 0.52, 0.92, -0.38],   // 6: outer-right lip underside
+          [0, -0.105, 0, -1.0]                    // 7: solid molded underside keel
+        ];
+
+        const rPts = [];
+        const rNrms = [];
+        for (const [lat, up, nl, nu] of profile) {
+          rPts.push([p[0] + rx * lat, p[1] + ry * lat, p[2] + up]);
+          const nx = rx * nl;
+          const ny = ry * nl;
+          const nz = nu;
+          const nLen = Math.hypot(nx, ny, nz) || 1;
+          rNrms.push([nx / nLen, ny / nLen, nz / nLen]);
+        }
+        rings.push(rPts);
+        norms.push(rNrms);
+        uvs.push([u0 + (u1 - u0) * f, v0]);
+      }
+
+      const nProf = 8;
+      for (let i = 0; i < steps; i++) {
+        const r0 = rings[i], r1 = rings[i + 1];
+        const n0 = norms[i], n1 = norms[i + 1];
+        const ua = uvs[i][0], ub = uvs[i + 1][0];
+        for (let k = 0; k < nProf; k++) {
+          const nk = (k + 1) % nProf;
+          const col = (k === 6 || k === 7) ? underRgb : rgb;
+          this.pushSmoothQuad(
+            r0[k], r0[nk], r1[nk], r1[k],
+            n0[k], n0[nk], n1[nk], n1[k],
+            [ua, v0], [ua, v1], [ub, v1], [ub, v0],
+            col, alpha
+          );
+        }
+      }
+
+      // Close sculpted exit lip cap smoothly
+      const endR = rings[steps];
+      const endP = samplePtFn(1);
+      const endPrev = samplePtFn(0.96);
+      const etx = endP[0] - endPrev[0], ety = endP[1] - endPrev[1];
+      const etLen = Math.hypot(etx, ety) || 1;
+      const capN = [etx / etLen, ety / etLen, 0.15];
+      const tipCenter = [endP[0] + (etx / etLen) * 0.04, endP[1] + (ety / etLen) * 0.04, endP[2] + 0.02];
+      const cUv = [u1, (v0 + v1) * 0.5];
+      for (let k = 0; k < nProf; k++) {
+        const nk = (k + 1) % nProf;
+        this.pushSmoothTri(endR[k], endR[nk], tipCenter, capN, capN, capN, cUv, cUv, cUv, rgb, alpha);
       }
     }
   }
@@ -816,25 +1271,15 @@
     attribute vec2 aUv;
     attribute vec4 aCol;
     uniform mat4 uViewProj;
-    uniform vec3 uSunDir;
-    uniform vec3 uWarmTint;
+    varying vec3 vNormal;
+    varying vec3 vWorldPos;
     varying vec2 vUv;
     varying vec4 vCol;
-    varying float vSpec;
     void main() {
-      vec3 n = normalize(aNorm);
-      float ndotl = max(dot(n, uSunDir), 0.0);
-      float hemi = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
-      // Natural sky-to-ground hemisphere color bounce + subtle ground-contact AO
-      vec3 hemiCol = mix(vec3(1.02, 0.97, 0.88), vec3(0.95, 0.99, 1.06), hemi);
-      float rim = pow(max(0.0, 1.0 - abs(n.z)), 2.0) * 0.08;
-      float groundAo = mix(0.92, 1.0, clamp((aPos.z + 0.02) * 1.8, 0.0, 1.0));
-      float light = (0.45 + hemi * 0.22 + ndotl * 0.47 + rim) * groundAo;
-      // Sunlit specular sheen on top/angled surfaces
-      vec3 halfVec = normalize(uSunDir + vec3(0.0, 0.45, 0.89));
-      vSpec = pow(max(dot(n, halfVec), 0.0), 24.0) * 0.17;
+      vNormal = aNorm;
+      vWorldPos = aPos;
       vUv = aUv;
-      vCol = vec4(clamp(aCol.rgb * light * hemiCol * uWarmTint, 0.0, 1.0), aCol.a);
+      vCol = aCol;
       gl_Position = uViewProj * vec4(aPos, 1.0);
     }
   `;
@@ -842,12 +1287,32 @@
   const FS_SRC = `
     precision mediump float;
     uniform sampler2D uAtlas;
+    uniform vec3 uSunDir;
+    uniform vec3 uViewDir;
+    uniform vec3 uWarmTint;
+    varying vec3 vNormal;
+    varying vec3 vWorldPos;
     varying vec2 vUv;
     varying vec4 vCol;
-    varying float vSpec;
     void main() {
       vec4 tex = texture2D(uAtlas, vUv);
-      vec3 rgb = clamp(tex.rgb * vCol.rgb + vec3(vSpec), 0.0, 1.0);
+      vec3 n = normalize(vNormal);
+      // Natural sunlit wrap diffuse (warm realistic skin/fur/foliage/fiberglass falloff)
+      float rawNdotL = dot(n, uSunDir);
+      float ndotl = max(rawNdotL, 0.0);
+      float wrapDiff = clamp((rawNdotL + 0.30) / 1.30, 0.0, 1.0);
+      // Sky-to-earth hemisphere bounce lighting
+      float hemi = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
+      vec3 hemiCol = mix(vec3(0.95, 0.91, 0.82), vec3(0.96, 1.00, 1.07), hemi);
+      // Subtle ground-contact ambient occlusion
+      float groundAo = mix(0.86, 1.0, clamp((vWorldPos.z + 0.02) * 1.7, 0.0, 1.0));
+      float light = (0.36 + hemi * 0.24 + mix(wrapDiff, ndotl, 0.55) * 0.52) * groundAo;
+      // Per-fragment Blinn-Phong specular gloss + sunlit Fresnel rim light
+      vec3 halfVec = normalize(uSunDir + uViewDir);
+      float spec = pow(max(dot(n, halfVec), 0.0), 34.0) * 0.24;
+      float fresnel = pow(1.0 - max(dot(n, uViewDir), 0.0), 3.0) * 0.12 * (0.4 + 0.6 * hemi);
+      vec3 lit = (tex.rgb * vCol.rgb) * light * hemiCol * uWarmTint;
+      vec3 rgb = clamp(lit + vec3(spec * uWarmTint.r, spec * uWarmTint.g, spec * uWarmTint.b) + vec3(fresnel * 0.95, fresnel * 0.98, fresnel * 1.02), 0.0, 1.0);
       gl_FragColor = vec4(rgb, vCol.a * tex.a);
     }
   `;
@@ -857,8 +1322,8 @@
       this.canvas = canvas;
       this.gl = null;
       this.ready = false;
-      this.opaque = new MeshBatch(42000);
-      this.translucent = new MeshBatch(8000);
+      this.opaque = new MeshBatch(85000);
+      this.translucent = new MeshBatch(14000);
       this.initGL();
     }
 
@@ -895,6 +1360,7 @@
         this.locCol = gl.getAttribLocation(prog, 'aCol');
         this.uViewProj = gl.getUniformLocation(prog, 'uViewProj');
         this.uSunDir = gl.getUniformLocation(prog, 'uSunDir');
+        this.uViewDir = gl.getUniformLocation(prog, 'uViewDir');
         this.uWarmTint = gl.getUniformLocation(prog, 'uWarmTint');
         this.uAtlas = gl.getUniformLocation(prog, 'uAtlas');
 
@@ -1114,44 +1580,125 @@
           break;
         }
         case 'PUPPY_SLIDE': {
-          // Enlarged 3x2 Architectural Spiral Puppy Slide: wood tower + shingled roof + glossy chute + splash mat
-          const towerH = 1.52 + tier * 0.10;
-          const chuteCols = ['#f97316', '#ec4899', '#38bdf8', '#a855f7', '#f4b942'];
+          // Real-Life Molded Fiberglass Playground Slide (3x2 / 2x3):
+          // Dark rubber mulch bed, perforated dark steel stairs & deck, bright cobalt-blue tubular steel
+          // posts & vertical picket railings, glossy red arched entry hood, continuous S-wave U-trough chute,
+          // flared exit scoop, cylindrical red pedestal base, and active 3D riding dogs!
+          const rotSwap = h > w;
+          const L = Math.max(w, h);
+          const S = Math.min(w, h);
+          const pt = (u, v) => (rotSwap ? [x0 + v, y0 + u] : [x0 + u, y0 + v]);
+          const platH = 1.38 + (tier - 1) * 0.06;
+          const chuteCols = ['#ef4444', '#f43f5e', '#f97316', '#0ea5e9', '#c026d3'];
+          const railCols = ['#0284c7', '#0ea5e9', '#1d4ed8', '#eab308', '#38bdf8'];
           const chuteCol = chuteCols[(tier - 1) % chuteCols.length];
-          batch.addBox(cx, cy, 0, w - 0.12, h - 0.12, 0.14, '#cbd5e1', { topColor: '#86efac', mat: MAT.STONE, topMat: MAT.GRASS_A, alpha });
-          batch.addBox(x0 + 0.56, y0 + 0.54, 0.14, 0.84, 0.80, towerH - 0.14, '#d97706', { topColor: '#fde68a', mat: MAT.WOOD, alpha });
-          batch.addCone(x0 + 0.56, y0 + 0.54, towerH + 0.42, 0.68, 0.48, 4, '#dc2626', '#ef4444', Math.PI * 0.25, alpha, MAT.ROOF);
-          for (const [px, py] of [[0.22, 0.22], [0.88, 0.22], [0.22, 0.84], [0.88, 0.84]]) {
-            batch.addCylinder(x0 + px, y0 + py, towerH, 0.045, 0.045, 0.44, 6, '#78350f', '#78350f', 0, alpha, MAT.WOOD);
+          const railCol = railCols[(tier - 1) % railCols.length];
+          const steelDark = '#1f1c1a';
+          const steelTop = '#322d29';
+
+          // 1. Dark rubber mulch / woodchip safety bed + low timber landscape edging
+          batch.addBox(cx, cy, 0, w - 0.06, h - 0.06, 0.085, '#3b271b', { topColor: '#4a3122', mat: MAT.DIRT, alpha });
+          const [cN0, cN1] = [pt(L * 0.5, 0.06), pt(L * 0.5, S - 0.06)];
+          const [cW0, cE0] = [pt(0.06, S * 0.5), pt(L - 0.06, S * 0.5)];
+          batch.addBox(cN0[0], cN0[1], 0, rotSwap ? 0.08 : L - 0.04, rotSwap ? L - 0.04 : 0.08, 0.11, '#6b4423', { mat: MAT.WOOD, alpha });
+          batch.addBox(cN1[0], cN1[1], 0, rotSwap ? 0.08 : L - 0.04, rotSwap ? L - 0.04 : 0.08, 0.11, '#6b4423', { mat: MAT.WOOD, alpha });
+          batch.addBox(cW0[0], cW0[1], 0, rotSwap ? S - 0.04 : 0.08, rotSwap ? 0.08 : S - 0.04, 0.11, '#6b4423', { mat: MAT.WOOD, alpha });
+          batch.addBox(cE0[0], cE0[1], 0, rotSwap ? S - 0.04 : 0.08, rotSwap ? 0.08 : S - 0.04, 0.11, '#6b4423', { mat: MAT.WOOD, alpha });
+
+          // 2. Dark perforated steel staircase (8 treads + sloped side stringer beams)
+          const stairV0 = 0.28, stairV1 = 0.84, stairVc = 0.56;
+          const stairU0 = 0.20, stairU1 = 1.08;
+          for (let st = 0; st < 8; st++) {
+            const frac = (st + 0.5) / 8;
+            const su = stairU0 + frac * (stairU1 - stairU0);
+            const sz = 0.10 + frac * (platH - 0.16);
+            const [tx, ty] = pt(su, stairVc);
+            batch.addBox(tx, ty, sz, rotSwap ? 0.54 : 0.13, rotSwap ? 0.13 : 0.54, 0.042, steelDark, { topColor: steelTop, alpha });
           }
-          const slidePt = (f) => {
-            const ang = -0.85 + f * 4.15;
-            return [
-              x0 + w * 0.56 + Math.cos(ang) * (w * 0.28),
-              y0 + h * 0.52 + Math.sin(ang) * (h * 0.34),
-              towerH * (1 - f) + 0.22
-            ];
-          };
-          const steps = 18;
-          for (let i = 0; i < steps; i++) {
-            const [ax, ay, az] = slidePt(i / steps);
-            const [bx, by, bz] = slidePt((i + 1) / steps);
-            const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5, mz = (az + bz) * 0.5;
-            const yaw = Math.atan2(by - ay, bx - ax);
-            const segLen = Math.hypot(bx - ax, by - ay) + 0.08;
-            batch.addBox(mx, my, mz - 0.08, segLen, 0.46, 0.14, chuteCol, { yaw, topColor: '#fde68a', alpha });
-            if (i % 4 === 2) {
-              batch.addCylinder(mx, my, 0.14, 0.048, 0.044, Math.max(0.08, mz - 0.18), 6, '#64748b', '#94a3b8', 0, alpha);
+          for (const sv of [stairV0, stairV1]) {
+            const [s0x, s0y] = pt(stairU0 - 0.03, sv);
+            const [s1x, s1y] = pt(stairU1 + 0.02, sv);
+            batch.addCapsule(s0x, s0y, 0.10, s1x, s1y, platH - 0.04, 0.042, 0.042, 6, steelDark, { alpha });
+          }
+
+          // 3. Elevated dark perforated steel top platform
+          const [plX, plY] = pt(1.31, stairVc);
+          batch.addBox(plX, plY, platH - 0.085, rotSwap ? 0.62 : 0.54, rotSwap ? 0.54 : 0.62, 0.085, steelDark, { topColor: steelTop, alpha });
+
+          // 4. Tall cobalt-blue powder-coated cylindrical steel support posts (4 platform columns)
+          const postCoords = [[1.08, stairV0], [1.52, stairV0], [1.08, stairV1], [1.52, stairV1]];
+          for (const [pu, pv] of postCoords) {
+            const [px, py] = pt(pu, pv);
+            batch.addCylinder(px, py, 0.07, 0.044, 0.044, platH + 0.48, 8, railCol, '#38bdf8', 0, alpha);
+          }
+
+          // 5. Bright cobalt-blue tubular steel stair & deck handrails with vertical picket slats
+          for (const sv of [stairV0, stairV1]) {
+            const [b0x, b0y] = pt(stairU0, sv);
+            const [b1x, b1y] = pt(stairU1, sv);
+            const [p2x, p2y] = pt(1.52, sv);
+            // Front stair entry vertical post
+            batch.addCapsule(b0x, b0y, 0.08, b0x, b0y, 0.68, 0.026, 0.026, 7, railCol, { alpha });
+            // Sloped lower & upper stair handrails
+            batch.addCapsule(b0x, b0y, 0.22, b1x, b1y, platH + 0.04, 0.026, 0.026, 7, railCol, { alpha });
+            batch.addCapsule(b0x, b0y, 0.68, b1x, b1y, platH + 0.54, 0.028, 0.028, 7, railCol, { alpha });
+            // Slotted vertical picket balusters along staircase
+            for (let pk = 1; pk <= 6; pk++) {
+              const f = pk / 7;
+              const [pkX, pkY] = pt(stairU0 + f * (stairU1 - stairU0), sv);
+              const zLo = 0.22 + f * (platH - 0.18);
+              batch.addCapsule(pkX, pkY, zLo, pkX, pkY, zLo + 0.46, 0.017, 0.017, 6, railCol, { alpha });
+            }
+            // Platform guardrails & vertical pickets
+            batch.addCapsule(b1x, b1y, platH + 0.04, p2x, p2y, platH + 0.04, 0.024, 0.024, 6, railCol, { alpha });
+            batch.addCapsule(b1x, b1y, platH + 0.54, p2x, p2y, platH + 0.54, 0.028, 0.028, 7, railCol, { alpha });
+            for (let pk = 1; pk <= 3; pk++) {
+              const [pkX, pkY] = pt(1.08 + pk * 0.11, sv);
+              batch.addCapsule(pkX, pkY, platH + 0.04, pkX, pkY, platH + 0.54, 0.017, 0.017, 6, railCol, { alpha });
             }
           }
-          const [exX, exY] = slidePt(1);
-          batch.addBox(exX, exY, 0.14, 0.78, 0.72, 0.08, '#0284c7', { topColor: '#38bdf8', mat: MAT.WATER, alpha });
+
+          // 6. Glossy red molded fiberglass arched entry hood at top of slide
+          const hoodU = 1.54;
+          for (const sv of [stairV0 + 0.04, stairV1 - 0.04]) {
+            const [hx, hy] = pt(hoodU, sv);
+            batch.addCapsule(hx, hy, platH - 0.02, hx, hy, platH + 0.56, 0.072, 0.068, 8, chuteCol, { alpha });
+          }
+          // Rounded curved top arch hood dome
+          for (let ai = 0; ai < 5; ai++) {
+            const a = (ai / 4) * Math.PI;
+            const av = stairVc - Math.cos(a) * 0.24;
+            const az = platH + 0.46 + Math.sin(a) * 0.20;
+            const [ax, ay] = pt(hoodU + 0.02, av);
+            batch.addEllipsoid(ax, ay, az, 0.095, 0.095, 0.088, 5, 8, chuteCol, { alpha });
+          }
+
+          // 7. Continuous Swept 3D S-Wave Molded Fiberglass U-Trough Chute!
+          const slidePt = (f) => {
+            const u = 1.55 + f * 0.96 + Math.sin(f * Math.PI * 1.85) * 0.27;
+            const v = stairVc + Math.pow(f, 1.15) * 0.94 - Math.sin(f * Math.PI * 2.0) * 0.25;
+            const z = 0.40 + (platH - 0.40) * Math.pow(1 - f, 1.28) + Math.sin(f * Math.PI) * 0.07;
+            const [wx, wy] = pt(u, v);
+            return [wx, wy, z];
+          };
+          batch.addSculptedSlideChute(slidePt, 22, 0.23, 0.23, chuteCol, alpha);
+
+          // 8. Dark steel angled mid-chute support strut + Cylindrical Molded Red Exit Pedestal Base!
+          const [midX, midY, midZ] = slidePt(0.46);
+          batch.addCapsule(midX, midY, 0.08, midX, midY, midZ - 0.06, 0.042, 0.036, 7, steelDark, { alpha });
+          const [pedX, pedY, pedZ] = slidePt(0.94);
+          if (alpha > 0.9) {
+            trans.addCastShadow(pedX + 0.06, pedY + 0.06, 0.34, 0.30, 0.30, 0.095);
+          }
+          batch.addCylinder(pedX, pedY, 0.08, 0.24, 0.21, Math.max(0.24, pedZ - 0.08), 12, chuteCol, chuteCol, 0, alpha);
+
+          // 9. Active 3D visiting dogs happily sliding down the curved U-trough!
           if (!s.isBroken && alpha > 0.9 && activeRiders.length > 0) {
             activeRiders.slice(0, 4).forEach((rider, idx) => {
               const f = (elapsed * 0.42 + idx / Math.min(4, activeRiders.length) + s.x * 0.17) % 1;
               const [rx, ry, rz] = slidePt(f);
-              const [nx, ny] = slidePt(Math.min(1, f + 0.05));
-              addRider(rider, rx, ry, rz + 0.08, Math.atan2(ny - ry, nx - rx), 1.16);
+              const [nx, ny] = slidePt(Math.min(1, f + 0.04));
+              addRider(rider, rx, ry, rz + 0.04, Math.atan2(ny - ry, nx - rx), 1.12);
             });
           }
           break;
@@ -1518,10 +2065,22 @@
         for (const tk of pad.tiles) paddockLookup.set(tk, pad.rule);
       }
 
-      // 1. Sculpted 3D Park Earth Foundation & Textured Grass / Walkway Tiles
+      // 1. Sculpted 3D Park Earth Foundation & Seamless Multi-Tile Natural Lawn / Walkways
       const isRoof = park.parkId === 'DOWNTOWN_ROOFTOP';
       const pathMats = [MAT.DIRT, MAT.GRAVEL, MAT.BRICK, MAT.COBBLE, MAT.MARBLE];
       const pathTints = ['#c7a372', '#d7dde5', '#c85e47', '#a6aeb8', '#faf5ea'];
+      const occupiedTiles = new Set();
+      for (const s of park.structures) {
+        const sDef = catalog.STRUCTURES[s.type];
+        if (!sDef) continue;
+        const sw = (s.rotation % 2 === 0) ? sDef.w : sDef.h;
+        const sh = (s.rotation % 2 === 0) ? sDef.h : sDef.w;
+        for (let ox = s.x; ox < s.x + sw; ox++) {
+          for (let oy = s.y; oy < s.y + sh; oy++) occupiedTiles.add(`${ox},${oy}`);
+        }
+      }
+      occupiedTiles.add(`${park.entranceTile.x},${park.entranceTile.y}`);
+      const baseGrassRgb = hexToRgb(theme.grassLight || '#6db95b');
 
       for (const plot of park.ownedPlots) {
         const x0 = plot.px * 12, y0 = plot.py * 12;
@@ -1536,19 +2095,46 @@
             const tk = `${tx},${ty}`;
             const pathTier = park.pathTiles[tk];
             const padRule = paddockLookup.get(tk);
-            const mowedBand = isRoof ? ((tx + ty) % 2 === 0) : (Math.floor(tx / 2) % 2 === 0);
-            let topCol = mowedBand ? (theme.grassLight || '#6db95b') : (theme.grassDark || '#63ae52');
-            let tileMat = ((tx * 7 + ty * 13) % 3 === 0) ? MAT.GRASS_B : MAT.GRASS_A;
-            let z = 0.03;
             if (pathTier) {
-              tileMat = pathMats[(pathTier - 1) % pathMats.length];
-              topCol = pathTints[(pathTier - 1) % pathTints.length];
-              z = 0.055;
-            } else if (padRule) {
-              topCol = padRule === 'SMALL_ONLY' ? '#6eb883' : padRule === 'LARGE_ONLY' ? '#81ad68' : '#5fa876';
+              const tileMat = pathMats[(pathTier - 1) % pathMats.length];
+              const tRgb = hexToRgb(pathTints[(pathTier - 1) % pathTints.length]);
+              batch.pushQuad([tx, ty, 0.055], [tx + 1, ty, 0.055], [tx + 1, ty + 1, 0.055], [tx, ty + 1, 0.055], tRgb, 1, tileMat);
+            } else {
+              // Seamless 2x2 sub-UV grass texture mapping + smooth organic sunlight/clover modulation (zero grid borders!)
+              const su0 = (tx & 1) * 0.5;
+              const sv0 = (ty & 1) * 0.5;
+              const su1 = su0 + 0.5;
+              const sv1 = sv0 + 0.5;
+              const organicWave = 0.96 + 0.045 * Math.sin(tx * 0.36 + ty * 0.24) + 0.03 * Math.cos(tx * 0.19 - ty * 0.41);
+              let tRgb;
+              if (padRule) {
+                const pr = hexToRgb(padRule === 'SMALL_ONLY' ? '#6eb883' : padRule === 'LARGE_ONLY' ? '#81ad68' : '#5fa876');
+                tRgb = [Math.min(1, pr[0] * organicWave), Math.min(1, pr[1] * organicWave), Math.min(1, pr[2] * organicWave)];
+              } else {
+                tRgb = [
+                  Math.min(1, baseGrassRgb[0] * organicWave),
+                  Math.min(1, baseGrassRgb[1] * organicWave),
+                  Math.min(1, baseGrassRgb[2] * organicWave)
+                ];
+              }
+              batch.pushQuadSubUV([tx, ty, 0.03], [tx + 1, ty, 0.03], [tx + 1, ty + 1, 0.03], [tx, ty + 1, 0.03], tRgb, 1, MAT.GRASS_A, su0, sv0, su1, sv1);
+
+              // Subtle 3D meadow grass blade tufts & wildflowers on open natural lawn tiles
+              if (!isRoof && !occupiedTiles.has(tk)) {
+                const th = ((tx * 73856093) ^ (ty * 19349663)) >>> 0;
+                if ((th % 7) === 0) {
+                  const gx = tx + 0.22 + ((th >> 3) & 15) * 0.036;
+                  const gy = ty + 0.22 + ((th >> 7) & 15) * 0.036;
+                  const sway = Math.sin(elapsed * 2.1 + tx * 0.65 + ty * 0.55) * 0.035;
+                  batch.addCapsule(gx, gy, 0.03, gx - 0.04 + sway, gy - 0.02, 0.15, 0.015, 0.004, 4, '#3a8436', { capEnds: false });
+                  batch.addCapsule(gx + 0.025, gy + 0.015, 0.03, gx + 0.06 + sway, gy + 0.03, 0.13, 0.014, 0.004, 4, '#4c9c44', { capEnds: false });
+                  if ((th % 21) === 0) {
+                    const flCols = ['#fef08a', '#ffffff', '#fbcfe8', '#bae6fd'];
+                    batch.addEllipsoid(gx + 0.04 + sway * 0.7, gy + 0.01, 0.145, 0.028, 0.028, 0.016, 3, 5, flCols[(th >> 11) & 3]);
+                  }
+                }
+              }
             }
-            const tRgb = hexToRgb(topCol);
-            batch.pushQuad([tx, ty, z], [tx + 1, ty, z], [tx + 1, ty + 1, z], [tx, ty + 1, z], tRgb, 1, tileMat);
           }
         }
       }
@@ -1713,6 +2299,15 @@
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
       gl.uniform1i(this.uAtlas, 0);
+
+      // Upload camera view direction for dynamic per-fragment specular & Fresnel rim highlights
+      const yawR = ((cam.rotationDegrees || 45) * Math.PI) / 180;
+      const pitchR = ((cam.pitchDegrees || 38) * Math.PI) / 180;
+      const vx = Math.cos(pitchR) * Math.sin(yawR);
+      const vy = Math.cos(pitchR) * Math.cos(yawR);
+      const vz = Math.sin(pitchR);
+      const vLen = Math.hypot(vx, vy, vz) || 1;
+      gl.uniform3f(this.uViewDir, vx / vLen, vy / vLen, vz / vLen);
 
       if (goldenHour) {
         const sl = Math.hypot(-0.74, -0.42, 0.52);

@@ -66,26 +66,31 @@ object LowPoly3D {
             faces.clear()
         }
 
-        fun shade(base: Color, normal: Vec3, alpha: Float = 1f): Color {
+        fun shade(base: Color, normal: Vec3, alpha: Float = 1f, gloss: Float = 0.14f): Color {
             val n = normal.normalized()
-            val ndotl = n.dot(sunDir).coerceIn(0f, 1f)
+            val rawNdotL = n.dot(sunDir)
+            val ndotl = rawNdotL.coerceIn(0f, 1f)
+            val wrap = ((rawNdotL + 0.30f) / 1.30f).coerceIn(0f, 1f)
             val hemi = (n.z * 0.5f + 0.5f).coerceIn(0f, 1f)
-            // Natural sky-to-ground hemisphere bounce (subtle sky blue on top, warm earth bounce beneath)
-            val skyR = 0.96f * hemi + 1.02f * (1f - hemi)
-            val skyG = 0.99f * hemi + 0.97f * (1f - hemi)
-            val skyB = 1.06f * hemi + 0.88f * (1f - hemi)
-            val light = 0.44f + hemi * 0.22f + ndotl * 0.46f
-            // Subtle sunlit Blinn-Phong specular sheen on sun-catching facets
-            val halfVec = (sunDir + Vec3(0f, 0f, 1f)).normalized()
+            // Natural sky-to-ground hemisphere bounce (sky blue above, warm earth bounce below)
+            val skyR = 0.96f * hemi + 0.95f * (1f - hemi)
+            val skyG = 1.00f * hemi + 0.91f * (1f - hemi)
+            val skyB = 1.07f * hemi + 0.82f * (1f - hemi)
+            val light = 0.38f + hemi * 0.24f + (wrap * 0.45f + ndotl * 0.55f) * 0.48f
+            // Sunlit Blinn-Phong specular sheen scaled by material glossiness
+            val halfVec = (sunDir + Vec3(0.18f, 0.28f, 0.94f)).normalized()
             val ndoth = n.dot(halfVec).coerceIn(0f, 1f)
-            val spec = (ndoth * ndoth * ndoth * ndoth * ndoth * ndoth) * 0.13f
-            val warmR = (if (goldenHour) 1.10f else 1.01f) * skyR
-            val warmG = (if (goldenHour) 0.99f else 1.00f) * skyG
-            val warmB = (if (goldenHour) 0.82f else 1.00f) * skyB
+            val s2 = ndoth * ndoth
+            val s4 = s2 * s2
+            val s8 = s4 * s4
+            val spec = (s8 * s2) * gloss
+            val warmR = (if (goldenHour) 1.10f else 1.02f) * skyR
+            val warmG = (if (goldenHour) 0.98f else 1.01f) * skyG
+            val warmB = (if (goldenHour) 0.80f else 0.99f) * skyB
             return Color(
                 red = (base.red * light * warmR + spec * (if (goldenHour) 1.12f else 1.0f)).coerceIn(0f, 1f),
-                green = (base.green * light * warmG + spec * 0.97f).coerceIn(0f, 1f),
-                blue = (base.blue * light * warmB + spec * (if (goldenHour) 0.72f else 0.94f)).coerceIn(0f, 1f),
+                green = (base.green * light * warmG + spec * 0.98f).coerceIn(0f, 1f),
+                blue = (base.blue * light * warmB + spec * (if (goldenHour) 0.72f else 0.96f)).coerceIn(0f, 1f),
                 alpha = (base.alpha * alpha).coerceIn(0f, 1f)
             )
         }
@@ -93,7 +98,7 @@ object LowPoly3D {
         /**
          * Adds a 3D convex polygon (3 or 4 vertices in counter-clockwise outward winding).
          * Performs perspective projection, near-plane clipping, optional back-face culling,
-         * and directional low-poly shading.
+         * and directional sunlit shading.
          */
         fun addPoly(
             verts: List<Vec3>,
@@ -101,8 +106,9 @@ object LowPoly3D {
             alpha: Float = 1f,
             cullBackFace: Boolean = true,
             flatColor: Boolean = false,
-            strokeAlpha: Float = 0.18f,
-            depthBias: Float = 0f
+            strokeAlpha: Float = 0.14f,
+            depthBias: Float = 0f,
+            gloss: Float = 0.14f
         ) {
             if (verts.size < 3) return
             val screenPts = ArrayList<Offset>(verts.size)
@@ -120,7 +126,6 @@ object LowPoly3D {
             }
 
             if (cullBackFace) {
-                // Outward right-handed 3D faces project with positive screen-space cross2d (Y-down)
                 val ax = screenPts[1].x - screenPts[0].x
                 val ay = screenPts[1].y - screenPts[0].y
                 val bx = screenPts[2].x - screenPts[0].x
@@ -134,7 +139,7 @@ object LowPoly3D {
             } else {
                 val e1 = verts[1] - verts[0]
                 val e2 = verts[2] - verts[0]
-                shade(baseColor, e1.cross(e2), alpha)
+                shade(baseColor, e1.cross(e2), alpha, gloss)
             }
 
             val strokeCol = if (strokeAlpha > 0.01f) {
@@ -152,24 +157,24 @@ object LowPoly3D {
         }
 
         /**
-         * Adds a soft layered directional cast shadow ellipse on the park ground plane (z = 0.014f).
+         * Adds a soft feathered directional cast shadow ellipse on the park ground plane.
          */
-        fun addCastShadow(cx: Float, cy: Float, rx: Float, ry: Float, strength: Float = 0.28f) {
-            val sx = if (goldenHour) 0.24f else 0.12f
-            val sy = if (goldenHour) 0.16f else 0.08f
-            val segs = 10
+        fun addCastShadow(cx: Float, cy: Float, rx: Float, ry: Float, strength: Float = 0.34f, z: Float = 0.012f) {
+            val sx = if (goldenHour) 0.22f else 0.11f
+            val sy = if (goldenHour) 0.15f else 0.08f
+            val segs = 12
             val outerPts = ArrayList<Vec3>(segs)
             val innerPts = ArrayList<Vec3>(segs)
             for (i in 0 until segs) {
                 val a = (i.toFloat() / segs) * (2f * PI.toFloat())
                 val ca = cos(a)
                 val sa = sin(a)
-                outerPts.add(Vec3(cx + sx * 1.15f + ca * rx * 1.22f, cy + sy * 1.15f + sa * ry * 1.22f, 0.012f))
-                innerPts.add(Vec3(cx + sx * 0.85f + ca * rx * 0.86f, cy + sy * 0.85f + sa * ry * 0.86f, 0.015f))
+                outerPts.add(Vec3(cx + sx * 1.15f + ca * rx * 1.25f, cy + sy * 1.15f + sa * ry * 1.25f, z))
+                innerPts.add(Vec3(cx + sx * 0.80f + ca * rx * 0.86f, cy + sy * 0.80f + sa * ry * 0.86f, z + 0.004f))
             }
             addPoly(
                 verts = outerPts,
-                baseColor = Color(0xFF091610).copy(alpha = strength * 0.46f),
+                baseColor = Color(0xFF07120C).copy(alpha = strength * 0.42f),
                 cullBackFace = false,
                 flatColor = true,
                 strokeAlpha = 0f,
@@ -177,7 +182,7 @@ object LowPoly3D {
             )
             addPoly(
                 verts = innerPts,
-                baseColor = Color(0xFF091610).copy(alpha = strength * 0.72f),
+                baseColor = Color(0xFF07120C).copy(alpha = strength * 0.76f),
                 cullBackFace = false,
                 flatColor = true,
                 strokeAlpha = 0f,
@@ -186,7 +191,237 @@ object LowPoly3D {
         }
 
         /**
-         * Adds a full 6-faced low-poly 3D box with optional Z-axis yaw rotation and local X-pitch tilt.
+         * Smooth organic 3D UV Ellipsoid / Sphere for lifelike human heads, sculpted dog torsos/snouts,
+         * curly coat puffs, foliage clouds, and curved sculptural details (zero wireframe seams!).
+         */
+        fun addEllipsoid(
+            cx: Float,
+            cy: Float,
+            cz: Float,
+            rx: Float,
+            ry: Float,
+            rz: Float,
+            latSegs: Int = 5,
+            lonSegs: Int = 8,
+            color: Color,
+            yawRad: Float = 0f,
+            tiltPitchRad: Float = 0f,
+            topColor: Color = color,
+            alpha: Float = 1f,
+            gloss: Float = 0.12f
+        ) {
+            val cyaw = cos(yawRad)
+            val syaw = sin(yawRad)
+            val cp = cos(tiltPitchRad)
+            val sp = sin(tiltPitchRad)
+
+            fun xform(lx: Float, ly: Float, lz: Float): Vec3 {
+                val tx = lx * cp - lz * sp
+                val tz = lx * sp + lz * cp
+                return Vec3(cx + tx * cyaw - ly * syaw, cy + tx * syaw + ly * cyaw, cz + tz)
+            }
+
+            val rings = Array(latSegs + 1) { lat ->
+                val theta = (-PI * 0.5 + (lat.toDouble() / latSegs) * PI).toFloat()
+                val cTh = cos(theta)
+                val sTh = sin(theta)
+                Array(lonSegs) { lon ->
+                    val phi = (lon.toDouble() / lonSegs * 2.0 * PI).toFloat()
+                    xform(rx * cTh * cos(phi), ry * cTh * sin(phi), rz * sTh)
+                }
+            }
+
+            for (lat in 0 until latSegs) {
+                val tBlend = (lat + 0.5f) / latSegs
+                val bandCol = if (topColor != color) {
+                    Color(
+                        red = color.red + (topColor.red - color.red) * tBlend,
+                        green = color.green + (topColor.green - color.green) * tBlend,
+                        blue = color.blue + (topColor.blue - color.blue) * tBlend,
+                        alpha = color.alpha
+                    )
+                } else color
+
+                for (lon in 0 until lonSegs) {
+                    val nLon = (lon + 1) % lonSegs
+                    val p00 = rings[lat][lon]
+                    val p10 = rings[lat][nLon]
+                    val p01 = rings[lat + 1][lon]
+                    val p11 = rings[lat + 1][nLon]
+                    if (lat == 0) {
+                        addPoly(listOf(p00, p11, p01), bandCol, alpha, true, false, 0f, 0f, gloss)
+                    } else if (lat == latSegs - 1) {
+                        addPoly(listOf(p00, p10, p11), bandCol, alpha, true, false, 0f, 0f, gloss)
+                    } else {
+                        addPoly(listOf(p00, p10, p11, p01), bandCol, alpha, true, false, 0f, 0f, gloss)
+                    }
+                }
+            }
+        }
+
+        /**
+         * Smooth tapered 3D Capsule / Limb connecting arbitrary 3D points (x0,y0,z0) -> (x1,y1,z1)
+         * with rounded hemispherical tips — eliminates Minecraft blockiness on arms, legs, tails & steel rails!
+         */
+        fun addCapsule(
+            x0: Float,
+            y0: Float,
+            z0: Float,
+            x1: Float,
+            y1: Float,
+            z1: Float,
+            r0: Float,
+            r1: Float,
+            sides: Int = 6,
+            color: Color,
+            alpha: Float = 1f,
+            gloss: Float = 0.14f,
+            capEnds: Boolean = true
+        ) {
+            val dx = x1 - x0
+            val dy = y1 - y0
+            val dz = z1 - z0
+            val len = sqrt(dx * dx + dy * dy + dz * dz)
+            if (len < 0.0005f) return
+            val ax = dx / len
+            val ay = dy / len
+            val az = dz / len
+
+            var ux: Float
+            var uy: Float
+            var uz: Float
+            if (abs(az) < 0.92f) {
+                ux = -ay; uy = ax; uz = 0f
+            } else {
+                ux = 1f; uy = 0f; uz = 0f
+            }
+            val uLen = sqrt(ux * ux + uy * uy + uz * uz).coerceAtLeast(1e-5f)
+            ux /= uLen; uy /= uLen; uz /= uLen
+            val vx = ay * uz - az * uy
+            val vy = az * ux - ax * uz
+            val vz = ax * uy - ay * ux
+
+            val ring0 = ArrayList<Vec3>(sides)
+            val ring1 = ArrayList<Vec3>(sides)
+            for (i in 0 until sides) {
+                val a = (i.toFloat() / sides) * (2f * PI.toFloat())
+                val ca = cos(a)
+                val sa = sin(a)
+                val nx = ux * ca + vx * sa
+                val ny = uy * ca + vy * sa
+                val nz = uz * ca + vz * sa
+                ring0.add(Vec3(x0 + nx * r0, y0 + ny * r0, z0 + nz * r0))
+                ring1.add(Vec3(x1 + nx * r1, y1 + ny * r1, z1 + nz * r1))
+            }
+
+            for (i in 0 until sides) {
+                val ni = (i + 1) % sides
+                addPoly(listOf(ring0[i], ring0[ni], ring1[ni], ring1[i]), color, alpha, true, false, 0f, 0f, gloss)
+            }
+            if (capEnds) {
+                val tip0 = Vec3(x0 - ax * r0 * 0.72f, y0 - ay * r0 * 0.72f, z0 - az * r0 * 0.72f)
+                val tip1 = Vec3(x1 + ax * r1 * 0.72f, y1 + ay * r1 * 0.72f, z1 + az * r1 * 0.72f)
+                for (i in 0 until sides) {
+                    val ni = (i + 1) % sides
+                    addPoly(listOf(tip0, ring0[ni], ring0[i]), color, alpha, true, false, 0f, 0f, gloss)
+                    addPoly(listOf(tip1, ring1[i], ring1[ni]), color, alpha, true, false, 0f, 0f, gloss)
+                }
+            }
+        }
+
+        /**
+         * Continuous swept 3D molded fiberglass U-trough playground slide chute (1-to-1 with WebGL):
+         * smoothly rolled high side walls, flared exit scoop, and closed underside shell with high glossy specular!
+         */
+        fun addSculptedSlideChute(
+            samplePt: (Float) -> Triple<Float, Float, Float>,
+            steps: Int = 22,
+            baseHalfW: Float = 0.23f,
+            baseWallH: Float = 0.23f,
+            color: Color,
+            alpha: Float = 1f
+        ) {
+            val underColor = Color(
+                red = (color.red * 0.84f).coerceIn(0f, 1f),
+                green = (color.green * 0.84f).coerceIn(0f, 1f),
+                blue = (color.blue * 0.84f).coerceIn(0f, 1f),
+                alpha = color.alpha
+            )
+            val rings = ArrayList<List<Vec3>>(steps + 1)
+            for (i in 0..steps) {
+                val f = i / steps.toFloat()
+                val (px, py, pz) = samplePt(f)
+                val (prx, pry, _) = samplePt((f - 0.02f).coerceAtLeast(0f))
+                val (pnx, pny, _) = samplePt((f + 0.02f).coerceAtMost(1f))
+                var tx = pnx - prx
+                var ty = pny - pry
+                val tLen = sqrt(tx * tx + ty * ty).coerceAtLeast(1e-4f)
+                tx /= tLen
+                ty /= tLen
+                val rx = ty
+                val ry = -tx
+
+                val flare = if (f > 0.76f) ((f - 0.76f) / 0.24f).let { it * sqrt(it) } else 0f
+                val hw = baseHalfW * (1f + flare * 0.44f)
+                val wh = baseWallH * (1f + flare * 0.14f)
+
+                val profile = listOf(
+                    (-hw - 0.055f) to (wh * 0.52f),
+                    (-hw - 0.020f) to wh,
+                    (-hw + 0.048f) to (wh * 0.26f),
+                    0f to 0f,
+                    (hw - 0.048f) to (wh * 0.26f),
+                    (hw + 0.020f) to wh,
+                    (hw + 0.055f) to (wh * 0.52f),
+                    0f to -0.105f
+                )
+                rings.add(profile.map { (lat, up) -> Vec3(px + rx * lat, py + ry * lat, pz + up) })
+            }
+
+            val nProf = 8
+            for (i in 0 until steps) {
+                val r0 = rings[i]
+                val r1 = rings[i + 1]
+                for (k in 0 until nProf) {
+                    val nk = (k + 1) % nProf
+                    val faceCol = if (k == 6 || k == 7) underColor else color
+                    addPoly(
+                        listOf(r0[k], r0[nk], r1[nk], r1[k]),
+                        baseColor = faceCol,
+                        alpha = alpha,
+                        cullBackFace = false,
+                        flatColor = false,
+                        strokeAlpha = 0f,
+                        depthBias = 0f,
+                        gloss = 0.40f
+                    )
+                }
+            }
+            // Smooth exit rim cap
+            val endR = rings[steps]
+            val (ex, ey, ez) = samplePt(1f)
+            val (epx, epy, _) = samplePt(0.96f)
+            val etx = ex - epx
+            val ety = ey - epy
+            val etLen = sqrt(etx * etx + ety * ety).coerceAtLeast(1e-4f)
+            val tipCenter = Vec3(ex + (etx / etLen) * 0.04f, ey + (ety / etLen) * 0.04f, ez + 0.02f)
+            for (k in 0 until nProf) {
+                val nk = (k + 1) % nProf
+                addPoly(
+                    listOf(endR[k], endR[nk], tipCenter),
+                    baseColor = color,
+                    alpha = alpha,
+                    cullBackFace = false,
+                    flatColor = false,
+                    strokeAlpha = 0f,
+                    depthBias = 0f,
+                    gloss = 0.36f
+                )
+            }
+        }
+
+        /**
+         * Adds a full 6-faced 3D box with optional Z-axis yaw rotation and local X-pitch tilt.
          */
         fun addBox(
             cx: Float,
@@ -200,7 +435,8 @@ object LowPoly3D {
             tiltPitchRad: Float = 0f,
             topColor: Color = color,
             alpha: Float = 1f,
-            strokeAlpha: Float = 0.18f
+            strokeAlpha: Float = 0.14f,
+            gloss: Float = 0.14f
         ) {
             val hx = widthX * 0.5f
             val hy = depthY * 0.5f
@@ -212,7 +448,6 @@ object LowPoly3D {
             val sp = sin(tiltPitchRad)
 
             fun xform(lx: Float, ly: Float, lz: Float): Vec3 {
-                // Local pitch around X axis first, then yaw around Z axis
                 val py = ly * cp - lz * sp
                 val pz = ly * sp + lz * cp
                 val wx = cx + lx * cyaw - py * syaw
@@ -229,16 +464,15 @@ object LowPoly3D {
             val t2 = xform(hx, hy, hz)
             val t3 = xform(-hx, hy, hz)
 
-            // Outward CCW faces
-            addPoly(listOf(t0, t1, t2, t3), topColor, alpha, true, false, strokeAlpha) // Top (+Z)
-            addPoly(listOf(b0, b1, t1, t0), color, alpha, true, false, strokeAlpha)    // North (-Y)
-            addPoly(listOf(b1, b2, t2, t1), color, alpha, true, false, strokeAlpha)    // East (+X)
-            addPoly(listOf(b2, b3, t3, t2), color, alpha, true, false, strokeAlpha)    // South (+Y)
-            addPoly(listOf(b3, b0, t0, t3), color, alpha, true, false, strokeAlpha)    // West (-X)
+            addPoly(listOf(t0, t1, t2, t3), topColor, alpha, true, false, strokeAlpha, 0f, gloss)
+            addPoly(listOf(b0, b1, t1, t0), color, alpha, true, false, strokeAlpha, 0f, gloss)
+            addPoly(listOf(b1, b2, t2, t1), color, alpha, true, false, strokeAlpha, 0f, gloss)
+            addPoly(listOf(b2, b3, t3, t2), color, alpha, true, false, strokeAlpha, 0f, gloss)
+            addPoly(listOf(b3, b0, t0, t3), color, alpha, true, false, strokeAlpha, 0f, gloss)
         }
 
         /**
-         * Adds a low-poly N-sided 3D cylinder / prism (e.g., 6 or 8 sides for crisp faceted diorama look).
+         * Adds a smooth N-sided 3D cylinder / prism.
          */
         fun addCylinder(
             cx: Float,
@@ -252,7 +486,8 @@ object LowPoly3D {
             topColor: Color = sideColor,
             yawOffset: Float = 0f,
             alpha: Float = 1f,
-            strokeAlpha: Float = 0.16f
+            strokeAlpha: Float = 0.08f,
+            gloss: Float = 0.16f
         ) {
             val zTop = zBottom + heightZ
             val bot = ArrayList<Vec3>(sides)
@@ -266,15 +501,15 @@ object LowPoly3D {
             }
             for (i in 0 until sides) {
                 val ni = (i + 1) % sides
-                addPoly(listOf(bot[i], bot[ni], top[ni], top[i]), sideColor, alpha, true, false, strokeAlpha)
+                addPoly(listOf(bot[i], bot[ni], top[ni], top[i]), sideColor, alpha, true, false, strokeAlpha, 0f, gloss)
             }
             if (radiusTop > 0.01f) {
-                addPoly(top, topColor, alpha, true, false, strokeAlpha)
+                addPoly(top, topColor, alpha, true, false, strokeAlpha, 0f, gloss)
             }
         }
 
         /**
-         * Adds a faceted low-poly 3D cone / striped circus canopy (optional alternating stripe color!).
+         * Adds a 3D cone / striped circus canopy (optional alternating stripe color!).
          */
         fun addCone(
             cx: Float,
@@ -287,7 +522,8 @@ object LowPoly3D {
             stripeColor: Color? = null,
             yawOffset: Float = 0f,
             alpha: Float = 1f,
-            strokeAlpha: Float = 0.16f
+            strokeAlpha: Float = 0.10f,
+            gloss: Float = 0.14f
         ) {
             val apex = Vec3(cx, cy, zBottom + heightZ)
             val base = ArrayList<Vec3>(sides)
@@ -298,14 +534,13 @@ object LowPoly3D {
             for (i in 0 until sides) {
                 val ni = (i + 1) % sides
                 val col = if (stripeColor != null && i % 2 == 1) stripeColor else primaryColor
-                addPoly(listOf(base[i], base[ni], apex), col, alpha, true, false, strokeAlpha)
+                addPoly(listOf(base[i], base[ni], apex), col, alpha, true, false, strokeAlpha, 0f, gloss)
             }
         }
 
         /**
-         * Adds a lifelike 3D park tree: either a multi-cluster swaying deciduous oak/maple
-         * (with flared bark trunk, angled boughs & layered sunlit canopy clusters) or a tall
-         * 4-tier evergreen alpine pine.
+         * Adds a lifelike 3D park tree with smooth rounded deciduous oak/maple foliage clouds
+         * or a tall 4-tier evergreen alpine pine.
          */
         fun addLowPolyTree(
             cx: Float,
@@ -317,44 +552,42 @@ object LowPoly3D {
             deciduous: Boolean = true
         ) {
             val darker = Color(
-                (foliageColor.red * 0.76f).coerceIn(0f, 1f),
-                (foliageColor.green * 0.80f).coerceIn(0f, 1f),
-                (foliageColor.blue * 0.78f).coerceIn(0f, 1f),
+                (foliageColor.red * 0.72f).coerceIn(0f, 1f),
+                (foliageColor.green * 0.78f).coerceIn(0f, 1f),
+                (foliageColor.blue * 0.75f).coerceIn(0f, 1f),
                 1f
             )
             val lighter = Color(
-                (foliageColor.red * 1.18f).coerceAtMost(1f),
-                (foliageColor.green * 1.16f).coerceAtMost(1f),
-                (foliageColor.blue * 1.04f).coerceAtMost(1f),
+                (foliageColor.red * 1.24f).coerceAtMost(1f),
+                (foliageColor.green * 1.22f).coerceAtMost(1f),
+                (foliageColor.blue * 1.06f).coerceAtMost(1f),
                 1f
             )
             val sw = sway * 0.045f * scale
 
             if (deciduous) {
-                addCastShadow(cx, cy, 0.56f * scale, 0.48f * scale, 0.25f)
-                // Flared root collar & tapered bark trunk
-                addCylinder(cx, cy, 0f, 0.15f * scale, 0.10f * scale, 0.24f * scale, 6, trunkColor, trunkColor, strokeAlpha = 0.10f)
-                addCylinder(cx, cy, 0.22f * scale, 0.10f * scale, 0.075f * scale, 0.44f * scale, 6, trunkColor, trunkColor, strokeAlpha = 0.10f)
-                // Subtle branching limbs reaching into the crown
-                addBox(cx + 0.09f * scale, cy - 0.04f * scale, 0.54f * scale, 0.22f * scale, 0.06f * scale, 0.07f * scale, trunkColor, yawRad = 0.45f, tiltPitchRad = -0.35f, strokeAlpha = 0.08f)
-                addBox(cx - 0.08f * scale, cy + 0.05f * scale, 0.56f * scale, 0.20f * scale, 0.06f * scale, 0.07f * scale, trunkColor, yawRad = -0.65f, tiltPitchRad = 0.35f, strokeAlpha = 0.08f)
-                // Organic multi-cluster oak/maple crown (shaded under-clusters -> main body -> sunlit top)
-                addCylinder(cx - 0.20f * scale + sw * 0.7f, cy + 0.14f * scale, 0.56f * scale, 0.29f * scale, 0.22f * scale, 0.34f * scale, 7, darker, foliageColor, strokeAlpha = 0.08f)
-                addCylinder(cx + 0.22f * scale + sw * 0.8f, cy - 0.12f * scale, 0.58f * scale, 0.27f * scale, 0.21f * scale, 0.32f * scale, 7, foliageColor, lighter, strokeAlpha = 0.08f)
-                addCylinder(cx + sw, cy, 0.62f * scale, 0.36f * scale, 0.28f * scale, 0.40f * scale, 8, foliageColor, lighter, strokeAlpha = 0.08f)
-                addCone(cx + sw * 1.15f, cy - 0.04f * scale, 0.94f * scale, 0.32f * scale, 0.34f * scale, 7, lighter, foliageColor, strokeAlpha = 0.07f)
+                addCastShadow(cx, cy, 0.68f * scale, 0.56f * scale, 0.28f)
+                addCylinder(cx, cy, 0f, 0.15f * scale, 0.10f * scale, 0.28f * scale, 7, trunkColor, trunkColor, strokeAlpha = 0f, gloss = 0.08f)
+                addCylinder(cx, cy, 0.26f * scale, 0.10f * scale, 0.07f * scale, 0.46f * scale, 7, trunkColor, trunkColor, strokeAlpha = 0f, gloss = 0.08f)
+                addCapsule(cx, cy, 0.60f * scale, cx + 0.22f * scale, cy - 0.12f * scale, 0.88f * scale, 0.052f * scale, 0.026f * scale, 5, trunkColor, gloss = 0.08f)
+                addCapsule(cx, cy, 0.62f * scale, cx - 0.20f * scale, cy + 0.14f * scale, 0.90f * scale, 0.050f * scale, 0.024f * scale, 5, trunkColor, gloss = 0.08f)
+                // Smooth rounded multi-cluster deciduous foliage clouds
+                addEllipsoid(cx - 0.26f * scale + sw * 0.7f, cy + 0.16f * scale, 0.92f * scale, 0.36f * scale, 0.32f * scale, 0.26f * scale, 4, 7, darker, topColor = foliageColor, gloss = 0.08f)
+                addEllipsoid(cx + 0.26f * scale + sw * 0.85f, cy - 0.14f * scale, 0.96f * scale, 0.34f * scale, 0.32f * scale, 0.26f * scale, 4, 7, foliageColor, topColor = lighter, gloss = 0.08f)
+                addEllipsoid(cx - 0.12f * scale + sw * 0.9f, cy - 0.22f * scale, 1.02f * scale, 0.32f * scale, 0.30f * scale, 0.24f * scale, 4, 7, darker, topColor = foliageColor, gloss = 0.08f)
+                addEllipsoid(cx + sw * 1.15f, cy, 1.22f * scale, 0.42f * scale, 0.40f * scale, 0.32f * scale, 5, 8, foliageColor, topColor = lighter, gloss = 0.10f)
             } else {
-                addCastShadow(cx, cy, 0.44f * scale, 0.36f * scale, 0.25f)
-                addCylinder(cx, cy, 0f, 0.11f * scale, 0.07f * scale, 0.42f * scale, 6, trunkColor, trunkColor, strokeAlpha = 0.10f)
-                addCone(cx + sw * 0.4f, cy, 0.28f * scale, 0.46f * scale, 0.54f * scale, 7, darker, foliageColor, strokeAlpha = 0.09f)
-                addCone(cx + sw * 0.75f, cy, 0.58f * scale, 0.37f * scale, 0.48f * scale, 7, foliageColor, lighter, yawOffset = 0.45f, strokeAlpha = 0.09f)
-                addCone(cx + sw * 1.1f, cy, 0.86f * scale, 0.28f * scale, 0.42f * scale, 7, lighter, foliageColor, yawOffset = 0.9f, strokeAlpha = 0.08f)
-                addCone(cx + sw * 1.4f, cy, 1.12f * scale, 0.17f * scale, 0.32f * scale, 6, lighter, strokeAlpha = 0.07f)
+                addCastShadow(cx, cy, 0.50f * scale, 0.42f * scale, 0.28f)
+                addCylinder(cx, cy, 0f, 0.12f * scale, 0.075f * scale, 0.46f * scale, 7, trunkColor, trunkColor, strokeAlpha = 0f, gloss = 0.08f)
+                addCone(cx + sw * 0.4f, cy, 0.34f * scale, 0.56f * scale, 0.64f * scale, 8, darker, foliageColor, strokeAlpha = 0f, gloss = 0.08f)
+                addCone(cx + sw * 0.75f, cy, 0.68f * scale, 0.44f * scale, 0.56f * scale, 8, foliageColor, lighter, yawOffset = 0.45f, strokeAlpha = 0f, gloss = 0.08f)
+                addCone(cx + sw * 1.1f, cy, 0.98f * scale, 0.32f * scale, 0.48f * scale, 7, lighter, foliageColor, yawOffset = 0.9f, strokeAlpha = 0f, gloss = 0.08f)
+                addCone(cx + sw * 1.4f, cy, 1.26f * scale, 0.20f * scale, 0.36f * scale, 6, lighter, strokeAlpha = 0f, gloss = 0.08f)
             }
         }
 
         /**
-         * Adds a lush low-growing ornamental park shrub / flowering bush with soft cast shadow.
+         * Adds a lush rounded ornamental park shrub / flowering bush with soft cast shadow.
          */
         fun addParkShrub(
             cx: Float,
@@ -364,26 +597,27 @@ object LowPoly3D {
             flowerColor: Color? = null
         ) {
             val s = scale
-            addCastShadow(cx, cy, 0.28f * s, 0.24f * s, 0.20f)
+            addCastShadow(cx, cy, 0.32f * s, 0.26f * s, 0.24f)
             val darker = Color(
-                (foliageColor.red * 0.82f).coerceIn(0f, 1f),
-                (foliageColor.green * 0.84f).coerceIn(0f, 1f),
-                (foliageColor.blue * 0.80f).coerceIn(0f, 1f),
+                (foliageColor.red * 0.78f).coerceIn(0f, 1f),
+                (foliageColor.green * 0.82f).coerceIn(0f, 1f),
+                (foliageColor.blue * 0.78f).coerceIn(0f, 1f),
                 1f
             )
-            addCylinder(cx, cy, 0f, 0.24f * s, 0.19f * s, 0.22f * s, 7, darker, foliageColor, strokeAlpha = 0.08f)
-            addCylinder(cx + 0.10f * s, cy - 0.07f * s, 0.03f * s, 0.16f * s, 0.11f * s, 0.20f * s, 6, foliageColor, foliageColor, strokeAlpha = 0.07f)
+            addEllipsoid(cx, cy, 0.14f * s, 0.26f * s, 0.24f * s, 0.17f * s, 4, 7, darker, topColor = foliageColor, gloss = 0.08f)
+            addEllipsoid(cx + 0.12f * s, cy - 0.07f * s, 0.12f * s, 0.19f * s, 0.17f * s, 0.14f * s, 4, 6, foliageColor, gloss = 0.08f)
             if (flowerColor != null) {
-                addBox(cx - 0.08f * s, cy + 0.06f * s, 0.21f * s, 0.07f * s, 0.07f * s, 0.05f * s, flowerColor, strokeAlpha = 0f)
-                addBox(cx + 0.09f * s, cy - 0.03f * s, 0.22f * s, 0.06f * s, 0.06f * s, 0.05f * s, flowerColor, strokeAlpha = 0f)
-                addBox(cx, cy - 0.09f * s, 0.19f * s, 0.06f * s, 0.06f * s, 0.05f * s, flowerColor, strokeAlpha = 0f)
+                addEllipsoid(cx - 0.09f * s, cy + 0.06f * s, 0.24f * s, 0.04f * s, 0.04f * s, 0.03f * s, 3, 5, flowerColor, gloss = 0.08f)
+                addEllipsoid(cx + 0.11f * s, cy - 0.04f * s, 0.23f * s, 0.038f * s, 0.038f * s, 0.028f * s, 3, 5, flowerColor, gloss = 0.08f)
+                addEllipsoid(cx, cy - 0.09f * s, 0.22f * s, 0.036f * s, 0.036f * s, 0.028f * s, 3, 5, flowerColor, gloss = 0.08f)
             }
         }
 
         /**
-         * Adds a lifelike articulated 3D dog with breed-authentic body proportions (short-legged Corgi/Dachshund,
-         * plush curled-tail Husky/Samoyed/Shiba, curly Poodle pom-pom puff, stocky Frenchie/Pug, athletic Retriever/Shepherd),
-         * directional back-fur highlight, glossy eyes with catchlights, collar + brass tag, and wagging tail.
+         * Sculpted Anatomical Real-Life 3D Dog (1-to-1 with WebGL — ZERO Minecraft boxes!):
+         * Muscular ribcage, tucked waist, rounded haunches, sloped skull, tapered muzzle, glossy wet black nose,
+         * soulful amber eyes with catchlights, happy pink tongue, breed-matched ears, curly poodle/doodle puffs,
+         * articulated 4-leg stride, curved wagging tail, and vibrant nylon collar with silver metal ID tag.
          */
         fun addLowPolyDog(
             fx: Float,
@@ -405,29 +639,30 @@ object LowPoly3D {
             val bUp = breed.uppercase()
             val isLongLow = bUp.contains("CORGI") || bUp.contains("DACHSHUND")
             val isSpitz = bUp.contains("HUSKY") || bUp.contains("SHIBA") || bUp.contains("SAMOYED") || bUp.contains("POMERANIAN")
-            val isPoodle = bUp.contains("POODLE") || bUp.contains("BICHON")
+            val isPoodle = bUp.contains("POODLE") || bUp.contains("DOODLE") || bUp.contains("BICHON")
             val isBulldog = bUp.contains("FRENCH") || bUp.contains("BULLDOG") || bUp.contains("PUG")
+            val isShepherd = bUp.contains("SHEPHERD") || bUp.contains("COLLIE")
             val usePerked = when {
-                bUp.contains("CORGI") || isSpitz || bUp.contains("SHEPHERD") || bUp.contains("FRENCH") || bUp.contains("TERRIER") -> true
+                bUp.contains("CORGI") || isSpitz || isShepherd || bUp.contains("FRENCH") || bUp.contains("TERRIER") -> true
                 bUp.contains("DACHSHUND") || bUp.contains("RETRIEVER") || bUp.contains("LABRADOR") || bUp.contains("BEAGLE") || isPoodle || bUp.contains("SPANIEL") -> false
                 else -> perkedEars
             }
 
             val bodyLenMul = when {
-                isLongLow -> 1.28f
-                isBulldog -> 0.85f
-                else -> 1.0f
+                isLongLow -> 1.24f
+                isBulldog -> 0.86f
+                else -> 1.02f
             }
-            val bodyWidMul = if (isBulldog) 1.18f else if (isPoodle) 0.90f else 1.0f
+            val bodyWidMul = if (isBulldog) 1.18f else if (isPoodle) 0.94f else 1.0f
             val legHMul = when {
-                isLongLow -> 0.65f
-                isPoodle -> 1.18f
+                isLongLow -> 0.64f
+                isPoodle -> 1.16f
                 isBulldog -> 0.82f
                 else -> 1.0f
             }
             val snoutLenMul = when {
-                isBulldog -> 0.56f
-                isPoodle || bUp.contains("SHEPHERD") || bUp.contains("COLLIE") -> 1.16f
+                isBulldog -> 0.54f
+                isPoodle || isShepherd -> 1.16f
                 else -> 1.0f
             }
 
@@ -437,136 +672,152 @@ object LowPoly3D {
                 (fx + lx * c - ly * si) to (fy + lx * si + ly * c)
 
             if (castShadow && zBase <= 0.08f) {
-                addCastShadow(fx, fy, 0.25f * s * bodyLenMul, 0.17f * s * bodyWidMul, 0.30f)
+                addCastShadow(fx, fy, 0.28f * s * bodyLenMul, 0.19f * s * bodyWidMul, 0.34f)
             }
 
-            val legH = 0.16f * s * legHMul
-            val legSwing = if (isMoving && !isRiding) sin(animPhase * 1.6f) * 0.068f * s else 0f
-            val bodyZ = zBase + legH * 0.86f + (if (isMoving && !isRiding) abs(sin(animPhase * 1.6f)) * 0.03f * s else 0f)
-            val pawColor = Color(
-                (coatColor.red * 0.72f).coerceIn(0f, 1f),
-                (coatColor.green * 0.72f).coerceIn(0f, 1f),
-                (coatColor.blue * 0.72f).coerceIn(0f, 1f),
-                1f
-            )
-            val backHighlight = Color(
-                (coatColor.red * 1.12f).coerceAtMost(1f),
-                (coatColor.green * 1.10f).coerceAtMost(1f),
-                (coatColor.blue * 1.06f).coerceAtMost(1f),
-                1f
-            )
+            val legH = 0.185f * s * legHMul
+            val stride = if (isMoving && !isRiding) sin(animPhase * 1.9f) else 0f
+            val bounce = if (isMoving && !isRiding) abs(sin(animPhase * 1.9f)) * 0.042f * s else 0f
+            val z = zBase + bounce
+            val hipZ = z + legH
 
-            // 4 articulated 3D legs + subtle paw pads
-            val legX = 0.12f * s * bodyLenMul
+            val coatSun = Color(
+                (coatColor.red * 1.12f + 0.03f).coerceAtMost(1f),
+                (coatColor.green * 1.10f + 0.02f).coerceAtMost(1f),
+                (coatColor.blue * 1.06f + 0.01f).coerceAtMost(1f),
+                1f
+            )
+            val coatDark = Color(
+                (coatColor.red * 0.76f).coerceIn(0f, 1f),
+                (coatColor.green * 0.75f).coerceIn(0f, 1f),
+                (coatColor.blue * 0.74f).coerceIn(0f, 1f),
+                1f
+            )
+            val chestFur = if (isPoodle) coatSun else accentColor
+            val earColor = if (isPoodle) coatSun else coatDark
+
+            // 1. Articulated 4-Legged Canine Limbs + Rounded Paws
+            val legX = 0.145f * s * bodyLenMul
             val legY = 0.072f * s * bodyWidMul
-            val legPositions = listOf(
-                Triple(legX + legSwing, legY, accentColor),
-                Triple(legX - legSwing, -legY, coatColor),
-                Triple(-legX - legSwing, legY, coatColor),
-                Triple(-legX + legSwing, -legY, accentColor)
+            data class LegSpec(val lx: Float, val ly: Float, val dStep: Float, val isFront: Boolean)
+            val legs = listOf(
+                LegSpec( legX, -legY,  stride * 0.068f * s, true),
+                LegSpec( legX,  legY, -stride * 0.068f * s, true),
+                LegSpec(-legX, -legY, -stride * 0.068f * s, false),
+                LegSpec(-legX,  legY,  stride * 0.068f * s, false)
             )
-            for ((lx, ly, lCol) in legPositions) {
-                val (wx, wy) = localPos(lx, ly)
-                addBox(wx, wy, zBase, 0.064f * s, 0.064f * s, 0.04f * s, pawColor, yawRad = yawRad, strokeAlpha = 0.10f)
-                addBox(wx, wy, zBase + 0.035f * s, 0.056f * s, 0.056f * s, (legH - 0.025f * s).coerceAtLeast(0.05f * s), lCol, yawRad = yawRad, strokeAlpha = 0.12f)
+            for (lg in legs) {
+                val (topX, topY) = localPos(lg.lx, lg.ly)
+                val kneeOff = if (lg.isFront) 0.014f * s else -0.028f * s
+                val (knX, knY) = localPos(lg.lx + lg.dStep * 0.45f + kneeOff, lg.ly)
+                val (pawX, pawY) = localPos(lg.lx + lg.dStep, lg.ly)
+                val kneeZ = z + legH * 0.46f + (if (lg.dStep > 0f) lg.dStep * 0.25f else 0f)
+                val pawZ = z + 0.022f * s + (lg.dStep * 0.35f).coerceAtLeast(0f)
+                val upperR = (if (lg.isFront) 0.044f else 0.052f) * s * (if (isPoodle) 1.15f else 1f)
+                val midR = 0.031f * s * (if (isPoodle) 1.18f else 1f)
+                val ankR = 0.024f * s * (if (isPoodle) 1.15f else 1f)
+                addCapsule(topX, topY, hipZ, knX, knY, kneeZ, upperR, midR, 5, coatColor, gloss = 0.08f)
+                addCapsule(knX, knY, kneeZ, pawX, pawY, pawZ, midR, ankR, 5, coatColor, gloss = 0.08f)
+                addEllipsoid(pawX + c * 0.014f * s, pawY + si * 0.014f * s, pawZ, 0.038f * s, 0.030f * s, 0.022f * s, 3, 5, coatDark, yawRad = yawRad, gloss = 0.06f)
             }
 
-            // Faceted torso + directional fur highlight along spine + plush chest/underbelly shading
-            val bodyLen = 0.35f * s * bodyLenMul
-            val bodyWid = 0.18f * s * bodyWidMul
-            addBox(fx, fy, bodyZ, bodyLen, bodyWid, 0.17f * s, coatColor, topColor = backHighlight, yawRad = yawRad, strokeAlpha = 0.16f)
+            // 2. Sculpted Anatomical Torso (deep muscular chest + tucked waist + rounded haunches)
+            val chestZ = hipZ + 0.045f * s
             val (chX, chY) = localPos(0.11f * s * bodyLenMul, 0f)
-            addBox(chX, chY, bodyZ + 0.015f * s, (if (isSpitz) 0.15f else 0.12f) * s, bodyWid * 1.06f, 0.13f * s, accentColor, yawRad = yawRad, strokeAlpha = 0.09f)
+            addEllipsoid(chX, chY, chestZ, 0.145f * s * bodyLenMul, 0.105f * s * bodyWidMul, 0.112f * s, 5, 8, coatColor, yawRad = yawRad, topColor = coatSun, gloss = 0.10f)
+            val (midX, midY) = localPos(-0.02f * s * bodyLenMul, 0f)
+            addEllipsoid(midX, midY, chestZ + 0.012f * s, 0.135f * s * bodyLenMul, 0.088f * s * bodyWidMul, 0.092f * s, 4, 7, coatColor, yawRad = yawRad, topColor = coatSun, gloss = 0.10f)
+            val (rumpX, rumpY) = localPos(-0.14f * s * bodyLenMul, 0f)
+            addEllipsoid(rumpX, rumpY, chestZ + 0.005f * s, 0.115f * s * bodyLenMul, 0.096f * s * bodyWidMul, 0.098f * s, 4, 7, coatColor, yawRad = yawRad, topColor = coatSun, gloss = 0.10f)
+            val (ruffX, ruffY) = localPos(0.185f * s * bodyLenMul, 0f)
+            addEllipsoid(ruffX, ruffY, chestZ + 0.01f * s, (if (isSpitz || isShepherd) 0.095f else 0.072f) * s, 0.088f * s * bodyWidMul, 0.092f * s, 4, 7, chestFur, yawRad = yawRad, gloss = 0.08f)
 
-            // Collar + gleaming gold brass ID tag
-            val (colX, colY) = localPos(0.16f * s * bodyLenMul, 0f)
-            val collarCol = if (s < 0.95f) Color(0xFF0EA5E9) else Color(0xFFEF4444)
-            addBox(colX, colY, bodyZ + 0.11f * s, 0.07f * s, bodyWid * 0.92f, 0.06f * s, collarCol, yawRad = yawRad, strokeAlpha = 0.10f)
-            val (tagX, tagY) = localPos(0.205f * s * bodyLenMul, 0f)
-            addBox(tagX, tagY, bodyZ + 0.08f * s, 0.036f * s, 0.036f * s, 0.04f * s, Color(0xFFF4B942), yawRad = yawRad, strokeAlpha = 0.08f)
-
-            // 3D Head + Breed-Matched Snout + Nose + Happy Pink Tongue + Glossy Eyes with Catchlights
-            val headFwd = 0.205f * s * bodyLenMul
+            // 3. Smooth Sloped Neck + Colorful Nylon Collar + Silver Metal ID Tag
+            val (neckBX, neckBY) = localPos(0.16f * s * bodyLenMul, 0f)
+            val headFwd = 0.245f * s * bodyLenMul
             val (hdX, hdY) = localPos(headFwd, 0f)
-            val headZ = bodyZ + 0.12f * s
-            val headWid = (if (isBulldog) 0.185f else 0.162f) * s
-            addBox(hdX, hdY, headZ, 0.17f * s, headWid, 0.16f * s, coatColor, topColor = backHighlight, yawRad = yawRad, strokeAlpha = 0.16f)
+            val headZ = chestZ + 0.145f * s
+            addCapsule(neckBX, neckBY, chestZ + 0.03f * s, hdX, hdY, headZ - 0.02f * s, 0.072f * s, 0.058f * s, 6, coatColor, gloss = 0.08f)
 
+            val collarPalette = listOf(Color(0xFFEC4899), Color(0xFF0EA5E9), Color(0xFF84CC16), Color(0xFFEF4444), Color(0xFFF59E0B))
+            val collarCol = collarPalette[abs((coatColor.red * 17f + coatColor.green * 31f).toInt()) % collarPalette.size]
+            val (colBX, colBY) = localPos(0.195f * s * bodyLenMul, 0f)
+            val (colTX, colTY) = localPos(0.215f * s * bodyLenMul, 0f)
+            addCapsule(colBX, colBY, chestZ + 0.068f * s, colTX, colTY, chestZ + 0.098f * s, 0.073f * s, 0.069f * s, 7, collarCol, gloss = 0.22f, capEnds = false)
+            val (tgX, tgY) = localPos(0.258f * s * bodyLenMul, 0f)
+            addEllipsoid(tgX, tgY, chestZ + 0.048f * s, 0.018f * s, 0.024f * s, 0.026f * s, 3, 5, Color(0xFFE2E8F0), yawRad = yawRad, topColor = Color.White, gloss = 0.42f)
+
+            // 4. Sculpted Canine Cranium, Tapered Snout, Wet Black Nose, Soulful Amber Eyes & Pink Tongue
+            val headWid = (if (isBulldog) 0.108f else 0.092f) * s
+            addEllipsoid(hdX, hdY, headZ, 0.105f * s, headWid, 0.094f * s, 5, 8, coatColor, yawRad = yawRad, topColor = coatSun, gloss = 0.10f)
             if (isPoodle) {
-                // Curly Poodle crown puff
-                addCylinder(hdX, hdY, headZ + 0.14f * s, 0.095f * s, 0.08f * s, 0.085f * s, 7, coatColor, backHighlight, strokeAlpha = 0.10f)
+                addEllipsoid(hdX, hdY, headZ + 0.075f * s, 0.088f * s, 0.088f * s, 0.062f * s, 4, 7, coatSun, gloss = 0.08f)
             }
 
             val snoutFwd = headFwd + (0.095f * snoutLenMul) * s
             val (snX, snY) = localPos(snoutFwd, 0f)
-            addBox(snX, snY, headZ + 0.01f * s, 0.105f * s * snoutLenMul, (if (isBulldog) 0.13f else 0.10f) * s, 0.09f * s, accentColor, yawRad = yawRad, strokeAlpha = 0.12f)
+            val snoutCol = if (isPoodle) coatSun else if (isSpitz) accentColor else coatColor
+            addEllipsoid(snX, snY, headZ - 0.018f * s, 0.076f * s * snoutLenMul, (if (isBulldog) 0.072f else 0.052f) * s, 0.046f * s, 4, 7, snoutCol, yawRad = yawRad, tiltPitchRad = 0.14f, gloss = 0.10f)
+            // Wet glossy black nose
+            val (nsX, nsY) = localPos(snoutFwd + 0.066f * s * snoutLenMul, 0f)
+            addEllipsoid(nsX, nsY, headZ - 0.004f * s, 0.026f * s, 0.032f * s, 0.024f * s, 3, 6, Color(0xFF14171C), yawRad = yawRad, topColor = Color(0xFF334155), gloss = 0.45f)
+            // Happy open lower jaw + pink tongue
+            val (tnX, tnY) = localPos(snoutFwd + 0.042f * s * snoutLenMul, 0f)
+            addEllipsoid(tnX, tnY, headZ - 0.062f * s, 0.034f * s, 0.024f * s, 0.015f * s, 3, 5, Color(0xFFF472B6), yawRad = yawRad, topColor = Color(0xFFFDA4AF), gloss = 0.25f)
 
-            val (nsX, nsY) = localPos(snoutFwd + 0.05f * s * snoutLenMul, 0f)
-            addBox(nsX, nsY, headZ + 0.055f * s, 0.044f * s, 0.056f * s, 0.04f * s, Color(0xFF18181B), yawRad = yawRad, strokeAlpha = 0.06f)
-
-            val (tngX, tngY) = localPos(snoutFwd + 0.03f * s * snoutLenMul, 0f)
-            addBox(tngX, tngY, headZ - 0.008f * s, 0.035f * s, 0.042f * s, 0.036f * s, Color(0xFFFB7185), yawRad = yawRad, strokeAlpha = 0.04f)
-
-            val eyeFwd = headFwd + 0.075f * s
-            val (eyeLX, eyeLY) = localPos(eyeFwd, 0.054f * s)
-            val (eyeRX, eyeRY) = localPos(eyeFwd, -0.054f * s)
-            addBox(eyeLX, eyeLY, headZ + 0.092f * s, 0.032f * s, 0.032f * s, 0.034f * s, Color(0xFF111827), yawRad = yawRad, strokeAlpha = 0f)
-            addBox(eyeRX, eyeRY, headZ + 0.092f * s, 0.032f * s, 0.032f * s, 0.034f * s, Color(0xFF111827), yawRad = yawRad, strokeAlpha = 0f)
-            // Bright glossy eye catchlights
-            val (glLX, glLY) = localPos(eyeFwd + 0.015f * s, 0.060f * s)
-            val (glRX, glRY) = localPos(eyeFwd + 0.015f * s, -0.060f * s)
-            addBox(glLX, glLY, headZ + 0.112f * s, 0.012f * s, 0.012f * s, 0.012f * s, Color(0xFFFFFFFF), yawRad = yawRad, strokeAlpha = 0f)
-            addBox(glRX, glRY, headZ + 0.112f * s, 0.012f * s, 0.012f * s, 0.012f * s, Color(0xFFFFFFFF), yawRad = yawRad, strokeAlpha = 0f)
-
-            // Breed-appropriate Perked Triangular, Bat, or Floppy/Curly 3D ears
-            val earColor = Color(
-                (coatColor.red * 0.78f).coerceIn(0f, 1f),
-                (coatColor.green * 0.78f).coerceIn(0f, 1f),
-                (coatColor.blue * 0.78f).coerceIn(0f, 1f),
-                1f
-            )
-            if (usePerked) {
-                val earH = if (bUp.contains("CORGI") || bUp.contains("FRENCH")) 0.125f * s else 0.10f * s
-                val (eLX, eLY) = localPos(headFwd - 0.02f * s, 0.075f * s)
-                val (eRX, eRY) = localPos(headFwd - 0.02f * s, -0.075f * s)
-                addCone(eLX, eLY, headZ + 0.145f * s, 0.044f * s, earH, 4, earColor, coatColor, yawOffset = yawRad, strokeAlpha = 0.12f)
-                addCone(eRX, eRY, headZ + 0.145f * s, 0.044f * s, earH, 4, earColor, coatColor, yawOffset = yawRad, strokeAlpha = 0.12f)
-            } else {
-                val earDrop = if (bUp.contains("DACHSHUND") || bUp.contains("BEAGLE") || isPoodle) 0.135f * s else 0.11f * s
-                val (eLX, eLY) = localPos(headFwd - 0.03f * s, (headWid * 0.56f))
-                val (eRX, eRY) = localPos(headFwd - 0.03f * s, -(headWid * 0.56f))
-                addBox(eLX, eLY, headZ + 0.03f * s, 0.068f * s, 0.048f * s, earDrop, earColor, yawRad = yawRad, strokeAlpha = 0.12f)
-                addBox(eRX, eRY, headZ + 0.03f * s, 0.068f * s, 0.048f * s, earDrop, earColor, yawRad = yawRad, strokeAlpha = 0.12f)
+            // Expressive amber eyes + crisp white catchlights
+            for (side in listOf(-0.052f, 0.052f)) {
+                val (ex, ey) = localPos(headFwd + 0.068f * s, side * s)
+                addEllipsoid(ex, ey, headZ + 0.028f * s, 0.022f * s, 0.021f * s, 0.023f * s, 3, 6, Color(0xFF3B1F0B), yawRad = yawRad, topColor = Color(0xFF111827), gloss = 0.42f)
+                val (gx, gy) = localPos(headFwd + 0.086f * s, side * 1.06f * s)
+                addEllipsoid(gx, gy, headZ + 0.038f * s, 0.008f * s, 0.008f * s, 0.008f * s, 2, 4, Color.White, gloss = 0.10f)
             }
 
-            // Breed-appropriate Tail: curled Spitz tail, fluffy Poodle pom-pom, stubby Frenchie/Corgi nub, or feathered wagging tail
-            val wag = sin(elapsed * (if (isRiding) 17f else 11f) + fx * 3f) * 0.55f
-            val (tlX, tlY) = localPos(-0.20f * s * bodyLenMul, 0f)
+            // 5. Organic Sculpted Breed-Matched Ears
+            val earBob = sin(elapsed * 12f + fx) * 0.014f * s
+            for (side in listOf(-1f, 1f)) {
+                val (ebX, ebY) = localPos(headFwd - 0.022f * s, side * headWid * 0.78f)
+                if (usePerked) {
+                    val earH = if (bUp.contains("CORGI") || bUp.contains("FRENCH")) 0.135f * s else 0.115f * s
+                    val tiltOut = if (isShepherd && side < 0f) 0.075f * s else 0.032f * s
+                    val tipZ = if (isShepherd && side < 0f) (headZ + 0.095f * s) else (headZ + 0.065f * s + earH)
+                    val (etX, etY) = localPos(headFwd - 0.01f * s, side * (headWid * 0.78f + tiltOut))
+                    addCapsule(ebX, ebY, headZ + 0.055f * s, etX, etY, tipZ + earBob, 0.038f * s, 0.011f * s, 5, earColor, gloss = 0.08f)
+                } else {
+                    val earDrop = if (bUp.contains("DACHSHUND") || bUp.contains("BEAGLE") || isPoodle) 0.14f * s else 0.115f * s
+                    val (etX, etY) = localPos(headFwd - 0.015f * s, side * (headWid * 1.05f))
+                    addCapsule(ebX, ebY, headZ + 0.048f * s, etX, etY, headZ + 0.048f * s - earDrop + earBob, 0.038f * s, 0.028f * s, 5, earColor, gloss = 0.08f)
+                }
+            }
+
+            // 6. Curved Multi-Segment Wagging Tail
+            val wag = sin(elapsed * (if (isRiding) 18f else 11f) + fx * 3f) * 0.11f * s
+            val (t0X, t0Y) = localPos(-0.22f * s * bodyLenMul, 0f)
             if (isSpitz) {
-                addBox(tlX, tlY, bodyZ + 0.13f * s, 0.07f * s, 0.07f * s, 0.17f * s, accentColor, yawRad = yawRad + wag * 0.45f, tiltPitchRad = 0.45f, strokeAlpha = 0.12f)
-                val (tipX, tipY) = localPos(-0.14f * s * bodyLenMul, 0f)
-                addBox(tipX, tipY, bodyZ + 0.25f * s, 0.08f * s, 0.08f * s, 0.075f * s, accentColor, yawRad = yawRad, strokeAlpha = 0.10f)
+                val (t1X, t1Y) = localPos(-0.29f * s * bodyLenMul, wag * 0.6f)
+                val (t2X, t2Y) = localPos(-0.18f * s * bodyLenMul, wag)
+                addCapsule(t0X, t0Y, chestZ + 0.03f * s, t1X, t1Y, chestZ + 0.16f * s, 0.038f * s, 0.044f * s, 5, accentColor, gloss = 0.08f)
+                addCapsule(t1X, t1Y, chestZ + 0.16f * s, t2X, t2Y, chestZ + 0.22f * s, 0.044f * s, 0.032f * s, 5, accentColor, gloss = 0.08f)
             } else if (isBulldog || bUp.contains("CORGI")) {
-                addBox(tlX, tlY, bodyZ + 0.10f * s, 0.065f * s, 0.065f * s, 0.07f * s, accentColor, yawRad = yawRad + wag * 0.5f, strokeAlpha = 0.12f)
+                val (t1X, t1Y) = localPos(-0.27f * s * bodyLenMul, wag * 0.5f)
+                addCapsule(t0X, t0Y, chestZ + 0.02f * s, t1X, t1Y, chestZ + 0.06f * s, 0.034f * s, 0.024f * s, 5, accentColor, gloss = 0.08f)
             } else {
-                addBox(
-                    tlX, tlY, bodyZ + 0.11f * s,
-                    0.056f * s, 0.056f * s, 0.17f * s,
-                    coatColor,
-                    yawRad = yawRad + wag,
-                    tiltPitchRad = -0.35f,
-                    strokeAlpha = 0.12f
-                )
+                val (t1X, t1Y) = localPos(-0.31f * s * bodyLenMul, wag * 0.6f)
+                val (t2X, t2Y) = localPos(-0.38f * s * bodyLenMul, wag * 1.35f)
+                addCapsule(t0X, t0Y, chestZ + 0.02f * s, t1X, t1Y, chestZ + 0.10f * s, 0.032f * s, 0.026f * s, 5, coatColor, gloss = 0.08f)
+                addCapsule(t1X, t1Y, chestZ + 0.10f * s, t2X, t2Y, chestZ + 0.19f * s, 0.026f * s, 0.015f * s, 5, if (isPoodle) coatSun else coatColor, gloss = 0.08f)
                 if (isPoodle) {
-                    val (pomX, pomY) = localPos(-0.24f * s * bodyLenMul, 0f)
-                    addCylinder(pomX, pomY, bodyZ + 0.23f * s, 0.055f * s, 0.055f * s, 0.065f * s, 6, backHighlight, backHighlight, strokeAlpha = 0.08f)
+                    addEllipsoid(t2X, t2Y, chestZ + 0.20f * s, 0.052f * s, 0.052f * s, 0.052f * s, 4, 6, coatSun, gloss = 0.08f)
                 }
             }
         }
 
         /**
-         * Adds a full articulated low-poly 3D human (owner or staff) with balanced 8-tone skin diversity,
-         * 5 varied low-poly hairstyles, clothing/uniform details, and waving/cheering arm animation.
+         * Sculpted Lifelike Real-World 3D Human (1-to-1 with WebGL — ZERO Minecraft boxes!):
+         * Natural oval head, expressive face (eyes, brows, nose, ears, smile & optional beard),
+         * 8 diverse real-world hairstyles & cultural headwear (afro, wavy long hair, bun, fade,
+         * ponytail, draped hijab, Sikh turban, curly bob), contoured jackets/scarves, articulated
+         * bent-knee legs, articulated arms with hands, and rounded sneakers.
          */
         fun addLowPolyPerson(
             fx: Float,
@@ -584,57 +835,118 @@ object LowPoly3D {
         ) {
             val skin = GameCatalog.humanSkinTones[abs(skinToneIndex) % GameCatalog.humanSkinTones.size]
             val hair = GameCatalog.humanHairColors[abs(hairColorIndex) % GameCatalog.humanHairColors.size]
+            val skinWarm = Color(
+                (skin.red * 0.90f).coerceIn(0f, 1f),
+                (skin.green * 0.84f).coerceIn(0f, 1f),
+                (skin.blue * 0.82f).coerceIn(0f, 1f),
+                1f
+            )
+            val jacketColor = Color(
+                (shirtColor.red * 0.72f).coerceIn(0f, 1f),
+                (shirtColor.green * 0.74f).coerceIn(0f, 1f),
+                (shirtColor.blue * 0.78f).coerceIn(0f, 1f),
+                1f
+            )
             val c = cos(yawRad)
             val si = sin(yawRad)
             fun localPos(lx: Float, ly: Float): Pair<Float, Float> =
                 (fx + lx * c - ly * si) to (fy + lx * si + ly * c)
 
-            addCastShadow(fx, fy, 0.22f, 0.18f, 0.28f)
+            addCastShadow(fx, fy, 0.24f, 0.19f, 0.34f)
 
-            val hop = if (isCheering) abs(sin(elapsed * 5.2f + fx)) * 0.07f else abs(sin(animPhase)) * 0.025f
-            val stride = if (isCheering) 0f else sin(animPhase) * 0.06f
+            val hop = if (isCheering) abs(sin(elapsed * 5.2f + fx)) * 0.075f else abs(sin(animPhase)) * 0.022f
+            val swing = if (isCheering) 0f else sin(animPhase) * 0.085f
+            val styleSeed = abs(hairStyleIndex * 7 + skinToneIndex * 3 + hairColorIndex)
+            val style = styleSeed % 8
+            val hasScarf = staffRole == null && (styleSeed % 3 == 1)
+            val hasJacket = staffRole == null && (styleSeed % 2 == 0)
+            val hasBeard = staffRole == null && (style == 6 || (style == 3 && (styleSeed % 2 == 0)))
 
-            // Animated 3D sneakers + legs
-            val (llX, llY) = localPos(stride, 0.065f)
-            val (rlX, rlY) = localPos(-stride, -0.065f)
-            addBox(llX, llY, 0f, 0.105f, 0.09f, 0.055f, Color(0xFF1F2937), yawRad = yawRad, strokeAlpha = 0.12f)
-            addBox(rlX, rlY, 0f, 0.105f, 0.09f, 0.055f, Color(0xFF1F2937), yawRad = yawRad, strokeAlpha = 0.12f)
-            addBox(llX, llY, 0.05f, 0.085f, 0.085f, 0.24f, pantsColor, yawRad = yawRad, strokeAlpha = 0.15f)
-            addBox(rlX, rlY, 0.05f, 0.085f, 0.085f, 0.24f, pantsColor, yawRad = yawRad, strokeAlpha = 0.15f)
-
-            // 3D Torso + subtle neck column
-            val torsoZ = 0.27f + hop
-            addBox(fx, fy, torsoZ, 0.18f, 0.26f, 0.30f, shirtColor, yawRad = yawRad, strokeAlpha = 0.16f)
-            addBox(fx, fy, torsoZ + 0.28f, 0.08f, 0.08f, 0.05f, skin, yawRad = yawRad, strokeAlpha = 0.08f)
-
-            // Staff reflective stripe or utility belt detail
-            if (staffRole == StaffRole.SCOOPER) {
-                addBox(fx, fy, torsoZ + 0.09f, 0.195f, 0.275f, 0.06f, Color(0xFFD9F99D), yawRad = yawRad, strokeAlpha = 0.10f)
-            } else if (staffRole == StaffRole.CLEANER) {
-                addBox(fx, fy, torsoZ + 0.03f, 0.195f, 0.275f, 0.05f, Color(0xFF78350F), yawRad = yawRad, strokeAlpha = 0.10f)
+            // 1. Sculpted Sneakers + Articulated Thighs & Calves
+            val hipZ = hop + 0.38f
+            for ((side, d) in listOf(-0.068f to swing, 0.068f to -swing)) {
+                val (hipX, hipY) = localPos(0f, side)
+                val (knX, knY) = localPos(d * 0.55f + 0.018f, side)
+                val (ankX, ankY) = localPos(d, side)
+                val kneeZ = hop + 0.21f + (d * 0.18f).coerceAtLeast(0f)
+                val footZ = hop + 0.036f + (d * 0.25f).coerceAtLeast(0f)
+                addCapsule(hipX, hipY, hipZ, knX, knY, kneeZ, 0.056f, 0.044f, 6, pantsColor, gloss = 0.06f)
+                addCapsule(knX, knY, kneeZ, ankX, ankY, footZ, 0.043f, 0.034f, 6, pantsColor, gloss = 0.06f)
+                addEllipsoid(ankX + c * 0.028f, ankY + si * 0.028f, footZ - 0.012f, 0.068f, 0.040f, 0.028f, 3, 6, Color(0xFF1F2937), yawRad = yawRad, gloss = 0.14f)
+                addEllipsoid(ankX + c * 0.028f, ankY + si * 0.028f, footZ - 0.026f, 0.070f, 0.042f, 0.012f, 2, 5, Color(0xFFF8FAFC), yawRad = yawRad, gloss = 0.10f)
             }
 
-            // Left & Right 3D Arms + matching skin-tone hands (Right arm raises & waves when cheering!)
-            val (laX, laY) = localPos(-stride * 0.6f, 0.165f)
-            addBox(laX, laY, torsoZ + 0.04f, 0.07f, 0.07f, 0.23f, shirtColor, yawRad = yawRad, strokeAlpha = 0.14f)
-            addBox(laX, laY, torsoZ - 0.01f, 0.065f, 0.065f, 0.065f, skin, yawRad = yawRad, strokeAlpha = 0.12f)
+            // 2. Contoured Pelvis, Waist, Chest & Layered Jacket / Cozy Scarf
+            addEllipsoid(fx, fy, hipZ + 0.02f, 0.095f, 0.125f, 0.075f, 4, 7, pantsColor, yawRad = yawRad, gloss = 0.06f)
+            val torsoCol = if (hasJacket) jacketColor else shirtColor
+            addEllipsoid(fx, fy, hop + 0.53f, 0.102f, 0.145f, 0.175f, 5, 8, torsoCol, yawRad = yawRad, gloss = 0.08f)
+            for (side in listOf(-0.125f, 0.125f)) {
+                val (shX, shY) = localPos(0f, side)
+                addEllipsoid(shX, shY, hop + 0.645f, 0.058f, 0.058f, 0.054f, 3, 6, torsoCol, gloss = 0.08f)
+            }
+            if (staffRole != null) {
+                val bandCol = if (staffRole == StaffRole.CLEANER) Color(0xFF78350F) else Color(0xFFFDE047)
+                addEllipsoid(fx, fy, hop + 0.51f, 0.108f, 0.150f, 0.036f, 3, 7, bandCol, yawRad = yawRad, gloss = 0.16f)
+            } else if (hasJacket) {
+                val (inX, inY) = localPos(0.055f, 0f)
+                addEllipsoid(inX, inY, hop + 0.54f, 0.058f, 0.068f, 0.155f, 4, 6, Color(0xFFF8FAFC), yawRad = yawRad, gloss = 0.06f)
+            }
+            if (hasScarf) {
+                val scarfCols = listOf(Color(0xFF9F1239), Color(0xFFB45309), Color(0xFF0F766E), Color(0xFFE7E5E4), Color(0xFF4338CA))
+                addEllipsoid(fx, fy, hop + 0.69f, 0.088f, 0.102f, 0.046f, 4, 7, scarfCols[styleSeed % scarfCols.size], yawRad = yawRad, gloss = 0.06f)
+            }
 
+            // 3. Articulated Arms + Rounded Skin-Tone Hands
+            val shZ = hop + 0.64f
+            val (lShX, lShY) = localPos(0f, -0.145f)
+            val (lElX, lElY) = localPos(-swing * 0.65f - 0.015f, -0.165f)
+            val (lHaX, lHaY) = localPos(-swing * 1.15f + 0.045f, -0.155f)
+            addCapsule(lShX, lShY, shZ, lElX, lElY, hop + 0.50f, 0.042f, 0.035f, 5, torsoCol, gloss = 0.08f)
+            addCapsule(lElX, lElY, hop + 0.50f, lHaX, lHaY, hop + 0.39f, 0.034f, 0.028f, 5, torsoCol, gloss = 0.08f)
+            addEllipsoid(lHaX, lHaY, hop + 0.375f, 0.032f, 0.028f, 0.034f, 3, 5, skin, gloss = 0.08f)
+
+            val (rShX, rShY) = localPos(0f, 0.145f)
             if (isCheering) {
-                val wave = sin(elapsed * 8.5f + fy) * 0.28f
-                val (raX, raY) = localPos(0.03f, -0.18f)
-                addBox(raX, raY, torsoZ + 0.20f, 0.07f, 0.07f, 0.24f, shirtColor, yawRad = yawRad, tiltPitchRad = wave, strokeAlpha = 0.14f)
-                addBox(raX, raY, torsoZ + 0.43f, 0.07f, 0.07f, 0.07f, skin, yawRad = yawRad, strokeAlpha = 0.12f)
+                val wave = sin(elapsed * 9f + fy) * 0.08f
+                val (rElX, rElY) = localPos(0.03f, 0.195f)
+                val (rHaX, rHaY) = localPos(0.05f + wave, 0.215f)
+                addCapsule(rShX, rShY, shZ, rElX, rElY, hop + 0.77f, 0.042f, 0.035f, 5, torsoCol, gloss = 0.08f)
+                addCapsule(rElX, rElY, hop + 0.77f, rHaX, rHaY, hop + 0.90f, 0.034f, 0.028f, 5, torsoCol, gloss = 0.08f)
+                addEllipsoid(rHaX, rHaY, hop + 0.92f, 0.034f, 0.030f, 0.036f, 3, 5, skin, gloss = 0.08f)
             } else {
-                val (raX, raY) = localPos(stride * 0.6f, -0.165f)
-                addBox(raX, raY, torsoZ + 0.04f, 0.07f, 0.07f, 0.23f, shirtColor, yawRad = yawRad, strokeAlpha = 0.14f)
-                addBox(raX, raY, torsoZ - 0.01f, 0.065f, 0.065f, 0.065f, skin, yawRad = yawRad, strokeAlpha = 0.12f)
+                val (rElX, rElY) = localPos(swing * 0.65f - 0.015f, 0.165f)
+                val (rHaX, rHaY) = localPos(swing * 1.15f + 0.045f, 0.155f)
+                addCapsule(rShX, rShY, shZ, rElX, rElY, hop + 0.50f, 0.042f, 0.035f, 5, torsoCol, gloss = 0.08f)
+                addCapsule(rElX, rElY, hop + 0.50f, rHaX, rHaY, hop + 0.39f, 0.034f, 0.028f, 5, torsoCol, gloss = 0.08f)
+                addEllipsoid(rHaX, rHaY, hop + 0.375f, 0.032f, 0.028f, 0.034f, 3, 5, skin, gloss = 0.08f)
             }
 
-            // 3D Head with assigned skin tone
-            val headZ = torsoZ + 0.31f
-            addBox(fx, fy, headZ, 0.19f, 0.19f, 0.19f, skin, yawRad = yawRad, strokeAlpha = 0.15f)
+            // 4. Smooth Neck & Sculpted Realistic Oval Head + Facial Features
+            val headCz = hop + 0.815f
+            addCapsule(fx, fy, hop + 0.675f, fx, fy, hop + 0.755f, 0.044f, 0.040f, 6, skin, gloss = 0.08f, capEnds = false)
+            addEllipsoid(fx, fy, headCz, 0.095f, 0.086f, 0.112f, 5, 8, skin, yawRad = yawRad, gloss = 0.10f)
+            for (side in listOf(-0.086f, 0.086f)) {
+                val (erX, erY) = localPos(-0.008f, side)
+                addEllipsoid(erX, erY, headCz - 0.004f, 0.016f, 0.014f, 0.026f, 2, 4, skinWarm, yawRad = yawRad, gloss = 0.08f)
+            }
+            val (nsX, nsY) = localPos(0.094f, 0f)
+            addEllipsoid(nsX, nsY, headCz - 0.008f, 0.018f, 0.014f, 0.020f, 3, 5, skinWarm, yawRad = yawRad, gloss = 0.10f)
+            for (side in listOf(-0.032f, 0.032f)) {
+                val (ewX, ewY) = localPos(0.084f, side)
+                addEllipsoid(ewX, ewY, headCz + 0.018f, 0.011f, 0.016f, 0.012f, 2, 4, Color(0xFFF8FAFC), yawRad = yawRad, gloss = 0.25f)
+                val (epX, epY) = localPos(0.091f, side)
+                addEllipsoid(epX, epY, headCz + 0.018f, 0.009f, 0.009f, 0.010f, 2, 4, Color(0xFF14171C), yawRad = yawRad, gloss = 0.35f)
+                val (brX, brY) = localPos(0.084f, side)
+                addEllipsoid(brX, brY, headCz + 0.036f, 0.010f, 0.022f, 0.006f, 2, 4, hair, yawRad = yawRad, gloss = 0.06f)
+            }
+            val (smX, smY) = localPos(0.083f, 0f)
+            addEllipsoid(smX, smY, headCz - 0.044f, 0.012f, 0.026f, 0.009f, 2, 4, Color(0xFFBE4B5A), yawRad = yawRad, gloss = 0.12f)
+            if (hasBeard) {
+                val (bdX, bdY) = localPos(0.032f, 0f)
+                addEllipsoid(bdX, bdY, headCz - 0.056f, 0.072f, 0.074f, 0.058f, 4, 6, hair, yawRad = yawRad, gloss = 0.06f)
+            }
 
-            // Staff hat OR 1 of 5 diverse low-poly 3D hairstyles
+            // 5. Staff Uniform Hats OR 8 Diverse Realistic Hairstyles & Cultural Headwear
             if (staffRole != null) {
                 val hatColor = when (staffRole) {
                     StaffRole.SCOOPER -> Color(0xFF15803D)
@@ -643,41 +955,62 @@ object LowPoly3D {
                     StaffRole.TRAINER -> Color(0xFF6D28D9)
                 }
                 if (staffRole == StaffRole.CLEANER) {
-                    // Wide-brim ranger hat
-                    addCylinder(fx, fy, headZ + 0.16f, 0.18f, 0.18f, 0.03f, 6, hatColor, hatColor)
-                    addCylinder(fx, fy, headZ + 0.18f, 0.11f, 0.09f, 0.09f, 6, hatColor, hatColor)
+                    addCylinder(fx, fy, headCz + 0.075f, 0.165f, 0.155f, 0.024f, 8, hatColor, Color(0xFF2E7D32), strokeAlpha = 0f)
+                    addEllipsoid(fx, fy, headCz + 0.115f, 0.098f, 0.092f, 0.062f, 4, 7, hatColor, topColor = Color(0xFF2E7D32))
                 } else {
-                    // Crisp visor cap
-                    addBox(fx, fy, headZ + 0.15f, 0.21f, 0.21f, 0.08f, hatColor, yawRad = yawRad, strokeAlpha = 0.14f)
-                    val (visX, visY) = localPos(0.11f, 0f)
-                    addBox(visX, visY, headZ + 0.15f, 0.10f, 0.18f, 0.03f, hatColor, yawRad = yawRad, strokeAlpha = 0.12f)
+                    addEllipsoid(fx, fy, headCz + 0.068f, 0.104f, 0.096f, 0.065f, 4, 7, hatColor)
+                    val (bx, by) = localPos(0.092f, 0f)
+                    addEllipsoid(bx, by, headCz + 0.058f, 0.065f, 0.078f, 0.012f, 3, 5, hatColor, yawRad = yawRad, tiltPitchRad = 0.15f)
                 }
             } else {
-                when (abs(hairStyleIndex) % 5) {
-                    0 -> {
-                        // Voluminous curly afro / coils puff
-                        addCylinder(fx, fy, headZ + 0.09f, 0.165f, 0.15f, 0.18f, 7, hair, hair)
+                when (style) {
+                    0 -> { // Voluminous natural curly afro cloud
+                        addEllipsoid(fx - c * 0.015f, fy - si * 0.015f, headCz + 0.055f, 0.125f, 0.128f, 0.115f, 5, 8, hair, gloss = 0.06f)
+                        addEllipsoid(fx - c * 0.045f, fy - si * 0.045f, headCz + 0.02f, 0.105f, 0.118f, 0.095f, 4, 7, hair, gloss = 0.06f)
                     }
-                    1 -> {
-                        // Sleek hair cap + high top-knot bun
-                        addBox(fx, fy, headZ + 0.13f, 0.21f, 0.21f, 0.09f, hair, yawRad = yawRad, strokeAlpha = 0.14f)
-                        addCylinder(fx, fy, headZ + 0.21f, 0.075f, 0.065f, 0.09f, 6, hair, hair)
+                    1 -> { // Long flowing wavy hair framing shoulders
+                        addEllipsoid(fx - c * 0.015f, fy - si * 0.015f, headCz + 0.042f, 0.106f, 0.104f, 0.088f, 4, 7, hair, yawRad = yawRad, gloss = 0.12f)
+                        val (bkX, bkY) = localPos(-0.058f, 0f)
+                        addEllipsoid(bkX, bkY, headCz - 0.065f, 0.072f, 0.112f, 0.145f, 4, 7, hair, yawRad = yawRad, gloss = 0.12f)
+                        for (side in listOf(-0.088f, 0.088f)) {
+                            val (sdX, sdY) = localPos(0.005f, side)
+                            addCapsule(sdX, sdY, headCz + 0.04f, sdX, sdY, headCz - 0.14f, 0.036f, 0.028f, 5, hair, gloss = 0.12f)
+                        }
                     }
-                    2 -> {
-                        // Crisp short fade / tapered crop
-                        addBox(fx, fy, headZ + 0.14f, 0.20f, 0.20f, 0.075f, hair, yawRad = yawRad, strokeAlpha = 0.14f)
+                    2 -> { // Sleek crown + high sculpted bun
+                        addEllipsoid(fx - c * 0.012f, fy - si * 0.012f, headCz + 0.048f, 0.100f, 0.094f, 0.076f, 4, 7, hair, yawRad = yawRad, gloss = 0.12f)
+                        val (bnX, bnY) = localPos(-0.045f, 0f)
+                        addEllipsoid(bnX, bnY, headCz + 0.135f, 0.052f, 0.052f, 0.048f, 4, 6, hair, gloss = 0.12f)
                     }
-                    3 -> {
-                        // Shoulder-length faceted bob
-                        addBox(fx, fy, headZ + 0.13f, 0.21f, 0.22f, 0.09f, hair, yawRad = yawRad, strokeAlpha = 0.14f)
-                        val (bkX, bkY) = localPos(-0.07f, 0f)
-                        addBox(bkX, bkY, headZ - 0.02f, 0.10f, 0.22f, 0.20f, hair, yawRad = yawRad, strokeAlpha = 0.14f)
+                    3 -> { // Short tapered crop / fade
+                        addEllipsoid(fx - c * 0.012f, fy - si * 0.012f, headCz + 0.056f, 0.099f, 0.092f, 0.068f, 4, 7, hair, yawRad = yawRad, gloss = 0.10f)
                     }
-                    else -> {
-                        // Sporty ponytail
-                        addBox(fx, fy, headZ + 0.13f, 0.205f, 0.205f, 0.085f, hair, yawRad = yawRad, strokeAlpha = 0.14f)
-                        val (pnX, pnY) = localPos(-0.14f, 0f)
-                        addBox(pnX, pnY, headZ + 0.04f, 0.08f, 0.08f, 0.16f, hair, yawRad = yawRad, tiltPitchRad = 0.25f, strokeAlpha = 0.14f)
+                    4 -> { // Flowing sporty ponytail
+                        addEllipsoid(fx - c * 0.012f, fy - si * 0.012f, headCz + 0.048f, 0.100f, 0.094f, 0.076f, 4, 7, hair, yawRad = yawRad, gloss = 0.12f)
+                        val (p0X, p0Y) = localPos(-0.095f, 0f)
+                        val (p1X, p1Y) = localPos(-0.145f, 0f)
+                        addCapsule(p0X, p0Y, headCz + 0.05f, p1X, p1Y, headCz - 0.09f, 0.038f, 0.020f, 5, hair, gloss = 0.12f)
+                    }
+                    5 -> { // Draped Hijab / Headscarf
+                        val hijabCols = listOf(Color(0xFFD8A7B1), Color(0xFF7F1D1D), Color(0xFF1E3A5F), Color(0xFF4D6B57), Color(0xFFD6C2A5))
+                        val hijabCol = hijabCols[styleSeed % hijabCols.size]
+                        addEllipsoid(fx - c * 0.016f, fy - si * 0.016f, headCz + 0.012f, 0.106f, 0.105f, 0.118f, 5, 8, hijabCol, yawRad = yawRad, gloss = 0.08f)
+                        addEllipsoid(fx, fy, hop + 0.675f, 0.108f, 0.132f, 0.062f, 4, 7, hijabCol, yawRad = yawRad, gloss = 0.08f)
+                    }
+                    6 -> { // Wrapped Sikh Turban / Dastar
+                        val turbCols = listOf(Color(0xFF7F1D1D), Color(0xFF1E293B), Color(0xFF1E3A5F), Color(0xFFB45309))
+                        val turbCol = turbCols[styleSeed % turbCols.size]
+                        addEllipsoid(fx, fy, headCz + 0.078f, 0.115f, 0.112f, 0.088f, 5, 8, turbCol, yawRad = yawRad, gloss = 0.10f)
+                        addEllipsoid(fx + c * 0.025f, fy + si * 0.025f, headCz + 0.065f, 0.105f, 0.108f, 0.052f, 4, 7, turbCol, yawRad = yawRad, tiltPitchRad = 0.22f, gloss = 0.10f)
+                    }
+                    else -> { // Layered curly shoulder-length bob
+                        addEllipsoid(fx - c * 0.018f, fy - si * 0.018f, headCz + 0.048f, 0.112f, 0.114f, 0.092f, 4, 7, hair, yawRad = yawRad, gloss = 0.08f)
+                        for (side in listOf(-0.096f, 0.096f)) {
+                            val (clX, clY) = localPos(-0.025f, side)
+                            addEllipsoid(clX, clY, headCz - 0.022f, 0.058f, 0.048f, 0.088f, 4, 6, hair, yawRad = yawRad, gloss = 0.08f)
+                        }
+                        val (bkX, bkY) = localPos(-0.065f, 0f)
+                        addEllipsoid(bkX, bkY, headCz - 0.025f, 0.068f, 0.108f, 0.098f, 4, 6, hair, yawRad = yawRad, gloss = 0.08f)
                     }
                 }
             }

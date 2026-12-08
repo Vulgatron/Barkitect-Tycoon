@@ -693,7 +693,7 @@ object IsoParkRenderer {
                             }
                         }
                     } else {
-                        drawPath(diamond, theme.grassBorder.copy(alpha = 0.25f), style = Stroke(width = 0.8f))
+                        // Seamless natural meadow turf (no artificial square tile grid border!)
                         // Deterministic swaying grass tufts & wildflowers revealed at medium/close zoom!
                         if (showMicroDetail && (tileHash and 3) != 0) {
                             val center = Offset((c0.x + c2.x) * 0.5f, (c0.y + c2.y) * 0.5f)
@@ -702,9 +702,10 @@ object IsoParkRenderer {
                             val sway = sin(elapsed * 2.2f + coord.x * 0.7f + coord.y * 0.5f) * 1.2f * z
                             val gx = center.x + ox
                             val gy = center.y + oy
-                            val bladeColor = if (park.parkId == ParkId.DOWNTOWN_ROOFTOP) Color(0x443B7D55) else Color(0x663B7D2E)
-                            drawLine(bladeColor, Offset(gx, gy), Offset(gx - 1.6f * z + sway, gy - 4.2f * z), strokeWidth = 1.1f * z.coerceAtMost(2.2f), cap = StrokeCap.Round)
-                            drawLine(bladeColor, Offset(gx + 1.5f * z, gy + 0.5f * z), Offset(gx + 2.8f * z + sway, gy - 3.4f * z), strokeWidth = 1.0f * z.coerceAtMost(2.0f), cap = StrokeCap.Round)
+                            val bladeColor = if (park.parkId == ParkId.DOWNTOWN_ROOFTOP) Color(0x483B7D55) else Color(0x78347B2B)
+                            drawLine(bladeColor, Offset(gx, gy), Offset(gx - 1.8f * z + sway, gy - 4.5f * z), strokeWidth = 1.15f * z.coerceAtMost(2.2f), cap = StrokeCap.Round)
+                            drawLine(bladeColor, Offset(gx + 1.4f * z, gy + 0.5f * z), Offset(gx + 2.9f * z + sway, gy - 3.6f * z), strokeWidth = 1.05f * z.coerceAtMost(2.0f), cap = StrokeCap.Round)
+                            drawLine(bladeColor.copy(alpha = 0.55f), Offset(gx - 0.6f * z, gy + 0.8f * z), Offset(gx + 0.4f * z + sway * 0.8f, gy - 3.0f * z), strokeWidth = 0.95f * z.coerceAtMost(1.8f), cap = StrokeCap.Round)
 
                             // Tiny colorful wildflowers on select meadow/lakeside tiles
                             if (showCloseDetail && (tileHash and 15) == 5 && park.parkId != ParkId.DOWNTOWN_ROOFTOP) {

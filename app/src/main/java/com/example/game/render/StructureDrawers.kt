@@ -407,61 +407,31 @@ object StructureDrawers {
 
         when (s.type) {
             StructureType.WATER_BOWL -> {
-                // Ground-hugging dog-height drinking basin (stays low even at Tier 5!)
-                val baseH = 0.13f + tier * 0.02f
-                val rimTopColor = when (tier) {
-                    1 -> Color(0xFFD6D3D1)
-                    2 -> Color(0xFFE2E8F0)
-                    3 -> Color(0xFFCBD5E1)
-                    4 -> Color(0xFFF1ECE1)
-                    else -> Color(0xFFE0F2FE)
+                // Smooth 3D round dressed-stone fountain basin (1-to-1 with WebGL!)
+                val cx = x0 + 0.5f
+                val cy = y0 + 0.5f
+                val rimCol = if (tier >= 4) Color(0xFFF5EFE6) else Color(0xFFCBD5E1)
+                val waterBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+                waterBuf.addBox(cx, cy, 0f, 0.84f, 0.84f, 0.12f, rimCol, topColor = Color(0xFFF1F5F9), alpha = alpha, strokeAlpha = 0.08f)
+                waterBuf.addCylinder(cx, cy, 0.10f, 0.34f, 0.36f, 0.16f, 10, rimCol, topColor = Color(0xFFE2E8F0), alpha = alpha, gloss = 0.22f)
+                waterBuf.addCylinder(cx, cy, 0.21f, 0.28f, 0.28f, 0.05f, 10, Color(0xFF0284C7), topColor = Color(0xFF38BDF8), yawOffset = elapsedSec * 0.2f, alpha = alpha, gloss = 0.38f)
+                if (tier >= 2) {
+                    waterBuf.addCylinder(cx, cy, 0.24f, 0.06f, 0.04f, 0.24f, 6, Color(0xFF94A3B8), topColor = tierAccent, alpha = alpha, gloss = 0.32f)
+                    if (!s.isBroken && alpha > 0.9f) {
+                        val jetH = 0.16f + abs(sin(elapsedSec * 4.2f + s.x)) * 0.10f
+                        waterBuf.addCylinder(cx, cy, 0.46f, 0.03f, 0.065f, jetH, 6, Color(0xFF7DD3FC), topColor = Color(0xFFFFFFFF), alpha = 0.72f * alpha, gloss = 0.4f)
+                    }
                 }
-                // Wide shallow stone/steel ground rim
-                drawIsoBox(
-                    x0 + 0.12f, y0 + 0.12f, x0 + 0.88f, y0 + 0.88f,
-                    0f, baseH,
-                    rimTopColor, shadeColor(rimTopColor, 0.85f), shadeColor(rimTopColor, 0.72f),
-                    camera, alpha = alpha
-                )
-                // Inner basin water pool flush with dog snout level
-                val waterCenter = IsoMath.worldToScreen(x0 + 0.5f, y0 + 0.5f, baseH + 0.015f, camera, size.width, size.height)
-                drawOval(
-                    color = Color(0xFF0284C7).copy(alpha = alpha),
-                    topLeft = Offset(waterCenter.x - 16f * z, waterCenter.y - 8.2f * z),
-                    size = Size(32f * z, 16.4f * z)
-                )
-                drawOval(
-                    color = Color(0xFF38BDF8).copy(alpha = 0.88f * alpha),
-                    topLeft = Offset(waterCenter.x - 13f * z, waterCenter.y - 6.4f * z),
-                    size = Size(26f * z, 12.8f * z)
-                )
-                // Animated concentric hydration ripple
+                waterBuf.flush(this)
                 if (!s.isBroken && alpha > 0.9f) {
+                    val waterCenter = IsoMath.worldToScreen(cx, cy, 0.265f, camera, size.width, size.height)
                     val rp = (elapsedSec * 1.15f + s.x * 0.4f) % 1f
                     drawOval(
-                        color = Color(0xFFE0F2FE).copy(alpha = (1f - rp) * 0.78f),
-                        topLeft = Offset(waterCenter.x - (4.5f + rp * 10f) * z, waterCenter.y - (2.2f + rp * 5f) * z),
-                        size = Size((9f + rp * 20f) * z, (4.4f + rp * 10f) * z),
-                        style = Stroke(1.25f * z)
+                        color = Color(0xFFE0F2FE).copy(alpha = (1f - rp) * 0.76f),
+                        topLeft = Offset(waterCenter.x - (3.5f + rp * 8.5f) * z, waterCenter.y - (1.8f + rp * 4.2f) * z),
+                        size = Size((7f + rp * 17f) * z, (3.6f + rp * 8.4f) * z),
+                        style = Stroke(1.15f * z)
                     )
-                }
-                // Low dog-accessible bubbler spout at back corner for T3-T5 (never a tall pedestal!)
-                if (tier >= 3) {
-                    val spoutH = baseH + 0.15f + (tier - 3) * 0.03f
-                    drawIsoBox(
-                        x0 + 0.22f, y0 + 0.22f, x0 + 0.36f, y0 + 0.36f,
-                        baseH, spoutH,
-                        tierAccent, Color(0xFF64748B), Color(0xFF475569),
-                        camera, alpha = alpha
-                    )
-                    if (!s.isBroken && alpha > 0.9f) {
-                        // Gentle arching water stream from low spigot into center of low basin
-                        val nozzle = IsoMath.worldToScreen(x0 + 0.32f, y0 + 0.32f, spoutH, camera, size.width, size.height)
-                        val midArc = IsoMath.worldToScreen(x0 + 0.41f, y0 + 0.41f, spoutH + 0.08f + sin(elapsedSec * 7f) * 0.02f, camera, size.width, size.height)
-                        drawLine(Color(0xCCBAE6FD), nozzle, midArc, strokeWidth = 1.8f * z, cap = StrokeCap.Round)
-                        drawLine(Color(0xAA7DD3FC), midArc, waterCenter, strokeWidth = 1.6f * z, cap = StrokeCap.Round)
-                        drawCircle(Color(0xFFE0F2FE), radius = 2.0f * z, center = midArc)
-                    }
                 }
             }
 
@@ -798,64 +768,138 @@ object StructureDrawers {
                 }
             }
             StructureType.PUPPY_SLIDE -> {
-                // Full Low-Poly 3D Spiral Puppy Slide (3x2) with faceted helical chute & 3D riding dogs!
-                val towerH = 1.48f + tier * 0.10f
+                // Real-Life Molded Fiberglass Playground Slide (1-to-1 with WebGL):
+                // Dark rubber mulch bed, perforated dark steel stairs & platform, bright cobalt-blue steel
+                // posts & picket railings, glossy red arched entry hood, continuous S-wave U-trough chute,
+                // flared exit scoop, cylindrical red pedestal base, and active 3D riding dogs!
+                val rotSwap = h > w
+                val length = maxOf(w, h)
+                val span = minOf(w, h)
+                fun pt(u: Float, v: Float): Pair<Float, Float> = if (rotSwap) (x0 + v) to (y0 + u) else (x0 + u) to (y0 + v)
+
+                val platH = 1.38f + (tier - 1) * 0.06f
                 val chuteCol = when (tier) {
-                    1 -> Color(0xFFF97316)
-                    2 -> Color(0xFFEC4899)
-                    3 -> Color(0xFF38BDF8)
-                    4 -> Color(0xFFA855F7)
-                    else -> Color(0xFFF4B942)
+                    1 -> Color(0xFFEF4444)
+                    2 -> Color(0xFFF43F5E)
+                    3 -> Color(0xFFF97316)
+                    4 -> Color(0xFF0EA5E9)
+                    else -> Color(0xFFC026D3)
                 }
+                val railCol = when (tier) {
+                    1 -> Color(0xFF0284C7)
+                    2 -> Color(0xFF0EA5E9)
+                    3 -> Color(0xFF1D4ED8)
+                    4 -> Color(0xFFEAB308)
+                    else -> Color(0xFF38BDF8)
+                }
+                val steelDark = Color(0xFF1F1C1A)
+                val steelTop = Color(0xFF322D29)
                 val slideBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
-                // Soft landing pad + climb tower + pitched 3D pavilion roof
-                slideBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0f, w - 0.16f, h - 0.16f, 0.14f, Color(0xFF94A3B8), topColor = Color(0xFFE2E8F0), alpha = alpha)
-                slideBuf.addBox(x0 + 0.52f, y0 + 0.52f, 0.14f, 0.78f, 0.78f, towerH - 0.14f, Color(0xFFD97706), topColor = Color(0xFFFDE68A), alpha = alpha)
-                slideBuf.addCone(x0 + 0.52f, y0 + 0.52f, towerH + 0.36f, 0.62f, 0.44f, 4, Color(0xFFEF4444), Color(0xFFFBF7EE), yawOffset = 0.785f, alpha = alpha)
-                for ((px, py) in listOf(0.22f to 0.22f, 0.82f to 0.22f, 0.22f to 0.82f, 0.82f to 0.82f)) {
-                    slideBuf.addCylinder(x0 + px, y0 + py, towerH, 0.045f, 0.045f, 0.40f, 5, Color(0xFF78350F), alpha = alpha)
+
+                // 1. Dark rubber mulch / woodchip safety bed + low timber landscape edging
+                slideBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0f, w - 0.06f, h - 0.06f, 0.085f, Color(0xFF3B271B), topColor = Color(0xFF4A3122), alpha = alpha, strokeAlpha = 0.04f)
+                val (cn0x, cn0y) = pt(length * 0.5f, 0.06f)
+                val (cn1x, cn1y) = pt(length * 0.5f, span - 0.06f)
+                val (cw0x, cw0y) = pt(0.06f, span * 0.5f)
+                val (ce0x, ce0y) = pt(length - 0.06f, span * 0.5f)
+                slideBuf.addBox(cn0x, cn0y, 0f, if (rotSwap) 0.08f else length - 0.04f, if (rotSwap) length - 0.04f else 0.08f, 0.11f, Color(0xFF6B4423), alpha = alpha, strokeAlpha = 0.06f)
+                slideBuf.addBox(cn1x, cn1y, 0f, if (rotSwap) 0.08f else length - 0.04f, if (rotSwap) length - 0.04f else 0.08f, 0.11f, Color(0xFF6B4423), alpha = alpha, strokeAlpha = 0.06f)
+                slideBuf.addBox(cw0x, cw0y, 0f, if (rotSwap) span - 0.04f else 0.08f, if (rotSwap) 0.08f else span - 0.04f, 0.11f, Color(0xFF6B4423), alpha = alpha, strokeAlpha = 0.06f)
+                slideBuf.addBox(ce0x, ce0y, 0f, if (rotSwap) span - 0.04f else 0.08f, if (rotSwap) 0.08f else span - 0.04f, 0.11f, Color(0xFF6B4423), alpha = alpha, strokeAlpha = 0.06f)
+
+                // 2. Dark perforated steel staircase (8 treads + sloped side stringer beams)
+                val stairV0 = 0.28f
+                val stairV1 = 0.84f
+                val stairVc = 0.56f
+                val stairU0 = 0.20f
+                val stairU1 = 1.08f
+                for (st in 0 until 8) {
+                    val frac = (st + 0.5f) / 8f
+                    val su = stairU0 + frac * (stairU1 - stairU0)
+                    val sz = 0.10f + frac * (platH - 0.16f)
+                    val (tx, ty) = pt(su, stairVc)
+                    slideBuf.addBox(tx, ty, sz, if (rotSwap) 0.54f else 0.13f, if (rotSwap) 0.13f else 0.54f, 0.042f, steelDark, topColor = steelTop, alpha = alpha, strokeAlpha = 0.05f)
+                }
+                for (sv in listOf(stairV0, stairV1)) {
+                    val (s0x, s0y) = pt(stairU0 - 0.03f, sv)
+                    val (s1x, s1y) = pt(stairU1 + 0.02f, sv)
+                    slideBuf.addCapsule(s0x, s0y, 0.10f, s1x, s1y, platH - 0.04f, 0.042f, 0.042f, 6, steelDark, alpha = alpha, gloss = 0.18f)
                 }
 
-                fun slidePoint(f: Float): Triple<Float, Float, Float> {
-                    val ang = -0.85f + f * 4.15f
-                    val radX = w * 0.28f
-                    val radY = h * 0.34f
-                    val sx = x0 + w * 0.56f + cos(ang) * radX
-                    val sy = y0 + h * 0.52f + sin(ang) * radY
-                    val sz = towerH * (1f - f) + 0.20f
-                    return Triple(sx, sy, sz)
+                // 3. Elevated dark perforated steel top platform
+                val (plX, plY) = pt(1.31f, stairVc)
+                slideBuf.addBox(plX, plY, platH - 0.085f, if (rotSwap) 0.62f else 0.54f, if (rotSwap) 0.54f else 0.62f, 0.085f, steelDark, topColor = steelTop, alpha = alpha, strokeAlpha = 0.06f)
+
+                // 4. Tall cobalt-blue powder-coated cylindrical steel support posts
+                for ((pu, pv) in listOf(1.08f to stairV0, 1.52f to stairV0, 1.08f to stairV1, 1.52f to stairV1)) {
+                    val (px, py) = pt(pu, pv)
+                    slideBuf.addCylinder(px, py, 0.07f, 0.044f, 0.044f, platH + 0.48f, 8, railCol, topColor = Color(0xFF38BDF8), alpha = alpha, gloss = 0.34f)
                 }
 
-                // 3D faceted helical chute boxes + support posts
-                val steps = 16
-                for (i in 0 until steps) {
-                    val f0 = i / steps.toFloat()
-                    val f1 = (i + 1) / steps.toFloat()
-                    val (ax, ay, az) = slidePoint(f0)
-                    val (bx, by, bz) = slidePoint(f1)
-                    val mx = (ax + bx) * 0.5f
-                    val my = (ay + by) * 0.5f
-                    val mz = (az + bz) * 0.5f
-                    val yaw = kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
-                    val segLen = kotlin.math.hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat().coerceAtLeast(0.18f) + 0.08f
-                    slideBuf.addBox(mx, my, mz - 0.08f, segLen, 0.40f, 0.14f, chuteCol, yawRad = yaw, topColor = Color(0xFFFDE047), alpha = alpha)
-                    if (i % 4 == 2) {
-                        slideBuf.addCylinder(mx, my, 0.14f, 0.045f, 0.045f, (mz - 0.18f).coerceAtLeast(0.08f), 5, Color(0xFF64748B), alpha = alpha)
+                // 5. Bright cobalt-blue tubular steel stair & deck handrails with vertical picket balusters
+                for (sv in listOf(stairV0, stairV1)) {
+                    val (b0x, b0y) = pt(stairU0, sv)
+                    val (b1x, b1y) = pt(stairU1, sv)
+                    val (p2x, p2y) = pt(1.52f, sv)
+                    slideBuf.addCapsule(b0x, b0y, 0.08f, b0x, b0y, 0.68f, 0.026f, 0.026f, 6, railCol, alpha = alpha, gloss = 0.34f)
+                    slideBuf.addCapsule(b0x, b0y, 0.22f, b1x, b1y, platH + 0.04f, 0.026f, 0.026f, 6, railCol, alpha = alpha, gloss = 0.34f)
+                    slideBuf.addCapsule(b0x, b0y, 0.68f, b1x, b1y, platH + 0.54f, 0.028f, 0.028f, 6, railCol, alpha = alpha, gloss = 0.34f)
+                    for (pk in 1..6) {
+                        val f = pk / 7f
+                        val (pkX, pkY) = pt(stairU0 + f * (stairU1 - stairU0), sv)
+                        val zLo = 0.22f + f * (platH - 0.18f)
+                        slideBuf.addCapsule(pkX, pkY, zLo, pkX, pkY, zLo + 0.46f, 0.017f, 0.017f, 5, railCol, alpha = alpha, gloss = 0.30f)
+                    }
+                    slideBuf.addCapsule(b1x, b1y, platH + 0.04f, p2x, p2y, platH + 0.04f, 0.024f, 0.024f, 5, railCol, alpha = alpha, gloss = 0.30f)
+                    slideBuf.addCapsule(b1x, b1y, platH + 0.54f, p2x, p2y, platH + 0.54f, 0.028f, 0.028f, 6, railCol, alpha = alpha, gloss = 0.34f)
+                    for (pk in 1..3) {
+                        val (pkX, pkY) = pt(1.08f + pk * 0.11f, sv)
+                        slideBuf.addCapsule(pkX, pkY, platH + 0.04f, pkX, pkY, platH + 0.54f, 0.017f, 0.017f, 5, railCol, alpha = alpha, gloss = 0.30f)
                     }
                 }
-                // Foam landing mat at chute exit
-                val (exX, exY, _) = slidePoint(1f)
-                slideBuf.addBox(exX, exY, 0.14f, 0.65f, 0.65f, 0.06f, Color(0xFF22C55E), topColor = Color(0xFF4ADE80), alpha = alpha)
 
-                // Real 3D visiting dogs visibly gliding down the 3D spiral chute!
+                // 6. Glossy red molded fiberglass arched entry hood at top of slide
+                val hoodU = 1.54f
+                for (sv in listOf(stairV0 + 0.04f, stairV1 - 0.04f)) {
+                    val (hx, hy) = pt(hoodU, sv)
+                    slideBuf.addCapsule(hx, hy, platH - 0.02f, hx, hy, platH + 0.56f, 0.072f, 0.068f, 7, chuteCol, alpha = alpha, gloss = 0.38f)
+                }
+                for (ai in 0..4) {
+                    val a = (ai / 4f) * PI.toFloat()
+                    val av = stairVc - cos(a) * 0.24f
+                    val az = platH + 0.46f + sin(a) * 0.20f
+                    val (ax, ay) = pt(hoodU + 0.02f, av)
+                    slideBuf.addEllipsoid(ax, ay, az, 0.095f, 0.095f, 0.088f, 4, 7, chuteCol, alpha = alpha, gloss = 0.38f)
+                }
+
+                // 7. Continuous Swept 3D S-Wave Molded Fiberglass U-Trough Chute
+                fun slidePoint(f: Float): Triple<Float, Float, Float> {
+                    val u = 1.55f + f * 0.96f + sin(f * PI.toFloat() * 1.85f) * 0.27f
+                    val v = stairVc + kotlin.math.exp(kotlin.math.ln(f.coerceAtLeast(1e-4f)) * 1.15f) * 0.94f - sin(f * PI.toFloat() * 2.0f) * 0.25f
+                    val z = 0.40f + (platH - 0.40f) * kotlin.math.exp(kotlin.math.ln((1f - f).coerceAtLeast(1e-4f)) * 1.28f) + sin(f * PI.toFloat()) * 0.07f
+                    val (wx, wy) = pt(u, v)
+                    return Triple(wx, wy, z)
+                }
+                slideBuf.addSculptedSlideChute(::slidePoint, 22, 0.23f, 0.23f, chuteCol, alpha)
+
+                // 8. Dark steel mid-chute support strut + Cylindrical Molded Red Exit Pedestal Base
+                val (midX, midY, midZ) = slidePoint(0.46f)
+                slideBuf.addCapsule(midX, midY, 0.08f, midX, midY, midZ - 0.06f, 0.042f, 0.036f, 6, steelDark, alpha = alpha, gloss = 0.20f)
+                val (pedX, pedY, pedZ) = slidePoint(0.94f)
+                if (alpha > 0.9f) {
+                    slideBuf.addCastShadow(pedX + 0.06f, pedY + 0.06f, 0.34f, 0.30f, strength = 0.32f, z = 0.092f)
+                }
+                slideBuf.addCylinder(pedX, pedY, 0.08f, 0.24f, 0.21f, (pedZ - 0.08f).coerceAtLeast(0.24f), 12, chuteCol, topColor = chuteCol, alpha = alpha, gloss = 0.36f)
+
+                // 9. Real 3D visiting dogs visibly sliding down the sculpted S-wave U-trough!
                 if (!s.isBroken && alpha > 0.9f && activeRiders.isNotEmpty()) {
                     val riders = activeRiders.take(4)
                     riders.forEachIndexed { idx, rider ->
                         val f = (elapsedSec * 0.42f + idx * (1f / riders.size) + s.x * 0.17f) % 1f
                         val (rx, ry, rz) = slidePoint(f)
-                        val (nx, ny, _) = slidePoint((f + 0.05f).coerceAtMost(1f))
+                        val (nx, ny, _) = slidePoint((f + 0.04f).coerceAtMost(1f))
                         val yaw = kotlin.math.atan2((ny - ry).toDouble(), (nx - rx).toDouble()).toFloat()
-                        addRiderTo3DBuffer(slideBuf, rider, rx, ry, rz + 0.07f, yaw, elapsedSec, scaleMul = 1.15f)
+                        addRiderTo3DBuffer(slideBuf, rider, rx, ry, rz + 0.04f, yaw, elapsedSec, scaleMul = 1.12f)
                     }
                 }
                 slideBuf.flush(this)
