@@ -271,20 +271,52 @@ object IsoParkRenderer {
             col: Color,
             material: SurfaceMaterial = SurfaceMaterial.NONE
         ) {
-            envBuf.addPoly(
-                verts = listOf(
-                    LowPoly3D.Vec3(x0, y0, z),
-                    LowPoly3D.Vec3(x1, y0, z),
-                    LowPoly3D.Vec3(x1, y1, z),
-                    LowPoly3D.Vec3(x0, y1, z)
-                ),
-                baseColor = col,
-                cullBackFace = false,
-                flatColor = false,
-                strokeAlpha = 0f,
-                depthBias = 1.6f,
-                material = material
-            )
+            val spanX = x1 - x0
+            val spanY = y1 - y0
+            val step = 6f
+            if (material != SurfaceMaterial.NONE && (spanX > step + 0.5f || spanY > step + 0.5f)) {
+                val nx = kotlin.math.ceil((spanX / step).toDouble()).toInt().coerceAtLeast(1)
+                val ny = kotlin.math.ceil((spanY / step).toDouble()).toInt().coerceAtLeast(1)
+                val dx = spanX / nx
+                val dy = spanY / ny
+                for (ix in 0 until nx) {
+                    val ax = x0 + ix * dx
+                    val bx = if (ix == nx - 1) x1 else ax + dx
+                    for (iy in 0 until ny) {
+                        val ay = y0 + iy * dy
+                        val by = if (iy == ny - 1) y1 else ay + dy
+                        envBuf.addPoly(
+                            verts = listOf(
+                                LowPoly3D.Vec3(ax, ay, z),
+                                LowPoly3D.Vec3(bx, ay, z),
+                                LowPoly3D.Vec3(bx, by, z),
+                                LowPoly3D.Vec3(ax, by, z)
+                            ),
+                            baseColor = col,
+                            cullBackFace = false,
+                            flatColor = false,
+                            strokeAlpha = 0f,
+                            depthBias = 1.6f,
+                            material = material
+                        )
+                    }
+                }
+            } else {
+                envBuf.addPoly(
+                    verts = listOf(
+                        LowPoly3D.Vec3(x0, y0, z),
+                        LowPoly3D.Vec3(x1, y0, z),
+                        LowPoly3D.Vec3(x1, y1, z),
+                        LowPoly3D.Vec3(x0, y1, z)
+                    ),
+                    baseColor = col,
+                    cullBackFace = false,
+                    flatColor = false,
+                    strokeAlpha = 0f,
+                    depthBias = 1.6f,
+                    material = material
+                )
+            }
         }
 
         when (park.parkId) {
@@ -702,12 +734,17 @@ object IsoParkRenderer {
                         4 -> Color(0xFFE5EAF0) // Dressed granite cobblestone
                         else -> Color(0xFFFAF6EC) // Warm cream marble plaza
                     }
-                    val worldPaint = ParkTextureAtlas.getWorldTexturedPaint(
+                    val worldPaint = ParkTextureAtlas.getWorldQuadTexturedPaint(
                         mat = tileMaterial,
                         tintColor = texTint,
-                        camera = camera,
-                        canvasW = size.width,
-                        canvasH = size.height,
+                        tileX = x,
+                        tileY = y,
+                        tileW = 1f,
+                        tileH = 1f,
+                        c0 = c0,
+                        c1 = c1,
+                        c2 = c2,
+                        c3 = c3,
                         tilesPerRepeat = repeatScale
                     )
                     if (worldPaint != null) {

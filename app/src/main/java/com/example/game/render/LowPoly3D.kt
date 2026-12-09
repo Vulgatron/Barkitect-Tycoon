@@ -53,7 +53,8 @@ object LowPoly3D {
         val fill: Color,
         val stroke: Color?,
         val strokeWidth: Float = 0.8f,
-        val material: SurfaceMaterial = SurfaceMaterial.NONE
+        val material: SurfaceMaterial = SurfaceMaterial.NONE,
+        val uvPts: FloatArray? = null
     )
 
     class SceneBuffer(
@@ -120,7 +121,8 @@ object LowPoly3D {
             strokeAlpha: Float = 0.14f,
             depthBias: Float = 0f,
             gloss: Float = 0.14f,
-            material: SurfaceMaterial = SurfaceMaterial.NONE
+            material: SurfaceMaterial = SurfaceMaterial.NONE,
+            uvYawRad: Float = 0f
         ) {
             if (verts.size < 3) return
             val screenPts = ArrayList<Offset>(verts.size)
@@ -169,13 +171,18 @@ object LowPoly3D {
                 Color(0xFF0A1410).copy(alpha = (strokeAlpha * alpha).coerceIn(0f, 1f))
             } else null
 
+            val uvPts = if (material != SurfaceMaterial.NONE) {
+                ParkTextureAtlas.computePlanarUVs(verts, material, uvYawRad = uvYawRad)
+            } else null
+
             faces.add(
                 Face3D(
                     screenPts = screenPts,
                     depth = avgDepth + depthBias,
                     fill = fillCol,
                     stroke = strokeCol,
-                    material = material
+                    material = material,
+                    uvPts = uvPts
                 )
             )
         }
@@ -606,7 +613,7 @@ object LowPoly3D {
             val t2 = xform(hx, hy, hz)
             val t3 = xform(-hx, hy, hz)
 
-            addPoly(listOf(t0, t1, t2, t3), topColor, alpha, true, false, strokeAlpha, 0f, gloss, topMaterial)
+            addPoly(listOf(t0, t1, t2, t3), topColor, alpha, true, false, strokeAlpha, 0f, gloss, topMaterial, uvYawRad = yawRad)
             addPoly(listOf(b0, b1, t1, t0), color, alpha, true, false, strokeAlpha, 0f, gloss, material)
             addPoly(listOf(b1, b2, t2, t1), color, alpha, true, false, strokeAlpha, 0f, gloss, material)
             addPoly(listOf(b2, b3, t3, t2), color, alpha, true, false, strokeAlpha, 0f, gloss, material)
@@ -648,7 +655,7 @@ object LowPoly3D {
                 addPoly(listOf(bot[i], bot[ni], top[ni], top[i]), sideColor, alpha, true, false, strokeAlpha, 0f, gloss, material)
             }
             if (radiusTop > 0.01f) {
-                addPoly(top, topColor, alpha, true, false, strokeAlpha, 0f, gloss, topMaterial)
+                addPoly(top, topColor, alpha, true, false, strokeAlpha, 0f, gloss, topMaterial, uvYawRad = yawOffset)
             }
         }
 
@@ -1367,14 +1374,13 @@ object LowPoly3D {
             for (face in faces) {
                 val pts = face.screenPts
                 if (pts.size < 3) continue
-                val texPaint = if (face.material != SurfaceMaterial.NONE && ParkTextureAtlas.isReady(face.material)) {
-                    ParkTextureAtlas.getFaceTexturedPaint(
+                val uv = face.uvPts
+                val texPaint = if (face.material != SurfaceMaterial.NONE && uv != null && ParkTextureAtlas.isReady(face.material)) {
+                    ParkTextureAtlas.getPolygonTexturedPaint(
                         mat = face.material,
                         shadedColor = face.fill,
-                        camera = camera,
-                        anchorScreenX = pts[0].x,
-                        anchorScreenY = pts[0].y,
-                        scaleFactor = if (face.material == SurfaceMaterial.WATER) 0.28f else 0.22f,
+                        uvPts = uv,
+                        screenPts = pts,
                         alpha = face.fill.alpha
                     )
                 } else null

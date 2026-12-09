@@ -64,9 +64,9 @@
     return [u0, v0, u1, v1];
   }
 
-  function createMaterialAtlasCanvas() {
-    const size = 2048;
-    const cell = 512;
+  function createMaterialAtlasCanvas(atlasSize = 2048) {
+    const size = atlasSize;
+    const cell = size / 4;
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
@@ -1735,8 +1735,9 @@
         this.uFogColor = gl.getUniformLocation(prog, 'uFogColor');
         this.uAtlas = gl.getUniformLocation(prog, 'uAtlas');
 
-        // Upload high-res 2048x2048 material atlas (instant procedural fallback, live-upgraded by photorealistic JPEGs!)
-        const atlasCanvas = createMaterialAtlasCanvas();
+        // Upload crisp high-res material atlas (4096x4096 = 1024px/cell when GPU supports it, else 2048x2048)
+        const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
+        const atlasCanvas = createMaterialAtlasCanvas(maxTex >= 4096 ? 4096 : 2048);
         this.atlasCanvas = atlasCanvas;
         const tex = gl.createTexture();
         this.atlasTex = tex;
@@ -1769,7 +1770,7 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       if (this.anisoExt) {
         const maxAniso = gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4;
-        gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxAniso));
+        gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(16, maxAniso));
       }
     }
 

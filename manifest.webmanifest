@@ -5,7 +5,7 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "landscape",
+  "orientation": "any",
   "background_color": "#0B1F16",
   "theme_color": "#0B1F16",
   "categories": ["games", "simulation"],

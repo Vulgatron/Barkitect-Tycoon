@@ -7,7 +7,11 @@ import com.example.game.engine.ParkSimulator
 import com.example.game.engine.SaveManager
 import com.example.game.engine.SocialFeedGenerator
 import com.example.game.model.*
+import com.example.game.render.LowPoly3D
+import com.example.game.render.ParkTextureAtlas
+import com.example.game.render.SurfaceMaterial
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -798,6 +802,55 @@ class ParkSimulationUnitTest {
             assertTrue("${gear.displayName} must NOT be classified as seated ride", !ParkNavigation.isSeatedRide(gear))
         }
     }
+
+    @Test
+    fun `planar 3D texture UVs stitch seamlessly across adjacent tiles and reject degenerate quads`() {
+        val tileA = listOf(
+            LowPoly3D.Vec3(15f, 15f, 0f),
+            LowPoly3D.Vec3(16f, 15f, 0f),
+            LowPoly3D.Vec3(16f, 16f, 0f),
+            LowPoly3D.Vec3(15f, 16f, 0f)
+        )
+        val tileB = listOf(
+            LowPoly3D.Vec3(16f, 15f, 0f),
+            LowPoly3D.Vec3(17f, 15f, 0f),
+            LowPoly3D.Vec3(17f, 16f, 0f),
+            LowPoly3D.Vec3(16f, 16f, 0f)
+        )
+        val uvA = ParkTextureAtlas.computePlanarUVs(tileA, SurfaceMaterial.BRICK)
+        val uvB = ParkTextureAtlas.computePlanarUVs(tileB, SurfaceMaterial.BRICK)
+        // Shared edge (16, 15) and (16, 16) must produce identical UVs so seams never break
+        assertEquals("Shared top edge U must match", uvA[2], uvB[0], 1e-4f)
+        assertEquals("Shared top edge V must match", uvA[3], uvB[1], 1e-4f)
+        assertEquals("Shared bottom edge U must match", uvA[4], uvB[6], 1e-4f)
+        assertEquals("Shared bottom edge V must match", uvA[5], uvB[7], 1e-4f)
+
+        // Vertical wall UVs must preserve horizontal span and vertical height cleanly
+        val wall = listOf(
+            LowPoly3D.Vec3(10f, 10f, 0f),
+            LowPoly3D.Vec3(12f, 10f, 0f),
+            LowPoly3D.Vec3(12f, 10f, 1.5f),
+            LowPoly3D.Vec3(10f, 10f, 1.5f)
+        )
+        val wallUv = ParkTextureAtlas.computePlanarUVs(wall, SurfaceMaterial.WOOD)
+        assertTrue("Wall U span must be non-zero", kotlin.math.abs(wallUv[2] - wallUv[0]) > 0.5f)
+        assertTrue("Wall V span must be non-zero", kotlin.math.abs(wallUv[5] - wallUv[3]) > 0.5f)
+
+        // Convex screen quad accepted; bowtie / degenerate sliver rejected
+        assertTrue(
+            "Valid perspective trapezoid must be convex",
+            ParkTextureAtlas.isStrictlyConvexQuad(100f, 100f, 220f, 110f, 250f, 240f, 70f, 230f)
+        )
+        assertFalse(
+            "Self-intersecting bowtie quad must be rejected",
+            ParkTextureAtlas.isStrictlyConvexQuad(0f, 0f, 100f, 100f, 100f, 0f, 0f, 100f)
+        )
+        assertFalse(
+            "Collinear sliver must be rejected",
+            ParkTextureAtlas.isStrictlyConvexQuad(0f, 0f, 50f, 0f, 100f, 0f, 150f, 0f)
+        )
+    }
 }
+
 
 

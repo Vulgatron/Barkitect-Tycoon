@@ -3021,7 +3021,66 @@
       updateHud();
     });
 
-    window.addEventListener('resize', updateHud);
+    let lastVpW = 0;
+    let lastVpH = 0;
+    function getTrueViewportSize() {
+      const vv = window.visualViewport;
+      const winW = Math.round(window.innerWidth || 0);
+      const docW = Math.round(document.documentElement.clientWidth || 0);
+      const vvW = vv ? Math.round(vv.width * (vv.scale || 1)) : 0;
+      const winH = Math.round(window.innerHeight || 0);
+      const docH = Math.round(document.documentElement.clientHeight || 0);
+      const vvH = vv ? Math.round(vv.height * (vv.scale || 1)) : 0;
+      return {
+        w: Math.max(1, winW, docW, vvW),
+        h: Math.max(1, winH, docH, vvH)
+      };
+    }
+
+    function syncViewportLayout() {
+      if (window.scrollX !== 0 || window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+      }
+      const { w, h } = getTrueViewportSize();
+      if (w !== lastVpW || h !== lastVpH) {
+        lastVpW = w;
+        lastVpH = h;
+        document.documentElement.style.setProperty('--vp-w', `${w}px`);
+        document.documentElement.style.setProperty('--vp-h', `${h}px`);
+        updateHud();
+      }
+      return { w, h };
+    }
+
+    let vpTimers = [];
+    function scheduleViewportSync() {
+      syncViewportLayout();
+      for (const tid of vpTimers) clearTimeout(tid);
+      vpTimers = [
+        setTimeout(syncViewportLayout, 120),
+        setTimeout(syncViewportLayout, 350)
+      ];
+    }
+
+    window.addEventListener('resize', scheduleViewportSync);
+    window.addEventListener('orientationchange', scheduleViewportSync);
+    window.addEventListener('pageshow', scheduleViewportSync);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) scheduleViewportSync();
+    });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', scheduleViewportSync);
+      window.visualViewport.addEventListener('scroll', scheduleViewportSync);
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      try {
+        new ResizeObserver(scheduleViewportSync).observe(document.documentElement);
+      } catch (_) {}
+    }
+    // Prevent iOS Safari page-level pinch zoom from shrinking the fixed game viewport
+    document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+    syncViewportLayout();
   }
 
   // ---------- BOOTSTRAP ----------
@@ -3048,9 +3107,21 @@
       const dt = Math.min(0.05, (ts - lastTs) / 1000);
       lastTs = ts;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const cw = canvas.clientWidth;
-      const ch = canvas.clientHeight;
+      const vv = window.visualViewport;
+      const cw = Math.max(
+        1,
+        Math.round(canvas.clientWidth || 0),
+        Math.round(window.innerWidth || 0),
+        vv ? Math.round(vv.width) : 0
+      );
+      const ch = Math.max(
+        1,
+        Math.round(canvas.clientHeight || 0),
+        Math.round(window.innerHeight || 0),
+        vv ? Math.round(vv.height) : 0
+      );
+      const rawDpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(rawDpr, 3, 4096 / Math.max(1, cw, ch));
       const pw = Math.max(1, Math.round(cw * dpr));
       const ph = Math.max(1, Math.round(ch * dpr));
       if (canvas.width !== pw || canvas.height !== ph) {
