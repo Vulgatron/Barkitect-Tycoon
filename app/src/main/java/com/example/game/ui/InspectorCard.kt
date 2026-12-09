@@ -381,6 +381,40 @@ private fun VisitorInspectorContent(
         Text("Rides: ${v.attractionsTried}", style = MaterialTheme.typography.labelSmall, color = WarmGold)
     }
 
+    // Rolling 7-Day Litter Fine Strikes Indicator
+    val strikeColor = when {
+        v.weeklyFineCount >= 3 -> CoralAlert
+        v.weeklyFineCount >= 1 -> WarmGold
+        else -> MeadowAccent
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(strikeColor.copy(alpha = 0.14f))
+            .border(1.dp, strikeColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = "Litter Fines (7d)",
+            style = MaterialTheme.typography.labelSmall,
+            color = HudTextSecondary
+        )
+        Text(
+            text = when {
+                v.weeklyFineCount >= 4 -> "4/4 • BANNED"
+                v.weeklyFineCount == 3 -> "3/4 • 1 more = Ban!"
+                v.weeklyFineCount > 0 -> "${v.weeklyFineCount}/4 fines"
+                else -> "0/4 • Clean"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = strikeColor,
+            fontWeight = FontWeight.Bold
+        )
+    }
+
     // Focus Camera & Snap Photo Quick Buttons
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(

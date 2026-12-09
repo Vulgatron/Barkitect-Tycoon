@@ -241,7 +241,23 @@ private fun VisitorProfileRowCard(
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("${v.ownerHappiness.toInt()}% Happy", style = MaterialTheme.typography.labelMedium, color = WarmGold)
                 Text("Spent \$${v.moneySpent}", style = MaterialTheme.typography.labelSmall, color = CashGreen)
-                Text("Wallet \$${v.ownerCash}", style = MaterialTheme.typography.labelSmall, color = HudTextSecondary)
+                if (v.weeklyFineCount > 0) {
+                    val fColor = if (v.weeklyFineCount >= 3) CoralAlert else WarmGold
+                    Surface(
+                        color = fColor.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "${v.weeklyFineCount}/4 fines",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = fColor,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                } else {
+                    Text("Wallet \$${v.ownerCash}", style = MaterialTheme.typography.labelSmall, color = HudTextSecondary)
+                }
             }
         }
     }

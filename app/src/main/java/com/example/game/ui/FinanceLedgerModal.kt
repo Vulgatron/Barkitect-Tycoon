@@ -44,7 +44,7 @@ fun FinanceLedgerModal(
 
     val fin = park.finances
     val projectedPayroll = remember(park.staff) { park.projectedDailyPayroll() }
-    val todayRev = fin.todayAdmission + fin.todayRideTickets + fin.todayConcessions
+    val todayRev = fin.todayAdmission + fin.todayRideTickets + fin.todayConcessions + fin.todayFines
     val sortedStaff = remember(park.staff) {
         park.staff.sortedWith(compareBy<StaffEntity> { it.role.ordinal }.thenBy { it.name.lowercase(Locale.US) })
     }
@@ -223,6 +223,13 @@ fun FinanceLedgerModal(
                                         accent = MeadowAccent
                                     )
                                     FinanceExplainerRow(
+                                        label = "Fines & Ban Fees",
+                                        todayVal = "+\$${fin.todayFines}",
+                                        monthlyVal = "+\$${fin.monthlyFines}/mo",
+                                        desc = "Automatic \$15 fines when guests walk away from pet waste, plus negotiated ban-lift fees.",
+                                        accent = WarmGold
+                                    )
+                                    FinanceExplainerRow(
                                         label = "Staff Payroll",
                                         todayVal = "-\$$projectedPayroll est.",
                                         monthlyVal = "-\$${fin.monthlyWages}/mo",
@@ -362,6 +369,7 @@ fun FinanceLedgerModal(
                                     FinanceLogCategory.MAINTENANCE -> Color(0xFFFB923C)
                                     FinanceLogCategory.CONSTRUCTION -> SkyWater
                                     FinanceLogCategory.LAND -> MeadowAccent
+                                    FinanceLogCategory.FINES_AND_FEES -> WarmGold
                                     FinanceLogCategory.DAILY_REVENUE -> CashGreen
                                 }
                                 Surface(

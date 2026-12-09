@@ -82,8 +82,8 @@ fun FloatingTopHud(
     val backgroundAlertCount = franchise.parks.values.count {
         it.unlocked && it.parkId != franchise.activeParkId && it.alertBadge != null
     }
-    val hubBadgeCount = park.brokenCount + park.unreadSocialCount + unreadAutoPhotos
-    val hasCriticalAlert = park.brokenCount > 0 || backgroundAlertCount > 0
+    val hubBadgeCount = park.brokenCount + park.unreadSocialCount + unreadAutoPhotos + park.pendingAppealsCount
+    val hasCriticalAlert = park.brokenCount > 0 || backgroundAlertCount > 0 || park.pendingAppealsCount > 0
 
     val outerHPad = if (isCompact) 6.dp else 10.dp
     val outerVPad = if (isCompact) 3.dp else 6.dp
@@ -467,6 +467,7 @@ fun ParkHubDrawer(
     onOpenInventory: () -> Unit,
     onOpenStaffRoster: () -> Unit,
     onOpenFinanceLedger: () -> Unit,
+    onOpenBannedGuests: () -> Unit,
     onOpenVisitorDirectory: () -> Unit,
     onOpenEntranceFee: () -> Unit,
     onOpenAnalytics: () -> Unit,
@@ -630,6 +631,26 @@ fun ParkHubDrawer(
                         onClick = {
                             onDismiss()
                             onOpenVisitorDirectory()
+                        }
+                    )
+
+                    val pendingAppeals = park.pendingAppealsCount
+                    HubMenuItem(
+                        icon = Icons.Filled.Gavel,
+                        iconTint = CoralAlert,
+                        title = "Banned List & Appeals",
+                        subtitle = "Fines, banned guests & fee negotiations",
+                        badgeText = when {
+                            pendingAppeals > 0 -> "$pendingAppeals appeal${if (pendingAppeals == 1) "" else "s"}"
+                            park.bannedGuests.isNotEmpty() -> "${park.bannedGuests.size} banned"
+                            else -> null
+                        },
+                        badgeColor = if (pendingAppeals > 0) CoralAlert else ForestPrimary,
+                        badgeTextColor = if (pendingAppeals > 0) Color.White else HudTextSecondary,
+                        testTag = "hub_banned_guests_btn",
+                        onClick = {
+                            onDismiss()
+                            onOpenBannedGuests()
                         }
                     )
 

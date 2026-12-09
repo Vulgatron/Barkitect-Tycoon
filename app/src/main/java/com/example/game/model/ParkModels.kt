@@ -247,8 +247,54 @@ enum class VisitorActivity(val label: String) {
     LEAVING("Heading home")
 }
 
+data class GuestProfile(
+    val profileId: String,
+    val ownerName: String,
+    val dogName: String,
+    val dogBreed: String,
+    val dogSize: DogSize,
+    val dogTraits: List<DogTrait> = emptyList(),
+    val ownerPersona: OwnerPersona = OwnerPersona.WEEKEND_EXPLORER,
+    val coatColorIndex: Int = 0,
+    val shirtColorIndex: Int = 0,
+    val skinToneIndex: Int = 0,
+    val hairStyleIndex: Int = 0,
+    val scoopDiligence: Float = 0.52f, // 0.14..0.90 base chance of scooping after dog
+    val fineDays: List<Int> = emptyList(), // in-game days fined (rolling 7-day window)
+    val totalFinesCount: Int = 0,
+    val totalFinesPaid: Int = 0,
+    val timesBanned: Int = 0
+) {
+    fun recentFinesCount(currentDay: Int): Int =
+        fineDays.count { it >= currentDay - 6 }
+}
+
+data class ReentryAppeal(
+    val appealId: String,
+    val baseOffer: Int,
+    val message: String,
+    val submittedDay: Int
+)
+
+data class BannedGuestRecord(
+    val profileId: String,
+    val ownerName: String,
+    val dogName: String,
+    val dogBreed: String,
+    val dogSize: DogSize,
+    val ownerPersona: OwnerPersona = OwnerPersona.WEEKEND_EXPLORER,
+    val coatColorIndex: Int = 0,
+    val shirtColorIndex: Int = 0,
+    val bannedDay: Int,
+    val offensesCount: Int,
+    val totalFinesPaid: Int,
+    val appealCooldownSec: Float = 65f,
+    val activeAppeal: ReentryAppeal? = null
+)
+
 data class VisitorPair(
     val id: String,
+    val profileId: String = "",
     val dogName: String,
     val dogBreed: String = "Golden Retriever",
     val dogTraits: List<DogTrait> = emptyList(),
@@ -292,7 +338,10 @@ data class VisitorPair(
     val playReturnTile: GridCoord? = null,
     val activeRideStructureId: String? = null,
     val headingRad: Float = 0f,
-    val ownerHeadingRad: Float = 0f
+    val ownerHeadingRad: Float = 0f,
+    val unscoopedWasteFx: Float? = null,
+    val unscoopedWasteFy: Float? = null,
+    val weeklyFineCount: Int = 0
 )
 
 enum class StaffActivity(val label: String) {
@@ -398,6 +447,7 @@ enum class FinanceLogCategory(val id: String, val label: String) {
     MAINTENANCE("maintenance", "Repairs & Maintenance"),
     CONSTRUCTION("construction", "Construction & Upgrades"),
     LAND("land", "Land Expansion"),
+    FINES_AND_FEES("fines", "Fines & Ban Fees"),
     DAILY_REVENUE("revenue", "Daily Revenue Summary");
 
     companion object {
@@ -419,16 +469,18 @@ data class DailyFinanceSnapshot(
     val admission: Int,
     val rideTickets: Int = 0,
     val concessions: Int,
+    val fines: Int = 0,
     val wages: Int,
     val maintenance: Int
 ) {
-    val net: Int get() = admission + rideTickets + concessions - wages - maintenance
+    val net: Int get() = admission + rideTickets + concessions + fines - wages - maintenance
 }
 
 data class ParkFinances(
     val todayAdmission: Int = 0,
     val todayRideTickets: Int = 0,
     val todayConcessions: Int = 0,
+    val todayFines: Int = 0,
     val todayWages: Int = 0,
     val lastDayWagesPaid: Int = 0,
     val todayMaintenance: Int = 0,
@@ -436,14 +488,15 @@ data class ParkFinances(
     val monthlyAdmission: Int = 0,
     val monthlyRideTickets: Int = 0,
     val monthlyConcessions: Int = 0,
+    val monthlyFines: Int = 0,
     val monthlyWages: Int = 0,
     val monthlyMaintenance: Int = 0,
     val history: List<DailyFinanceSnapshot> = emptyList(),
     val expenseLog: List<FinanceLogEntry> = emptyList()
 ) {
-    val todayRevenue: Int get() = todayAdmission + todayRideTickets + todayConcessions
+    val todayRevenue: Int get() = todayAdmission + todayRideTickets + todayConcessions + todayFines
     val todayNet: Int get() = todayRevenue - todayWages - todayMaintenance
-    val monthlyNet: Int get() = monthlyAdmission + monthlyRideTickets + monthlyConcessions - monthlyWages - monthlyMaintenance
+    val monthlyNet: Int get() = monthlyAdmission + monthlyRideTickets + monthlyConcessions + monthlyFines - monthlyWages - monthlyMaintenance
 
     fun appendLog(entry: FinanceLogEntry): ParkFinances =
         copy(expenseLog = (listOf(entry) + expenseLog).take(60))
@@ -642,8 +695,21 @@ data class ParkState(
     val analyticsHistory: List<DailyAnalyticsPoint> = emptyList(),
     val socialFeed: List<SocialReviewPost> = emptyList(),
     val unreadSocialCount: Int = 0,
-    val blockedStructureIds: Set<String> = emptySet()
+    val blockedStructureIds: Set<String> = emptySet(),
+    val guestProfiles: List<GuestProfile> = emptyList(),
+    val bannedGuests: List<BannedGuestRecord> = emptyList(),
+    val totalFinesCollected: Int = 0,
+    val totalBanFeesCollected: Int = 0
 ) {
+    val pendingAppealsCount: Int
+        get() = bannedGuests.count { it.activeAppeal != null }
+
+    fun profileFor(profileId: String): GuestProfile? =
+        guestProfiles.firstOrNull { it.profileId == profileId }
+
+    fun isProfileBanned(profileId: String): Boolean =
+        bannedGuests.any { it.profileId == profileId }
+
     fun isTileOwned(coord: GridCoord): Boolean {
         if (coord.x !in 0 until GameCatalog.WORLD_SIZE || coord.y !in 0 until GameCatalog.WORLD_SIZE) {
             return false
@@ -693,7 +759,7 @@ data class ParkState(
     fun buildLast7DaysSeries(currentDay: Int): List<DailyAnalyticsPoint> {
         val liveToday = DailyAnalyticsPoint(
             day = currentDay,
-            revenue = finances.todayAdmission + finances.todayRideTickets + finances.todayConcessions,
+            revenue = finances.todayAdmission + finances.todayRideTickets + finances.todayConcessions + finances.todayFines,
             visitors = todayVisitorsCount,
             satisfaction = currentLiveSatisfaction(),
             weather = weatherState.current,

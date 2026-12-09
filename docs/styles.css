@@ -1134,6 +1134,148 @@ button.chip {
   -webkit-user-select: text;
 }
 
+/* ---------- BANNED LIST & RE-ENTRY NEGOTIATION ---------- */
+.banned-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.banned-stat-card {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--forest-surface);
+  border: 1px solid var(--hud-border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.banned-stat-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.banned-stat-value {
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--text-primary);
+}
+
+.banned-stat-value.coral { color: var(--coral); }
+.banned-stat-value.gold { color: var(--gold); }
+.banned-stat-value.green { color: var(--cash); }
+
+.appeal-card {
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: rgba(20, 42, 31, 0.96);
+  border: 1.5px solid rgba(244, 185, 66, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.appeal-quote {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(11, 31, 22, 0.72);
+  border-left: 3px solid var(--gold);
+  font-size: 12px;
+  font-style: italic;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.neg-panel {
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: rgba(11, 31, 22, 0.78);
+  border: 1px solid var(--hud-border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.neg-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.neg-step-btn {
+  min-width: 46px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--hud-border);
+  background: var(--forest-primary);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.neg-step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.neg-slider {
+  flex: 1;
+  accent-color: var(--gold);
+  height: 28px;
+  cursor: pointer;
+}
+
+.odds-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.odds-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.14s ease, background-color 0.14s ease;
+}
+
+.odds-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.odds-pill.high { background: rgba(74, 222, 128, 0.22); color: var(--meadow); }
+.odds-pill.mid { background: var(--amber-bg); color: var(--gold); }
+.odds-pill.low { background: var(--coral-bg); color: var(--coral); }
+
+.neg-actions-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.neg-actions-row .ui-btn {
+  min-height: 44px;
+  flex: 1;
+}
+
+.banned-empty {
+  text-align: center;
+  padding: 20px 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
 /* ---------- PHOTO MODE ---------- */
 .photo-filter-layer {
   position: fixed;

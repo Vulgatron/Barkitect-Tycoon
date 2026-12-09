@@ -73,6 +73,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
             state.showInventoryModal ||
             state.showStaffRosterModal ||
             state.showFinanceLedgerModal ||
+            state.showBannedGuestsModal ||
             state.showParkHubDrawer ||
             state.showVisitorDirectory ||
             state.showSocialFeed ||
@@ -86,6 +87,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
             state.showInventoryModal -> viewModel.openInventoryModal(false)
             state.showStaffRosterModal -> viewModel.openStaffRosterModal(false)
             state.showFinanceLedgerModal -> viewModel.openFinanceLedgerModal(false)
+            state.showBannedGuestsModal -> viewModel.openBannedGuestsModal(false)
             state.showParkHubDrawer -> viewModel.openParkHubDrawer(false)
             state.isPhotoMode -> viewModel.exitPhotoMode()
             state.showSocialFeed -> viewModel.openSocialFeed(false)
@@ -129,6 +131,8 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                             viewModel.openStaffRosterModal(false)
                         } else if (state.showFinanceLedgerModal) {
                             viewModel.openFinanceLedgerModal(false)
+                        } else if (state.showBannedGuestsModal) {
+                            viewModel.openBannedGuestsModal(false)
                         } else if (state.showParkHubDrawer) {
                             viewModel.openParkHubDrawer(false)
                         } else if (state.isPhotoMode) {
@@ -491,6 +495,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                     onOpenInventory = { viewModel.openInventoryModal(true) },
                     onOpenStaffRoster = { viewModel.openStaffRosterModal(true) },
                     onOpenFinanceLedger = { viewModel.openFinanceLedgerModal(true) },
+                    onOpenBannedGuests = { viewModel.openBannedGuestsModal(true) },
                     onOpenSocialFeed = { viewModel.openSocialFeed(true) },
                     onOpenVisitorDirectory = { viewModel.openVisitorDirectory(true) },
                     onOpenPhotoGallery = { viewModel.openPhotoGallery(true) },
@@ -594,6 +599,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                 onOpenInventory = { viewModel.openInventoryModal(true) },
                 onOpenStaffRoster = { viewModel.openStaffRosterModal(true) },
                 onOpenFinanceLedger = { viewModel.openFinanceLedgerModal(true) },
+                onOpenBannedGuests = { viewModel.openBannedGuestsModal(true) },
                 onOpenVisitorDirectory = { viewModel.openVisitorDirectory(true) },
                 onOpenEntranceFee = { viewModel.inspectTargetDirect(InspectorTarget.EntranceGate) },
                 onOpenAnalytics = { viewModel.openAnalyticsModal(true) },
@@ -643,6 +649,18 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                     franchiseCash = state.franchise.cash,
                     dayNumber = state.franchise.dayNumber,
                     onDismiss = { viewModel.openFinanceLedgerModal(false) }
+                )
+            }
+
+            // Banned Guests & Re-Entry Appeals Modal
+            if (state.showBannedGuestsModal) {
+                BannedGuestsModal(
+                    parkName = activeParkName,
+                    park = state.activePark,
+                    onSubmitAppealOffer = viewModel::submitBannedAppealOffer,
+                    onDeclineAppeal = viewModel::declineBannedAppeal,
+                    onPardonGuest = viewModel::pardonBannedGuest,
+                    onDismiss = { viewModel.openBannedGuestsModal(false) }
                 )
             }
 

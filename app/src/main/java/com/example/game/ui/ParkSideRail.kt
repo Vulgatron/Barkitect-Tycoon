@@ -44,6 +44,7 @@ fun ParkSideRail(
     onOpenInventory: () -> Unit,
     onOpenStaffRoster: () -> Unit,
     onOpenFinanceLedger: () -> Unit,
+    onOpenBannedGuests: () -> Unit,
     onOpenSocialFeed: () -> Unit,
     onOpenVisitorDirectory: () -> Unit,
     onOpenPhotoGallery: () -> Unit,
@@ -54,7 +55,8 @@ fun ParkSideRail(
 ) {
     val park = state.activePark
     val inventoryAlertCount = park.brokenCount + park.blockedStructureIds.size
-    val totalAlerts = inventoryAlertCount + park.unreadSocialCount + state.unreadAutoPhotos
+    val pendingAppeals = park.pendingAppealsCount
+    val totalAlerts = inventoryAlertCount + park.unreadSocialCount + state.unreadAutoPhotos + pendingAppeals
 
     Box(
         modifier = modifier
@@ -268,6 +270,20 @@ fun ParkSideRail(
                         badge = "${park.visitors.size}",
                         testTag = "rail_hub_visitors",
                         onClick = onOpenVisitorDirectory
+                    )
+                    RailItemButton(
+                        icon = Icons.Filled.Gavel,
+                        label = "Banned",
+                        active = state.showBannedGuestsModal,
+                        accent = if (pendingAppeals > 0) CoralAlert else WarmGold,
+                        badge = when {
+                            pendingAppeals > 0 -> "$pendingAppeals"
+                            park.bannedGuests.isNotEmpty() -> "${park.bannedGuests.size}"
+                            else -> null
+                        },
+                        badgeAlert = pendingAppeals > 0,
+                        testTag = "rail_hub_banned",
+                        onClick = onOpenBannedGuests
                     )
                     RailItemButton(
                         icon = Icons.Filled.PhotoLibrary,

@@ -690,6 +690,7 @@ private fun FinancesRow(
         FinanceStatCard("Today Admission", "+\$${fin.todayAdmission}", CashGreen)
         FinanceStatCard("Ride Tickets", "+\$${fin.todayRideTickets}", WarmGold)
         FinanceStatCard("Concessions", "+\$${fin.todayConcessions}", CashGreen)
+        FinanceStatCard("Fines & Fees", "+\$${fin.todayFines}", WarmGold)
         FinanceStatCard("Daily Payroll", "-\$$projectedPayroll/d", NegativeRed)
         FinanceStatCard("Maintenance", "-\$${fin.todayMaintenance}", NegativeRed)
         FinanceStatCard(

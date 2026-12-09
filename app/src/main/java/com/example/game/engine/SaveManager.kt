@@ -193,6 +193,7 @@ object SaveManager {
             put("tAdm", f.todayAdmission)
             put("tRide", f.todayRideTickets)
             put("tCon", f.todayConcessions)
+            put("tFin", f.todayFines)
             put("tWag", f.todayWages)
             put("lastDayWag", f.lastDayWagesPaid)
             put("tMnt", f.todayMaintenance)
@@ -200,6 +201,7 @@ object SaveManager {
             put("mAdm", f.monthlyAdmission)
             put("mRide", f.monthlyRideTickets)
             put("mCon", f.monthlyConcessions)
+            put("mFin", f.monthlyFines)
             put("mWag", f.monthlyWages)
             put("mMnt", f.monthlyMaintenance)
             put("hist", JSONArray().apply {
@@ -210,6 +212,7 @@ object SaveManager {
                             .put("a", h.admission)
                             .put("rt", h.rideTickets)
                             .put("c", h.concessions)
+                            .put("fn", h.fines)
                             .put("w", h.wages)
                             .put("m", h.maintenance)
                     )
@@ -301,6 +304,60 @@ object SaveManager {
                         .put("photoTitle", post.photoMomentTitle ?: "")
                         .put("comments", cArr)
                 )
+            }
+        })
+
+        put("totalFinesCollected", park.totalFinesCollected)
+        put("totalBanFeesCollected", park.totalBanFeesCollected)
+        put("guestProfiles", JSONArray().apply {
+            park.guestProfiles.forEach { gp ->
+                put(
+                    JSONObject()
+                        .put("id", gp.profileId)
+                        .put("owner", gp.ownerName)
+                        .put("dog", gp.dogName)
+                        .put("breed", gp.dogBreed)
+                        .put("small", gp.dogSize == DogSize.SMALL)
+                        .put("traits", JSONArray(gp.dogTraits.map { it.id }))
+                        .put("persona", gp.ownerPersona.id)
+                        .put("coat", gp.coatColorIndex)
+                        .put("shirt", gp.shirtColorIndex)
+                        .put("skin", gp.skinToneIndex)
+                        .put("hair", gp.hairStyleIndex)
+                        .put("diligence", gp.scoopDiligence.toDouble())
+                        .put("fineDays", JSONArray(gp.fineDays))
+                        .put("finesCount", gp.totalFinesCount)
+                        .put("finesPaid", gp.totalFinesPaid)
+                        .put("timesBanned", gp.timesBanned)
+                )
+            }
+        })
+        put("bannedGuests", JSONArray().apply {
+            park.bannedGuests.forEach { bg ->
+                val obj = JSONObject()
+                    .put("id", bg.profileId)
+                    .put("owner", bg.ownerName)
+                    .put("dog", bg.dogName)
+                    .put("breed", bg.dogBreed)
+                    .put("small", bg.dogSize == DogSize.SMALL)
+                    .put("persona", bg.ownerPersona.id)
+                    .put("coat", bg.coatColorIndex)
+                    .put("shirt", bg.shirtColorIndex)
+                    .put("bannedDay", bg.bannedDay)
+                    .put("offenses", bg.offensesCount)
+                    .put("finesPaid", bg.totalFinesPaid)
+                    .put("cooldown", bg.appealCooldownSec.toDouble())
+                bg.activeAppeal?.let { app ->
+                    obj.put(
+                        "appeal",
+                        JSONObject()
+                            .put("id", app.appealId)
+                            .put("offer", app.baseOffer)
+                            .put("msg", app.message)
+                            .put("day", app.submittedDay)
+                    )
+                }
+                put(obj)
             }
         })
     }
@@ -455,6 +512,7 @@ object SaveManager {
                             admission = h.getInt("a"),
                             rideTickets = h.optInt("rt", 0),
                             concessions = h.getInt("c"),
+                            fines = h.optInt("fn", 0),
                             wages = h.getInt("w"),
                             maintenance = h.getInt("m")
                         )
@@ -482,6 +540,7 @@ object SaveManager {
                 todayAdmission = finObj.optInt("tAdm", 0),
                 todayRideTickets = finObj.optInt("tRide", 0),
                 todayConcessions = finObj.optInt("tCon", 0),
+                todayFines = finObj.optInt("tFin", 0),
                 todayWages = finObj.optInt("tWag", 0),
                 lastDayWagesPaid = finObj.optInt("lastDayWag", 0),
                 todayMaintenance = finObj.optInt("tMnt", 0),
@@ -489,6 +548,7 @@ object SaveManager {
                 monthlyAdmission = finObj.optInt("mAdm", 0),
                 monthlyRideTickets = finObj.optInt("mRide", 0),
                 monthlyConcessions = finObj.optInt("mCon", 0),
+                monthlyFines = finObj.optInt("mFin", 0),
                 monthlyWages = finObj.optInt("mWag", 0),
                 monthlyMaintenance = finObj.optInt("mMnt", 0),
                 history = hist,
@@ -606,6 +666,83 @@ object SaveManager {
             SocialFeedGenerator.createWelcomePosts(parkId, dayNumber = 1)
         } else socialList
 
+        val guestProfiles = mutableListOf<GuestProfile>()
+        val gpArr = obj.optJSONArray("guestProfiles")
+        if (gpArr != null) {
+            for (i in 0 until gpArr.length()) {
+                val g = gpArr.getJSONObject(i)
+                val traits = mutableListOf<DogTrait>()
+                val trArr = g.optJSONArray("traits")
+                if (trArr != null) {
+                    for (j in 0 until trArr.length()) {
+                        DogTrait.fromId(trArr.optString(j))?.let { traits.add(it) }
+                    }
+                }
+                val fineDays = mutableListOf<Int>()
+                val fdArr = g.optJSONArray("fineDays")
+                if (fdArr != null) {
+                    for (j in 0 until fdArr.length()) fineDays.add(fdArr.optInt(j, 1))
+                }
+                guestProfiles.add(
+                    GuestProfile(
+                        profileId = g.getString("id"),
+                        ownerName = g.optString("owner", "Guest"),
+                        dogName = g.optString("dog", "Buddy"),
+                        dogBreed = g.optString("breed", "Golden Retriever"),
+                        dogSize = if (g.optBoolean("small", false)) DogSize.SMALL else DogSize.LARGE,
+                        dogTraits = traits,
+                        ownerPersona = OwnerPersona.fromId(g.optString("persona", "explorer")),
+                        coatColorIndex = g.optInt("coat", 0),
+                        shirtColorIndex = g.optInt("shirt", 0),
+                        skinToneIndex = g.optInt("skin", 0),
+                        hairStyleIndex = g.optInt("hair", 0),
+                        scoopDiligence = g.optDouble("diligence", 0.50).toFloat().coerceIn(0.10f, 0.95f),
+                        fineDays = fineDays,
+                        totalFinesCount = g.optInt("finesCount", 0),
+                        totalFinesPaid = g.optInt("finesPaid", 0),
+                        timesBanned = g.optInt("timesBanned", 0)
+                    )
+                )
+            }
+        }
+        val finalProfiles = if (guestProfiles.isEmpty()) {
+            GuestEnforcement.createInitialGuestRoster(parkId)
+        } else guestProfiles
+
+        val bannedGuests = mutableListOf<BannedGuestRecord>()
+        val bgArr = obj.optJSONArray("bannedGuests")
+        if (bgArr != null) {
+            for (i in 0 until bgArr.length()) {
+                val b = bgArr.getJSONObject(i)
+                val appObj = b.optJSONObject("appeal")
+                val appeal = appObj?.let { a ->
+                    ReentryAppeal(
+                        appealId = a.optString("id", "app_$i"),
+                        baseOffer = a.optInt("offer", 35),
+                        message = a.optString("msg", "Please let us come back to the park!"),
+                        submittedDay = a.optInt("day", 1)
+                    )
+                }
+                bannedGuests.add(
+                    BannedGuestRecord(
+                        profileId = b.getString("id"),
+                        ownerName = b.optString("owner", "Guest"),
+                        dogName = b.optString("dog", "Buddy"),
+                        dogBreed = b.optString("breed", "Golden Retriever"),
+                        dogSize = if (b.optBoolean("small", false)) DogSize.SMALL else DogSize.LARGE,
+                        ownerPersona = OwnerPersona.fromId(b.optString("persona", "explorer")),
+                        coatColorIndex = b.optInt("coat", 0),
+                        shirtColorIndex = b.optInt("shirt", 0),
+                        bannedDay = b.optInt("bannedDay", 1),
+                        offensesCount = b.optInt("offenses", 4),
+                        totalFinesPaid = b.optInt("finesPaid", 60),
+                        appealCooldownSec = b.optDouble("cooldown", 65.0).toFloat().coerceAtLeast(0f),
+                        activeAppeal = appeal
+                    )
+                )
+            }
+        }
+
         return ParkState(
             parkId = parkId,
             unlocked = unlocked,
@@ -635,7 +772,11 @@ object SaveManager {
             todaySatisfactionSamples = obj.optInt("todaySatSamples", 0),
             analyticsHistory = analyticsList,
             socialFeed = finalSocial,
-            unreadSocialCount = obj.optInt("unreadSocial", 0)
+            unreadSocialCount = obj.optInt("unreadSocial", 0),
+            guestProfiles = finalProfiles,
+            bannedGuests = bannedGuests,
+            totalFinesCollected = obj.optInt("totalFinesCollected", 0),
+            totalBanFeesCollected = obj.optInt("totalBanFeesCollected", 0)
         )
     }
 }

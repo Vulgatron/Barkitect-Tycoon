@@ -13,7 +13,8 @@ data class SimStepEvents(
     val cashEarned: Boolean = false,
     val dogBarkedSmall: Boolean? = null,
     val equipmentBroke: Boolean = false,
-    val autoSnapshotMoment: AutoSnapshotMoment? = null
+    val autoSnapshotMoment: AutoSnapshotMoment? = null,
+    val alertToast: String? = null
 )
 
 /**
@@ -75,7 +76,8 @@ object ParkSimulator {
             weatherState = buildInitialWeatherState(parkId, startDay = 1),
             socialFeed = SocialFeedGenerator.createWelcomePosts(parkId, dayNumber = 1),
             unreadSocialCount = 2,
-            spawnAccumulator = if (unlocked) 2.25f else 0f
+            spawnAccumulator = if (unlocked) 2.25f else 0f,
+            guestProfiles = GuestEnforcement.createInitialGuestRoster(parkId)
         )
     }
 
@@ -194,7 +196,8 @@ object ParkSimulator {
                 cashEarned = combinedEvents.cashEarned || ev.cashEarned,
                 dogBarkedSmall = combinedEvents.dogBarkedSmall ?: ev.dogBarkedSmall,
                 equipmentBroke = combinedEvents.equipmentBroke || ev.equipmentBroke,
-                autoSnapshotMoment = combinedEvents.autoSnapshotMoment ?: ev.autoSnapshotMoment
+                autoSnapshotMoment = combinedEvents.autoSnapshotMoment ?: ev.autoSnapshotMoment,
+                alertToast = combinedEvents.alertToast ?: ev.alertToast
             )
         }
 
@@ -218,11 +221,19 @@ object ParkSimulator {
         var cashEarned = false
         var barkSmall: Boolean? = null
         var brokeNow = false
+        var alertToast: String? = null
 
         val structures = park.structures.toMutableList()
         val staffList = park.staff.toMutableList()
         val visitors = park.visitors.toMutableList()
         val litter = park.litter.toMutableList()
+        var guestProfiles = if (park.guestProfiles.isEmpty()) {
+            GuestEnforcement.createInitialGuestRoster(park.parkId)
+        } else {
+            park.guestProfiles
+        }
+        var bannedGuests = park.bannedGuests
+        var totalFinesCollected = park.totalFinesCollected
         val popups = park.popups.mapNotNull { p ->
             val nextAge = p.age + dt
             if (nextAge >= p.maxAge) null else p.copy(age = nextAge)
@@ -353,7 +364,12 @@ object ParkSimulator {
             spawnAcc = 0f
             val fairAdmission = ((4.5f + park.rating * 4.2f + attractionCount * 1.4f) * theme.admissionToleranceMultiplier)
             val isTooExpensive = park.admissionFee > fairAdmission * 1.35f && park.admissionFee > 2
-            val newPair = spawnVisitorPair(park, theme, isTooExpensive, activeEvent)
+            val (chosenProfile, updatedRoster) = GuestEnforcement.selectEligibleProfile(
+                park.copy(visitors = visitors, guestProfiles = guestProfiles, bannedGuests = bannedGuests),
+                activeEvent
+            )
+            guestProfiles = updatedRoster
+            val newPair = spawnVisitorPair(park, theme, isTooExpensive, activeEvent, chosenProfile, dayNum)
             if (isTooExpensive) {
                 popups.add(
                     FloatingPopup(
@@ -428,25 +444,122 @@ object ParkSimulator {
                 v = addThought(v, "Muddy paws—${v.dogName} needs a Dog Wash!", showBubble = true)
             }
 
-            // Poop / Litter event when bladder peaks (strictly dropped on a walkable owned tile)
-            if (v.dogBladder >= 96f && v.activity != VisitorActivity.LEAVING) {
+            // Poop / Cleanup / Walk-away $15 Fine Enforcement
+            if (v.dogBladder >= 96f && v.activity != VisitorActivity.LEAVING && v.unscoopedWasteFx == null) {
                 val nearWasteBin = wasteStations.any { ws ->
-                    hypot(ws.centerFx() - v.fx, ws.centerFy() - v.fy) <= (3.6f + ws.tier * 0.7f)
+                    hypot(ws.centerFx() - v.fx, ws.centerFy() - v.fy) <= (4.2f + ws.tier * 0.8f)
                 }
-                if (!nearWasteBin || Random.nextFloat() < 0.25f) {
+                val profile = guestProfiles.firstOrNull { it.profileId == v.profileId }
+                val didScoop = GuestEnforcement.shouldGuestScoop(profile, nearWasteBin)
+                if (didScoop) {
+                    v = v.copy(
+                        dogBladder = 8f,
+                        activityTimer = max(v.activityTimer, 1.1f),
+                        ownerHappiness = (v.ownerHappiness + 2.5f).coerceAtMost(100f)
+                    )
+                    v = addThought(v, "Scooped up after ${v.dogName}!", showBubble = true)
+                } else {
+                    val dropTile = v.playReturnTile?.takeIf { nav.isWalkable(it) && nav.isReachable(it) }
+                        ?: nav.nearestReachableTile(v.fx, v.fy)
+                    val curDogTile = GridCoord(floor(v.fx).toInt(), floor(v.fy).toInt())
+                    val (lx, ly) = if (curDogTile == dropTile && nav.isWalkable(curDogTile)) {
+                        nav.clampPositionInTile(v.fx, v.fy, dropTile)
+                    } else {
+                        (dropTile.x + 0.5f) to (dropTile.y + 0.5f)
+                    }
                     if (litter.size < 40) {
-                        val dropTile = v.playReturnTile?.takeIf { nav.isWalkable(it) && nav.isReachable(it) }
-                            ?: nav.nearestReachableTile(v.fx, v.fy)
-                        val curDogTile = GridCoord(floor(v.fx).toInt(), floor(v.fy).toInt())
-                        val (lx, ly) = if (curDogTile == dropTile && nav.isWalkable(curDogTile)) {
-                            nav.clampPositionInTile(v.fx, v.fy, dropTile)
-                        } else {
-                            (dropTile.x + 0.5f) to (dropTile.y + 0.5f)
-                        }
                         litter.add(LitterItem("lit_${System.nanoTime()}", lx, ly, isPoop = true))
                     }
+                    v = v.copy(
+                        dogBladder = 8f,
+                        unscoopedWasteFx = lx,
+                        unscoopedWasteFy = ly
+                    )
                 }
-                v = v.copy(dogBladder = 8f)
+            }
+
+            // Automatic $15 fine the moment a guest walks away from their pet's unscooped waste
+            val wx = v.unscoopedWasteFx
+            val wy = v.unscoopedWasteFy
+            if (wx != null && wy != null) {
+                val ownerDist = hypot(v.ownerFx - wx, v.ownerFy - wy)
+                val dogDist = hypot(v.fx - wx, v.fy - wy)
+                if (ownerDist >= 0.85f || dogDist >= 1.15f || v.activity == VisitorActivity.LEAVING) {
+                    val fineRes = GuestEnforcement.recordLitterFine(
+                        profiles = guestProfiles,
+                        bannedGuests = bannedGuests,
+                        visitor = v,
+                        currentDay = dayNum
+                    )
+                    guestProfiles = fineRes.updatedProfiles
+                    bannedGuests = fineRes.updatedBannedGuests
+                    cashDelta += GuestEnforcement.LITTER_FINE_AMOUNT
+                    cashEarned = true
+                    totalFinesCollected += GuestEnforcement.LITTER_FINE_AMOUNT
+                    finances = finances.copy(
+                        todayFines = finances.todayFines + GuestEnforcement.LITTER_FINE_AMOUNT,
+                        monthlyFines = finances.monthlyFines + GuestEnforcement.LITTER_FINE_AMOUNT
+                    ).appendLog(
+                        FinanceLogEntry(
+                            id = "fine_${System.nanoTime()}",
+                            day = dayNum,
+                            category = FinanceLogCategory.FINES_AND_FEES,
+                            title = "Litter Fine (${v.ownerName})",
+                            detail = "${v.ownerName} & ${v.dogName} walked away • Strike ${fineRes.weeklyStrikes}/${GuestEnforcement.BAN_STRIKE_THRESHOLD} this week",
+                            amount = GuestEnforcement.LITTER_FINE_AMOUNT
+                        )
+                    )
+                    popups.add(
+                        FloatingPopup(
+                            id = "fine_${System.nanoTime()}",
+                            fx = v.ownerFx,
+                            fy = v.ownerFy,
+                            text = "+\$${GuestEnforcement.LITTER_FINE_AMOUNT} Fine (${fineRes.weeklyStrikes}/4)",
+                            kind = PopupKind.CASH,
+                            maxAge = 2.4f
+                        )
+                    )
+                    v = v.copy(
+                        unscoopedWasteFx = null,
+                        unscoopedWasteFy = null,
+                        weeklyFineCount = fineRes.weeklyStrikes,
+                        ownerCash = (v.ownerCash - GuestEnforcement.LITTER_FINE_AMOUNT).coerceAtLeast(0),
+                        moneySpent = v.moneySpent + GuestEnforcement.LITTER_FINE_AMOUNT,
+                        ownerHappiness = (v.ownerHappiness - 10f).coerceIn(0f, 100f)
+                    )
+                    if (fineRes.newlyBanned) {
+                        brokeNow = true
+                        popups.add(
+                            FloatingPopup(
+                                id = "ban_${System.nanoTime()}",
+                                fx = v.fx,
+                                fy = v.fy,
+                                text = "BANNED! (4/4 Fines)",
+                                kind = PopupKind.ALERT,
+                                maxAge = 3.0f
+                            )
+                        )
+                        val curStart = nav.nearestReachableTile(v.fx, v.fy)
+                        val exitPath = nav.findPath(curStart, listOf(nav.entranceTile), dogSize = null) ?: emptyList()
+                        v = addThought(v, "Banned from the park (4 fines in 7 days)!", showBubble = true).copy(
+                            activity = VisitorActivity.LEAVING,
+                            activityTimer = 0f,
+                            targetFx = nav.entranceTile.x + 0.5f,
+                            targetFy = nav.entranceTile.y + 0.5f,
+                            targetStructureId = null,
+                            playReturnTile = null,
+                            activeRideStructureId = null,
+                            pathWaypoints = exitPath
+                        )
+                        alertToast = "${v.ownerName} & ${v.dogName} were banned (4 litter fines in 7 days)!"
+                    } else {
+                        v = addThought(
+                            v,
+                            "Fined \$${GuestEnforcement.LITTER_FINE_AMOUNT} for not scooping! (${fineRes.weeklyStrikes}/4 this week)",
+                            showBubble = true
+                        )
+                    }
+                }
             }
 
             // Litter disgust check
@@ -1277,7 +1390,7 @@ object ParkSimulator {
                 lastDayWagesPaid = dailyWages,
                 monthlyWages = finances.monthlyWages + dailyWages
             )
-            val dayTotalRev = updatedFin.todayAdmission + updatedFin.todayRideTickets + updatedFin.todayConcessions
+            val dayTotalRev = updatedFin.todayAdmission + updatedFin.todayRideTickets + updatedFin.todayConcessions + updatedFin.todayFines
             if (dayTotalRev > 0) {
                 updatedFin = updatedFin.appendLog(
                     FinanceLogEntry(
@@ -1285,7 +1398,7 @@ object ParkSimulator {
                         day = completedDay,
                         category = FinanceLogCategory.DAILY_REVENUE,
                         title = "Day $completedDay Park Revenue",
-                        detail = "Gate \$${updatedFin.todayAdmission} • Rides \$${updatedFin.todayRideTickets} • Stalls \$${updatedFin.todayConcessions}",
+                        detail = "Gate \$${updatedFin.todayAdmission} • Rides \$${updatedFin.todayRideTickets} • Stalls \$${updatedFin.todayConcessions} • Fines \$${updatedFin.todayFines}",
                         amount = dayTotalRev
                     )
                 )
@@ -1310,6 +1423,7 @@ object ParkSimulator {
                 admission = updatedFin.todayAdmission,
                 rideTickets = updatedFin.todayRideTickets,
                 concessions = updatedFin.todayConcessions,
+                fines = updatedFin.todayFines,
                 wages = updatedFin.todayWages,
                 maintenance = updatedFin.todayMaintenance
             )
@@ -1332,11 +1446,26 @@ object ParkSimulator {
                 todayAdmission = 0,
                 todayRideTickets = 0,
                 todayConcessions = 0,
+                todayFines = 0,
                 todayWages = 0,
                 todayMaintenance = 0,
                 todayConstruction = 0,
                 history = (updatedFin.history + snap).takeLast(14)
             )
+        }
+
+        // Tick banned guest re-entry appeal timers periodically
+        val (tickedBanned, newAppeals) = GuestEnforcement.tickBannedAppeals(
+            bannedGuests = bannedGuests,
+            dt = dt,
+            dayRolledOver = dayRolledOver,
+            currentDay = dayNum,
+            parkRating = park.rating
+        )
+        bannedGuests = tickedBanned
+        if (newAppeals.isNotEmpty() && alertToast == null) {
+            val first = newAppeals.first()
+            alertToast = "${first.ownerName} submitted a re-entry appeal (offers \$${first.activeAppeal?.baseOffer ?: 35})!"
         }
 
         // Periodic live social check-in & playful zoomies candid snapshot
@@ -1387,9 +1516,12 @@ object ParkSimulator {
             analyticsHistory = nextAnalytics,
             socialFeed = nextSocialFeed,
             unreadSocialCount = nextUnreadSocial,
-            blockedStructureIds = nav.blockedStructureIds
+            blockedStructureIds = nav.blockedStructureIds,
+            guestProfiles = guestProfiles,
+            bannedGuests = bannedGuests,
+            totalFinesCollected = totalFinesCollected
         )
-        return Triple(nextPark, cashDelta, SimStepEvents(cashEarned, barkSmall, brokeNow, autoSnapshot))
+        return Triple(nextPark, cashDelta, SimStepEvents(cashEarned, barkSmall, brokeNow, autoSnapshot, alertToast))
     }
 
     /**
@@ -1497,6 +1629,14 @@ object ParkSimulator {
             )
         }
 
+        val (tickedBgBanned, _) = GuestEnforcement.tickBannedAppeals(
+            bannedGuests = park.bannedGuests,
+            dt = dt,
+            dayRolledOver = dayRolledOver,
+            currentDay = dayNum,
+            parkRating = park.rating
+        )
+
         val metrics = computeParkMetrics(park, structures, park.visitors, park.staff, park.litter)
         val nextPark = park.copy(
             structures = structures,
@@ -1509,7 +1649,8 @@ object ParkSimulator {
             backgroundNetPerMinute = netPerMinute,
             weatherState = nextWeather,
             todayVisitorsCount = todayBgVisitors,
-            analyticsHistory = nextAnalytics
+            analyticsHistory = nextAnalytics,
+            bannedGuests = tickedBgBanned
         )
         return Triple(nextPark, cashDelta, SimStepEvents(cashEarned = false, dogBarkedSmall = null, equipmentBroke = brokeNow))
     }
@@ -1518,39 +1659,36 @@ object ParkSimulator {
         park: ParkState,
         theme: ParkThemeSpec,
         turnAway: Boolean,
-        activeEvent: ParkEventType = ParkEventType.NONE
+        activeEvent: ParkEventType = ParkEventType.NONE,
+        profile: GuestProfile? = null,
+        currentDay: Int = 1
     ): VisitorPair {
-        val isSmall = if (activeEvent == ParkEventType.PUPPY_FESTIVAL) Random.nextFloat() < 0.72f else Random.nextBoolean()
-        val dogName = GameCatalog.dogNames.random()
-        val dogBreed = if (isSmall) GameCatalog.smallBreeds.random() else GameCatalog.largeBreeds.random()
-        val ownerName = GameCatalog.ownerNames.random()
-        val persona = when {
-            park.parkId == ParkId.DOWNTOWN_ROOFTOP && Random.nextFloat() < 0.45f -> OwnerPersona.VIP_PAMPERER
-            activeEvent == ParkEventType.AGILITY_CUP && Random.nextFloat() < 0.50f -> OwnerPersona.AGILITY_ENTHUSIAST
-            else -> OwnerPersona.entries.random()
-        }
-        val traitCount = if (Random.nextFloat() < 0.65f) 2 else 1
-        val traits = DogTrait.entries.shuffled().take(traitCount)
+        val chosen = profile ?: GuestEnforcement.createRandomGuestProfile(
+            park.parkId,
+            preferSmall = if (activeEvent == ParkEventType.PUPPY_FESTIVAL) Random.nextFloat() < 0.72f else Random.nextBoolean()
+        )
         val nav = ParkNavigation.getGrid(park)
         val spawnTile = nav.entranceTile
         val stageTile = nav.entranceStagingTile()
         val (startX, startY) = nav.clampPositionInTile(spawnTile.x + 0.5f, spawnTile.y + 0.5f, spawnTile)
         val (ownerStartX, ownerStartY) = nav.clampPositionInTile(spawnTile.x + 0.42f, spawnTile.y + 0.58f, spawnTile)
-        val startingCash = ((42 + Random.nextInt(36)) * theme.admissionToleranceMultiplier * persona.cashMultiplier).toInt()
+        val startingCash = ((42 + Random.nextInt(36)) * theme.admissionToleranceMultiplier * chosen.ownerPersona.cashMultiplier).toInt()
         val admissionPaid = if (!turnAway) park.admissionFee else 0
+        val recentFines = chosen.recentFinesCount(currentDay)
 
         return VisitorPair(
             id = "vis_${System.nanoTime()}_${Random.nextInt(999)}",
-            dogName = dogName,
-            dogBreed = dogBreed,
-            dogTraits = traits,
-            ownerName = ownerName,
-            ownerPersona = persona,
-            dogSize = if (isSmall) DogSize.SMALL else DogSize.LARGE,
-            coatColorIndex = Random.nextInt(GameCatalog.dogCoatColors.size),
-            shirtColorIndex = Random.nextInt(GameCatalog.ownerShirtColors.size),
-            skinToneIndex = Random.nextInt(GameCatalog.humanSkinTones.size),
-            hairStyleIndex = Random.nextInt(5),
+            profileId = chosen.profileId,
+            dogName = chosen.dogName,
+            dogBreed = chosen.dogBreed,
+            dogTraits = chosen.dogTraits,
+            ownerName = chosen.ownerName,
+            ownerPersona = chosen.ownerPersona,
+            dogSize = chosen.dogSize,
+            coatColorIndex = chosen.coatColorIndex,
+            shirtColorIndex = chosen.shirtColorIndex,
+            skinToneIndex = chosen.skinToneIndex,
+            hairStyleIndex = chosen.hairStyleIndex,
             fx = startX,
             fy = startY,
             ownerFx = ownerStartX,
@@ -1561,8 +1699,9 @@ object ParkSimulator {
             ownerCash = startingCash,
             moneySpent = admissionPaid,
             paidAdmission = !turnAway,
-            thoughts = listOf("Excited to visit with $dogName the $dogBreed!"),
-            pathWaypoints = if (!turnAway && stageTile != spawnTile) listOf(stageTile) else emptyList()
+            thoughts = listOf("Excited to visit with ${chosen.dogName} the ${chosen.dogBreed}!"),
+            pathWaypoints = if (!turnAway && stageTile != spawnTile) listOf(stageTile) else emptyList(),
+            weeklyFineCount = recentFines
         )
     }
 

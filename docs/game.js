@@ -106,6 +106,249 @@
   let uidCounter = 1;
   const uid = (p) => `${p}_${Date.now().toString(36)}_${uidCounter++}`;
 
+  // ---------- PET WASTE ENFORCEMENT, BANS & RE-ENTRY APPEALS ----------
+  const ENFORCEMENT = {
+    LITTER_FINE_AMOUNT: 15,
+    BAN_STRIKE_THRESHOLD: 4,
+    BAN_WINDOW_DAYS: 7,
+    COUNTER_OFFER_STEP: 5,
+    MAX_EXTRA_REQUEST: 150,
+    MIN_ACCEPTANCE_ODDS: 0.05,
+    DEFAULT_ROSTER_SIZE: 24,
+    MAX_ROSTER_SIZE: 44,
+    PERSONAS: [
+      { id: 'VIP_PAMPERER', label: 'VIP Pamperer', delta: 15, factor: 1.30 },
+      { id: 'COFFEE_CONNOISSEUR', label: 'Coffee Lover', delta: 5, factor: 1.10 },
+      { id: 'AGILITY_ENTHUSIAST', label: 'Agility Fan', delta: 5, factor: 1.05 },
+      { id: 'WEEKEND_EXPLORER', label: 'Weekend Walker', delta: 0, factor: 1.00 },
+      { id: 'BUDGET_NEIGHBOR', label: 'Budget Neighbor', delta: -5, factor: 0.80 }
+    ],
+    APPEAL_MESSAGES: [
+      'I bought a 500-pack of poop bags—please let {dog} back into the park!',
+      '{dog} stares at the park gate every morning. I promise to scoop every single time!',
+      'Lesson learned! I\'ll keep biodegradable bags clipped to {dog}\'s leash from now on.',
+      'I\'m really sorry for walking away before. {dog} misses their friends here so much!',
+      'No more forgetting bags—I\'ll be the tidiest owner in the park if {dog} can return.',
+      'Please give us a second chance! {dog} hasn\'t stopped whining since we got banned.'
+    ]
+  };
+
+  function getPersonaInfo(id) {
+    return ENFORCEMENT.PERSONAS.find((p) => p.id === id) || ENFORCEMENT.PERSONAS[3];
+  }
+
+  function createRandomGuestProfile(parkId, idx = 0) {
+    const roll = Math.random();
+    const scoopDiligence = roll < 0.34
+      ? 0.14 + Math.random() * 0.22
+      : roll < 0.72
+        ? 0.44 + Math.random() * 0.24
+        : 0.72 + Math.random() * 0.18;
+    const persona = parkId === 'DOWNTOWN_ROOFTOP' && Math.random() < 0.42
+      ? 'VIP_PAMPERER'
+      : ENFORCEMENT.PERSONAS[Math.floor(Math.random() * ENFORCEMENT.PERSONAS.length)].id;
+    return {
+      profileId: `gp_${parkId}_${idx}_${uid('p')}`,
+      ownerName: CATALOG.OWNER_NAMES[Math.floor(Math.random() * CATALOG.OWNER_NAMES.length)],
+      dogName: CATALOG.DOG_NAMES[Math.floor(Math.random() * CATALOG.DOG_NAMES.length)],
+      breed: CATALOG.BREEDS[Math.floor(Math.random() * CATALOG.BREEDS.length)],
+      dogSize: Math.random() < 0.45 ? 'SMALL' : 'LARGE',
+      ownerPersona: persona,
+      coatIdx: Math.floor(Math.random() * 8),
+      shirtIdx: Math.floor(Math.random() * 7),
+      skinToneIndex: Math.floor(Math.random() * 8),
+      hairStyleIndex: Math.floor(Math.random() * 5),
+      perkedEars: Math.random() < 0.5,
+      scoopDiligence,
+      fineDays: [],
+      totalFinesCount: 0,
+      totalFinesPaid: 0,
+      timesBanned: 0
+    };
+  }
+
+  function createInitialGuestRoster(parkId, count = ENFORCEMENT.DEFAULT_ROSTER_SIZE) {
+    const list = [];
+    for (let i = 0; i < count; i++) list.push(createRandomGuestProfile(parkId, i));
+    return list;
+  }
+
+  function recentFinesCount(profile, currentDay) {
+    if (!profile || !Array.isArray(profile.fineDays)) return 0;
+    const windowStart = currentDay - (ENFORCEMENT.BAN_WINDOW_DAYS - 1);
+    return profile.fineDays.filter((d) => d >= windowStart).length;
+  }
+
+  function selectEligibleProfile(park) {
+    if (!Array.isArray(park.guestProfiles) || park.guestProfiles.length === 0) {
+      park.guestProfiles = createInitialGuestRoster(park.parkId);
+    }
+    const inParkIds = new Set((park.visitors || []).map((v) => v.profileId));
+    const bannedIds = new Set((park.bannedGuests || []).map((b) => b.profileId));
+    const eligible = park.guestProfiles.filter((gp) => !inParkIds.has(gp.profileId) && !bannedIds.has(gp.profileId));
+    if (eligible.length > 0) {
+      return eligible[Math.floor(Math.random() * eligible.length)];
+    }
+    const fresh = createRandomGuestProfile(park.parkId, park.guestProfiles.length);
+    if (park.guestProfiles.length < ENFORCEMENT.MAX_ROSTER_SIZE) {
+      park.guestProfiles.push(fresh);
+    }
+    return fresh;
+  }
+
+  function shouldGuestScoop(profile, nearWasteStation) {
+    const base = profile && typeof profile.scoopDiligence === 'number' ? profile.scoopDiligence : 0.45;
+    const eff = Math.max(0.10, Math.min(0.94, base + (nearWasteStation ? 0.28 : 0)));
+    return Math.random() < eff;
+  }
+
+  function recordLitterFine(park, visitor, currentDay) {
+    const windowStart = currentDay - (ENFORCEMENT.BAN_WINDOW_DAYS - 1);
+    if (!Array.isArray(park.guestProfiles)) park.guestProfiles = [];
+    if (!Array.isArray(park.bannedGuests)) park.bannedGuests = [];
+    let profile = park.guestProfiles.find((gp) => gp.profileId === visitor.profileId);
+    if (!profile) {
+      profile = {
+        profileId: visitor.profileId || `gp_dyn_${visitor.id}`,
+        ownerName: visitor.ownerName,
+        dogName: visitor.dogName,
+        breed: visitor.breed,
+        dogSize: visitor.dogSize,
+        ownerPersona: visitor.ownerPersona || 'WEEKEND_EXPLORER',
+        coatIdx: visitor.coatIdx || 0,
+        shirtIdx: visitor.shirtIdx || 0,
+        skinToneIndex: visitor.skinToneIndex || 0,
+        hairStyleIndex: visitor.hairStyleIndex || 0,
+        perkedEars: !!visitor.perkedEars,
+        scoopDiligence: 0.35,
+        fineDays: [],
+        totalFinesCount: 0,
+        totalFinesPaid: 0,
+        timesBanned: 0
+      };
+      visitor.profileId = profile.profileId;
+      park.guestProfiles.push(profile);
+    }
+    profile.fineDays = (profile.fineDays || []).filter((d) => d >= windowStart);
+    profile.fineDays.push(currentDay);
+    const weeklyStrikes = profile.fineDays.length;
+    const shouldBan = weeklyStrikes >= ENFORCEMENT.BAN_STRIKE_THRESHOLD;
+    profile.totalFinesCount = (profile.totalFinesCount || 0) + 1;
+    profile.totalFinesPaid = (profile.totalFinesPaid || 0) + ENFORCEMENT.LITTER_FINE_AMOUNT;
+    park.totalFinesCollected = (park.totalFinesCollected || 0) + ENFORCEMENT.LITTER_FINE_AMOUNT;
+
+    let newlyBanned = false;
+    let bannedRecord = null;
+    if (shouldBan) {
+      profile.timesBanned = (profile.timesBanned || 0) + 1;
+      if (!park.bannedGuests.some((b) => b.profileId === profile.profileId)) {
+        bannedRecord = {
+          profileId: profile.profileId,
+          ownerName: profile.ownerName,
+          dogName: profile.dogName,
+          breed: profile.breed,
+          dogSize: profile.dogSize,
+          ownerPersona: profile.ownerPersona || 'WEEKEND_EXPLORER',
+          bannedDay: currentDay,
+          offensesCount: weeklyStrikes,
+          totalFinesPaid: profile.totalFinesPaid,
+          appealCooldownSec: 55 + Math.random() * 40,
+          activeAppeal: null
+        };
+        park.bannedGuests.unshift(bannedRecord);
+        newlyBanned = true;
+      }
+    }
+    return { weeklyStrikes, newlyBanned, bannedRecord };
+  }
+
+  function createReentryAppeal(rec, currentDay, parkRating) {
+    const pInfo = getPersonaInfo(rec.ownerPersona);
+    const rawBase = 30 + pInfo.delta + Math.round(parkRating * 4) + Math.floor(Math.random() * 3) * 5;
+    const baseOffer = Math.max(25, Math.min(65, Math.round(rawBase / 5) * 5));
+    const tmpl = ENFORCEMENT.APPEAL_MESSAGES[Math.floor(Math.random() * ENFORCEMENT.APPEAL_MESSAGES.length)];
+    return {
+      appealId: uid('app'),
+      baseOffer,
+      message: tmpl.replace('{dog}', rec.dogName),
+      submittedDay: currentDay
+    };
+  }
+
+  function tickBannedAppeals(park, dt, dayRolledOver, currentDay) {
+    if (!Array.isArray(park.bannedGuests) || park.bannedGuests.length === 0) return [];
+    const newlySubmitted = [];
+    for (const rec of park.bannedGuests) {
+      if (rec.activeAppeal) continue;
+      const dayJump = dayRolledOver ? 28 : 0;
+      rec.appealCooldownSec = (rec.appealCooldownSec || 60) - dt - dayJump;
+      if (rec.appealCooldownSec <= 0) {
+        rec.appealCooldownSec = 0;
+        rec.activeAppeal = createReentryAppeal(rec, currentDay, park.rating || 1.0);
+        newlySubmitted.push(rec);
+      }
+    }
+    return newlySubmitted;
+  }
+
+  function calculateAcceptanceOdds(baseOffer, requestedFee, parkRating, personaId) {
+    const extra = Math.max(0, requestedFee - baseOffer);
+    if (extra === 0) return 1.0;
+    const pInfo = getPersonaInfo(personaId);
+    const ratingFactor = Math.max(0.85, Math.min(1.25, 0.85 + (parkRating || 1.0) * 0.08));
+    const scale = Math.max(25, baseOffer) * 0.85 * pInfo.factor * ratingFactor;
+    const raw = Math.exp(-(extra / scale));
+    return Math.max(ENFORCEMENT.MIN_ACCEPTANCE_ODDS, Math.min(1.0, raw));
+  }
+
+  function resolveAppealOffer(park, profileId, requestedFee) {
+    const idx = (park.bannedGuests || []).findIndex((r) => r.profileId === profileId);
+    if (idx < 0) return { accepted: false, feeCollected: 0, message: 'Appeal no longer available.' };
+    const rec = park.bannedGuests[idx];
+    const appeal = rec.activeAppeal;
+    if (!appeal) return { accepted: false, feeCollected: 0, message: `No active appeal for ${rec.ownerName}.` };
+
+    const fee = Math.max(appeal.baseOffer, Math.min(appeal.baseOffer + ENFORCEMENT.MAX_EXTRA_REQUEST, Math.round(requestedFee)));
+    const odds = calculateAcceptanceOdds(appeal.baseOffer, fee, park.rating, rec.ownerPersona);
+    const accepted = fee <= appeal.baseOffer || Math.random() <= odds;
+    if (accepted) {
+      park.bannedGuests.splice(idx, 1);
+      const prof = (park.guestProfiles || []).find((gp) => gp.profileId === profileId);
+      if (prof) {
+        prof.fineDays = [];
+        prof.scoopDiligence = Math.min(0.92, (prof.scoopDiligence || 0.4) + 0.14);
+      }
+      state.cash += fee;
+      park.todayIncome.fines = (park.todayIncome.fines || 0) + fee;
+      park.totalBanFeesCollected = (park.totalBanFeesCollected || 0) + fee;
+      addPopup(park, park.entranceTile.x + 0.5, park.entranceTile.y + 0.5, `+$${fee} Ban Lifted`, '#4ade80');
+      return { accepted: true, feeCollected: fee, message: `${rec.ownerName} agreed to $${fee}! ${rec.dogName} is welcome back.` };
+    } else {
+      rec.activeAppeal = null;
+      rec.appealCooldownSec = 70 + Math.random() * 45;
+      return { accepted: false, feeCollected: 0, message: `${rec.ownerName} balked at $${fee} and walked away—still banned!` };
+    }
+  }
+
+  function declineAppeal(park, profileId) {
+    const rec = (park.bannedGuests || []).find((r) => r.profileId === profileId);
+    if (!rec) return;
+    rec.activeAppeal = null;
+    rec.appealCooldownSec = 85 + Math.random() * 45;
+  }
+
+  function pardonBannedGuest(park, profileId) {
+    const idx = (park.bannedGuests || []).findIndex((r) => r.profileId === profileId);
+    if (idx < 0) return null;
+    const [rec] = park.bannedGuests.splice(idx, 1);
+    const prof = (park.guestProfiles || []).find((gp) => gp.profileId === profileId);
+    if (prof) {
+      prof.fineDays = [];
+      prof.scoopDiligence = Math.min(0.92, (prof.scoopDiligence || 0.4) + 0.10);
+    }
+    return rec;
+  }
+
   function createPark(parkId, unlocked) {
     const park = {
       parkId,
@@ -123,6 +366,10 @@
       structures: [],
       staff: [],
       visitors: [],
+      guestProfiles: createInitialGuestRoster(parkId),
+      bannedGuests: [],
+      totalFinesCollected: 0,
+      totalBanFeesCollected: 0,
       litter: [],
       popups: [],
       socialFeed: [
@@ -138,7 +385,7 @@
       ],
       unreadSocial: 1,
       blockedStructureIds: [],
-      todayIncome: { admission: 0, rides: 0, shops: 0 },
+      todayIncome: { admission: 0, rides: 0, shops: 0, fines: 0 },
       todayExpense: { wages: 0, upkeep: 0, builds: 0 },
       payrollLog: [],
       history: [{ day: 1, revenue: 0, expense: 0, guests: 0, rating: 1.0 }],
@@ -198,10 +445,21 @@
         // Migrate legacy 2D iso offset (18 * 32 = 576) to 3D centered origin (0, 0)
         if (Math.abs(pk.camera.centerIsoY || 0) > 260) pk.camera.centerIsoY = 0;
       }
+      if (!Array.isArray(pk.guestProfiles) || pk.guestProfiles.length === 0) {
+        pk.guestProfiles = createInitialGuestRoster(pk.parkId);
+      }
+      if (!Array.isArray(pk.bannedGuests)) pk.bannedGuests = [];
+      if (typeof pk.totalFinesCollected !== 'number') pk.totalFinesCollected = 0;
+      if (typeof pk.totalBanFeesCollected !== 'number') pk.totalBanFeesCollected = 0;
+      if (!pk.todayIncome) pk.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
+      if (typeof pk.todayIncome.fines !== 'number') pk.todayIncome.fines = 0;
       for (const v of pk.visitors || []) {
         v.dogName = migrateDogName(v.dogName, v.id);
         if (typeof v.skinToneIndex !== 'number') v.skinToneIndex = Math.floor(Math.random() * 8);
         if (typeof v.hairStyleIndex !== 'number') v.hairStyleIndex = Math.floor(Math.random() * 5);
+        if (typeof v.dogBladder !== 'number') v.dogBladder = 15 + Math.random() * 30;
+        if (!v.profileId) v.profileId = `gp_mig_${v.id}`;
+        if (typeof v.weeklyFineCount !== 'number') v.weeklyFineCount = 0;
       }
       for (const st of pk.staff || []) {
         if (typeof st.skinToneIndex !== 'number') st.skinToneIndex = Math.floor(Math.random() * 8);
@@ -318,9 +576,10 @@
     if (park.visitors.length >= Math.min(28, 7 + Math.floor(park.rating * 4) + park.structures.length)) return;
     const ex = park.entranceTile.x + 0.5;
     const ey = park.entranceTile.y + 0.5;
-    const dogName = CATALOG.DOG_NAMES[Math.floor(Math.random() * CATALOG.DOG_NAMES.length)];
-    const breed = CATALOG.BREEDS[Math.floor(Math.random() * CATALOG.BREEDS.length)];
-    const ownerName = CATALOG.OWNER_NAMES[Math.floor(Math.random() * CATALOG.OWNER_NAMES.length)];
+    const profile = selectEligibleProfile(park);
+    const dogName = profile.dogName;
+    const breed = profile.breed;
+    const ownerName = profile.ownerName;
     const fee = park.admissionFee;
     state.cash += fee;
     park.todayIncome.admission += fee;
@@ -332,15 +591,17 @@
 
     park.visitors.push({
       id: uid('vis'),
+      profileId: profile.profileId,
+      ownerPersona: profile.ownerPersona || 'WEEKEND_EXPLORER',
       dogName,
       breed,
       ownerName,
-      dogSize: Math.random() < 0.45 ? 'SMALL' : 'LARGE',
-      coatIdx: Math.floor(Math.random() * 8),
-      shirtIdx: Math.floor(Math.random() * 7),
-      skinToneIndex: Math.floor(Math.random() * 8),
-      hairStyleIndex: Math.floor(Math.random() * 5),
-      perkedEars: Math.random() < 0.5,
+      dogSize: profile.dogSize,
+      coatIdx: profile.coatIdx,
+      shirtIdx: profile.shirtIdx,
+      skinToneIndex: profile.skinToneIndex,
+      hairStyleIndex: profile.hairStyleIndex,
+      perkedEars: profile.perkedEars,
       fx: ex,
       fy: ey,
       ownerFx: ex - 0.3,
@@ -353,6 +614,9 @@
       actionTimer: 0.4,
       fun: 45 + Math.random() * 20,
       thirst: 25 + Math.random() * 25,
+      dogBladder: 10 + Math.random() * 28,
+      unscoopedWaste: null,
+      weeklyFineCount: recentFinesCount(profile, state.dayNumber),
       energy: 80,
       stayTimer: 65 + Math.random() * 45,
       animPhase: Math.random() * 6,
@@ -523,6 +787,7 @@
       const v = park.visitors[i];
       v.stayTimer -= simDt;
       v.thirst = Math.min(100, v.thirst + simDt * 1.1);
+      v.dogBladder = Math.min(100, (v.dogBladder || 0) + simDt * 1.9);
       if (v.thoughtBubble) {
         v.thoughtBubble.timer -= dt;
         if (v.thoughtBubble.timer <= 0) v.thoughtBubble = null;
@@ -540,6 +805,52 @@
         }
       }
 
+      // Pet waste check when bladder is full (on walkable ground, not riding or leaving)
+      if (v.dogBladder >= 100 && v.activity !== 'PLAYING' && v.activity !== 'LEAVING' && !v.unscoopedWaste) {
+        v.dogBladder = 0;
+        const nearBin = park.structures.some((s) => s.type === 'WASTE_STATION' && !s.isBroken && Math.hypot(s.x - v.fx, s.y - v.fy) < 6.5);
+        const prof = (park.guestProfiles || []).find((gp) => gp.profileId === v.profileId);
+        if (shouldGuestScoop(prof, nearBin)) {
+          v.actionTimer = Math.max(v.actionTimer || 0, 1.2);
+          addPopup(park, v.ownerFx, v.ownerFy, 'Scooped!', '#86efac');
+          setVisitorThought(park, v, `${v.ownerName} scooped up after ${v.dogName}!`, 3.4);
+        } else {
+          if (park.litter.length < 24) {
+            park.litter.push({ id: uid('lit'), fx: v.fx, fy: v.fy });
+          }
+          v.unscoopedWaste = { fx: v.fx, fy: v.fy };
+        }
+      }
+
+      // Automatic $15 fine as soon as a guest walks away from unscooped pet waste
+      if (v.unscoopedWaste) {
+        const ownerDist = Math.hypot(v.ownerFx - v.unscoopedWaste.fx, v.ownerFy - v.unscoopedWaste.fy);
+        const dogDist = Math.hypot(v.fx - v.unscoopedWaste.fx, v.fy - v.unscoopedWaste.fy);
+        if (ownerDist >= 0.85 || dogDist >= 1.15 || v.activity === 'LEAVING') {
+          v.unscoopedWaste = null;
+          state.cash += ENFORCEMENT.LITTER_FINE_AMOUNT;
+          park.todayIncome.fines = (park.todayIncome.fines || 0) + ENFORCEMENT.LITTER_FINE_AMOUNT;
+          const res = recordLitterFine(park, v, state.dayNumber);
+          v.weeklyFineCount = res.weeklyStrikes;
+          if (res.newlyBanned) {
+            addPopup(park, v.ownerFx, v.ownerFy, 'BANNED! (4/4 Fines)', '#e85d56');
+            setVisitorThought(park, v, `${v.ownerName} banned after 4 litter fines this week!`, 4.8);
+            showToast(`Banned! ${v.ownerName} & ${v.dogName} hit 4 litter fines this week.`);
+            v.activity = 'LEAVING';
+            v.stayTimer = 0;
+            v.targetStructId = null;
+            v.activeRideStructureId = null;
+            const exitPath = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), [park.entranceTile]);
+            v.path = exitPath ? exitPath.slice(1) : [];
+            if (state.activeModal === 'banned') openModal('banned');
+          } else {
+            addPopup(park, v.ownerFx, v.ownerFy, `+$${ENFORCEMENT.LITTER_FINE_AMOUNT} Fine (${res.weeklyStrikes}/4)`, '#f4b942');
+            setVisitorThought(park, v, `${v.ownerName} fined $${ENFORCEMENT.LITTER_FINE_AMOUNT} for not scooping! (${res.weeklyStrikes}/4)`, 4.2);
+          }
+          updateBannedBadges(park);
+        }
+      }
+
       if (v.activity === 'PLAYING' || v.activity === 'DRINKING' || v.activity === 'RESTING') {
         v.animPhase += simDt * 8;
         v.actionTimer -= simDt;
@@ -554,11 +865,6 @@
           v.activeRideStructureId = null;
           v.targetStructId = null;
           v.activity = 'ROAMING';
-          // Small chance of litter unless waste station nearby
-          const hasBin = park.structures.some((s) => s.type === 'WASTE_STATION' && Math.hypot(s.x - v.fx, s.y - v.fy) < 6);
-          if (!hasBin && Math.random() < 0.14 && park.litter.length < 18) {
-            park.litter.push({ id: uid('lit'), fx: v.fx, fy: v.fy });
-          }
           pickVisitorGoal(v, park);
         }
         continue;
@@ -703,6 +1009,15 @@
       }
     }
 
+    // Tick periodic re-entry appeals for banned guests
+    const newAppeals = tickBannedAppeals(park, simDt, false, state.dayNumber);
+    if (newAppeals.length > 0) {
+      const first = newAppeals[0];
+      showToast(`Re-entry appeal from ${first.ownerName} ($${first.activeAppeal.baseOffer} offer)! Open Banned List.`);
+      updateBannedBadges(park);
+      if (state.activeModal === 'banned') openModal('banned');
+    }
+
     // Recompute Park Rating smoothly
     const broken = park.structures.filter((s) => s.isBroken).length;
     const trainers = park.staff.filter((e) => e.role === 'TRAINER').length;
@@ -728,7 +1043,7 @@
     for (const s of park.structures) {
       upkeep += CATALOG.STRUCTURES[s.type].upkeep * s.tier;
     }
-    const totalRev = park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops;
+    const totalRev = park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops + (park.todayIncome.fines || 0);
     const totalExp = wages + upkeep + park.todayExpense.builds;
     state.cash -= (wages + upkeep);
     park.todayExpense.wages = wages;
@@ -746,9 +1061,16 @@
     park.history.push({ day: state.dayNumber - 1, revenue: totalRev, expense: totalExp, guests: park.visitors.length, rating: Number(park.rating.toFixed(1)) });
     park.history = park.history.slice(-7);
 
-    park.todayIncome = { admission: 0, rides: 0, shops: 0 };
+    park.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
     park.todayExpense = { wages: 0, upkeep: 0, builds: 0 };
     for (const s of park.structures) { s.usesToday = 0; s.revToday = 0; }
+
+    // Advance banned guest appeal cooldowns on day rollover
+    const rolloverAppeals = tickBannedAppeals(park, 0, true, state.dayNumber);
+    if (rolloverAppeals.length > 0) {
+      updateBannedBadges(park);
+      if (state.activeModal === 'banned') openModal('banned');
+    }
 
     // Advance 3-day weather forecast
     park.weather = park.forecast.shift() || 'SUNNY';
@@ -981,6 +1303,30 @@
     }
   }
 
+  function updateBannedBadges(park) {
+    const bannedCount = (park.bannedGuests || []).length;
+    const pendingAppeals = (park.bannedGuests || []).filter((r) => !!r.activeAppeal).length;
+    const banBadge = document.getElementById('badge-banned');
+    if (banBadge) {
+      if (pendingAppeals > 0) {
+        banBadge.textContent = String(pendingAppeals);
+        banBadge.classList.remove('hidden');
+        banBadge.classList.add('alert');
+      } else if (bannedCount > 0) {
+        banBadge.textContent = String(bannedCount);
+        banBadge.classList.remove('hidden');
+        banBadge.classList.remove('alert');
+      } else {
+        banBadge.textContent = '0';
+        banBadge.classList.add('hidden');
+        banBadge.classList.remove('alert');
+      }
+    }
+    const invAlerts = park.structures.filter((s) => s.isBroken).length + park.blockedStructureIds.length;
+    const pullDot = document.getElementById('rail-pull-dot');
+    if (pullDot) pullDot.classList.toggle('hidden', invAlerts + park.unreadSocial + pendingAppeals <= 0);
+  }
+
   // ---------- UI RENDERING ----------
   function updateHud() {
     const park = activePark();
@@ -1011,6 +1357,8 @@
     const phoBadge = document.getElementById('badge-photos');
     phoBadge.textContent = String(state.unreadPhotos);
     phoBadge.classList.toggle('hidden', state.unreadPhotos <= 0);
+
+    updateBannedBadges(park);
 
     document.getElementById('photo-count-lbl').textContent = String(state.savedPhotos.length);
 
@@ -1078,7 +1426,8 @@
     app.classList.toggle('rail-collapsed', state.railCollapsed);
     document.getElementById('side-rail').classList.toggle('hidden', state.railCollapsed || state.isPhotoMode);
     document.getElementById('side-rail-pull').classList.toggle('hidden', !state.railCollapsed || state.isPhotoMode);
-    document.getElementById('rail-pull-dot').classList.toggle('hidden', invAlerts + park.unreadSocial <= 0);
+    const pendingAppeals = (park.bannedGuests || []).filter((r) => !!r.activeAppeal).length;
+    document.getElementById('rail-pull-dot').classList.toggle('hidden', invAlerts + park.unreadSocial + pendingAppeals <= 0);
 
     // Hide install button if already installed standalone
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -1257,13 +1606,16 @@
           </button>`;
         }).join('');
     } else if (state.activeTab === 'finances') {
+      const pendingAppeals = (park.bannedGuests || []).filter((r) => !!r.activeAppeal).length;
+      const bannedTotal = (park.bannedGuests || []).length;
       html = `
         <div class="build-card">
           <div class="build-title">Park Gate Fee: $${park.admissionFee}</div>
           <div class="ui-row"><button class="ui-btn" data-act="fee" data-delta="-1">−$1</button><button class="ui-btn" data-act="fee" data-delta="1">+$1</button></div>
         </div>
-        <button class="build-card" data-act="openModal" data-modal="ledger"><div class="build-title">Finance Ledger</div><div class="build-sub">Daily revenue & staff payroll</div><div class="build-price">Open</div></button>
-        <button class="build-card" data-act="openModal" data-modal="analytics"><div class="build-title">7-Day Analytics</div><div class="build-sub">Growth & profit trend</div><div class="build-price">View</div></button>`;
+        <button class="build-card" data-act="openModal" data-modal="ledger"><div class="build-title">Finance Ledger</div><div class="build-sub">Fines today: +$${park.todayIncome.fines || 0}</div><div class="build-price">Open</div></button>
+        <button class="build-card" data-act="openModal" data-modal="banned"><div class="build-title">Banned &amp; Appeals</div><div class="build-sub">${pendingAppeals > 0 ? `${pendingAppeals} pending appeal(s)!` : `${bannedTotal} banned guests`}</div><div class="build-price">${pendingAppeals > 0 ? 'Review' : 'Open'}</div></button>
+        <button class="build-card" data-act="openModal" data-modal="analytics"><div class="build-title">7-Day Analytics</div><div class="build-sub">Growth &amp; profit trend</div><div class="build-price">View</div></button>`;
     }
 
     strip.innerHTML = html;
@@ -1444,11 +1796,16 @@
     if (sel.kind === 'visitor') {
       const v = park.visitors.find((x) => x.id === sel.id);
       if (!v) { state.inspector = null; card.classList.add('hidden'); return; }
+      const prof = (park.guestProfiles || []).find((gp) => gp.profileId === v.profileId);
+      const strikes = prof ? recentFinesCount(prof, state.dayNumber) : (v.weeklyFineCount || 0);
+      const strikeBadgeCls = strikes >= 3 ? 'coral' : strikes > 0 ? 'gold' : 'green';
+      const strikeLabel = strikes === 0 ? '0/4 • Clean' : strikes >= 3 ? `${strikes}/4 • 1 more = Ban!` : `${strikes}/4 fines`;
       title.textContent = `${v.dogName} (${v.breed})`;
       sub.textContent = `Owner: ${v.ownerName} • ${v.dogSize} Dog`;
       body.innerHTML = `
         <div class="ui-card">
           <div class="ui-row"><span>Activity</span><span class="pill-badge sky">${v.activity}</span></div>
+          <div class="ui-row"><span>Litter Fines (7d)</span><span class="pill-badge ${strikeBadgeCls}">${strikeLabel}</span></div>
           <div class="ui-row"><span>Fun</span><strong>${Math.round(v.fun)}%</strong></div>
           <div class="stat-bar"><div class="stat-bar-fill" style="width:${v.fun}%"></div></div>
           <div class="ui-row"><span>Hydration</span><strong>${Math.round(100 - v.thirst)}%</strong></div>
@@ -1583,13 +1940,16 @@
       });
     } else if (kind === 'ledger') {
       title.textContent = `Finance Ledger & Payroll (Day ${state.dayNumber})`;
-      const inc = park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops;
+      const finesToday = park.todayIncome.fines || 0;
+      const inc = park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops + finesToday;
+      const lifetimeEnf = (park.totalFinesCollected || 0) + (park.totalBanFeesCollected || 0);
       body.innerHTML = `
         <div class="ui-card">
           <div class="ui-row"><strong>Today's Live Revenue</strong><span class="pill-badge green">+$${inc}</span></div>
-          <div>Admission: $${park.todayIncome.admission} • Paid Rides: $${park.todayIncome.rides} • Shops: $${park.todayIncome.shops}</div>
+          <div>Admission: $${park.todayIncome.admission} • Paid Rides: $${park.todayIncome.rides} • Shops: $${park.todayIncome.shops} • Fines &amp; Fees: $${finesToday}</div>
+          <div style="font-size:11px;color:#a7c4b5">Lifetime Fines &amp; Re-Entry Fees Collected: $${lifetimeEnf}</div>
         </div>
-        <strong>Daily Payroll & Expense Log</strong>
+        <strong>Daily Payroll &amp; Expense Log</strong>
         ${park.payrollLog.length === 0 ? '<p>Complete Day 1 to record your first daily payroll summary.</p>' : park.payrollLog.map((l) => `
           <div class="ui-card">
             <div class="ui-row"><strong>Day ${l.day}</strong><span class="pill-badge ${l.net >= 0 ? 'green' : 'coral'}">${l.net >= 0 ? '+' : ''}$${l.net} Net</span></div>
@@ -1617,15 +1977,180 @@
       title.textContent = `Visiting Dogs & Owners (${park.visitors.length})`;
       body.innerHTML = park.visitors.length === 0
         ? '<p>Waiting for dogs to arrive at the Entrance Gate!</p>'
-        : park.visitors.map((v) => `
+        : park.visitors.map((v) => {
+          const prof = (park.guestProfiles || []).find((gp) => gp.profileId === v.profileId);
+          const strikes = prof ? recentFinesCount(prof, state.dayNumber) : (v.weeklyFineCount || 0);
+          return `
           <div class="ui-card">
-            <div class="ui-row"><strong>🐾 ${v.dogName} (${v.breed})</strong><span class="pill-badge sky">${v.activity}</span></div>
+            <div class="ui-row"><strong>🐾 ${v.dogName} (${v.breed})</strong>
+              <div>${strikes > 0 ? `<span class="pill-badge ${strikes >= 3 ? 'coral' : 'gold'}">${strikes}/4 fines</span> ` : ''}<span class="pill-badge sky">${v.activity}</span></div>
+            </div>
             <div class="ui-row"><span>Owner: ${v.ownerName} • Fun ${Math.round(v.fun)}%</span><button class="ui-btn" data-jump-v="${v.id}">🎯 Find</button></div>
-          </div>`).join('');
+          </div>`;
+        }).join('');
       body.querySelectorAll('[data-jump-v]').forEach((b) => {
         b.onclick = () => {
           const v = park.visitors.find((x) => x.id === b.dataset.jumpV);
           if (v) { focusWorld(v.fx, v.fy); state.inspector = { kind: 'visitor', id: v.id }; closeModal(); renderInspector(); }
+        };
+      });
+    } else if (kind === 'banned') {
+      const bannedList = park.bannedGuests || [];
+      const appeals = bannedList.filter((r) => !!r.activeAppeal);
+      const waiting = bannedList.filter((r) => !r.activeAppeal);
+      const totalCollected = (park.totalFinesCollected || 0) + (park.totalBanFeesCollected || 0);
+      title.textContent = `Banned List & Appeals (${bannedList.length})`;
+
+      let html = `
+        <div class="banned-summary-grid">
+          <div class="banned-stat-card">
+            <span class="banned-stat-label">Banned</span>
+            <span class="banned-stat-value coral">${bannedList.length}</span>
+          </div>
+          <div class="banned-stat-card">
+            <span class="banned-stat-label">Appeals</span>
+            <span class="banned-stat-value gold">${appeals.length}</span>
+          </div>
+          <div class="banned-stat-card">
+            <span class="banned-stat-label">Fines &amp; Fees</span>
+            <span class="banned-stat-value green">$${totalCollected}</span>
+          </div>
+        </div>`;
+
+      if (bannedList.length === 0) {
+        html += `
+          <div class="ui-card banned-empty">
+            <strong>No guests are currently banned!</strong>
+            <div>Guests who walk away without scooping after their dog are automatically fined <strong>$15</strong>. Anyone fined <strong>4 times in a rolling 7-day week</strong> is escorted out, added here, and will periodically offer a fee to return.</div>
+          </div>`;
+      } else {
+        if (appeals.length > 0) {
+          html += `<strong>Pending Re-Entry Appeals (${appeals.length})</strong>`;
+          for (const rec of appeals) {
+            const app = rec.activeAppeal;
+            const maxReq = app.baseOffer + ENFORCEMENT.MAX_EXTRA_REQUEST;
+            const pInfo = getPersonaInfo(rec.ownerPersona);
+            html += `
+              <div class="appeal-card" data-appeal-card="${rec.profileId}" data-base="${app.baseOffer}" data-max="${maxReq}" data-persona="${rec.ownerPersona}">
+                <div class="ui-row">
+                  <div>
+                    <strong>${rec.ownerName} &amp; ${rec.dogName}</strong>
+                    <div style="font-size:11px;color:#a7c4b5">${rec.breed} • ${pInfo.label} • Banned Day ${rec.bannedDay}</div>
+                  </div>
+                  <span class="pill-badge gold">Offers $${app.baseOffer}</span>
+                </div>
+                <div class="appeal-quote">"${app.message}"</div>
+                <div class="neg-panel">
+                  <div class="ui-row">
+                    <span>Your Re-Entry Fee: <strong class="neg-fee-val">$${app.baseOffer}</strong></span>
+                    <span class="odds-pill high neg-odds-pill">100% Likely</span>
+                  </div>
+                  <div class="odds-bar"><div class="odds-bar-fill neg-odds-fill" style="width:100%;background:#4ade80"></div></div>
+                  <div class="neg-slider-row">
+                    <button type="button" class="neg-step-btn neg-minus" disabled>−$5</button>
+                    <input type="range" class="neg-slider" min="${app.baseOffer}" max="${maxReq}" step="${ENFORCEMENT.COUNTER_OFFER_STEP}" value="${app.baseOffer}" aria-label="Requested re-entry fee for ${rec.ownerName}">
+                    <button type="button" class="neg-step-btn neg-plus">+$5</button>
+                  </div>
+                  <div class="neg-actions-row">
+                    <button type="button" class="ui-btn primary neg-submit">Accept $${app.baseOffer} (100%)</button>
+                    <button type="button" class="ui-btn coral neg-decline">Decline</button>
+                  </div>
+                </div>
+              </div>`;
+          }
+        }
+
+        if (waiting.length > 0) {
+          html += `<strong>Currently Banned (${waiting.length})</strong>`;
+          for (const rec of waiting) {
+            const pInfo = getPersonaInfo(rec.ownerPersona);
+            html += `
+              <div class="ui-card">
+                <div class="ui-row">
+                  <div>
+                    <strong>${rec.ownerName} &amp; ${rec.dogName}</strong>
+                    <div style="font-size:11px;color:#a7c4b5">${rec.breed} • ${pInfo.label} • Banned Day ${rec.bannedDay} (${rec.offensesCount} fines • $${rec.totalFinesPaid} paid)</div>
+                  </div>
+                  <span class="pill-badge coral">BANNED</span>
+                </div>
+                <div class="ui-row">
+                  <span style="font-size:11px;color:#a7c4b5">Waiting before submitting next re-entry appeal...</span>
+                  <button type="button" class="ui-btn" data-pardon="${rec.profileId}">Lift Ban ($0)</button>
+                </div>
+              </div>`;
+          }
+        }
+      }
+
+      body.innerHTML = html;
+
+      body.querySelectorAll('[data-appeal-card]').forEach((card) => {
+        const profileId = card.dataset.appealCard;
+        const baseOffer = Number(card.dataset.base);
+        const maxReq = Number(card.dataset.max);
+        const persona = card.dataset.persona;
+        const slider = card.querySelector('.neg-slider');
+        const minusBtn = card.querySelector('.neg-minus');
+        const plusBtn = card.querySelector('.neg-plus');
+        const feeVal = card.querySelector('.neg-fee-val');
+        const oddsPill = card.querySelector('.neg-odds-pill');
+        const oddsFill = card.querySelector('.neg-odds-fill');
+        const submitBtn = card.querySelector('.neg-submit');
+        const declineBtn = card.querySelector('.neg-decline');
+
+        const syncNegotiation = (val) => {
+          const clamped = Math.max(baseOffer, Math.min(maxReq, Math.round(val / 5) * 5));
+          slider.value = String(clamped);
+          const odds = calculateAcceptanceOdds(baseOffer, clamped, park.rating, persona);
+          const pct = Math.round(odds * 100);
+          feeVal.textContent = `$${clamped}`;
+          minusBtn.disabled = clamped <= baseOffer;
+          plusBtn.disabled = clamped >= maxReq;
+          oddsFill.style.width = `${pct}%`;
+          oddsPill.classList.remove('high', 'mid', 'low');
+          if (pct >= 55) {
+            oddsPill.classList.add('high');
+            oddsFill.style.background = '#4ade80';
+          } else if (pct >= 28) {
+            oddsPill.classList.add('mid');
+            oddsFill.style.background = '#f4b942';
+          } else {
+            oddsPill.classList.add('low');
+            oddsFill.style.background = '#e85d56';
+          }
+          oddsPill.textContent = clamped === baseOffer ? '100% Guaranteed' : `${pct}% Odds`;
+          submitBtn.textContent = clamped === baseOffer
+            ? `Accept $${clamped} (100%)`
+            : `Request $${clamped} (${pct}% odds)`;
+        };
+
+        slider.oninput = () => syncNegotiation(Number(slider.value));
+        minusBtn.onclick = () => syncNegotiation(Number(slider.value) - ENFORCEMENT.COUNTER_OFFER_STEP);
+        plusBtn.onclick = () => syncNegotiation(Number(slider.value) + ENFORCEMENT.COUNTER_OFFER_STEP);
+        submitBtn.onclick = () => {
+          const res = resolveAppealOffer(park, profileId, Number(slider.value));
+          showToast(res.message);
+          saveState(true);
+          updateHud();
+          openModal('banned');
+        };
+        declineBtn.onclick = () => {
+          declineAppeal(park, profileId);
+          showToast('Appeal declined — guest stays banned.');
+          saveState(true);
+          updateHud();
+          openModal('banned');
+        };
+        syncNegotiation(baseOffer);
+      });
+
+      body.querySelectorAll('[data-pardon]').forEach((btn) => {
+        btn.onclick = () => {
+          const rec = pardonBannedGuest(park, btn.dataset.pardon);
+          if (rec) showToast(`Lifted ban for ${rec.ownerName} & ${rec.dogName}.`);
+          saveState(true);
+          updateHud();
+          openModal('banned');
         };
       });
     } else if (kind === 'gallery') {
@@ -1700,6 +2225,8 @@
         };
       }
     } else if (kind === 'settings') {
+      const pendingAppeals = (park.bannedGuests || []).filter((r) => !!r.activeAppeal).length;
+      const bannedTotal = (park.bannedGuests || []).length;
       title.textContent = 'Park Hub, Camera & Save';
       body.innerHTML = `
         <div class="ui-row">
@@ -1708,6 +2235,7 @@
           <button class="ui-btn" data-open-sub="ledger">📒 Ledger</button>
           <button class="ui-btn" data-open-sub="social">💬 Feed</button>
           <button class="ui-btn" data-open-sub="visitors">🐕 Guests</button>
+          <button class="ui-btn ${pendingAppeals > 0 ? 'coral' : ''}" data-open-sub="banned">⚖ Banned${pendingAppeals > 0 ? ` (${pendingAppeals}!)` : bannedTotal > 0 ? ` (${bannedTotal})` : ''}</button>
           <button class="ui-btn" data-open-sub="gallery">🖼 Photos</button>
           <button class="ui-btn" data-open-sub="analytics">📊 Stats</button>
           <button class="ui-btn gold" id="hub-photo-mode">📷 BarkCam</button>
@@ -2100,7 +2628,7 @@
 
     // Keyboard shortcuts (WASD pan, Q/E rotate, R rotate item, Space pause)
     window.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'TEXTAREA') return;
+      if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
       const cam = activePark().camera;
       if (e.key === 'w' || e.key === 'ArrowUp') cam.centerIsoY -= 32 / cam.zoom;
       else if (e.key === 's' || e.key === 'ArrowDown') cam.centerIsoY += 32 / cam.zoom;
@@ -2188,6 +2716,7 @@
         const ratingFill = document.getElementById('hud-rating-fill');
         if (ratingFill) ratingFill.style.width = `${Math.min(100, Math.max(4, (pk.rating / 5) * 100)).toFixed(1)}%`;
         document.getElementById('badge-guests').textContent = String(pk.visitors.length);
+        updateBannedBadges(pk);
         updateTutorialUI();
       }
       requestAnimationFrame(frame);

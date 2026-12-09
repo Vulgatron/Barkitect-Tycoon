@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.game.engine.GuestEnforcement
 import com.example.game.engine.IsoMath
 import com.example.game.engine.PaddockDetector
 import com.example.game.engine.ParkNavigation
@@ -44,6 +45,7 @@ data class GameUiState(
     val showInventoryModal: Boolean = false,
     val showStaffRosterModal: Boolean = false,
     val showFinanceLedgerModal: Boolean = false,
+    val showBannedGuestsModal: Boolean = false,
     val showParkHubDrawer: Boolean = false,
     val preMoveSimSpeed: Int? = null,
     val isPhotoMode: Boolean = false,
@@ -93,6 +95,7 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                     if (events.cashEarned) synth.playCash()
                     if (events.dogBarkedSmall != null) synth.playBark(events.dogBarkedSmall)
                     if (events.equipmentBroke) synth.playAlert()
+                    events.alertToast?.let { showToast(it) }
 
                     val nowMs = System.currentTimeMillis()
                     val queuedMoment = if (
@@ -261,7 +264,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showSocialFeed = false,
                 showInventoryModal = false,
                 showStaffRosterModal = false,
-                showFinanceLedgerModal = false
+                showFinanceLedgerModal = false,
+                showBannedGuestsModal = false
             )
         }
     }
@@ -276,7 +280,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showSocialFeed = false,
                 showInventoryModal = false,
                 showStaffRosterModal = false,
-                showFinanceLedgerModal = false
+                showFinanceLedgerModal = false,
+                showBannedGuestsModal = false
             )
         }
     }
@@ -290,7 +295,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showSocialFeed = false,
                 showInventoryModal = false,
                 showStaffRosterModal = false,
-                showFinanceLedgerModal = false
+                showFinanceLedgerModal = false,
+                showBannedGuestsModal = false
             )
         }
     }
@@ -305,7 +311,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showSocialFeed = false,
                 showAnalyticsModal = false,
                 showStaffRosterModal = false,
-                showFinanceLedgerModal = false
+                showFinanceLedgerModal = false,
+                showBannedGuestsModal = false
             )
         }
     }
@@ -320,7 +327,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showSocialFeed = false,
                 showAnalyticsModal = false,
                 showInventoryModal = false,
-                showFinanceLedgerModal = false
+                showFinanceLedgerModal = false,
+                showBannedGuestsModal = false
             )
         }
     }
@@ -335,7 +343,24 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showSocialFeed = false,
                 showAnalyticsModal = false,
                 showInventoryModal = false,
-                showStaffRosterModal = false
+                showStaffRosterModal = false,
+                showBannedGuestsModal = false
+            )
+        }
+    }
+
+    fun openBannedGuestsModal(show: Boolean) {
+        _uiState.update {
+            it.copy(
+                showBannedGuestsModal = show,
+                showParkHubDrawer = false,
+                showWeatherForecast = false,
+                showVisitorDirectory = false,
+                showSocialFeed = false,
+                showAnalyticsModal = false,
+                showInventoryModal = false,
+                showStaffRosterModal = false,
+                showFinanceLedgerModal = false
             )
         }
     }
@@ -362,9 +387,91 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showAnalyticsModal = false,
                 showInventoryModal = false,
                 showStaffRosterModal = false,
-                showFinanceLedgerModal = false
+                showFinanceLedgerModal = false,
+                showBannedGuestsModal = false
             )
         }
+    }
+
+    // --- Banned Guest Appeals & Negotiation ---
+
+    fun submitBannedAppealOffer(profileId: String, requestedFee: Int) {
+        val state = _uiState.value
+        val park = state.activePark
+        val record = park.bannedGuests.firstOrNull { it.profileId == profileId } ?: return
+        val outcome = GuestEnforcement.resolveAppealOffer(
+            profiles = park.guestProfiles,
+            bannedGuests = park.bannedGuests,
+            profileId = profileId,
+            requestedFee = requestedFee,
+            parkRating = park.rating
+        )
+        _uiState.update { cur ->
+            val p = cur.activePark
+            val updatedFin = if (outcome.accepted && outcome.feeCollected > 0) {
+                p.finances.copy(
+                    todayFines = p.finances.todayFines + outcome.feeCollected,
+                    monthlyFines = p.finances.monthlyFines + outcome.feeCollected
+                ).appendLog(
+                    FinanceLogEntry(
+                        id = "banfee_${System.nanoTime()}",
+                        day = cur.franchise.dayNumber,
+                        category = FinanceLogCategory.FINES_AND_FEES,
+                        title = "Ban Lift Fee (${record.ownerName})",
+                        detail = "${record.ownerName} & ${record.dogName} reinstated",
+                        amount = outcome.feeCollected
+                    )
+                )
+            } else p.finances
+
+            val nextPark = p.copy(
+                guestProfiles = outcome.updatedProfiles,
+                bannedGuests = outcome.updatedBannedGuests,
+                finances = updatedFin,
+                totalBanFeesCollected = p.totalBanFeesCollected + outcome.feeCollected
+            )
+            cur.copy(
+                franchise = cur.franchise.copy(
+                    cash = cur.franchise.cash + outcome.feeCollected,
+                    parks = cur.franchise.parks + (p.parkId to nextPark)
+                )
+            )
+        }
+        if (outcome.accepted) {
+            synth.playCash()
+            synth.playUpgrade()
+        } else {
+            synth.playAlert()
+        }
+        showToast(outcome.message)
+        saveNow(silent = true)
+    }
+
+    fun declineBannedAppeal(profileId: String) {
+        val park = _uiState.value.activePark
+        val record = park.bannedGuests.firstOrNull { it.profileId == profileId } ?: return
+        updateActivePark { p ->
+            p.copy(bannedGuests = GuestEnforcement.declineAppeal(p.bannedGuests, profileId))
+        }
+        synth.playPlace()
+        showToast("Declined ${record.ownerName}'s appeal — remains banned for now.")
+        saveNow(silent = true)
+    }
+
+    fun pardonBannedGuest(profileId: String) {
+        val park = _uiState.value.activePark
+        val record = park.bannedGuests.firstOrNull { it.profileId == profileId } ?: return
+        updateActivePark { p ->
+            val (nextProfiles, nextBanned) = GuestEnforcement.pardonBannedGuest(
+                profiles = p.guestProfiles,
+                bannedGuests = p.bannedGuests,
+                profileId = profileId
+            )
+            p.copy(guestProfiles = nextProfiles, bannedGuests = nextBanned)
+        }
+        synth.playUpgrade()
+        showToast("Lifted ban for ${record.ownerName} & ${record.dogName} (fresh 0/4 slate).")
+        saveNow(silent = true)
     }
 
     fun toggleLikeSocialPost(postId: String) {
@@ -439,6 +546,7 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showInventoryModal = false,
                 showStaffRosterModal = false,
                 showFinanceLedgerModal = false,
+                showBannedGuestsModal = false,
                 showPhotoGallery = false,
                 showVisitorDirectory = false,
                 showSocialFeed = false,
