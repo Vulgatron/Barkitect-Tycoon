@@ -161,6 +161,7 @@
       perkedEars: Math.random() < 0.5,
       scoopDiligence,
       fineDays: [],
+      offenseDays: [],
       totalFinesCount: 0,
       totalFinesPaid: 0,
       timesBanned: 0
@@ -222,6 +223,7 @@
         perkedEars: !!visitor.perkedEars,
         scoopDiligence: 0.35,
         fineDays: [],
+        offenseDays: [],
         totalFinesCount: 0,
         totalFinesPaid: 0,
         timesBanned: 0
@@ -231,6 +233,9 @@
     }
     profile.fineDays = (profile.fineDays || []).filter((d) => d >= windowStart);
     profile.fineDays.push(currentDay);
+    if (!Array.isArray(profile.offenseDays)) profile.offenseDays = [...profile.fineDays.slice(0, -1)];
+    profile.offenseDays.push(currentDay);
+    if (profile.offenseDays.length > 24) profile.offenseDays = profile.offenseDays.slice(-24);
     const weeklyStrikes = profile.fineDays.length;
     const shouldBan = weeklyStrikes >= ENFORCEMENT.BAN_STRIKE_THRESHOLD;
     profile.totalFinesCount = (profile.totalFinesCount || 0) + 1;
@@ -251,6 +256,9 @@
           ownerPersona: profile.ownerPersona || 'WEEKEND_EXPLORER',
           bannedDay: currentDay,
           offensesCount: weeklyStrikes,
+          lifetimeOffensesCount: profile.totalFinesCount,
+          offenseDays: [...profile.offenseDays],
+          timesBanned: profile.timesBanned,
           totalFinesPaid: profile.totalFinesPaid,
           appealCooldownSec: 55 + Math.random() * 40,
           activeAppeal: null
@@ -448,7 +456,18 @@
       if (!Array.isArray(pk.guestProfiles) || pk.guestProfiles.length === 0) {
         pk.guestProfiles = createInitialGuestRoster(pk.parkId);
       }
+      for (const gp of pk.guestProfiles) {
+        if (!Array.isArray(gp.fineDays)) gp.fineDays = [];
+        if (!Array.isArray(gp.offenseDays)) gp.offenseDays = [...gp.fineDays];
+        if (typeof gp.totalFinesCount !== 'number') gp.totalFinesCount = gp.offenseDays.length;
+        if (typeof gp.timesBanned !== 'number') gp.timesBanned = 0;
+      }
       if (!Array.isArray(pk.bannedGuests)) pk.bannedGuests = [];
+      for (const b of pk.bannedGuests) {
+        if (typeof b.lifetimeOffensesCount !== 'number') b.lifetimeOffensesCount = Math.max(b.offensesCount || 4, 4);
+        if (!Array.isArray(b.offenseDays)) b.offenseDays = [];
+        if (typeof b.timesBanned !== 'number') b.timesBanned = 1;
+      }
       if (typeof pk.totalFinesCollected !== 'number') pk.totalFinesCollected = 0;
       if (typeof pk.totalBanFeesCollected !== 'number') pk.totalBanFeesCollected = 0;
       if (!pk.todayIncome) pk.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
@@ -460,6 +479,8 @@
         if (typeof v.dogBladder !== 'number') v.dogBladder = 15 + Math.random() * 30;
         if (!v.profileId) v.profileId = `gp_mig_${v.id}`;
         if (typeof v.weeklyFineCount !== 'number') v.weeklyFineCount = 0;
+        if (typeof v.queueStructureId === 'undefined') v.queueStructureId = null;
+        if (typeof v.queueSlotIndex !== 'number') v.queueSlotIndex = -1;
       }
       for (const st of pk.staff || []) {
         if (typeof st.skinToneIndex !== 'number') st.skinToneIndex = Math.floor(Math.random() * 8);
@@ -609,6 +630,8 @@
       activity: 'ROAMING',
       targetStructId: null,
       activeRideStructureId: null,
+      queueStructureId: null,
+      queueSlotIndex: -1,
       returnTile: null,
       path: [],
       actionTimer: 0.4,
@@ -629,6 +652,8 @@
   }
 
   function pickVisitorGoal(v, park) {
+    v.queueStructureId = null;
+    v.queueSlotIndex = -1;
     if (v.stayTimer <= 0) {
       v.activity = 'LEAVING';
       v.targetStructId = null;
@@ -658,8 +683,14 @@
     }
 
     if (chosen) {
-      const tiles = navCache.interactionTilesByStruct.get(chosen.id);
-      const path = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), tiles);
+      const qSlots = ParkNav.computeQueueSlots(navCache, park, chosen, CATALOG, 8);
+      const existingQ = park.visitors.filter((o) => o.activity === 'QUEUING' && o.queueStructureId === chosen.id).length;
+      let goalTiles = navCache.interactionTilesByStruct.get(chosen.id);
+      if (qSlots.length > 0) {
+        const tailIdx = Math.min(existingQ, qSlots.length - 1);
+        goalTiles = [{ x: qSlots[tailIdx].tileX, y: qSlots[tailIdx].tileY }];
+      }
+      const path = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), goalTiles);
       if (path) {
         v.targetStructId = chosen.id;
         v.activity = 'WALKING_TO';
@@ -840,6 +871,8 @@
             v.stayTimer = 0;
             v.targetStructId = null;
             v.activeRideStructureId = null;
+            v.queueStructureId = null;
+            v.queueSlotIndex = -1;
             const exitPath = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), [park.entranceTile]);
             v.path = exitPath ? exitPath.slice(1) : [];
             if (state.activeModal === 'banned') openModal('banned');
@@ -849,6 +882,11 @@
           }
           updateBannedBadges(park);
         }
+      }
+
+      if (v.activity === 'QUEUING') {
+        // Position & FIFO advancement handled neatly by advanceStructureQueues()
+        continue;
       }
 
       if (v.activity === 'PLAYING' || v.activity === 'DRINKING' || v.activity === 'RESTING') {
@@ -879,54 +917,18 @@
         if (v.activity === 'WALKING_TO' && v.targetStructId) {
           const s = park.structures.find((x) => x.id === v.targetStructId);
           if (s && !s.isBroken) {
-            const def = CATALOG.STRUCTURES[s.type];
-            s.usesToday = (s.usesToday || 0) + 1;
-            s.condition = Math.max(0, s.condition - (1.8 / s.tier));
-            if (s.condition <= 0) s.isBroken = true;
-
-            if (s.price > 0) {
-              state.cash += s.price;
-              s.revToday = (s.revToday || 0) + s.price;
-              if (def.isPaidRide) park.todayIncome.rides += s.price;
-              else park.todayIncome.shops += s.price;
-              addPopup(park, v.fx, v.fy, `+$${s.price}`, '#f4b942');
-            }
-
-            if (def.isPlay) {
-              const { w, h } = ParkNav.structSize(s, CATALOG);
-              v.returnTile = { x: Math.floor(v.fx), y: Math.floor(v.fy) };
-              v.ownerFx = v.returnTile.x + 0.5;
-              v.ownerFy = v.returnTile.y + 0.5;
-              v.fx = s.x + w * 0.5;
-              v.fy = s.y + h * 0.5;
-              v.activeRideStructureId = s.id;
-              v.activity = 'PLAYING';
-              v.actionTimer = def.isPaidRide ? 8.5 : 5.5;
-              setVisitorThought(park, v, `${v.dogName} loves the Tier ${s.tier} ${def.short}!`, 4.6);
-              if (Math.random() < 0.08) {
-                park.socialFeed.unshift({
-                  id: uid('post'),
-                  author: `${v.ownerName} & ${v.dogName}`,
-                  text: `${v.dogName} the ${v.breed} had a blast on the ${def.name}!`,
-                  likes: Math.floor(4 + Math.random() * 18),
-                  liked: false,
-                  day: state.dayNumber,
-                  photoData: null
-                });
-                park.socialFeed = park.socialFeed.slice(0, 25);
-                park.unreadSocial++;
-              }
-            } else if (s.type === 'WATER_BOWL') {
-              v.activity = 'DRINKING';
-              v.actionTimer = 3.2;
-              setVisitorThought(park, v, `${v.dogName} cooled off at the Water Bowl!`, 3.6);
+            const cap = ParkNav.structureCapacity(s, CATALOG);
+            const activeCount = countActiveUsers(park, s.id);
+            const queueCount = park.visitors.filter((o) => o.activity === 'QUEUING' && o.queueStructureId === s.id).length;
+            if (queueCount === 0 && activeCount < cap) {
+              enterStructureNow(v, s, park);
+            } else if (queueCount < 8) {
+              v.activity = 'QUEUING';
+              v.queueStructureId = s.id;
+              v.queueSlotIndex = queueCount;
+              v.path = [];
             } else {
-              v.activity = 'RESTING';
-              v.actionTimer = 3.0;
-              const msg = s.type === 'BENCH'
-                ? `${v.ownerName} & ${v.dogName} are relaxing!`
-                : `${v.ownerName} loved the Tier ${s.tier} ${def.short}!`;
-              setVisitorThought(park, v, msg, 3.8);
+              pickVisitorGoal(v, park);
             }
           } else {
             pickVisitorGoal(v, park);
@@ -937,6 +939,9 @@
         }
       }
     }
+
+    // Advance ordered single-file ride/shop queues & smoothly step queued pairs forward
+    advanceStructureQueues(park, simDt);
 
     // Update Staff
     for (const st of park.staff) {
@@ -1009,6 +1014,9 @@
       }
     }
 
+    // Enforce personal-space crowd separation across all owners, dogs & staff (zero clipping!)
+    applyCrowdSeparation(park, navCache, simDt);
+
     // Tick periodic re-entry appeals for banned guests
     const newAppeals = tickBannedAppeals(park, simDt, false, state.dayNumber);
     if (newAppeals.length > 0) {
@@ -1027,6 +1035,294 @@
       Math.min(5.0, 1.1 + variety * 0.34 + trainers * 0.25 + park.ownedPlots.length * 0.18 - broken * 0.35 - park.litter.length * 0.08 - park.blockedStructureIds.length * 0.2)
     );
     park.rating += (targetRating - park.rating) * Math.min(1, simDt * 0.25);
+  }
+
+  function countActiveUsers(park, structId) {
+    let n = 0;
+    for (const v of park.visitors) {
+      if (v.activity === 'PLAYING' && v.activeRideStructureId === structId) n++;
+      else if ((v.activity === 'DRINKING' || v.activity === 'RESTING') && v.targetStructId === structId) n++;
+    }
+    return n;
+  }
+
+  function enterStructureNow(v, s, park) {
+    const def = CATALOG.STRUCTURES[s.type];
+    v.queueStructureId = null;
+    v.queueSlotIndex = -1;
+    v.path = [];
+    s.usesToday = (s.usesToday || 0) + 1;
+    s.condition = Math.max(0, s.condition - (1.8 / s.tier));
+    if (s.condition <= 0) s.isBroken = true;
+
+    if (s.price > 0) {
+      state.cash += s.price;
+      s.revToday = (s.revToday || 0) + s.price;
+      if (def.isPaidRide) park.todayIncome.rides += s.price;
+      else park.todayIncome.shops += s.price;
+      addPopup(park, v.fx, v.fy, `+$${s.price}`, '#f4b942');
+    }
+
+    if (def.isPlay) {
+      const { w, h } = ParkNav.structSize(s, CATALOG);
+      v.returnTile = { x: Math.floor(v.fx), y: Math.floor(v.fy) };
+      v.ownerFx = v.returnTile.x + 0.5;
+      v.ownerFy = v.returnTile.y + 0.5;
+      v.fx = s.x + w * 0.5;
+      v.fy = s.y + h * 0.5;
+      v.activeRideStructureId = s.id;
+      v.activity = 'PLAYING';
+      v.actionTimer = def.isPaidRide ? 8.5 : 5.5;
+      setVisitorThought(park, v, `${v.dogName} loves the Tier ${s.tier} ${def.short}!`, 4.6);
+      if (Math.random() < 0.08) {
+        park.socialFeed.unshift({
+          id: uid('post'),
+          author: `${v.ownerName} & ${v.dogName}`,
+          text: `${v.dogName} the ${v.breed} had a blast on the ${def.name}!`,
+          likes: Math.floor(4 + Math.random() * 18),
+          liked: false,
+          day: state.dayNumber,
+          photoData: null
+        });
+        park.socialFeed = park.socialFeed.slice(0, 25);
+        park.unreadSocial++;
+      }
+    } else if (s.type === 'WATER_BOWL') {
+      v.activity = 'DRINKING';
+      v.actionTimer = 3.2;
+      v.isMovingNow = false;
+      v.ownerMovingNow = false;
+      setVisitorThought(park, v, `${v.dogName} cooled off at the Water Bowl!`, 3.6);
+    } else {
+      v.activity = 'RESTING';
+      v.actionTimer = 3.0;
+      v.isMovingNow = false;
+      v.ownerMovingNow = false;
+      const msg = s.type === 'BENCH'
+        ? `${v.ownerName} & ${v.dogName} are relaxing!`
+        : `${v.ownerName} loved the Tier ${s.tier} ${def.short}!`;
+      setVisitorThought(park, v, msg, 3.8);
+    }
+  }
+
+  function advanceStructureQueues(park, dt) {
+    const byStruct = new Map();
+    for (const v of park.visitors) {
+      if (v.activity === 'QUEUING' && v.queueStructureId) {
+        if (!byStruct.has(v.queueStructureId)) byStruct.set(v.queueStructureId, []);
+        byStruct.get(v.queueStructureId).push(v);
+      }
+    }
+    const turnBlend = Math.min(1, 1 - Math.exp(-8.5 * dt));
+
+    for (const [structId, list] of byStruct.entries()) {
+      const s = park.structures.find((x) => x.id === structId);
+      if (!s || s.isBroken) {
+        for (const v of list) {
+          v.queueStructureId = null;
+          v.queueSlotIndex = -1;
+          v.activity = 'ROAMING';
+          pickVisitorGoal(v, park);
+        }
+        continue;
+      }
+
+      list.sort((a, b) => (a.queueSlotIndex - b.queueSlotIndex) || String(a.id).localeCompare(String(b.id)));
+      const slots = ParkNav.computeQueueSlots(navCache, park, s, CATALOG, Math.max(8, list.length));
+      if (slots.length === 0) {
+        for (const v of list) {
+          v.queueStructureId = null;
+          v.queueSlotIndex = -1;
+          v.activity = 'ROAMING';
+          pickVisitorGoal(v, park);
+        }
+        continue;
+      }
+
+      const cap = ParkNav.structureCapacity(s, CATALOG);
+      let activeCount = countActiveUsers(park, s.id);
+      let startIdx = 0;
+
+      // Board head-of-line visitors in strict FIFO order whenever capacity opens up
+      while (startIdx < list.length && activeCount < cap) {
+        const head = list[startIdx];
+        const headSlot = slots[0];
+        const distHead = Math.hypot(head.fx - headSlot.fx, head.fy - headSlot.fy);
+        if (distHead <= 0.65) {
+          enterStructureNow(head, s, park);
+          activeCount++;
+          startIdx++;
+        } else {
+          break;
+        }
+      }
+
+      // Smoothly move remaining queued guests into their exact single-file slots with owner heeling side-by-side
+      const moveStep = 1.45 * dt;
+      for (let qIdx = startIdx; qIdx < list.length; qIdx++) {
+        const v = list[qIdx];
+        const slotIdx = Math.min(qIdx - startIdx, slots.length - 1);
+        v.queueSlotIndex = slotIdx;
+        const slot = slots[slotIdx];
+        const dx = slot.fx - v.fx;
+        const dy = slot.fy - v.fy;
+        const d = Math.hypot(dx, dy);
+        if (d > 0.06) {
+          const step = Math.min(d, moveStep);
+          const [nx, ny] = ParkNav.tryNudgeWalkable(navCache, v.fx, v.fy, (dx / d) * step, (dy / d) * step);
+          v.fx = nx;
+          v.fy = ny;
+          v.yaw = lerpAngle(v.yaw, Math.atan2(dy, dx), turnBlend);
+          v.isMovingNow = true;
+          v.animPhase = (v.animPhase || 0) + dt * 7.5;
+        } else {
+          v.yaw = lerpAngle(v.yaw, slot.faceYaw, turnBlend);
+          v.isMovingNow = false;
+        }
+
+        // Heel owner cleanly beside dog at a comfortable 0.44-tile right lateral offset (never overlapping!)
+        const perpX = -Math.sin(slot.faceYaw);
+        const perpY = Math.cos(slot.faceYaw);
+        const targetOx = v.fx + perpX * 0.42 - Math.cos(slot.faceYaw) * 0.14;
+        const targetOy = v.fy + perpY * 0.42 - Math.sin(slot.faceYaw) * 0.14;
+        const odx = targetOx - v.ownerFx;
+        const ody = targetOy - v.ownerFy;
+        const od = Math.hypot(odx, ody);
+        if (od > 0.08) {
+          const oStep = Math.min(od, moveStep);
+          const [nox, noy] = ParkNav.tryNudgeWalkable(navCache, v.ownerFx, v.ownerFy, (odx / od) * oStep, (ody / od) * oStep);
+          v.ownerFx = nox;
+          v.ownerFy = noy;
+          v.ownerYaw = lerpAngle(v.ownerYaw, Math.atan2(ody, odx), turnBlend);
+          v.ownerMovingNow = true;
+        } else {
+          v.ownerYaw = lerpAngle(v.ownerYaw, slot.faceYaw, turnBlend);
+          v.ownerMovingNow = false;
+        }
+      }
+    }
+  }
+
+  function applyCrowdSeparation(park, cache, dt) {
+    if (!cache || dt <= 0) return;
+    const maxPush = Math.min(0.18, dt * 1.9);
+    const actors = [];
+
+    for (const v of park.visitors) {
+      const riding = v.activity === 'PLAYING' && !!v.activeRideStructureId;
+      // Owner is always grounded on walkable park space
+      actors.push({
+        kind: 'OWNER',
+        id: v.id,
+        ref: v,
+        isOwnerField: true,
+        x: v.ownerFx,
+        y: v.ownerFy,
+        dx: 0,
+        dy: 0,
+        moving: !!v.ownerMovingNow,
+        yaw: typeof v.ownerYaw === 'number' ? v.ownerYaw : 0,
+        weight: v.activity === 'QUEUING' ? 0.55 : 1.0
+      });
+      if (!riding) {
+        actors.push({
+          kind: 'DOG',
+          id: v.id,
+          ref: v,
+          isOwnerField: false,
+          x: v.fx,
+          y: v.fy,
+          dx: 0,
+          dy: 0,
+          moving: !!v.isMovingNow,
+          yaw: typeof v.yaw === 'number' ? v.yaw : 0,
+          weight: v.activity === 'QUEUING' ? 0.50 : 1.0
+        });
+      }
+    }
+    for (const st of park.staff) {
+      actors.push({
+        kind: 'STAFF',
+        id: st.id,
+        ref: st,
+        isOwnerField: false,
+        x: st.fx,
+        y: st.fy,
+        dx: 0,
+        dy: 0,
+        moving: !!st.isMovingNow,
+        yaw: typeof st.yaw === 'number' ? st.yaw : 0,
+        weight: 0.9
+      });
+    }
+
+    const pairRadius = (a, b) => {
+      if (a.id === b.id && ((a.kind === 'OWNER' && b.kind === 'DOG') || (a.kind === 'DOG' && b.kind === 'OWNER'))) {
+        return 0.42;
+      }
+      if (a.kind === 'OWNER' && b.kind === 'OWNER') return 0.62;
+      if (a.kind === 'DOG' && b.kind === 'DOG') return 0.50;
+      if ((a.kind === 'OWNER' && b.kind === 'DOG') || (a.kind === 'DOG' && b.kind === 'OWNER')) return 0.52;
+      if (a.kind === 'STAFF' && b.kind === 'STAFF') return 0.58;
+      return 0.56;
+    };
+
+    for (let i = 0; i < actors.length; i++) {
+      const a = actors[i];
+      for (let j = i + 1; j < actors.length; j++) {
+        const b = actors[j];
+        const minR = pairRadius(a, b);
+        let rx = a.x - b.x;
+        let ry = a.y - b.y;
+        let dist = Math.hypot(rx, ry);
+        if (dist >= minR) continue;
+        if (dist < 0.001) {
+          // Deterministic tie-breaker so stacked spawns separate immediately
+          const ang = ((i * 1.7 + j * 2.3) % 6.283);
+          rx = Math.cos(ang);
+          ry = Math.sin(ang);
+          dist = 0.001;
+        } else {
+          rx /= dist;
+          ry /= dist;
+        }
+        const overlap = minR - dist;
+        const force = Math.min(maxPush, overlap * 0.58);
+        const wSum = a.weight + b.weight || 1;
+        const wa = a.weight / wSum;
+        const wb = b.weight / wSum;
+        a.dx += rx * force * wa;
+        a.dy += ry * force * wa;
+        b.dx -= rx * force * wb;
+        b.dy -= ry * force * wb;
+
+        // Subtle polite right-hand sidestep when two walking entities pass head-on
+        if (a.moving && b.moving && a.id !== b.id) {
+          const dotDir = Math.cos(a.yaw) * Math.cos(b.yaw) + Math.sin(a.yaw) * Math.sin(b.yaw);
+          if (dotDir < -0.35) {
+            const side = force * 0.28;
+            a.dx += -Math.sin(a.yaw) * side;
+            a.dy += Math.cos(a.yaw) * side;
+            b.dx += -Math.sin(b.yaw) * side;
+            b.dy += Math.cos(b.yaw) * side;
+          }
+        }
+      }
+    }
+
+    for (const a of actors) {
+      if (Math.abs(a.dx) < 1e-5 && Math.abs(a.dy) < 1e-5) continue;
+      const len = Math.hypot(a.dx, a.dy);
+      const scale = len > maxPush ? (maxPush / len) : 1;
+      const [nx, ny] = ParkNav.tryNudgeWalkable(cache, a.x, a.y, a.dx * scale, a.dy * scale);
+      if (a.isOwnerField) {
+        a.ref.ownerFx = nx;
+        a.ref.ownerFy = ny;
+      } else {
+        a.ref.fx = nx;
+        a.ref.fy = ny;
+      }
+    }
   }
 
   function onNewDay(park) {
@@ -1996,20 +2292,57 @@
       });
     } else if (kind === 'banned') {
       const bannedList = park.bannedGuests || [];
+      const bannedIdSet = new Set(bannedList.map((r) => r.profileId));
+      const inParkIds = new Set((park.visitors || []).map((v) => v.profileId));
       const appeals = bannedList.filter((r) => !!r.activeAppeal);
       const waiting = bannedList.filter((r) => !r.activeAppeal);
       const totalCollected = (park.totalFinesCollected || 0) + (park.totalBanFeesCollected || 0);
-      title.textContent = `Banned List & Appeals (${bannedList.length})`;
+      const profiles = park.guestProfiles || [];
+      const watchlist = profiles
+        .filter((gp) => !bannedIdSet.has(gp.profileId))
+        .map((gp) => ({ gp, strikes: recentFinesCount(gp, state.dayNumber) }))
+        .filter((item) => item.strikes > 0)
+        .sort((a, b) => (b.strikes - a.strikes) || ((b.gp.totalFinesCount || 0) - (a.gp.totalFinesCount || 0)));
+      const profileOffensesSum = profiles.reduce((acc, gp) => acc + (gp.totalFinesCount || 0), 0);
+      const bannedOffensesSum = bannedList.reduce((acc, r) => acc + (r.lifetimeOffensesCount || r.offensesCount || 0), 0);
+      const totalOffenses = Math.max(profileOffensesSum, bannedOffensesSum);
+      title.textContent = `Banned List & Offenses (${bannedList.length})`;
+
+      const renderOffenseStrip = (weeklyStrikes, lifetimeOffenses, timesBanned, offenseDays, isWatch) => {
+        const clamped = Math.max(0, Math.min(4, weeklyStrikes));
+        let pips = '';
+        for (let k = 0; k < 4; k++) {
+          const cls = k < clamped ? (clamped >= 3 ? 'danger' : 'warn') : '';
+          pips += `<span class="strike-pip ${cls}"></span>`;
+        }
+        const days = Array.isArray(offenseDays) ? offenseDays.slice(-6) : [];
+        const startNum = Math.max(1, lifetimeOffenses - days.length + 1);
+        const chipsHtml = days.length > 0
+          ? `<div class="offense-chips">${days.map((d, idx) => `<span class="offense-chip ${isWatch ? 'watch' : ''}">#${startNum + idx} D${d}</span>`).join('')}</div>`
+          : '';
+        return `
+          <div class="offense-strip">
+            <div class="offense-strip-top">
+              <div class="strike-pips" aria-label="${clamped} of 4 weekly strikes">${pips}<span class="offense-meta" style="margin-left:4px">${clamped}/4 this wk</span></div>
+              <span class="offense-meta">Offenses: <strong>${lifetimeOffenses}</strong>${timesBanned > 0 ? ` • Bans: <strong>${timesBanned}×</strong>` : ''}</span>
+            </div>
+            ${chipsHtml}
+          </div>`;
+      };
 
       let html = `
         <div class="banned-summary-grid">
           <div class="banned-stat-card">
-            <span class="banned-stat-label">Banned</span>
-            <span class="banned-stat-value coral">${bannedList.length}</span>
+            <span class="banned-stat-label">Total Offenses</span>
+            <span class="banned-stat-value sky">${totalOffenses}</span>
           </div>
           <div class="banned-stat-card">
-            <span class="banned-stat-label">Appeals</span>
-            <span class="banned-stat-value gold">${appeals.length}</span>
+            <span class="banned-stat-label">Watchlist</span>
+            <span class="banned-stat-value gold">${watchlist.length}</span>
+          </div>
+          <div class="banned-stat-card">
+            <span class="banned-stat-label">Banned</span>
+            <span class="banned-stat-value coral">${bannedList.length}</span>
           </div>
           <div class="banned-stat-card">
             <span class="banned-stat-label">Fines &amp; Fees</span>
@@ -2017,11 +2350,11 @@
           </div>
         </div>`;
 
-      if (bannedList.length === 0) {
+      if (bannedList.length === 0 && watchlist.length === 0) {
         html += `
           <div class="ui-card banned-empty">
-            <strong>No guests are currently banned!</strong>
-            <div>Guests who walk away without scooping after their dog are automatically fined <strong>$15</strong>. Anyone fined <strong>4 times in a rolling 7-day week</strong> is escorted out, added here, and will periodically offer a fee to return.</div>
+            <strong>Clean park record — zero offenses!</strong>
+            <div>Guests who walk away without scooping after their dog are automatically fined <strong>$15</strong> and tracked on the Active Watchlist. Anyone fined <strong>4 times in a rolling 7-day week</strong> is escorted out, added to the Banned List, and will periodically offer a fee to return.</div>
           </div>`;
       } else {
         if (appeals.length > 0) {
@@ -2030,6 +2363,10 @@
             const app = rec.activeAppeal;
             const maxReq = app.baseOffer + ENFORCEMENT.MAX_EXTRA_REQUEST;
             const pInfo = getPersonaInfo(rec.ownerPersona);
+            const prof = profiles.find((gp) => gp.profileId === rec.profileId);
+            const lifetime = Math.max(rec.lifetimeOffensesCount || rec.offensesCount || 4, prof ? (prof.totalFinesCount || 0) : 0);
+            const days = (rec.offenseDays && rec.offenseDays.length > 0) ? rec.offenseDays : (prof ? prof.offenseDays : []);
+            const bans = Math.max(rec.timesBanned || 1, prof ? (prof.timesBanned || 0) : 1);
             html += `
               <div class="appeal-card" data-appeal-card="${rec.profileId}" data-base="${app.baseOffer}" data-max="${maxReq}" data-persona="${rec.ownerPersona}">
                 <div class="ui-row">
@@ -2039,6 +2376,7 @@
                   </div>
                   <span class="pill-badge gold">Offers $${app.baseOffer}</span>
                 </div>
+                ${renderOffenseStrip(rec.offensesCount || 4, lifetime, bans, days, false)}
                 <div class="appeal-quote">"${app.message}"</div>
                 <div class="neg-panel">
                   <div class="ui-row">
@@ -2064,15 +2402,20 @@
           html += `<strong>Currently Banned (${waiting.length})</strong>`;
           for (const rec of waiting) {
             const pInfo = getPersonaInfo(rec.ownerPersona);
+            const prof = profiles.find((gp) => gp.profileId === rec.profileId);
+            const lifetime = Math.max(rec.lifetimeOffensesCount || rec.offensesCount || 4, prof ? (prof.totalFinesCount || 0) : 0);
+            const days = (rec.offenseDays && rec.offenseDays.length > 0) ? rec.offenseDays : (prof ? prof.offenseDays : []);
+            const bans = Math.max(rec.timesBanned || 1, prof ? (prof.timesBanned || 0) : 1);
             html += `
               <div class="ui-card">
                 <div class="ui-row">
                   <div>
                     <strong>${rec.ownerName} &amp; ${rec.dogName}</strong>
-                    <div style="font-size:11px;color:#a7c4b5">${rec.breed} • ${pInfo.label} • Banned Day ${rec.bannedDay} (${rec.offensesCount} fines • $${rec.totalFinesPaid} paid)</div>
+                    <div style="font-size:11px;color:#a7c4b5">${rec.breed} • ${pInfo.label} • Banned Day ${rec.bannedDay} • $${rec.totalFinesPaid} paid</div>
                   </div>
                   <span class="pill-badge coral">BANNED</span>
                 </div>
+                ${renderOffenseStrip(rec.offensesCount || 4, lifetime, bans, days, false)}
                 <div class="ui-row">
                   <span style="font-size:11px;color:#a7c4b5">Waiting before submitting next re-entry appeal...</span>
                   <button type="button" class="ui-btn" data-pardon="${rec.profileId}">Lift Ban ($0)</button>
@@ -2080,9 +2423,40 @@
               </div>`;
           }
         }
+
+        if (watchlist.length > 0) {
+          html += `<strong>Active Offense Watchlist (${watchlist.length})</strong>`;
+          for (const { gp, strikes } of watchlist) {
+            const pInfo = getPersonaInfo(gp.ownerPersona);
+            const inPark = inParkIds.has(gp.profileId);
+            const liveV = inPark ? (park.visitors || []).find((v) => v.profileId === gp.profileId) : null;
+            html += `
+              <div class="watchlist-card">
+                <div class="ui-row">
+                  <div>
+                    <strong>${gp.ownerName} &amp; ${gp.dogName}</strong>
+                    <div style="font-size:11px;color:#a7c4b5">${gp.breed} • ${pInfo.label} • $${gp.totalFinesPaid || 0} fines paid</div>
+                  </div>
+                  <div style="display:flex;gap:4px;align-items:center">
+                    ${inPark ? '<span class="pill-badge green">In Park</span>' : ''}
+                    <span class="pill-badge ${strikes >= 3 ? 'coral' : 'gold'}">${strikes}/4 Strikes</span>
+                  </div>
+                </div>
+                ${renderOffenseStrip(strikes, gp.totalFinesCount || strikes, gp.timesBanned || 0, gp.offenseDays || gp.fineDays || [], true)}
+                ${liveV ? `<div class="ui-row"><span style="font-size:11px;color:#a7c4b5">Currently ${liveV.activity.toLowerCase().replace('_', ' ')}</span><button type="button" class="ui-btn" data-find-watch="${liveV.id}">🎯 Find</button></div>` : ''}
+              </div>`;
+          }
+        }
       }
 
       body.innerHTML = html;
+
+      body.querySelectorAll('[data-find-watch]').forEach((b) => {
+        b.onclick = () => {
+          const v = park.visitors.find((x) => x.id === b.dataset.findWatch);
+          if (v) { focusWorld(v.fx, v.fy); state.inspector = { kind: 'visitor', id: v.id }; closeModal(); renderInspector(); }
+        };
+      });
 
       body.querySelectorAll('[data-appeal-card]').forEach((card) => {
         const profileId = card.dataset.appealCard;

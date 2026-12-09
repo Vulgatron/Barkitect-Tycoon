@@ -238,6 +238,7 @@ data class PaddockZone(
 enum class VisitorActivity(val label: String) {
     ENTERING("Arriving at gate"),
     EXPLORING("Strolling through park"),
+    QUEUING("Waiting in line"),
     PLAYING("Playing at attraction"),
     DRINKING("Hydrating"),
     RESTING("Resting on bench"),
@@ -261,6 +262,7 @@ data class GuestProfile(
     val hairStyleIndex: Int = 0,
     val scoopDiligence: Float = 0.52f, // 0.14..0.90 base chance of scooping after dog
     val fineDays: List<Int> = emptyList(), // in-game days fined (rolling 7-day window)
+    val offenseDays: List<Int> = emptyList(), // full lifetime offense day log
     val totalFinesCount: Int = 0,
     val totalFinesPaid: Int = 0,
     val timesBanned: Int = 0
@@ -286,7 +288,10 @@ data class BannedGuestRecord(
     val coatColorIndex: Int = 0,
     val shirtColorIndex: Int = 0,
     val bannedDay: Int,
-    val offensesCount: Int,
+    val offensesCount: Int, // 7-day strikes triggering the ban
+    val lifetimeOffensesCount: Int = offensesCount,
+    val offenseDays: List<Int> = emptyList(),
+    val timesBanned: Int = 1,
     val totalFinesPaid: Int,
     val appealCooldownSec: Float = 65f,
     val activeAppeal: ReentryAppeal? = null
@@ -337,6 +342,8 @@ data class VisitorPair(
     val pathWaypoints: List<GridCoord> = emptyList(),
     val playReturnTile: GridCoord? = null,
     val activeRideStructureId: String? = null,
+    val queueStructureId: String? = null,
+    val queueSlotIndex: Int = -1,
     val headingRad: Float = 0f,
     val ownerHeadingRad: Float = 0f,
     val unscoopedWasteFx: Float? = null,

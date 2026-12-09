@@ -184,8 +184,10 @@ object GuestEnforcement {
         val prunedDays = existing.fineDays.filter { it >= windowStart } + currentDay
         val weeklyStrikes = prunedDays.size
         val shouldBan = weeklyStrikes >= BAN_STRIKE_THRESHOLD
+        val allOffenseDays = (existing.offenseDays + currentDay).takeLast(24)
         val updatedProfile = existing.copy(
             fineDays = prunedDays,
+            offenseDays = allOffenseDays,
             totalFinesCount = existing.totalFinesCount + 1,
             totalFinesPaid = existing.totalFinesPaid + LITTER_FINE_AMOUNT,
             timesBanned = existing.timesBanned + if (shouldBan) 1 else 0
@@ -214,6 +216,9 @@ object GuestEnforcement {
                 shirtColorIndex = updatedProfile.shirtColorIndex,
                 bannedDay = currentDay,
                 offensesCount = weeklyStrikes,
+                lifetimeOffensesCount = updatedProfile.totalFinesCount,
+                offenseDays = updatedProfile.offenseDays,
+                timesBanned = updatedProfile.timesBanned.coerceAtLeast(1),
                 totalFinesPaid = updatedProfile.totalFinesPaid,
                 appealCooldownSec = cooldown,
                 activeAppeal = null

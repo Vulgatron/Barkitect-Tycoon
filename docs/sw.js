@@ -1,4 +1,4 @@
-const CACHE_NAME = 'barkitect-pwa-v8';
+const CACHE_NAME = 'barkitect-pwa-v9';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -10,7 +10,12 @@ const PRECACHE_ASSETS = [
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './icons/apple-touch-icon.png'
+  './icons/apple-touch-icon.png',
+  './textures/tex_park_grass.jpg',
+  './textures/tex_park_brick.jpg',
+  './textures/tex_park_wood.jpg',
+  './textures/tex_park_water.jpg',
+  './textures/tex_park_stone.jpg'
 ];
 
 self.addEventListener('install', (event) => {

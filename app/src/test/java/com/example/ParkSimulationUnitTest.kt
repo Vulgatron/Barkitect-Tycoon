@@ -683,5 +683,121 @@ class ParkSimulationUnitTest {
             sim.cash >= park.admissionFee && sim.activePark.visitors.isNotEmpty()
         )
     }
+
+    @Test
+    fun `single-file ride queues generate ordered walkable spaced slots along paths`() {
+        val fresh = ParkSimulator.createNewFranchise()
+        val slide = PlacedStructure("slide_q", StructureType.PUPPY_SLIDE, x = 15, y = 14)
+        // Lay a straight 5-tile paved walkway leading away from the slide's front edge
+        val paths = LinkedHashMap<GridCoord, Int>()
+        for (y in 16..20) {
+            paths[GridCoord(16, y)] = 2
+        }
+        val park = fresh.activePark.copy(
+            structures = listOf(slide),
+            pathTiles = paths
+        )
+        val nav = ParkNavigation.buildGrid(park)
+        val slots = nav.computeQueueSlots(slide, paths, maxSlots = 6)
+
+        assertEquals("Should generate requested 6 queue slots", 6, slots.size)
+        val occupied = slide.occupiedTiles().toSet()
+        for (i in slots.indices) {
+            val s = slots[i]
+            assertTrue("Queue slot $i must be on walkable tile", nav.isWalkable(s.tile))
+            assertTrue("Queue slot $i must never overlap ride footprint", s.tile !in occupied)
+            if (i > 0) {
+                val prev = slots[i - 1]
+                val dist = kotlin.math.hypot(s.fx - prev.fx, s.fy - prev.fy)
+                assertTrue("Adjacent queue slots must be cleanly spaced (got $dist)", dist >= 0.55f)
+            }
+        }
+    }
+
+    @Test
+    fun `crowd separation pushes overlapping owners, dogs, and staff apart on walkable tiles`() {
+        val fresh = ParkSimulator.createNewFranchise()
+        val park = fresh.activePark.copy(structures = emptyList(), fences = emptyMap())
+        val nav = ParkNavigation.buildGrid(park)
+
+        val v1 = VisitorPair(
+            id = "vis_sep_1",
+            dogName = "Mochi",
+            ownerName = "Alex",
+            dogSize = DogSize.SMALL,
+            coatColorIndex = 0,
+            shirtColorIndex = 0,
+            fx = 17.5f,
+            fy = 17.5f,
+            ownerFx = 17.5f,
+            ownerFy = 17.5f,
+            targetFx = 20.5f,
+            targetFy = 17.5f,
+            paidAdmission = true
+        )
+        val v2 = v1.copy(
+            id = "vis_sep_2",
+            dogName = "Waffles",
+            ownerName = "Jordan",
+            fx = 17.52f,
+            fy = 17.51f,
+            ownerFx = 17.51f,
+            ownerFy = 17.52f
+        )
+        val staff = StaffEntity(
+            id = "st_sep_1",
+            name = "Riley",
+            role = StaffRole.CLEANER,
+            fx = 17.53f,
+            fy = 17.49f,
+            targetFx = 17.53f,
+            targetFy = 17.49f
+        )
+
+        var current = listOf(v1, v2)
+        repeat(16) {
+            current = ParkSimulator.applyCrowdSeparation(current, listOf(staff), nav, dt = 0.12f)
+        }
+
+        val a = current[0]
+        val b = current[1]
+        val ownerDist = kotlin.math.hypot(a.ownerFx - b.ownerFx, a.ownerFy - b.ownerFy)
+        val dogDist = kotlin.math.hypot(a.fx - b.fx, a.fy - b.fy)
+        val ownLeashA = kotlin.math.hypot(a.fx - a.ownerFx, a.fy - a.ownerFy)
+
+        assertTrue("Overlapping owners must separate cleanly (got $ownerDist)", ownerDist >= 0.45f)
+        assertTrue("Overlapping dogs must separate cleanly (got $dogDist)", dogDist >= 0.38f)
+        assertTrue("Dog must separate from its own owner's legs (got $ownLeashA)", ownLeashA >= 0.30f)
+        for (v in current) {
+            assertTrue("Owner must remain on walkable tile", nav.isWalkable(GridCoord(v.ownerFx.toInt(), v.ownerFy.toInt())))
+            assertTrue("Dog must remain on walkable tile", nav.isWalkable(GridCoord(v.fx.toInt(), v.fy.toInt())))
+        }
+    }
+
+    @Test
+    fun `dogs sit on paid rides and actively run on agility gear`() {
+        val seatedRides = listOf(
+            StructureType.PUPPY_SLIDE,
+            StructureType.BARK_CAROUSEL,
+            StructureType.SPLASH_FLUME,
+            StructureType.PAW_COASTER
+        )
+        val agilityGear = listOf(
+            StructureType.AGILITY_RAMP,
+            StructureType.WEAVE_POLES,
+            StructureType.BALL_LAUNCHER,
+            StructureType.SPLASH_PAD
+        )
+
+        for (ride in seatedRides) {
+            assertTrue("${ride.displayName} must be classified as seated ride", ParkNavigation.isSeatedRide(ride))
+            assertTrue("${ride.displayName} must NOT be classified as agility gear", !ParkNavigation.isAgilityAttraction(ride))
+        }
+        for (gear in agilityGear) {
+            assertTrue("${gear.displayName} must be classified as agility gear", ParkNavigation.isAgilityAttraction(gear))
+            assertTrue("${gear.displayName} must NOT be classified as seated ride", !ParkNavigation.isSeatedRide(gear))
+        }
+    }
 }
+
 

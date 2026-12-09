@@ -1,6 +1,7 @@
 package com.example.game.render
 
 import android.graphics.Paint
+import android.graphics.Path as AndroidPath
 import android.graphics.Typeface
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -261,7 +262,15 @@ object IsoParkRenderer {
     ) {
         val envBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
 
-        fun addGroundQuad(x0: Float, y0: Float, x1: Float, y1: Float, z: Float, col: Color) {
+        fun addGroundQuad(
+            x0: Float,
+            y0: Float,
+            x1: Float,
+            y1: Float,
+            z: Float,
+            col: Color,
+            material: SurfaceMaterial = SurfaceMaterial.NONE
+        ) {
             envBuf.addPoly(
                 verts = listOf(
                     LowPoly3D.Vec3(x0, y0, z),
@@ -273,28 +282,29 @@ object IsoParkRenderer {
                 cullBackFace = false,
                 flatColor = false,
                 strokeAlpha = 0f,
-                depthBias = 1.6f
+                depthBias = 1.6f,
+                material = material
             )
         }
 
         when (park.parkId) {
             ParkId.LAKESIDE_RETREAT -> {
                 // Vast shimmering alpine lake wrapping North, West, and East around the lakeside park
-                val waterDeep = if (goldenHour) Color(0xFF1F5D78) else Color(0xFF1A7FA6)
-                val waterMid = if (goldenHour) Color(0xFF2C7591) else Color(0xFF2896BE)
-                val waterShore = if (goldenHour) Color(0xFF4794AB) else Color(0xFF45B3D4)
+                val waterDeep = if (goldenHour) Color(0xFF2E7996) else Color(0xFF2896BE)
+                val waterMid = if (goldenHour) Color(0xFF3A8DA8) else Color(0xFF38A9D0)
+                val waterShore = if (goldenHour) Color(0xFF56A6BE) else Color(0xFF5CC3E0)
                 val sandCol = if (goldenHour) Color(0xFFD6B588) else Color(0xFFE3CEA8)
 
-                // Large lake expanse
-                addGroundQuad(-24f, -24f, 60f, 1.5f, -0.18f, waterDeep)
-                addGroundQuad(-24f, 1.5f, 1.2f, 44f, -0.18f, waterDeep)
-                addGroundQuad(34.8f, 1.5f, 60f, 44f, -0.18f, waterMid)
-                addGroundQuad(-24f, 35f, 60f, 54f, -0.22f, Color(0xFF3E6B47)) // South pine forest approach
+                // Large lake expanse with real photographic water texture
+                addGroundQuad(-24f, -24f, 60f, 1.5f, -0.18f, waterDeep, SurfaceMaterial.WATER)
+                addGroundQuad(-24f, 1.5f, 1.2f, 44f, -0.18f, waterDeep, SurfaceMaterial.WATER)
+                addGroundQuad(34.8f, 1.5f, 60f, 44f, -0.18f, waterMid, SurfaceMaterial.WATER)
+                addGroundQuad(-24f, 35f, 60f, 54f, -0.22f, Color(0xFF4D7E54), SurfaceMaterial.GRASS) // South pine forest approach
 
                 // Turquoise shallow water + warm sandy shore rim bordering the park peninsula
-                addGroundQuad(-4.5f, -4.5f, 40.5f, 0.2f, -0.15f, waterShore)
-                addGroundQuad(-4.5f, 0.2f, 0.2f, 36.2f, -0.15f, waterShore)
-                addGroundQuad(35.8f, 0.2f, 40.5f, 36.2f, -0.15f, waterShore)
+                addGroundQuad(-4.5f, -4.5f, 40.5f, 0.2f, -0.15f, waterShore, SurfaceMaterial.WATER)
+                addGroundQuad(-4.5f, 0.2f, 0.2f, 36.2f, -0.15f, waterShore, SurfaceMaterial.WATER)
+                addGroundQuad(35.8f, 0.2f, 40.5f, 36.2f, -0.15f, waterShore, SurfaceMaterial.WATER)
                 addGroundQuad(-1.8f, -1.8f, 37.8f, 0.4f, -0.12f, sandCol)
                 addGroundQuad(-1.8f, 0.4f, 0.4f, 36.2f, -0.12f, sandCol)
                 addGroundQuad(35.6f, 0.4f, 37.8f, 36.2f, -0.12f, sandCol)
@@ -326,13 +336,13 @@ object IsoParkRenderer {
                 }
 
                 // Weathered Cedar Wooden Lakeside Pier / Dock jutting north into the lake
-                val woodDeck = Color(0xFF9C6B3B)
-                val woodPost = Color(0xFF6B4423)
-                envBuf.addBox(17.5f, -4.6f, -0.05f, 3.0f, 8.8f, 0.18f, woodDeck, topColor = Color(0xFFB5824E), strokeAlpha = 0.12f)
-                envBuf.addBox(17.5f, -9.2f, -0.05f, 5.2f, 2.2f, 0.18f, woodDeck, topColor = Color(0xFFB5824E), strokeAlpha = 0.12f)
+                val woodDeck = Color(0xFFB58654)
+                val woodPost = Color(0xFF7B5230)
+                envBuf.addBox(17.5f, -4.6f, -0.05f, 3.0f, 8.8f, 0.18f, woodDeck, topColor = Color(0xFFD1A06C), strokeAlpha = 0.08f, material = SurfaceMaterial.WOOD)
+                envBuf.addBox(17.5f, -9.2f, -0.05f, 5.2f, 2.2f, 0.18f, woodDeck, topColor = Color(0xFFD1A06C), strokeAlpha = 0.08f, material = SurfaceMaterial.WOOD)
                 for (py in listOf(-1.5f, -4.5f, -7.5f, -9.8f)) {
-                    envBuf.addCylinder(16.2f, py, -0.35f, 0.14f, 0.13f, 0.85f, 6, woodPost, woodDeck)
-                    envBuf.addCylinder(18.8f, py, -0.35f, 0.14f, 0.13f, 0.85f, 6, woodPost, woodDeck)
+                    envBuf.addCylinder(16.2f, py, -0.35f, 0.14f, 0.13f, 0.85f, 8, woodPost, woodDeck, material = SurfaceMaterial.WOOD)
+                    envBuf.addCylinder(18.8f, py, -0.35f, 0.14f, 0.13f, 0.85f, 8, woodPost, woodDeck, material = SurfaceMaterial.WOOD)
                 }
 
                 // Gently Bobbing 3D Sailboats out on the lake!
@@ -446,11 +456,11 @@ object IsoParkRenderer {
             }
 
             ParkId.NEIGHBORHOOD_MEADOW -> {
-                // Extended sunlit suburban meadow lawn surrounding the park
-                val meadowOuter = if (goldenHour) Color(0xFF567343) else Color(0xFF5B9949)
-                val meadowBorder = if (goldenHour) Color(0xFF65854D) else Color(0xFF6BA857)
-                addGroundQuad(-24f, -24f, 60f, 58f, -0.22f, meadowOuter)
-                addGroundQuad(-6f, -6f, 42f, 42f, -0.18f, meadowBorder)
+                // Extended sunlit suburban meadow lawn surrounding the park with real turf texture
+                val meadowOuter = if (goldenHour) Color(0xFF7D9C66) else Color(0xFF8EC27A)
+                val meadowBorder = if (goldenHour) Color(0xFF8CAD72) else Color(0xFF9BCE86)
+                addGroundQuad(-24f, -24f, 60f, 58f, -0.22f, meadowOuter, SurfaceMaterial.GRASS)
+                addGroundQuad(-6f, -6f, 42f, 42f, -0.18f, meadowBorder, SurfaceMaterial.GRASS)
 
                 // Quiet suburban neighborhood street & concrete sidewalk along the south approach
                 addGroundQuad(-22f, 38.2f, 58f, 40.0f, -0.15f, Color(0xFFCBD5E1)) // Concrete sidewalk
@@ -601,6 +611,7 @@ object IsoParkRenderer {
         val showMicroDetail = z >= 0.82f
         val showCloseDetail = z >= 1.45f
         val cullMargin = 140f * z.coerceAtLeast(1f)
+        val nativePath = AndroidPath()
 
         for (plot in park.ownedPlots) {
             val baseX = plot.px * ps
@@ -645,7 +656,71 @@ object IsoParkRenderer {
                             )
                         }
                     }
-                    drawPath(diamond, tileColor)
+
+                    // World-locked photorealistic texture shader for grass lawns & brick/stone walkways
+                    val tileMaterial = when (pathTier) {
+                        null -> SurfaceMaterial.GRASS
+                        1 -> SurfaceMaterial.STONE
+                        2 -> SurfaceMaterial.STONE
+                        3 -> SurfaceMaterial.BRICK
+                        4 -> SurfaceMaterial.STONE
+                        else -> SurfaceMaterial.STONE
+                    }
+                    val repeatScale = when (pathTier) {
+                        null -> 2.8f
+                        3 -> 1.45f
+                        else -> 1.65f
+                    }
+                    val texTint = when (pathTier) {
+                        null -> {
+                            val stripeMul = if ((coord.x / 2) % 2 == 0) 1.0f else 0.94f
+                            val jitter = (((tileHash shr 5) and 7) - 3.5f) * 0.007f
+                            when (park.parkId) {
+                                ParkId.DOWNTOWN_ROOFTOP -> Color(
+                                    (0.76f * stripeMul + jitter).coerceIn(0f, 1f),
+                                    (0.95f * stripeMul + jitter).coerceIn(0f, 1f),
+                                    (0.84f * stripeMul).coerceIn(0f, 1f),
+                                    1f
+                                )
+                                ParkId.LAKESIDE_RETREAT -> Color(
+                                    (0.84f * stripeMul + jitter).coerceIn(0f, 1f),
+                                    (0.97f * stripeMul + jitter).coerceIn(0f, 1f),
+                                    (0.86f * stripeMul).coerceIn(0f, 1f),
+                                    1f
+                                )
+                                else -> Color(
+                                    (0.94f * stripeMul + jitter).coerceIn(0f, 1f),
+                                    (1.00f * stripeMul + jitter).coerceIn(0f, 1f),
+                                    (0.88f * stripeMul).coerceIn(0f, 1f),
+                                    1f
+                                )
+                            }
+                        }
+                        1 -> Color(0xFFD6B995) // Warm packed earth trail
+                        2 -> Color(0xFFD8DFE6) // Crisp pea gravel
+                        3 -> Color(0xFFF6E7DC) // Sunlit red terracotta park brick
+                        4 -> Color(0xFFE5EAF0) // Dressed granite cobblestone
+                        else -> Color(0xFFFAF6EC) // Warm cream marble plaza
+                    }
+                    val worldPaint = ParkTextureAtlas.getWorldTexturedPaint(
+                        mat = tileMaterial,
+                        tintColor = texTint,
+                        camera = camera,
+                        canvasW = size.width,
+                        canvasH = size.height,
+                        tilesPerRepeat = repeatScale
+                    )
+                    if (worldPaint != null) {
+                        nativePath.rewind()
+                        nativePath.moveTo(c0.x, c0.y)
+                        nativePath.lineTo(c1.x, c1.y)
+                        nativePath.lineTo(c2.x, c2.y)
+                        nativePath.lineTo(c3.x, c3.y)
+                        nativePath.close()
+                        drawContext.canvas.nativeCanvas.drawPath(nativePath, worldPaint)
+                    } else {
+                        drawPath(diamond, tileColor)
+                    }
 
                     if (pathTier != null) {
                         val accent = GameCatalog.pathTiers[pathTier - 1].accentColor
@@ -805,8 +880,13 @@ object IsoParkRenderer {
         val buf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
         val isDrinking = v.activity == VisitorActivity.DRINKING
         val isLeashed = !ownerOnly && v.activity != VisitorActivity.PLAYING
+        val distToTarget = if (v.activity == VisitorActivity.QUEUING) {
+            kotlin.math.hypot((v.targetFx - v.ownerFx).toDouble(), (v.targetFy - v.ownerFy).toDouble())
+        } else {
+            kotlin.math.hypot((v.targetFx - v.fx).toDouble(), (v.targetFy - v.fy).toDouble())
+        }
         val isMoving = v.activity != VisitorActivity.DRINKING && v.activity != VisitorActivity.RESTING &&
-            (v.pathWaypoints.isNotEmpty() || kotlin.math.hypot((v.targetFx - v.fx).toDouble(), (v.targetFy - v.fy).toDouble()) > 0.15)
+            (v.pathWaypoints.isNotEmpty() || distToTarget > 0.14)
 
         // --- Diverse Articulated 3D Low-Poly Owner ---
         val shirt = GameCatalog.ownerShirtColors[v.shirtColorIndex % GameCatalog.ownerShirtColors.size]

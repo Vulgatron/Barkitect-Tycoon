@@ -37,14 +37,32 @@ import kotlin.math.roundToInt
 fun BannedGuestsModal(
     parkName: String,
     park: ParkState,
+    currentDay: Int = 1,
     onSubmitAppealOffer: (profileId: String, requestedFee: Int) -> Unit,
     onDeclineAppeal: (profileId: String) -> Unit,
     onPardonGuest: (profileId: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val banned = park.bannedGuests
+    val bannedIds = remember(banned) { banned.mapTo(HashSet()) { it.profileId } }
+    val inParkProfileIds = remember(park.visitors) { park.visitors.mapTo(HashSet()) { it.profileId } }
     val pendingAppeals = remember(banned) { banned.filter { it.activeAppeal != null } }
     val waitingGuests = remember(banned) { banned.filter { it.activeAppeal == null } }
+    val activeWatchlist = remember(park.guestProfiles, bannedIds, currentDay) {
+        park.guestProfiles
+            .filter { gp -> gp.profileId !in bannedIds && (gp.recentFinesCount(currentDay) > 0 || gp.totalFinesCount > 0) }
+            .sortedWith(
+                compareByDescending<GuestProfile> { it.recentFinesCount(currentDay) }
+                    .thenByDescending { it.totalFinesCount }
+                    .thenBy { it.ownerName }
+            )
+    }
+    val totalOffensesLogged = remember(park.guestProfiles, banned) {
+        val fromProfiles = park.guestProfiles.sumOf { it.totalFinesCount }
+        val orphanBanned = banned.filter { b -> park.guestProfiles.none { it.profileId == b.profileId } }
+            .sumOf { it.lifetimeOffensesCount }
+        fromProfiles + orphanBanned
+    }
     val totalEnforcementIncome = park.totalFinesCollected + park.totalBanFeesCollected
 
     Dialog(
@@ -56,9 +74,9 @@ fun BannedGuestsModal(
             shape = RoundedCornerShape(20.dp),
             shadowElevation = 16.dp,
             modifier = Modifier
-                .fillMaxWidth(0.88f)
-                .widthIn(max = 780.dp)
-                .fillMaxHeight(0.86f)
+                .fillMaxWidth(0.90f)
+                .widthIn(max = 820.dp)
+                .fillMaxHeight(0.88f)
                 .border(1.5.dp, HudBorder, RoundedCornerShape(20.dp))
                 .testTag("banned_guests_modal")
         ) {
@@ -95,12 +113,12 @@ fun BannedGuestsModal(
                         }
                         Column {
                             Text(
-                                text = "Banned List & Appeals — $parkName",
+                                text = "Offense Tracker & Banned List — $parkName",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = HudTextPrimary
                             )
                             Text(
-                                text = "\$${GuestEnforcement.LITTER_FINE_AMOUNT} auto-fine for unscooped waste • ${GuestEnforcement.BAN_STRIKE_THRESHOLD} fines in ${GuestEnforcement.BAN_WINDOW_DAYS} days = Ban",
+                                text = "\$${GuestEnforcement.LITTER_FINE_AMOUNT} auto-fine per unscooped mess • ${GuestEnforcement.BAN_STRIKE_THRESHOLD} offenses in ${GuestEnforcement.BAN_WINDOW_DAYS} days = Ban",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = HudTextSecondary
                             )
@@ -124,21 +142,29 @@ fun BannedGuestsModal(
                     }
                 }
 
-                // Summary Strip
+                // 4-Metric Live Enforcement & Offense Counter Strip
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     BannedSummaryStat(
-                        label = "Banned Guests",
-                        value = "${banned.size}",
-                        accent = if (banned.isNotEmpty()) CoralAlert else HudTextPrimary,
+                        label = "Total Offenses",
+                        value = "$totalOffensesLogged",
+                        accent = if (totalOffensesLogged > 0) WarmGold else HudTextPrimary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("total_offenses_counter")
+                    )
+                    BannedSummaryStat(
+                        label = "Watchlist",
+                        value = "${activeWatchlist.size}",
+                        accent = if (activeWatchlist.isNotEmpty()) SkyWater else HudTextSecondary,
                         modifier = Modifier.weight(1f)
                     )
                     BannedSummaryStat(
-                        label = "Pending Appeals",
-                        value = "${pendingAppeals.size}",
-                        accent = if (pendingAppeals.isNotEmpty()) WarmGold else HudTextSecondary,
+                        label = "Banned",
+                        value = "${banned.size}",
+                        accent = if (banned.isNotEmpty()) CoralAlert else HudTextSecondary,
                         modifier = Modifier.weight(1f)
                     )
                     BannedSummaryStat(
@@ -149,7 +175,7 @@ fun BannedGuestsModal(
                     )
                 }
 
-                if (banned.isEmpty()) {
+                if (banned.isEmpty() && activeWatchlist.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -175,12 +201,12 @@ fun BannedGuestsModal(
                                     modifier = Modifier.size(34.dp)
                                 )
                                 Text(
-                                    text = "No Banned Guests Yet",
+                                    text = "Clean Record — Zero Offenses Logged",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = HudTextPrimary
                                 )
                                 Text(
-                                    text = "Guests who walk away without cleaning up after their dog are automatically charged \$${GuestEnforcement.LITTER_FINE_AMOUNT}. Anyone fined ${GuestEnforcement.BAN_STRIKE_THRESHOLD} times within a rolling 7-day week is banned and appears here—where they will periodically request re-entry for a negotiable fee.",
+                                    text = "Every time a guest walks away without scooping after their dog, they are automatically fined \$${GuestEnforcement.LITTER_FINE_AMOUNT} and logged here with a live strike counter. Guests reaching ${GuestEnforcement.BAN_STRIKE_THRESHOLD} offenses in 7 days are automatically banned and can submit negotiable re-entry appeals.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = HudTextSecondary
                                 )
@@ -218,7 +244,7 @@ fun BannedGuestsModal(
                                 Text(
                                     text = "CURRENTLY BANNED (${waitingGuests.size})",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = HudTextSecondary,
+                                    color = CoralAlert,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(top = if (pendingAppeals.isNotEmpty()) 4.dp else 0.dp)
                                 )
@@ -227,6 +253,25 @@ fun BannedGuestsModal(
                                 BannedWaitingRowCard(
                                     record = rec,
                                     onPardon = { onPardonGuest(rec.profileId) }
+                                )
+                            }
+                        }
+
+                        if (activeWatchlist.isNotEmpty()) {
+                            item(key = "hdr_watchlist") {
+                                Text(
+                                    text = "ACTIVE OFFENSE WATCHLIST (${activeWatchlist.size})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = SkyWater,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(top = if (banned.isNotEmpty()) 6.dp else 0.dp)
+                                )
+                            }
+                            items(activeWatchlist, key = { "watch_${it.profileId}" }) { profile ->
+                                ActiveOffenseWatchlistCard(
+                                    profile = profile,
+                                    currentDay = currentDay,
+                                    isInPark = profile.profileId in inParkProfileIds
                                 )
                             }
                         }
@@ -345,7 +390,7 @@ private fun PendingAppealCard(
                         }
                     }
                     Text(
-                        text = "${record.dogBreed} • Banned Day ${record.bannedDay} • ${record.offensesCount} fines in 7d (\$${record.totalFinesPaid} paid)",
+                        text = "${record.dogBreed} • Banned Day ${record.bannedDay} • \$${record.totalFinesPaid} paid",
                         style = MaterialTheme.typography.bodySmall,
                         color = HudTextSecondary
                     )
@@ -364,6 +409,14 @@ private fun PendingAppealCard(
                     )
                 }
             }
+
+            OffenseCounterStrip(
+                weeklyStrikes = record.offensesCount,
+                lifetimeOffenses = record.lifetimeOffensesCount,
+                timesBanned = record.timesBanned,
+                offenseDays = record.offenseDays,
+                isBanned = true
+            )
 
             // Apology quote
             Surface(
@@ -578,38 +631,255 @@ private fun BannedWaitingRowCard(
             .fillMaxWidth()
             .border(1.dp, HudBorder, RoundedCornerShape(14.dp))
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            DualGuestAvatar(shirtColor = shirtColor, coatColor = coatColor)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "${record.ownerName} & ${record.dogName}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = HudTextPrimary
-                )
-                Text(
-                    text = "${record.dogBreed} • Banned Day ${record.bannedDay} • ${record.offensesCount} fines (\$${record.totalFinesPaid} paid)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = HudTextSecondary
-                )
-                Text(
-                    text = if (secsLeft <= 20) "Preparing a re-entry appeal soon..." else "Cooling off • Next appeal in ~${secsLeft}s",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = WarmGold
-                )
-            }
-            OutlinedButton(
-                onClick = onPardon,
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("pardon_guest_btn_${record.profileId}")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Lift Ban (\$0)", style = MaterialTheme.typography.labelMedium, color = MeadowLight)
+                DualGuestAvatar(shirtColor = shirtColor, coatColor = coatColor)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "${record.ownerName} & ${record.dogName}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = HudTextPrimary
+                    )
+                    Text(
+                        text = "${record.dogBreed} • Banned Day ${record.bannedDay} • \$${record.totalFinesPaid} paid",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = HudTextSecondary
+                    )
+                    Text(
+                        text = if (secsLeft <= 20) "Preparing a re-entry appeal soon..." else "Cooling off • Next appeal in ~${secsLeft}s",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarmGold
+                    )
+                }
+                OutlinedButton(
+                    onClick = onPardon,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("pardon_guest_btn_${record.profileId}")
+                ) {
+                    Text("Lift Ban (\$0)", style = MaterialTheme.typography.labelMedium, color = MeadowLight)
+                }
+            }
+            OffenseCounterStrip(
+                weeklyStrikes = record.offensesCount,
+                lifetimeOffenses = record.lifetimeOffensesCount,
+                timesBanned = record.timesBanned,
+                offenseDays = record.offenseDays,
+                isBanned = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveOffenseWatchlistCard(
+    profile: GuestProfile,
+    currentDay: Int,
+    isInPark: Boolean
+) {
+    val weeklyStrikes = profile.recentFinesCount(currentDay)
+    val coatColor = GameCatalog.dogCoatColors[profile.coatColorIndex % GameCatalog.dogCoatColors.size]
+    val shirtColor = GameCatalog.ownerShirtColors[profile.shirtColorIndex % GameCatalog.ownerShirtColors.size]
+    val borderColor = when {
+        weeklyStrikes >= 3 -> CoralAlert.copy(alpha = 0.7f)
+        weeklyStrikes >= 2 -> WarmGold.copy(alpha = 0.6f)
+        else -> HudBorder
+    }
+
+    Surface(
+        color = ForestSurface,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .testTag("watchlist_card_${profile.profileId}")
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DualGuestAvatar(shirtColor = shirtColor, coatColor = coatColor)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${profile.ownerName} & ${profile.dogName}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = HudTextPrimary
+                        )
+                        if (isInPark) {
+                            Surface(
+                                color = MeadowAccent.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "In Park",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MeadowAccent,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "${profile.dogBreed} • \$${profile.totalFinesPaid} in fines paid",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = HudTextSecondary
+                    )
+                }
+                Surface(
+                    color = (if (weeklyStrikes >= 3) CoralAlert else WarmGold).copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = "$weeklyStrikes/${GuestEnforcement.BAN_STRIKE_THRESHOLD} this week",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (weeklyStrikes >= 3) CoralAlert else WarmGold,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            OffenseCounterStrip(
+                weeklyStrikes = weeklyStrikes,
+                lifetimeOffenses = profile.totalFinesCount,
+                timesBanned = profile.timesBanned,
+                offenseDays = profile.offenseDays.ifEmpty { profile.fineDays },
+                isBanned = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun OffenseCounterStrip(
+    weeklyStrikes: Int,
+    lifetimeOffenses: Int,
+    timesBanned: Int,
+    offenseDays: List<Int>,
+    isBanned: Boolean
+) {
+    val strikeColor = when {
+        isBanned || weeklyStrikes >= GuestEnforcement.BAN_STRIKE_THRESHOLD -> CoralAlert
+        weeklyStrikes >= 3 -> CoralAlert
+        weeklyStrikes >= 2 -> WarmGold
+        else -> SkyWater
+    }
+    Surface(
+        color = ForestDeep.copy(alpha = 0.78f),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, HudBorder.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "7-Day Strikes:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HudTextSecondary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (i in 1..GuestEnforcement.BAN_STRIKE_THRESHOLD) {
+                            val filled = i <= weeklyStrikes
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(if (filled) strikeColor else ForestSurface)
+                                    .border(1.dp, if (filled) strikeColor else HudBorder, CircleShape)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "$weeklyStrikes/${GuestEnforcement.BAN_STRIKE_THRESHOLD}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = strikeColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        color = ForestSurface,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "Offenses: $lifetimeOffenses",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HudTextPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (timesBanned > 0) {
+                        Surface(
+                            color = CoralAlert.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "Bans: ${timesBanned}x",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CoralAlert,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (offenseDays.isNotEmpty()) {
+                val recentLog = offenseDays.takeLast(6)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Logged:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HudTextSecondary
+                    )
+                    recentLog.forEachIndexed { idx, day ->
+                        Surface(
+                            color = strikeColor.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(5.dp)
+                        ) {
+                            Text(
+                                text = "#${offenseDays.size - recentLog.size + idx + 1} D$day",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = strikeColor,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

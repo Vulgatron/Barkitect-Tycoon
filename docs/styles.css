@@ -1134,15 +1134,21 @@ button.chip {
   -webkit-user-select: text;
 }
 
-/* ---------- BANNED LIST & RE-ENTRY NEGOTIATION ---------- */
+/* ---------- BANNED LIST, OFFENSE COUNTER & RE-ENTRY NEGOTIATION ---------- */
 .banned-summary-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 480px) {
+  .banned-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .banned-stat-card {
-  padding: 8px 10px;
+  padding: 7px 9px;
   border-radius: 12px;
   background: var(--forest-surface);
   border: 1px solid var(--hud-border);
@@ -1152,7 +1158,7 @@ button.chip {
 }
 
 .banned-stat-label {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   color: var(--text-secondary);
   text-transform: uppercase;
@@ -1160,7 +1166,7 @@ button.chip {
 }
 
 .banned-stat-value {
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 900;
   color: var(--text-primary);
 }
@@ -1168,6 +1174,79 @@ button.chip {
 .banned-stat-value.coral { color: var(--coral); }
 .banned-stat-value.gold { color: var(--gold); }
 .banned-stat-value.green { color: var(--cash); }
+.banned-stat-value.sky { color: var(--sky); }
+
+.offense-strip {
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(11, 31, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.offense-strip-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.strike-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.strike-pip {
+  width: 14px;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.strike-pip.warn { background: var(--gold); }
+.strike-pip.danger { background: var(--coral); }
+
+.offense-meta {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.offense-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.offense-chip {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(232, 93, 86, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(232, 93, 86, 0.28);
+}
+
+.offense-chip.watch {
+  background: rgba(244, 185, 66, 0.16);
+  color: #fde68a;
+  border-color: rgba(244, 185, 66, 0.30);
+}
+
+.watchlist-card {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(20, 42, 31, 0.92);
+  border: 1px solid rgba(244, 185, 66, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 
 .appeal-card {
   padding: 11px 12px;

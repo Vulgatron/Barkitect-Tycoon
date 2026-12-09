@@ -237,4 +237,62 @@ class GuestEnforcementUnitTest {
         assertEquals("Newly banned guest should be escorted out (LEAVING)", VisitorActivity.LEAVING, afterPark.visitors.first().activity)
         assertNotNull("Banning a guest should surface an alert toast", events.alertToast)
     }
+
+    @Test
+    fun `offense counter tracks individual dated offenses, lifetime totals, and repeat bans across reinstatement`() {
+        val profile = sampleProfile("gp_offense_tracker", diligence = 0.0f)
+        val visitor = sampleVisitor(profile)
+        var profiles = listOf(profile)
+        var banned = emptyList<BannedGuestRecord>()
+
+        // Log 3 individual offenses on Days 2, 3, 5 (watchlist state before ban)
+        for (day in listOf(2, 3, 5)) {
+            val res = GuestEnforcement.recordLitterFine(profiles, banned, visitor, currentDay = day, rng = Random(day))
+            profiles = res.updatedProfiles
+            banned = res.updatedBannedGuests
+        }
+        val watchProfile = profiles.first { it.profileId == profile.profileId }
+        assertEquals("Watchlist should record 3 lifetime offenses", 3, watchProfile.totalFinesCount)
+        assertEquals("Watchlist should record dated offense history", listOf(2, 3, 5), watchProfile.offenseDays)
+        assertEquals("Watchlist should show 3 rolling strikes on Day 5", 3, watchProfile.recentFinesCount(5))
+        assertTrue("Not banned yet at 3/4 strikes", banned.isEmpty())
+
+        // 4th offense on Day 6 triggers 1st ban and copies offense history to BannedGuestRecord
+        val ban1Res = GuestEnforcement.recordLitterFine(profiles, banned, visitor, currentDay = 6, rng = Random(6))
+        assertTrue("4th offense must trigger ban", ban1Res.newlyBanned)
+        val ban1Rec = ban1Res.updatedBannedGuests.first()
+        assertEquals("Ban record should preserve all 4 dated offenses", listOf(2, 3, 5, 6), ban1Rec.offenseDays)
+        assertEquals("Ban record should track 4 lifetime offenses", 4, ban1Rec.lifetimeOffensesCount)
+        assertEquals("Ban record should track 1st ban", 1, ban1Rec.timesBanned)
+
+        // Reinstate guest via appeal -> rolling 7-day fineDays resets, lifetime offenseDays & totalFinesCount persist!
+        val withAppeal = ban1Rec.copy(activeAppeal = ReentryAppeal("app_track", baseOffer = 40, message = "Promise!", submittedDay = 7))
+        val reinstated = GuestEnforcement.resolveAppealOffer(
+            profiles = ban1Res.updatedProfiles,
+            bannedGuests = listOf(withAppeal),
+            profileId = profile.profileId,
+            requestedFee = 40,
+            parkRating = 2.5f,
+            rng = Random(7)
+        )
+        assertTrue(reinstated.accepted)
+        val cleanSlate = reinstated.updatedProfiles.first { it.profileId == profile.profileId }
+        assertTrue("Rolling 7-day strikes reset on reinstatement", cleanSlate.fineDays.isEmpty())
+        assertEquals("Lifetime offense count must survive reinstatement", 4, cleanSlate.totalFinesCount)
+        assertEquals("Dated offense history must survive reinstatement", listOf(2, 3, 5, 6), cleanSlate.offenseDays)
+
+        // 4 new offenses on Days 9..12 -> 2nd ban increments lifetimeOffensesCount to 8 and timesBanned to 2
+        profiles = reinstated.updatedProfiles
+        banned = reinstated.updatedBannedGuests
+        for (day in listOf(9, 10, 11, 12)) {
+            val res = GuestEnforcement.recordLitterFine(profiles, banned, visitor, currentDay = day, rng = Random(day))
+            profiles = res.updatedProfiles
+            banned = res.updatedBannedGuests
+        }
+        val ban2Rec = banned.first()
+        assertEquals("Second ban must record 8 lifetime offenses", 8, ban2Rec.lifetimeOffensesCount)
+        assertEquals("Second ban must increment timesBanned to 2", 2, ban2Rec.timesBanned)
+        assertEquals("Offense history must contain all 8 dated offenses", listOf(2, 3, 5, 6, 9, 10, 11, 12), ban2Rec.offenseDays)
+    }
 }
+

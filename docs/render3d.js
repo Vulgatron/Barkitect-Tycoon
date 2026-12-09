@@ -29,7 +29,11 @@
     '#9ca3af'  // Silver Gray
   ];
 
-  // 4x4 Procedural Material Atlas indices (each cell = 256x256 in a 1024x1024 WebGL texture)
+  const TEX_BASE = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src)
+    ? new URL('./textures/', document.currentScript.src).href
+    : './textures/';
+
+  // 4x4 High-Resolution Material Atlas indices (each cell = 512x512 in a 2048x2048 WebGL texture)
   const MAT = {
     PLAIN: 0,
     GRASS_A: 1,
@@ -52,7 +56,7 @@
   function matUV(matIdx) {
     const col = matIdx % 4;
     const row = Math.floor(matIdx / 4);
-    const pad = 0.008;
+    const pad = 0.004;
     const u0 = col * 0.25 + pad;
     const v0 = row * 0.25 + pad;
     const u1 = (col + 1) * 0.25 - pad;
@@ -61,8 +65,8 @@
   }
 
   function createMaterialAtlasCanvas() {
-    const size = 1024;
-    const cell = 256;
+    const size = 2048;
+    const cell = 512;
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
@@ -76,7 +80,8 @@
       g.rect(ox, oy, cell, cell);
       g.clip();
       g.translate(ox, oy);
-      drawFn(g, cell);
+      g.scale(cell / 256, cell / 256);
+      drawFn(g, 256);
       g.restore();
     };
 
@@ -454,6 +459,82 @@
   }
 
   const hexCache = new Map();
+  function loadPhotorealisticTextures(atlasCanvas, onUpdated) {
+    if (typeof Image === 'undefined' || !atlasCanvas) return;
+    const g = atlasCanvas.getContext('2d');
+    const cell = atlasCanvas.width / 4;
+
+    const blitToCell = (idx, img, tintCss = null, alpha = 1) => {
+      const ox = (idx % 4) * cell;
+      const oy = Math.floor(idx / 4) * cell;
+      g.save();
+      g.beginPath();
+      g.rect(ox, oy, cell, cell);
+      g.clip();
+      // Neutralize-lift slightly toward white so vertex shading/tinting keeps rich natural photographic color
+      g.fillStyle = '#ffffff';
+      g.fillRect(ox, oy, cell, cell);
+      g.globalAlpha = alpha;
+      g.drawImage(img, ox, oy, cell, cell);
+      g.globalAlpha = 1;
+      if (tintCss) {
+        g.fillStyle = tintCss;
+        g.fillRect(ox, oy, cell, cell);
+      }
+      g.restore();
+    };
+
+    const mapping = [
+      {
+        file: 'tex_park_grass.jpg',
+        apply: (img) => {
+          blitToCell(MAT.GRASS_A, img, 'rgba(255,255,255,0.22)', 0.94);
+          blitToCell(MAT.GRASS_B, img, 'rgba(244,250,235,0.20)', 0.94);
+        }
+      },
+      {
+        file: 'tex_park_brick.jpg',
+        apply: (img) => {
+          blitToCell(MAT.BRICK, img, 'rgba(255,255,255,0.26)', 0.95);
+        }
+      },
+      {
+        file: 'tex_park_wood.jpg',
+        apply: (img) => {
+          blitToCell(MAT.WOOD, img, 'rgba(255,255,255,0.28)', 0.94);
+          blitToCell(MAT.ROOF, img, 'rgba(255,255,255,0.24)', 0.88);
+        }
+      },
+      {
+        file: 'tex_park_water.jpg',
+        apply: (img) => {
+          blitToCell(MAT.WATER, img, 'rgba(255,255,255,0.24)', 0.95);
+        }
+      },
+      {
+        file: 'tex_park_stone.jpg',
+        apply: (img) => {
+          blitToCell(MAT.STONE, img, 'rgba(255,255,255,0.28)', 0.94);
+          blitToCell(MAT.COBBLE, img, 'rgba(235,240,248,0.18)', 0.96);
+          blitToCell(MAT.GRAVEL, img, 'rgba(245,248,252,0.34)', 0.86);
+          blitToCell(MAT.DIRT, img, 'rgba(180,128,74,0.32)', 0.85);
+        }
+      }
+    ];
+
+    for (const entry of mapping) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          entry.apply(img);
+          if (onUpdated) onUpdated();
+        } catch (_) {}
+      };
+      img.src = TEX_BASE + entry.file;
+    }
+  }
+
   function hexToRgb(hex) {
     const key = hex || '#94a3b8';
     let rgb = hexCache.get(key);
@@ -545,6 +626,11 @@
       const [u0, v0, u1, v1] = matUV(matIdx);
       this.pushSmoothTri(p0, p1, p2, n0, n1, n2, [u0, v0], [u1, v0], [u1, v1], rgb, alpha);
       this.pushSmoothTri(p0, p2, p3, n0, n2, n3, [u0, v0], [u1, v1], [u0, v1], rgb, alpha);
+    }
+
+    pushSmoothQuadUV(p0, p1, p2, p3, n0, n1, n2, n3, uv0, uv1, uv2, uv3, rgb, alpha = 1) {
+      this.pushSmoothTri(p0, p1, p2, n0, n1, n2, uv0, uv1, uv2, rgb, alpha);
+      this.pushSmoothTri(p0, p2, p3, n0, n2, n3, uv0, uv2, uv3, rgb, alpha);
     }
 
     pushQuadSubUV(p0, p1, p2, p3, rgb, alpha = 1, matIdx = MAT.PLAIN, su0 = 0, sv0 = 0, su1 = 1, sv1 = 1) {
@@ -803,6 +889,122 @@
       }
     }
 
+    /**
+     * Smooth 3D Torus / Ring for inner-tube water rafts, sculpted stone fountain rims,
+     * padded carousel bolsters, and rounded park architecture.
+     */
+    addTorus(cx, cy, cz, majorR, minorR, majorSegs, minorSegs, colorHex, opts = {}) {
+      const alpha = opts.alpha ?? 1;
+      const mat = opts.mat ?? MAT.PLAIN;
+      const rgb = hexToRgb(colorHex);
+      const topRgb = opts.topColor ? hexToRgb(opts.topColor) : rgb;
+      const [u0, v0, u1, v1] = matUV(mat);
+      const rings = [];
+      const norms = [];
+      for (let i = 0; i <= majorSegs; i++) {
+        const u = (i / majorSegs) * Math.PI * 2;
+        const cu = Math.cos(u), su = Math.sin(u);
+        const rPts = [];
+        const rNrm = [];
+        for (let j = 0; j <= minorSegs; j++) {
+          const v = (j / minorSegs) * Math.PI * 2;
+          const cv = Math.cos(v), sv = Math.sin(v);
+          const rad = majorR + minorR * cv;
+          rPts.push([cx + rad * cu, cy + rad * su, cz + minorR * sv]);
+          rNrm.push([cv * cu, cv * su, sv]);
+        }
+        rings.push(rPts);
+        norms.push(rNrm);
+      }
+      for (let i = 0; i < majorSegs; i++) {
+        const ua = u0 + (u1 - u0) * (i / majorSegs);
+        const ub = u0 + (u1 - u0) * ((i + 1) / majorSegs);
+        for (let j = 0; j < minorSegs; j++) {
+          const va = v0 + (v1 - v0) * (j / minorSegs);
+          const vb = v0 + (v1 - v0) * ((j + 1) / minorSegs);
+          const blend = Math.max(0, Math.sin(((j + 0.5) / minorSegs) * Math.PI * 2));
+          const col = opts.topColor
+            ? [
+                rgb[0] + (topRgb[0] - rgb[0]) * blend,
+                rgb[1] + (topRgb[1] - rgb[1]) * blend,
+                rgb[2] + (topRgb[2] - rgb[2]) * blend
+              ]
+            : rgb;
+          this.pushSmoothQuadUV(
+            rings[i][j], rings[i + 1][j], rings[i + 1][j + 1], rings[i][j + 1],
+            norms[i][j], norms[i + 1][j], norms[i + 1][j + 1], norms[i][j + 1],
+            [ua, va], [ub, va], [ub, vb], [ua, vb],
+            col, alpha
+          );
+        }
+      }
+    }
+
+    /**
+     * Continuous smooth swept 3D tube along any parametric 3D curve (coaster steel rails,
+     * arched entrance trusses, curved handrails, overhead spa arches).
+     */
+    addSweptTube(samplePtFn, steps, radius, radialSegs, colorHex, opts = {}) {
+      const alpha = opts.alpha ?? 1;
+      const mat = opts.mat ?? MAT.PLAIN;
+      const closed = !!opts.closed;
+      const rgb = hexToRgb(colorHex);
+      const [u0, v0, u1, v1] = matUV(mat);
+      const rings = [];
+      const norms = [];
+      for (let i = 0; i <= steps; i++) {
+        const f = i / steps;
+        const p = samplePtFn(f);
+        const fPrev = closed ? ((f - 0.015 + 1) % 1) : Math.max(0, f - 0.015);
+        const fNext = closed ? ((f + 0.015) % 1) : Math.min(1, f + 0.015);
+        const pPrev = samplePtFn(fPrev);
+        const pNext = samplePtFn(fNext);
+        let tx = pNext[0] - pPrev[0];
+        let ty = pNext[1] - pPrev[1];
+        let tz = pNext[2] - pPrev[2];
+        const tLen = Math.hypot(tx, ty, tz) || 1;
+        tx /= tLen; ty /= tLen; tz /= tLen;
+        // Stable world-up frame perpendicular to tangent
+        let ux = -ty, uy = tx, uz = 0;
+        const uLen = Math.hypot(ux, uy);
+        if (uLen > 0.05) {
+          ux /= uLen; uy /= uLen;
+        } else {
+          ux = 1; uy = 0; uz = 0;
+        }
+        const vx = ty * uz - tz * uy;
+        const vy = tz * ux - tx * uz;
+        const vz = tx * uy - ty * ux;
+        const rPts = [];
+        const rNrm = [];
+        for (let k = 0; k <= radialSegs; k++) {
+          const a = (k / radialSegs) * Math.PI * 2;
+          const ca = Math.cos(a), sa = Math.sin(a);
+          const nx = ux * ca + vx * sa;
+          const ny = uy * ca + vy * sa;
+          const nz = uz * ca + vz * sa;
+          rNrm.push([nx, ny, nz]);
+          rPts.push([p[0] + nx * radius, p[1] + ny * radius, p[2] + nz * radius]);
+        }
+        rings.push(rPts);
+        norms.push(rNrm);
+      }
+      for (let i = 0; i < steps; i++) {
+        const ua = u0 + (u1 - u0) * (i / steps);
+        const ub = u0 + (u1 - u0) * ((i + 1) / steps);
+        for (let k = 0; k < radialSegs; k++) {
+          const va = v0 + (v1 - v0) * (k / radialSegs);
+          const vb = v0 + (v1 - v0) * ((k + 1) / radialSegs);
+          this.pushSmoothQuadUV(
+            rings[i][k], rings[i + 1][k], rings[i + 1][k + 1], rings[i][k + 1],
+            norms[i][k], norms[i + 1][k], norms[i + 1][k + 1], norms[i][k + 1],
+            [ua, va], [ub, va], [ub, vb], [ua, vb],
+            rgb, alpha
+          );
+        }
+      }
+    }
+
     addTree(cx, cy, scale, foliageHex, sway, transBatch, deciduous = true) {
       const sw = sway * 0.048 * scale;
       if (deciduous) {
@@ -848,7 +1050,7 @@
      * drinking head-dip pose, 3-segment progressive whip wagging tail, soulful amber eyes with catchlights,
      * breed-matched ears, and colorful nylon collar. Returns exact world 3D collar ring anchor [x, y, z].
      */
-    addDog(fx, fy, zBase, yaw, coatHex, accentHex, scale, animPhase, elapsed, isMoving, isRiding, perkedEars, transBatch, breed = '', isDrinking = false) {
+    addDog(fx, fy, zBase, yaw, coatHex, accentHex, scale, animPhase, elapsed, isMoving, isRiding, perkedEars, transBatch, breed = '', isDrinking = false, isSitting = isRiding) {
       const s = scale;
       const bUp = String(breed || '').toUpperCase();
       const isLongLow = bUp.includes('CORGI') || bUp.includes('DACHSHUND');
@@ -872,7 +1074,8 @@
         transBatch.addCastShadow(fx, fy, 0.28 * s * bodyLenMul, 0.19 * s * bodyWidMul, 0.34);
       }
 
-      const activeTrot = isMoving && !isRiding && !isDrinking;
+      const sittingPose = !!isSitting && !isDrinking;
+      const activeTrot = isMoving && !sittingPose && !isDrinking;
       const trotPhase = animPhase * 2.15;
       const bounce = activeTrot ? Math.abs(Math.sin(trotPhase)) * 0.038 * s : 0;
       const hipSway = activeTrot ? Math.sin(trotPhase) * 0.014 * s : 0;
@@ -890,59 +1093,110 @@
       const chestFur = isPoodle ? coatSun : accentHex;
       const earCol = isPoodle ? coatSun : coatDark;
 
-      // 1. Articulated 4-Legged Canine Diagonal Trot with Elliptical Paw-Lift Arc
       const legH = 0.185 * s * legHMul;
-      const hipZ = z + legH;
-      const legX = 0.145 * s * bodyLenMul;
-      const legY = 0.072 * s * bodyWidMul;
-      const legSpecs = [
-        [ legX, -legY, trotPhase,                 true],  // Front-Left
-        [ legX,  legY, trotPhase + Math.PI,       true],  // Front-Right
-        [-legX, -legY, trotPhase + Math.PI + 0.34, false], // Hind-Left
-        [-legX,  legY, trotPhase + 0.34,          false]  // Hind-Right
-      ];
-      for (const [lx, ly, phase, isFront] of legSpecs) {
-        const dStep = activeTrot ? Math.sin(phase) * 0.078 * s : 0;
-        const lift = activeTrot ? Math.max(0, Math.cos(phase)) : 0;
-        const topZ = hipZ + (isFront ? pitchShift : -pitchShift);
-        const [topX, topY] = pt(lx, ly + (isFront ? hipSway * 0.4 : -hipSway * 0.6));
-        const kneeOff = isFront ? (0.016 * s + lift * 0.022 * s) : (-0.028 * s + lift * 0.018 * s);
-        const [knX, knY] = pt(lx + dStep * 0.48 + kneeOff, ly);
-        const [pawX, pawY] = pt(lx + dStep, ly);
-        const kneeZ = z + legH * 0.46 + lift * 0.036 * s;
-        const pawZ = zBase + 0.022 * s + lift * 0.056 * s;
-        const upperR = (isFront ? 0.044 : 0.052) * s * (isPoodle ? 1.15 : 1.0);
+      let chestZ, chX, chY, neckB_X, neckB_Y, hdX, hdY, headZ, tailZ0, t0X, t0Y;
+
+      if (sittingPose) {
+        // NATURAL ANATOMICAL SITTING POSE (for rides, slides, carousel seats, flume rafts & coaster cars!)
+        const seatZ = zBase;
+        const rumpZ = seatZ + 0.088 * s;
+        const midZ = seatZ + 0.172 * s + breath * 0.4;
+        chestZ = seatZ + 0.258 * s + breath * 0.6;
+        const legY = 0.072 * s * bodyWidMul;
+        const upperR = 0.044 * s * (isPoodle ? 1.15 : 1.0);
         const midR = 0.031 * s * (isPoodle ? 1.18 : 1.0);
         const ankR = 0.024 * s * (isPoodle ? 1.15 : 1.0);
-        this.addCapsule(topX, topY, topZ, knX, knY, kneeZ, upperR, midR, 7, coatHex);
-        this.addCapsule(knX, knY, kneeZ, pawX, pawY, pawZ, midR, ankR, 7, coatHex);
-        // Sculpted rounded paw
-        this.addEllipsoid(pawX + cy * 0.014 * s, pawY + sy * 0.014 * s, pawZ, 0.038 * s, 0.030 * s, 0.022 * s, 4, 7, coatDark, { yaw });
+
+        // Seated haunches & upright angled spine (pitched ~34 degrees upward from grounded rump to proud chest)
+        const [rumpX, rumpY] = pt(-0.115 * s * bodyLenMul, 0);
+        const [midX, midY] = pt(-0.025 * s * bodyLenMul, 0);
+        [chX, chY] = pt(0.068 * s * bodyLenMul, 0);
+        this.addEllipsoid(rumpX, rumpY, rumpZ, 0.115 * s * bodyLenMul, 0.106 * s * bodyWidMul, 0.095 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
+        this.addEllipsoid(midX, midY, midZ, 0.125 * s * bodyLenMul, 0.092 * s * bodyWidMul, 0.092 * s, 5, 9, coatHex, { yaw, tilt: -0.58, topColor: coatSun });
+        this.addEllipsoid(chX, chY, chestZ, 0.132 * s * bodyLenMul, (0.104 * bodyWidMul + breath * 0.4) * s, (0.110 + breath * 0.6) * s, 6, 10, coatHex, { yaw, tilt: -0.42, topColor: coatSun });
+        const [ruffX, ruffY] = pt(0.125 * s * bodyLenMul, 0);
+        this.addEllipsoid(ruffX, ruffY, chestZ + 0.008 * s, (isSpitz || isShepherd ? 0.092 : 0.072) * s, 0.088 * s * bodyWidMul, 0.088 * s, 5, 8, chestFur, { yaw });
+
+        // Folded hind legs tucked snugly forward beside seated haunches
+        for (const side of [-1, 1]) {
+          const [hipX, hipY] = pt(-0.105 * s * bodyLenMul, side * (legY + 0.024 * s));
+          const [knX, knY] = pt(-0.005 * s * bodyLenMul, side * (legY + 0.036 * s));
+          const [pawX, pawY] = pt(0.035 * s * bodyLenMul, side * (legY + 0.028 * s));
+          this.addCapsule(hipX, hipY, rumpZ + 0.015 * s, knX, knY, seatZ + 0.062 * s, 0.052 * s, 0.034 * s, 7, coatHex);
+          this.addCapsule(knX, knY, seatZ + 0.062 * s, pawX, pawY, seatZ + 0.024 * s, 0.032 * s, 0.025 * s, 7, coatHex);
+          this.addEllipsoid(pawX + cy * 0.016 * s, pawY + sy * 0.016 * s, seatZ + 0.022 * s, 0.040 * s, 0.030 * s, 0.022 * s, 4, 7, coatDark, { yaw });
+        }
+
+        // Straight braced front legs planted neatly on the ride seat / chute floor
+        for (const side of [-1, 1]) {
+          const [shX, shY] = pt(0.088 * s * bodyLenMul, side * (legY * 0.92));
+          const [elX, elY] = pt(0.118 * s * bodyLenMul, side * (legY * 0.88));
+          const [pawX, pawY] = pt(0.138 * s * bodyLenMul, side * (legY * 0.84));
+          this.addCapsule(shX, shY, chestZ - 0.025 * s, elX, elY, seatZ + 0.125 * s, upperR, midR, 7, coatHex);
+          this.addCapsule(elX, elY, seatZ + 0.125 * s, pawX, pawY, seatZ + 0.022 * s, midR, ankR, 7, coatHex);
+          this.addEllipsoid(pawX + cy * 0.016 * s, pawY + sy * 0.016 * s, seatZ + 0.022 * s, 0.038 * s, 0.028 * s, 0.022 * s, 4, 7, coatDark, { yaw });
+        }
+
+        [neckB_X, neckB_Y] = pt(0.095 * s * bodyLenMul, 0);
+        [hdX, hdY] = pt(0.145 * s * bodyLenMul, 0);
+        headZ = chestZ + 0.155 * s + breath * 0.6;
+        [t0X, t0Y] = pt(-0.20 * s * bodyLenMul, 0);
+        tailZ0 = seatZ + 0.068 * s;
+      } else {
+        // 1. Articulated 4-Legged Canine Diagonal Trot / Agility Bound with Elliptical Paw-Lift Arc
+        const hipZ = z + legH;
+        const legX = 0.145 * s * bodyLenMul;
+        const legY = 0.072 * s * bodyWidMul;
+        const legSpecs = [
+          [ legX, -legY, trotPhase,                 true],  // Front-Left
+          [ legX,  legY, trotPhase + Math.PI,       true],  // Front-Right
+          [-legX, -legY, trotPhase + Math.PI + 0.34, false], // Hind-Left
+          [-legX,  legY, trotPhase + 0.34,          false]  // Hind-Right
+        ];
+        for (const [lx, ly, phase, isFront] of legSpecs) {
+          const dStep = activeTrot ? Math.sin(phase) * 0.078 * s : 0;
+          const lift = activeTrot ? Math.max(0, Math.cos(phase)) : 0;
+          const topZ = hipZ + (isFront ? pitchShift : -pitchShift);
+          const [topX, topY] = pt(lx, ly + (isFront ? hipSway * 0.4 : -hipSway * 0.6));
+          const kneeOff = isFront ? (0.016 * s + lift * 0.022 * s) : (-0.028 * s + lift * 0.018 * s);
+          const [knX, knY] = pt(lx + dStep * 0.48 + kneeOff, ly);
+          const [pawX, pawY] = pt(lx + dStep, ly);
+          const kneeZ = z + legH * 0.46 + lift * 0.036 * s;
+          const pawZ = zBase + 0.022 * s + lift * 0.056 * s;
+          const upperR = (isFront ? 0.044 : 0.052) * s * (isPoodle ? 1.15 : 1.0);
+          const midR = 0.031 * s * (isPoodle ? 1.18 : 1.0);
+          const ankR = 0.024 * s * (isPoodle ? 1.15 : 1.0);
+          this.addCapsule(topX, topY, topZ, knX, knY, kneeZ, upperR, midR, 7, coatHex);
+          this.addCapsule(knX, knY, kneeZ, pawX, pawY, pawZ, midR, ankR, 7, coatHex);
+          this.addEllipsoid(pawX + cy * 0.014 * s, pawY + sy * 0.014 * s, pawZ, 0.038 * s, 0.030 * s, 0.022 * s, 4, 7, coatDark, { yaw });
+        }
+
+        // 2. Sculpted Anatomical Torso (deep muscular chest + breathing + tucked waist + rounded haunches)
+        chestZ = hipZ + 0.045 * s + pitchShift;
+        [chX, chY] = pt(0.11 * s * bodyLenMul, hipSway * 0.45);
+        this.addEllipsoid(chX, chY, chestZ, 0.145 * s * bodyLenMul, (0.105 * bodyWidMul + breath * 0.5) * s, (0.112 + breath * 0.8) * s, 6, 10, coatHex, { yaw, topColor: coatSun });
+        const [midX, midY] = pt(-0.02 * s * bodyLenMul, 0);
+        this.addEllipsoid(midX, midY, chestZ + 0.012 * s - pitchShift * 0.5, 0.135 * s * bodyLenMul, 0.088 * s * bodyWidMul, 0.092 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
+        const [rumpX, rumpY] = pt(-0.14 * s * bodyLenMul, -hipSway * 0.7);
+        this.addEllipsoid(rumpX, rumpY, chestZ + 0.005 * s - pitchShift, 0.115 * s * bodyLenMul, 0.096 * s * bodyWidMul, 0.098 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
+        const [ruffX, ruffY] = pt(0.185 * s * bodyLenMul, hipSway * 0.35);
+        this.addEllipsoid(ruffX, ruffY, chestZ + 0.01 * s, (isSpitz || isShepherd ? 0.095 : 0.072) * s, 0.088 * s * bodyWidMul, 0.092 * s, 5, 8, chestFur, { yaw });
+
+        const drinkDipZ = isDrinking ? (-0.155 * s + Math.sin(elapsed * 10.5 + fx) * 0.016 * s) : 0;
+        const drinkDipFwd = isDrinking ? 0.072 * s : 0;
+        const headBobZ = activeTrot ? -Math.abs(Math.sin(trotPhase)) * 0.016 * s : breath * 0.6;
+        [neckB_X, neckB_Y] = pt(0.16 * s * bodyLenMul, hipSway * 0.3);
+        const headFwd = 0.245 * s * bodyLenMul + drinkDipFwd;
+        [hdX, hdY] = pt(headFwd, hipSway * 0.25);
+        headZ = chestZ + 0.145 * s + headBobZ + drinkDipZ;
+        [t0X, t0Y] = pt(-0.22 * s * bodyLenMul, -hipSway * 0.75);
+        tailZ0 = chestZ + 0.025 * s - pitchShift;
       }
 
-      // 2. Sculpted Anatomical Torso (deep muscular chest + breathing + tucked waist + rounded haunches)
-      const chestZ = hipZ + 0.045 * s + pitchShift;
-      const [chX, chY] = pt(0.11 * s * bodyLenMul, hipSway * 0.45);
-      this.addEllipsoid(chX, chY, chestZ, 0.145 * s * bodyLenMul, (0.105 * bodyWidMul + breath * 0.5) * s, (0.112 + breath * 0.8) * s, 6, 10, coatHex, { yaw, topColor: coatSun });
-      const [midX, midY] = pt(-0.02 * s * bodyLenMul, 0);
-      this.addEllipsoid(midX, midY, chestZ + 0.012 * s - pitchShift * 0.5, 0.135 * s * bodyLenMul, 0.088 * s * bodyWidMul, 0.092 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
-      const [rumpX, rumpY] = pt(-0.14 * s * bodyLenMul, -hipSway * 0.7);
-      this.addEllipsoid(rumpX, rumpY, chestZ + 0.005 * s - pitchShift, 0.115 * s * bodyLenMul, 0.096 * s * bodyWidMul, 0.098 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
-      const [ruffX, ruffY] = pt(0.185 * s * bodyLenMul, hipSway * 0.35);
-      this.addEllipsoid(ruffX, ruffY, chestZ + 0.01 * s, (isSpitz || isShepherd ? 0.095 : 0.072) * s, 0.088 * s * bodyWidMul, 0.092 * s, 5, 8, chestFur, { yaw });
-
       // 3. Smooth Sloped Canine Neck, Curious Head Glance / Drinking Dip, Collar + Metal ID Tag
-      const headTurn = isDrinking ? 0 : (activeTrot ? Math.sin(trotPhase * 0.5 + fx) * 0.08 : Math.sin(elapsed * 0.95 + fx * 2.3 + fy) * 0.26);
+      const headTurn = isDrinking ? 0 : (activeTrot ? Math.sin(trotPhase * 0.5 + fx) * 0.08 : Math.sin(elapsed * (sittingPose ? 1.55 : 0.95) + fx * 2.3 + fy) * (sittingPose ? 0.18 : 0.26));
       const headYaw = yaw + headTurn;
       const hcy = Math.cos(headYaw), hsy = Math.sin(headYaw);
-      const drinkDipZ = isDrinking ? (-0.155 * s + Math.sin(elapsed * 10.5 + fx) * 0.016 * s) : 0;
-      const drinkDipFwd = isDrinking ? 0.072 * s : 0;
-      const headBobZ = activeTrot ? -Math.abs(Math.sin(trotPhase)) * 0.016 * s : breath * 0.6;
-
-      const [neckB_X, neckB_Y] = pt(0.16 * s * bodyLenMul, hipSway * 0.3);
-      const headFwd = 0.245 * s * bodyLenMul + drinkDipFwd;
-      const [hdX, hdY] = pt(headFwd, hipSway * 0.25);
-      const headZ = chestZ + 0.145 * s + headBobZ + drinkDipZ;
       const hpt = (lx, ly) => [hdX + lx * hcy - ly * hsy, hdY + lx * hsy + ly * hcy];
 
       this.addCapsule(neckB_X, neckB_Y, chestZ + 0.03 * s, hdX, hdY, headZ - 0.02 * s, 0.072 * s, 0.058 * s, 8, coatHex);
@@ -960,12 +1214,11 @@
       this.addCapsule(colB_X, colB_Y, colB_Z, colT_X, colT_Y, colT_Z, 0.073 * s, 0.069 * s, 9, collarCol, { capEnds: false });
       const [tgX, tgY] = hpt(0.028 * s, 0);
       this.addEllipsoid(tgX, tgY, colB_Z - 0.022 * s, 0.018 * s, 0.024 * s, 0.026 * s, 4, 7, '#e2e8f0', { yaw: headYaw, topColor: '#ffffff' });
-      // Top-back D-ring anchor for 3D catenary leash
       const collarAnchor = [colB_X - cy * 0.035 * s, colB_Y - sy * 0.035 * s, colT_Z + 0.038 * s];
 
       // 4. Sculpted Canine Cranium, Tapered Muzzle, Wet Black Nose, Soulful Eyes & Panting/Lapping Tongue
       const headWid = (isBulldog ? 0.108 : 0.092) * s;
-      const snoutTilt = isDrinking ? 0.55 : 0.14;
+      const snoutTilt = isDrinking ? 0.55 : (sittingPose ? -0.06 : 0.14);
       this.addEllipsoid(hdX, hdY, headZ, 0.105 * s, headWid, 0.094 * s, 6, 10, coatHex, { yaw: headYaw, topColor: coatSun });
 
       if (isPoodle) {
@@ -1023,25 +1276,24 @@
       const wag1 = Math.sin(wagBase) * 0.068 * s;
       const wag2 = Math.sin(wagBase - 0.65) * 0.118 * s;
       const wag3 = Math.sin(wagBase - 1.30) * 0.155 * s;
-      const [t0X, t0Y] = pt(-0.22 * s * bodyLenMul, -hipSway * 0.75);
-      const tailZ0 = chestZ + 0.025 * s - pitchShift;
+      const tailRise = sittingPose ? 0.042 * s : 0.062 * s;
       if (isSpitz) {
-        const [t1X, t1Y] = pt(-0.29 * s * bodyLenMul, wag1 * 0.85);
-        const [t2X, t2Y] = pt(-0.20 * s * bodyLenMul, wag2 * 0.95);
+        const [t1X, t1Y] = pt(-0.27 * s * bodyLenMul, wag1 * 0.85);
+        const [t2X, t2Y] = pt(-0.18 * s * bodyLenMul, wag2 * 0.95);
         this.addCapsule(t0X, t0Y, tailZ0, t1X, t1Y, tailZ0 + 0.135 * s, 0.038 * s, 0.044 * s, 7, accentHex);
         this.addCapsule(t1X, t1Y, tailZ0 + 0.135 * s, t2X, t2Y, tailZ0 + 0.195 * s, 0.044 * s, 0.032 * s, 7, accentHex);
       } else if (isBulldog || bUp.includes('CORGI')) {
-        const [t1X, t1Y] = pt(-0.27 * s * bodyLenMul, wag1 * 0.8);
+        const [t1X, t1Y] = pt(-0.25 * s * bodyLenMul, wag1 * 0.8);
         this.addCapsule(t0X, t0Y, tailZ0, t1X, t1Y, tailZ0 + 0.04 * s, 0.034 * s, 0.024 * s, 6, accentHex);
       } else {
-        const [t1X, t1Y] = pt(-0.29 * s * bodyLenMul, wag1);
-        const [t2X, t2Y] = pt(-0.35 * s * bodyLenMul, wag2);
-        const [t3X, t3Y] = pt(-0.40 * s * bodyLenMul, wag3);
-        this.addCapsule(t0X, t0Y, tailZ0, t1X, t1Y, tailZ0 + 0.062 * s, 0.032 * s, 0.027 * s, 7, coatHex);
-        this.addCapsule(t1X, t1Y, tailZ0 + 0.062 * s, t2X, t2Y, tailZ0 + 0.125 * s, 0.027 * s, 0.020 * s, 7, isPoodle ? coatSun : coatHex);
-        this.addCapsule(t2X, t2Y, tailZ0 + 0.125 * s, t3X, t3Y, tailZ0 + 0.185 * s, 0.020 * s, 0.013 * s, 6, isPoodle ? coatSun : coatHex);
+        const [t1X, t1Y] = pt(-0.27 * s * bodyLenMul, wag1);
+        const [t2X, t2Y] = pt(-0.33 * s * bodyLenMul, wag2);
+        const [t3X, t3Y] = pt(-0.38 * s * bodyLenMul, wag3);
+        this.addCapsule(t0X, t0Y, tailZ0, t1X, t1Y, tailZ0 + tailRise, 0.032 * s, 0.027 * s, 7, coatHex);
+        this.addCapsule(t1X, t1Y, tailZ0 + tailRise, t2X, t2Y, tailZ0 + tailRise * 2.0, 0.027 * s, 0.020 * s, 7, isPoodle ? coatSun : coatHex);
+        this.addCapsule(t2X, t2Y, tailZ0 + tailRise * 2.0, t3X, t3Y, tailZ0 + tailRise * 2.9, 0.020 * s, 0.013 * s, 6, isPoodle ? coatSun : coatHex);
         if (isPoodle) {
-          this.addEllipsoid(t3X, t3Y, tailZ0 + 0.195 * s, 0.052 * s, 0.052 * s, 0.052 * s, 5, 8, coatSun);
+          this.addEllipsoid(t3X, t3Y, tailZ0 + tailRise * 3.1, 0.052 * s, 0.052 * s, 0.052 * s, 5, 8, coatSun);
         }
       }
       return collarAnchor;
@@ -1284,44 +1536,42 @@
 
     // Continuous swept 3D molded fiberglass U-trough playground slide chute (smooth per-vertex normals,
     // rolled outer lips, flared exit scoop, and closed underside shell — zero blocky disconnected boxes!)
-    addSculptedSlideChute(samplePtFn, steps, baseHalfW, baseWallH, colorHex, alpha = 1) {
+    addSculptedSlideChute(samplePtFn, steps, baseHalfW, baseWallH, colorHex, alpha = 1, matIdx = MAT.PLAIN, floorColorHex = null, floorMatIdx = matIdx) {
       const rgb = hexToRgb(colorHex);
-      const underRgb = rgb.map((c) => c * 0.84);
+      const underRgb = rgb.map((c) => c * 0.82);
+      const floorRgb = floorColorHex ? hexToRgb(floorColorHex) : rgb;
       const rings = [];
       const norms = [];
       const uvs = [];
-      const [u0, v0, u1, v1] = matUV(MAT.PLAIN);
+      const [u0, v0, u1, v1] = matUV(matIdx);
+      const [fu0, fv0, fu1, fv1] = matUV(floorMatIdx);
 
       for (let i = 0; i <= steps; i++) {
         const f = i / steps;
         const p = samplePtFn(f);
         const pPrev = samplePtFn(Math.max(0, f - 0.02));
         const pNext = samplePtFn(Math.min(1, f + 0.02));
-        // Horizontal forward tangent (keeps U-trough upright & naturally banked along curves)
         let tx = pNext[0] - pPrev[0];
         let ty = pNext[1] - pPrev[1];
         const tLen = Math.hypot(tx, ty) || 1;
         tx /= tLen;
         ty /= tLen;
-        // Right lateral vector perpendicular to horizontal path
         const rx = ty;
         const ry = -tx;
 
-        // Smooth flare into wide rounded exit scoop over final 24% of chute
         const flare = f > 0.76 ? Math.pow((f - 0.76) / 0.24, 1.45) : 0;
         const hw = baseHalfW * (1 + flare * 0.44);
         const wh = baseWallH * (1 + flare * 0.14);
 
-        // 8-point closed U-trough profile: [lateral offset, vertical offset, normal lateral, normal vertical]
         const profile = [
-          [-hw - 0.055, wh * 0.52, -0.92, -0.38], // 0: outer-left lip underside
-          [-hw - 0.020, wh, -0.52, 0.85],         // 1: top-left rolled lip
-          [-hw + 0.048, wh * 0.26, 0.76, 0.65],   // 2: inner-left wall curve
-          [0, 0, 0, 1.0],                         // 3: smooth trough centerline floor
-          [hw - 0.048, wh * 0.26, -0.76, 0.65],   // 4: inner-right wall curve
-          [hw + 0.020, wh, 0.52, 0.85],           // 5: top-right rolled lip
-          [hw + 0.055, wh * 0.52, 0.92, -0.38],   // 6: outer-right lip underside
-          [0, -0.105, 0, -1.0]                    // 7: solid molded underside keel
+          [-hw - 0.055, wh * 0.52, -0.92, -0.38],
+          [-hw - 0.020, wh, -0.52, 0.85],
+          [-hw + 0.048, wh * 0.26, 0.76, 0.65],
+          [0, 0, 0, 1.0],
+          [hw - 0.048, wh * 0.26, -0.76, 0.65],
+          [hw + 0.020, wh, 0.52, 0.85],
+          [hw + 0.055, wh * 0.52, 0.92, -0.38],
+          [0, -0.105, 0, -1.0]
         ];
 
         const rPts = [];
@@ -1336,7 +1586,7 @@
         }
         rings.push(rPts);
         norms.push(rNrms);
-        uvs.push([u0 + (u1 - u0) * f, v0]);
+        uvs.push([u0 + (u1 - u0) * f, fu0 + (fu1 - fu0) * f]);
       }
 
       const nProf = 8;
@@ -1344,13 +1594,19 @@
         const r0 = rings[i], r1 = rings[i + 1];
         const n0 = norms[i], n1 = norms[i + 1];
         const ua = uvs[i][0], ub = uvs[i + 1][0];
+        const fua = uvs[i][1], fub = uvs[i + 1][1];
         for (let k = 0; k < nProf; k++) {
           const nk = (k + 1) % nProf;
-          const col = (k === 6 || k === 7) ? underRgb : rgb;
-          this.pushSmoothQuad(
+          const isFloor = (k === 2 || k === 3);
+          const col = isFloor ? floorRgb : ((k === 6 || k === 7) ? underRgb : rgb);
+          const qa = isFloor ? fua : ua;
+          const qb = isFloor ? fub : ub;
+          const qv0 = isFloor ? fv0 : v0;
+          const qv1 = isFloor ? fv1 : v1;
+          this.pushSmoothQuadUV(
             r0[k], r0[nk], r1[nk], r1[k],
             n0[k], n0[nk], n1[nk], n1[k],
-            [ua, v0], [ua, v1], [ub, v1], [ub, v0],
+            [qa, qv0], [qa, qv1], [qb, qv1], [qb, qv0],
             col, alpha
           );
         }
@@ -1479,17 +1735,16 @@
         this.uFogColor = gl.getUniformLocation(prog, 'uFogColor');
         this.uAtlas = gl.getUniformLocation(prog, 'uAtlas');
 
-        // Upload procedural 1024x1024 PBR-inspired material atlas
+        // Upload high-res 2048x2048 material atlas (instant procedural fallback, live-upgraded by photorealistic JPEGs!)
         const atlasCanvas = createMaterialAtlasCanvas();
+        this.atlasCanvas = atlasCanvas;
         const tex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlasCanvas);
-        gl.generateMipmap(gl.TEXTURE_2D);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         this.atlasTex = tex;
+        this.anisoExt = gl.getExtension('EXT_texture_filter_anisotropic') ||
+          gl.getExtension('MOZ_EXT_texture_filter_anisotropic') ||
+          gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+        this.uploadAtlasTexture();
+        loadPhotorealisticTextures(atlasCanvas, () => this.uploadAtlasTexture());
 
         this.vbo = gl.createBuffer();
         gl.enable(gl.DEPTH_TEST);
@@ -1499,6 +1754,22 @@
         this.ready = true;
       } catch (_) {
         this.ready = false;
+      }
+    }
+
+    uploadAtlasTexture() {
+      const gl = this.gl;
+      if (!gl || !this.atlasTex || !this.atlasCanvas) return;
+      gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.atlasCanvas);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (this.anisoExt) {
+        const maxAniso = gl.getParameter(this.anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4;
+        gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxAniso));
       }
     }
 
@@ -1525,180 +1796,254 @@
         trans.addCastShadow(cx + 0.08, cy + 0.08, w * 0.52, h * 0.52, 0.20, 0.034);
       }
 
-      const addRider = (rider, fx, fy, zBase, yaw, scaleMul = 1.14) => {
+      const addRider = (rider, fx, fy, zBase, yaw, scaleMul = 1.14, isSitting = true, isMoving = false) => {
         const coat = DOG_COATS[rider.coatIdx % DOG_COATS.length];
         const accent = DOG_ACCENTS[rider.coatIdx % DOG_ACCENTS.length];
         const sc = (rider.dogSize === 'SMALL' ? 0.84 : 1.14) * scaleMul;
-        batch.addDog(fx, fy, zBase, yaw, coat, accent, sc, rider.animPhase || 0, elapsed, false, true, !!rider.perkedEars, null, rider.dogBreed || '');
+        batch.addDog(
+          fx, fy, zBase, yaw, coat, accent, sc,
+          rider.animPhase || 0, elapsed, isMoving, true,
+          !!rider.perkedEars, null, rider.breed || rider.dogBreed || '',
+          false, isSitting
+        );
       };
 
       switch (s.type) {
         case 'WATER_BOWL': {
-          // Dressed stone stepped fountain basin + animated water + brass spout
+          // Sculpted round dressed-stone park fountain with smooth torus rim, shimmering water pool & arched bronze spout
           const rimCol = tier >= 4 ? '#f5efe6' : '#cbd5e1';
-          batch.addBox(cx, cy, 0, 0.84, 0.84, 0.12, rimCol, { topColor: '#f1f5f9', mat: MAT.STONE, alpha });
-          batch.addCylinder(cx, cy, 0.10, 0.34, 0.36, 0.16, 10, rimCol, '#e2e8f0', 0, alpha, MAT.STONE);
-          batch.addCylinder(cx, cy, 0.21, 0.28, 0.28, 0.05, 10, '#0284c7', '#38bdf8', elapsed * 0.2, alpha, MAT.WATER);
+          batch.addCylinder(cx, cy, 0, 0.46, 0.44, 0.09, 14, rimCol, '#e2e8f0', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.08, 0.36, 0.38, 0.16, 14, rimCol, '#e2e8f0', 0, alpha, MAT.STONE);
+          batch.addTorus(cx, cy, 0.24, 0.35, 0.048, 16, 8, '#f1f5f9', { mat: MAT.STONE, alpha });
+          batch.addCylinder(cx, cy, 0.19, 0.31, 0.31, 0.05, 14, '#0284c7', '#38bdf8', elapsed * 0.2, alpha, MAT.WATER);
+          batch.addCylinder(cx, cy, 0.22, 0.075, 0.055, 0.18 + (tier >= 2 ? 0.10 : 0), 10, '#92400e', '#d97706', 0, alpha);
+          batch.addEllipsoid(cx, cy, 0.40 + (tier >= 2 ? 0.10 : 0), 0.065, 0.065, 0.045, 5, 8, '#eab308', { topColor: '#fef08a', alpha });
           if (tier >= 2) {
-            batch.addCylinder(cx, cy, 0.24, 0.06, 0.04, 0.24, 6, '#94a3b8', tAcc, 0, alpha);
             const jetH = 0.16 + Math.abs(Math.sin(elapsed * 4.2 + s.x)) * 0.10;
-            trans.addCylinder(cx, cy, 0.46, 0.03, 0.065, jetH, 6, '#7dd3fc', '#ffffff', 0, 0.72 * alpha);
+            trans.addCylinder(cx, cy, 0.48, 0.025, 0.065, jetH, 8, '#7dd3fc', '#ffffff', 0, 0.72 * alpha);
           }
           break;
         }
         case 'BENCH': {
-          // Cast-iron legs + slatted cedar wood bench + tier-2+ overhead sun canopy with glowing bulb
-          for (const [lx, ly] of [[-0.30, -0.14], [0.30, -0.14], [-0.30, 0.14], [0.30, 0.14]]) {
-            batch.addBox(cx + lx, cy + ly, 0, 0.06, 0.06, 0.24, '#1e293b', { alpha });
+          // Sculpted wrought-iron curved legs/armrests + rounded slatted cedar bench + octagonal umbrella canopy at tier 2+
+          for (const side of [-0.30, 0.30]) {
+            batch.addCapsule(cx + side, cy - 0.14, 0, cx + side, cy - 0.14, 0.36, 0.026, 0.024, 6, '#1e293b', { alpha });
+            batch.addCapsule(cx + side, cy + 0.14, 0, cx + side, cy + 0.14, 0.34, 0.026, 0.024, 6, '#1e293b', { alpha });
+            batch.addCapsule(cx + side, cy - 0.14, 0.35, cx + side, cy + 0.14, 0.33, 0.024, 0.022, 6, '#334155', { alpha });
           }
-          batch.addBox(cx, cy, 0.20, 0.74, 0.36, 0.09, '#92400e', { topColor: '#c26921', mat: MAT.WOOD, alpha });
-          batch.addBox(cx, cy - 0.15, 0.29, 0.74, 0.08, 0.26, '#78350f', { topColor: '#b45309', mat: MAT.WOOD, alpha });
+          for (const slY of [-0.08, 0.0, 0.08]) {
+            batch.addCapsule(cx - 0.34, cy + slY, 0.22, cx + 0.34, cy + slY, 0.22, 0.036, 0.036, 6, '#b45309', { mat: MAT.WOOD, alpha });
+          }
+          for (const slZ of [0.32, 0.42, 0.51]) {
+            batch.addCapsule(cx - 0.34, cy - 0.15, slZ, cx + 0.34, cy - 0.15, slZ, 0.034, 0.034, 6, '#92400e', { mat: MAT.WOOD, alpha });
+          }
           if (tier >= 2) {
-            const rh = tier >= 4 ? 1.24 : 1.06;
-            batch.addCylinder(cx, cy - 0.06, 0.24, 0.038, 0.032, rh - 0.22, 6, '#475569', '#64748b', 0, alpha);
-            batch.addBox(cx, cy, rh, 0.90, 0.90, 0.10, tAcc, { topColor: tAcc, mat: MAT.ROOF, alpha });
-            trans.addCylinder(cx, cy, rh - 0.06, 0.08, 0.08, 0.05, 6, '#fef08a', '#ffffff', 0, 0.85 * alpha);
+            const rh = tier >= 4 ? 1.28 : 1.12;
+            batch.addCylinder(cx, cy - 0.06, 0.22, 0.036, 0.030, rh - 0.20, 8, '#475569', '#64748b', 0, alpha);
+            batch.addCone(cx, cy, rh, 0.62, 0.26, 10, tAcc, '#fbf7ee', 0.2, alpha, MAT.AWNING_RED);
+            batch.addEllipsoid(cx, cy, rh + 0.27, 0.055, 0.055, 0.055, 4, 7, '#f4b942', { alpha });
           }
           break;
         }
         case 'WASTE_STATION':
         case 'POOP_STATION': {
-          // Dark emerald steel housing + bag dispenser + accent cap
-          batch.addBox(cx, cy, 0, 0.52, 0.52, 0.10, '#334155', { mat: MAT.STONE, alpha });
-          batch.addBox(cx, cy, 0.10, 0.46, 0.46, 0.64, '#166534', { topColor: '#15803d', alpha });
-          batch.addBox(cx, cy, 0.74, 0.50, 0.50, 0.12, tAcc, { topColor: tAcc, alpha });
-          batch.addBox(cx + 0.24, cy, 0.44, 0.04, 0.18, 0.14, '#e2e8f0', { alpha });
+          // Cylindrical emerald steel park waste kiosk + domed rain cap + bag dispenser
+          batch.addCylinder(cx, cy, 0, 0.32, 0.30, 0.08, 12, '#64748b', '#94a3b8', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.08, 0.23, 0.23, 0.64, 12, '#166534', '#15803d', 0, alpha);
+          batch.addTorus(cx, cy, 0.72, 0.23, 0.035, 12, 6, tAcc, { alpha });
+          batch.addEllipsoid(cx, cy, 0.75, 0.24, 0.24, 0.12, 5, 10, tAcc, { topColor: '#fef08a', alpha });
+          batch.addCapsule(cx + 0.23, cy - 0.08, 0.46, cx + 0.23, cy + 0.08, 0.46, 0.04, 0.04, 6, '#e2e8f0', { alpha });
           break;
         }
         case 'TREAT_STAND': {
-          // Barkery wood counter + red-and-cream striped fabric awning + treat jars
-          batch.addBox(cx, cy, 0, 0.86, 0.86, 0.10, '#64748b', { mat: MAT.STONE, alpha });
-          batch.addBox(cx, cy, 0.10, 0.78, 0.78, 0.68, '#b45309', { topColor: '#f5deb3', mat: MAT.WOOD, alpha });
-          for (const [px, py] of [[-0.32, -0.32], [0.32, -0.32], [-0.32, 0.32], [0.32, 0.32]]) {
-            batch.addCylinder(cx + px, cy + py, 0.78, 0.032, 0.032, 0.44, 5, '#78350f', '#78350f', 0, alpha);
+          // Octagonal cedar Barkery Kiosk + turned timber posts + scalloped red/cream dome canopy + glass treat jars
+          batch.addCylinder(cx, cy, 0, 0.50, 0.48, 0.10, 12, '#94a3b8', '#cbd5e1', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.10, 0.42, 0.44, 0.66, 10, '#92400e', '#f5deb3', 0, alpha, MAT.WOOD);
+          batch.addTorus(cx, cy, 0.76, 0.44, 0.038, 12, 6, '#fde68a', { mat: MAT.WOOD, alpha });
+          for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+            batch.addCylinder(cx + Math.cos(a) * 0.34, cy + Math.sin(a) * 0.34, 0.76, 0.032, 0.028, 0.48, 7, '#78350f', '#92400e', 0, alpha, MAT.WOOD);
           }
-          // Striped red/cream awning roof
-          batch.addBox(cx, cy, 1.18, 0.94, 0.94, 0.14, '#ffffff', { mat: MAT.AWNING_RED, topMat: MAT.AWNING_RED, alpha });
-          batch.addCone(cx, cy, 1.32, 0.62, 0.28, 4, '#ef4444', '#fbf7ee', Math.PI * 0.25, alpha, MAT.AWNING_RED);
+          // Treat jars on counter
+          trans.addCylinder(cx - 0.12, cy + 0.10, 0.78, 0.055, 0.055, 0.14, 8, '#fef3c7', '#ffffff', 0, 0.72 * alpha);
+          trans.addCylinder(cx + 0.12, cy + 0.10, 0.78, 0.055, 0.055, 0.14, 8, '#fde68a', '#ffffff', 0, 0.72 * alpha);
+          batch.addCylinder(cx, cy, 1.20, 0.56, 0.54, 0.12, 12, '#ffffff', '#ef4444', 0, alpha, MAT.AWNING_RED);
+          batch.addCone(cx, cy, 1.32, 0.56, 0.34, 12, '#ef4444', '#fbf7ee', 0, alpha);
+          batch.addEllipsoid(cx, cy, 1.67, 0.06, 0.06, 0.06, 4, 7, '#f4b942', { alpha });
           break;
         }
         case 'COFFEE_CART': {
-          // Puppuccino Cart: cedar counter + forest-green striped cafe awning + ceramic cup + rising steam
-          batch.addBox(cx, cy, 0, w - 0.12, h - 0.12, 0.10, '#64748b', { mat: MAT.STONE, alpha });
-          batch.addBox(cx, cy, 0.10, w - 0.22, h - 0.20, 0.72, '#78350f', { topColor: '#d6c7b2', mat: MAT.WOOD, alpha });
-          for (const [px, py] of [[0.18, 0.18], [w - 0.18, 0.18], [0.18, h - 0.18], [w - 0.18, h - 0.18]]) {
-            batch.addCylinder(x0 + px, y0 + py, 0.82, 0.034, 0.034, 0.48, 5, '#451a03', '#451a03', 0, alpha);
+          // Sculpted artisan espresso cart with spoked wood wheels, rounded cedar bar, arched cafe awning & steaming Puppuccino cup
+          batch.addBox(cx, cy, 0, w - 0.12, h - 0.12, 0.09, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE, alpha });
+          batch.addBox(cx, cy, 0.16, w - 0.30, h - 0.24, 0.64, '#78350f', { topColor: '#e5d5c0', mat: MAT.WOOD, alpha });
+          // Spoked wooden cart wheels along the long side
+          for (const wx of [x0 + 0.34, x0 + w - 0.34]) {
+            batch.addTorus(wx, cy + (h * 0.5 - 0.10), 0.22, 0.16, 0.028, 12, 6, '#451a03', { mat: MAT.WOOD, alpha });
+            batch.addTorus(wx, cy - (h * 0.5 - 0.10), 0.22, 0.16, 0.028, 12, 6, '#451a03', { mat: MAT.WOOD, alpha });
           }
-          batch.addBox(cx, cy, 1.24, w - 0.06, h - 0.06, 0.18, '#ffffff', { mat: MAT.AWNING_GREEN, topMat: MAT.AWNING_GREEN, alpha });
-          batch.addBox(cx, cy, 1.42, w - 0.22, h - 0.22, 0.10, '#14532d', { alpha });
-          // Oversized Puppuccino cup sign + animated rising steam wisps
-          batch.addCylinder(cx, cy, 1.52, 0.13, 0.16, 0.24, 8, '#fbf7ee', '#78350f', 0, alpha);
+          for (const [px, py] of [[0.22, 0.18], [w - 0.22, 0.18], [0.22, h - 0.18], [w - 0.22, h - 0.18]]) {
+            batch.addCylinder(x0 + px, y0 + py, 0.80, 0.032, 0.028, 0.50, 7, '#451a03', '#78350f', 0, alpha, MAT.WOOD);
+          }
+          // Curved arched canopy over cart
+          batch.addEllipsoid(cx, cy, 1.32, w * 0.50, h * 0.52, 0.22, 6, 12, '#15803d', { topColor: '#22c55e', mat: MAT.AWNING_GREEN, alpha });
+          batch.addCylinder(cx, cy, 1.52, 0.14, 0.17, 0.26, 12, '#fbf7ee', '#78350f', 0, alpha);
+          batch.addTorus(cx + 0.15, cy, 1.65, 0.06, 0.018, 10, 5, '#fbf7ee', { alpha });
           if (!s.isBroken && alpha > 0.9) {
             for (let k = 0; k < 2; k++) {
               const st = (elapsed * 0.75 + k * 0.5) % 1;
-              trans.addCylinder(cx + Math.sin(elapsed * 2 + k) * 0.05, cy, 1.78 + st * 0.45, 0.07 + st * 0.06, 0.06 + st * 0.05, 0.08, 6, '#ffffff', '#ffffff', 0, (1 - st) * 0.45);
+              trans.addEllipsoid(cx + Math.sin(elapsed * 2 + k) * 0.06, cy, 1.82 + st * 0.45, 0.07 + st * 0.06, 0.06 + st * 0.05, 0.05, 4, 7, '#ffffff', { alpha: (1 - st) * 0.48 });
             }
           }
           break;
         }
         case 'DOG_WASH': {
-          // Tiled Dog Wash Spa with translucent sky-blue architectural glass walls & rising soap bubbles
-          batch.addBox(cx, cy, 0, w - 0.12, h - 0.12, 0.14, '#cbd5e1', { mat: MAT.STONE, alpha });
-          batch.addBox(cx, cy, 0.14, w - 0.22, h - 0.22, 0.42, '#e0f2fe', { topColor: '#38bdf8', mat: MAT.WATER, alpha });
-          // Translucent glass enclosure walls
-          trans.addBox(cx, cy, 0.56, w - 0.24, h - 0.24, 0.64, '#7dd3fc', { mat: MAT.GLASS, topMat: MAT.GLASS, alpha: 0.52 * alpha });
-          for (const [px, py] of [[0.14, 0.14], [w - 0.14, 0.14], [0.14, h - 0.14], [w - 0.14, h - 0.14]]) {
-            batch.addCylinder(x0 + px, y0 + py, 0.14, 0.036, 0.036, 1.08, 6, '#94a3b8', '#e2e8f0', 0, alpha);
-          }
-          batch.addBox(cx, cy, 1.20, w - 0.06, h - 0.06, 0.22, '#0284c7', { topColor: '#38bdf8', mat: MAT.ROOF, alpha });
+          // Curved glass-and-stone Dog Wash Spa Pavilion with rounded soaking tub, chrome shower arch & floating iridescent bubbles
+          batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.12, '#cbd5e1', { topColor: '#f1f5f9', mat: MAT.STONE, alpha });
+          // Sculpted rounded tub + soapy water
+          batch.addCylinder(cx, cy, 0.12, Math.min(w, h) * 0.40, Math.min(w, h) * 0.42, 0.38, 14, '#e0f2fe', '#bae6fd', 0, alpha);
+          batch.addTorus(cx, cy, 0.50, Math.min(w, h) * 0.41, 0.045, 16, 8, '#f8fafc', { alpha });
+          batch.addCylinder(cx, cy, 0.42, Math.min(w, h) * 0.36, Math.min(w, h) * 0.36, 0.06, 14, '#0284c7', '#38bdf8', elapsed * 0.25, alpha, MAT.WATER);
+          // Translucent curved architectural glass enclosure + chrome shower arch
+          trans.addCylinder(cx, cy, 0.50, Math.min(w, h) * 0.44, Math.min(w, h) * 0.44, 0.68, 14, '#7dd3fc', '#bae6fd', 0, 0.42 * alpha, MAT.GLASS);
+          batch.addSweptTube((f) => {
+            const a = f * Math.PI;
+            return [cx - Math.cos(a) * (w * 0.36), cy, 0.14 + Math.sin(a) * 1.12];
+          }, 12, 0.036, 7, '#cbd5e1', { alpha });
+          batch.addEllipsoid(cx, cy, 1.24, w * 0.48, h * 0.48, 0.22, 6, 12, '#0284c7', { topColor: '#38bdf8', mat: MAT.ROOF, alpha });
           if (!s.isBroken && alpha > 0.9) {
-            for (let b = 0; b < 3; b++) {
-              const bp = (elapsed * 0.65 + b * 0.33) % 1;
-              const bx = cx + Math.cos(elapsed * 2 + b * 2.1) * 0.32;
-              const by = cy + Math.sin(elapsed * 1.8 + b * 1.7) * 0.18;
-              trans.addCylinder(bx, by, 1.38 + bp * 0.55, 0.08, 0.08, 0.08, 6, '#e0f2fe', '#ffffff', 0, (1 - bp) * 0.72);
+            for (let b = 0; b < 4; b++) {
+              const bp = (elapsed * 0.65 + b * 0.25) % 1;
+              const bx = cx + Math.cos(elapsed * 2 + b * 1.8) * 0.34;
+              const by = cy + Math.sin(elapsed * 1.8 + b * 1.5) * 0.20;
+              trans.addEllipsoid(bx, by, 1.40 + bp * 0.55, 0.075, 0.075, 0.075, 4, 8, '#e0f2fe', { topColor: '#ffffff', alpha: (1 - bp) * 0.72 });
             }
           }
           break;
         }
         case 'AGILITY_RAMP': {
-          const peak = 0.80 + tier * 0.08;
-          batch.addBox(cx, cy, 0, w - 0.12, h - 0.12, 0.10, '#cbd5e1', { mat: MAT.STONE, alpha });
-          batch.addBox(x0 + w * 0.27, cy, 0.14, w * 0.46, h * 0.56, 0.14, '#c26921', { topColor: '#fde68a', mat: MAT.WOOD, tilt: 0.44, alpha });
-          batch.addBox(x0 + w * 0.73, cy, 0.14, w * 0.46, h * 0.56, 0.14, '#a15319', { topColor: '#fde68a', mat: MAT.WOOD, tilt: -0.44, alpha });
-          batch.addBox(cx, cy, peak - 0.10, 0.48, h * 0.58, 0.14, prim, { topColor: '#fde68a', alpha });
+          // Curved arched cedar & rubber-grip dogwalk bridge with tubular steel guardrails & sprinting dogs (isSitting=false, isMoving=true)
+          const rotSwap = h > w;
+          const L = Math.max(w, h);
+          const peak = 0.72 + tier * 0.06;
+          const pt = (u, v) => (rotSwap ? [cx + v, y0 + u] : [x0 + u, cy + v]);
+          const archZ = (f) => 0.10 + Math.sin(f * Math.PI) * peak;
+
+          batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.08, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE, alpha });
+          // Smooth curved deck built from overlapping rounded slats + colored grip zones
+          const segs = 14;
+          for (let i = 0; i < segs; i++) {
+            const f0 = i / segs, f1 = (i + 1) / segs;
+            const fm = (f0 + f1) * 0.5;
+            const u0 = 0.14 + f0 * (L - 0.28), u1 = 0.14 + f1 * (L - 0.28);
+            const [p0x, p0y] = pt(u0, 0);
+            const [p1x, p1y] = pt(u1, 0);
+            const z0 = archZ(f0), z1 = archZ(f1);
+            const segCol = (fm < 0.24 || fm > 0.76) ? '#f59e0b' : prim;
+            batch.addBox((p0x + p1x) * 0.5, (p0y + p1y) * 0.5, (z0 + z1) * 0.5 - 0.04,
+              rotSwap ? 0.54 : (L - 0.28) / segs + 0.03,
+              rotSwap ? (L - 0.28) / segs + 0.03 : 0.54,
+              0.08, segCol, { topColor: '#fde68a', mat: MAT.WOOD, alpha });
+          }
+          // Tubular steel curved side rails + support posts
+          for (const sv of [-0.27, 0.27]) {
+            batch.addSweptTube((f) => {
+              const [rx, ry] = pt(0.14 + f * (L - 0.28), sv);
+              return [rx, ry, archZ(f) + 0.14];
+            }, 14, 0.022, 6, '#334155', { alpha });
+            for (const pf of [0.25, 0.5, 0.75]) {
+              const [px, py] = pt(0.14 + pf * (L - 0.28), sv);
+              batch.addCylinder(px, py, 0.08, 0.024, 0.024, archZ(pf) + 0.06, 6, '#475569', '#64748b', 0, alpha);
+            }
+          }
           if (alpha > 0.9 && activeRiders.length > 0) {
             activeRiders.slice(0, 2).forEach((r, idx) => {
-              const ph = (elapsed * 0.75 + idx * 0.5) % 1;
-              const rx = x0 + 0.24 + ph * (w - 0.48);
-              const rz = 0.22 + Math.sin(ph * Math.PI) * (peak - 0.14);
-              addRider(r, rx, cy, rz, 0, 1.06);
+              const ph = (elapsed * 0.72 + idx * 0.5) % 1;
+              const [rx, ry] = pt(0.18 + ph * (L - 0.36), 0);
+              const rz = archZ(ph) + 0.04;
+              addRider(r, rx, ry, rz, rotSwap ? Math.PI * 0.5 : 0, 1.06, false, true);
             });
           }
           break;
         }
         case 'WEAVE_POLES': {
-          batch.addBox(cx, cy, 0, w - 0.12, h - 0.12, 0.08, '#94a3b8', { topColor: '#e2e8f0', mat: MAT.STONE, alpha });
+          // Sculpted stone agility runway with domed chrome pole bases, striped flexible weave poles & weaving dogs (running!)
+          const rotSwap = h > w;
+          const L = Math.max(w, h);
+          const pt = (u, v) => (rotSwap ? [cx + v, y0 + u] : [x0 + u, cy + v]);
+          batch.addBox(cx, cy, 0, w - 0.12, h - 0.12, 0.07, '#94a3b8', { topColor: '#e2e8f0', mat: MAT.STONE, alpha });
           const count = 4 + Math.min(2, tier);
           for (let i = 0; i < count; i++) {
             const f = (i + 0.5) / count;
-            const px = w >= h ? x0 + 0.18 + f * (w - 0.36) : cx;
-            const py = w >= h ? cy : y0 + 0.18 + f * (h - 0.36);
-            batch.addCylinder(px, py, 0.08, 0.045, 0.04, 0.88, 6, i % 2 === 0 ? tAcc : '#f8fafc', '#f4b942', 0, alpha);
+            const [px, py] = pt(0.16 + f * (L - 0.32), 0);
+            const sway = Math.sin(elapsed * 3.5 + i * 1.1) * 0.02;
+            batch.addEllipsoid(px, py, 0.09, 0.085, 0.085, 0.04, 4, 8, '#334155', { alpha });
+            batch.addCapsule(px, py, 0.09, px + sway, py + sway, 0.94, 0.032, 0.026, 8, i % 2 === 0 ? tAcc : '#f8fafc', { alpha });
+            batch.addEllipsoid(px + sway, py + sway, 0.95, 0.036, 0.036, 0.036, 4, 7, '#f4b942', { alpha });
           }
           if (alpha > 0.9 && activeRiders.length > 0) {
             activeRiders.slice(0, 2).forEach((r, idx) => {
               const ph = (elapsed * 0.85 + idx * 0.5) % 1;
-              const rx = x0 + 0.22 + ph * (w - 0.44);
-              const ry = cy + Math.sin(ph * Math.PI * 4) * 0.22;
-              addRider(r, rx, ry, 0.10, Math.cos(ph * Math.PI * 4) * 0.6, 1.04);
+              const u = 0.18 + ph * (L - 0.36);
+              const v = Math.sin(ph * Math.PI * count) * 0.24;
+              const [rx, ry] = pt(u, v);
+              const dv = Math.cos(ph * Math.PI * count) * 0.55;
+              const yaw = rotSwap ? Math.atan2(1, dv) : Math.atan2(dv, 1);
+              addRider(r, rx, ry, 0.08, yaw, 1.04, false, true);
             });
           }
           break;
         }
         case 'BALL_LAUNCHER': {
-          batch.addBox(cx, cy, 0, 0.72, 0.72, 0.12, '#94a3b8', { mat: MAT.STONE, alpha });
-          batch.addBox(cx, cy, 0.12, 0.58, 0.58, 0.32, '#334155', { topColor: '#64748b', alpha });
-          batch.addCylinder(cx, cy, 0.44, 0.16, 0.24, 0.36, 8, prim, '#fde047', elapsed * 0.5, alpha);
+          // Sculpted cylindrical tennis-ball turret with conical funnel hopper, parabolic ball arc & bounding chasing dog!
+          batch.addCylinder(cx, cy, 0, 0.42, 0.38, 0.10, 12, '#94a3b8', '#cbd5e1', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.10, 0.28, 0.25, 0.32, 12, '#334155', '#475569', 0, alpha);
+          batch.addTorus(cx, cy, 0.42, 0.24, 0.035, 12, 6, tAcc, { alpha });
+          batch.addCylinder(cx, cy, 0.42, 0.14, 0.22, 0.34, 12, prim, '#fde047', elapsed * 0.5, alpha);
+          batch.addCapsule(cx, cy, 0.52, cx + 0.32, cy, 0.72, 0.075, 0.068, 8, '#1e293b', { alpha });
           if (!s.isBroken && alpha > 0.9) {
             const bp = (elapsed * 1.55) % 1;
-            batch.addCylinder(cx + bp * 0.65, cy, 0.72 + Math.sin(bp * Math.PI) * 0.78, 0.075, 0.075, 0.09, 6, '#bef264', '#ecfccb');
+            batch.addEllipsoid(cx + 0.28 + bp * 0.60, cy, 0.72 + Math.sin(bp * Math.PI) * 0.78, 0.065, 0.065, 0.065, 5, 8, '#bef264', { topColor: '#ecfccb' });
           }
           if (alpha > 0.9 && activeRiders.length > 0) {
             const leap = Math.abs(Math.sin(elapsed * 4.5)) * 0.24;
-            addRider(activeRiders[0], cx + 0.36, cy + 0.22, 0.06 + leap, Math.PI, 1.06);
+            addRider(activeRiders[0], cx + 0.38, cy + 0.22, 0.06 + leap, Math.PI, 1.06, false, true);
           }
           break;
         }
         case 'SPLASH_PAD': {
-          // Dressed stone rim + caustic animated water pool + central stainless fountain obelisk + 4 water jets
+          // Circular tiered stone splash plaza + concentric torus curbing + glistening water + sculpted floral fountain + bounding dogs!
           const rim = tier >= 4 ? '#f5efe6' : '#cbd5e1';
-          batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.18, rim, { topColor: '#f1f5f9', mat: MAT.STONE, alpha });
-          batch.addBox(cx, cy, 0.15, w - 0.34, h - 0.34, 0.06, '#0284c7', { topColor: '#38bdf8', mat: MAT.WATER, alpha });
-          batch.addBox(cx, cy, 0.18, 0.26, 0.26, 0.72, '#64748b', { topColor: tAcc, mat: MAT.STONE, alpha });
+          const rad = Math.min(w, h) * 0.48;
+          batch.addCylinder(cx, cy, 0, rad, rad * 0.98, 0.14, 20, rim, '#f1f5f9', 0, alpha, MAT.STONE);
+          batch.addTorus(cx, cy, 0.14, rad * 0.92, 0.065, 22, 8, '#e2e8f0', { mat: MAT.STONE, alpha });
+          batch.addCylinder(cx, cy, 0.12, rad * 0.86, rad * 0.86, 0.05, 20, '#0284c7', '#38bdf8', elapsed * 0.25, alpha, MAT.WATER);
+          // Central sculpted lotus spray pillar
+          batch.addCylinder(cx, cy, 0.16, 0.16, 0.11, 0.62, 12, '#64748b', '#94a3b8', 0, alpha, MAT.STONE);
+          batch.addTorus(cx, cy, 0.76, 0.15, 0.04, 14, 6, tAcc, { alpha });
+          batch.addEllipsoid(cx, cy, 0.82, 0.14, 0.14, 0.09, 5, 10, '#38bdf8', { topColor: '#e0f2fe', alpha });
           if (!s.isBroken) {
-            const topJet = 0.26 + Math.abs(Math.sin(elapsed * 5.2)) * 0.20;
-            trans.addCylinder(cx, cy, 0.88, 0.04, 0.11, topJet, 6, '#bae6fd', '#ffffff', 0, 0.75 * alpha);
-            for (const [nx, ny] of [[0.32, 0.32], [w - 0.32, 0.32], [0.32, h - 0.32], [w - 0.32, h - 0.32]]) {
-              const jetH = 0.42 + Math.abs(Math.sin(elapsed * 5 + nx + ny)) * 0.30;
-              trans.addCylinder(x0 + nx, y0 + ny, 0.19, 0.035, 0.08, jetH, 6, '#7dd3fc', '#ffffff', 0, 0.72 * alpha);
+            const topJet = 0.28 + Math.abs(Math.sin(elapsed * 5.2)) * 0.20;
+            trans.addCylinder(cx, cy, 0.86, 0.035, 0.12, topJet, 8, '#bae6fd', '#ffffff', 0, 0.72 * alpha);
+            for (let j = 0; j < 4; j++) {
+              const a = (j / 4) * Math.PI * 2 + Math.PI * 0.25;
+              const nx = cx + Math.cos(a) * (rad * 0.62);
+              const ny = cy + Math.sin(a) * (rad * 0.62);
+              const jetH = 0.40 + Math.abs(Math.sin(elapsed * 5 + j * 1.4)) * 0.28;
+              trans.addCylinder(nx, ny, 0.17, 0.03, 0.08, jetH, 7, '#7dd3fc', '#ffffff', 0, 0.70 * alpha);
             }
           }
           if (alpha > 0.9 && activeRiders.length > 0) {
             activeRiders.slice(0, 3).forEach((r, idx) => {
               const a = elapsed * 1.35 + idx * 2.1;
-              const rx = cx + Math.cos(a) * (w * 0.26);
-              const ry = cy + Math.sin(a) * (h * 0.26);
-              addRider(r, rx, ry, 0.20 + Math.abs(Math.sin(elapsed * 5.5 + idx)) * 0.14, a + 1.5, 1.08);
+              const rx = cx + Math.cos(a) * (rad * 0.56);
+              const ry = cy + Math.sin(a) * (rad * 0.56);
+              addRider(r, rx, ry, 0.18 + Math.abs(Math.sin(elapsed * 5.5 + idx)) * 0.14, a + 1.5, 1.08, false, true);
             });
           }
           break;
         }
         case 'PUPPY_SLIDE': {
-          // Real-Life Molded Fiberglass Playground Slide (3x2 / 2x3):
-          // Dark rubber mulch bed, perforated dark steel stairs & deck, bright cobalt-blue tubular steel
-          // posts & vertical picket railings, glossy red arched entry hood, continuous S-wave U-trough chute,
-          // flared exit scoop, cylindrical red pedestal base, and active 3D riding dogs!
+          // Real-Life Molded Fiberglass Playground Slide (3x2 / 2x3) with SITTING dogs gliding smoothly down the U-trough!
           const rotSwap = h > w;
           const L = Math.max(w, h);
           const S = Math.min(w, h);
@@ -1711,7 +2056,7 @@
           const steelDark = '#1f1c1a';
           const steelTop = '#322d29';
 
-          // 1. Dark rubber mulch / woodchip safety bed + low timber landscape edging
+          // 1. Dark rubber mulch / woodchip safety bed + rounded timber landscape edging
           batch.addBox(cx, cy, 0, w - 0.06, h - 0.06, 0.085, '#3b271b', { topColor: '#4a3122', mat: MAT.DIRT, alpha });
           const [cN0, cN1] = [pt(L * 0.5, 0.06), pt(L * 0.5, S - 0.06)];
           const [cW0, cE0] = [pt(0.06, S * 0.5), pt(L - 0.06, S * 0.5)];
@@ -1740,31 +2085,27 @@
           const [plX, plY] = pt(1.31, stairVc);
           batch.addBox(plX, plY, platH - 0.085, rotSwap ? 0.62 : 0.54, rotSwap ? 0.54 : 0.62, 0.085, steelDark, { topColor: steelTop, alpha });
 
-          // 4. Tall cobalt-blue powder-coated cylindrical steel support posts (4 platform columns)
+          // 4. Tall cobalt-blue powder-coated cylindrical steel support posts
           const postCoords = [[1.08, stairV0], [1.52, stairV0], [1.08, stairV1], [1.52, stairV1]];
           for (const [pu, pv] of postCoords) {
             const [px, py] = pt(pu, pv);
             batch.addCylinder(px, py, 0.07, 0.044, 0.044, platH + 0.48, 8, railCol, '#38bdf8', 0, alpha);
           }
 
-          // 5. Bright cobalt-blue tubular steel stair & deck handrails with vertical picket slats
+          // 5. Tubular steel stair & deck handrails with vertical pickets
           for (const sv of [stairV0, stairV1]) {
             const [b0x, b0y] = pt(stairU0, sv);
             const [b1x, b1y] = pt(stairU1, sv);
             const [p2x, p2y] = pt(1.52, sv);
-            // Front stair entry vertical post
             batch.addCapsule(b0x, b0y, 0.08, b0x, b0y, 0.68, 0.026, 0.026, 7, railCol, { alpha });
-            // Sloped lower & upper stair handrails
             batch.addCapsule(b0x, b0y, 0.22, b1x, b1y, platH + 0.04, 0.026, 0.026, 7, railCol, { alpha });
             batch.addCapsule(b0x, b0y, 0.68, b1x, b1y, platH + 0.54, 0.028, 0.028, 7, railCol, { alpha });
-            // Slotted vertical picket balusters along staircase
             for (let pk = 1; pk <= 6; pk++) {
               const f = pk / 7;
               const [pkX, pkY] = pt(stairU0 + f * (stairU1 - stairU0), sv);
               const zLo = 0.22 + f * (platH - 0.18);
               batch.addCapsule(pkX, pkY, zLo, pkX, pkY, zLo + 0.46, 0.017, 0.017, 6, railCol, { alpha });
             }
-            // Platform guardrails & vertical pickets
             batch.addCapsule(b1x, b1y, platH + 0.04, p2x, p2y, platH + 0.04, 0.024, 0.024, 6, railCol, { alpha });
             batch.addCapsule(b1x, b1y, platH + 0.54, p2x, p2y, platH + 0.54, 0.028, 0.028, 7, railCol, { alpha });
             for (let pk = 1; pk <= 3; pk++) {
@@ -1773,20 +2114,17 @@
             }
           }
 
-          // 6. Glossy red molded fiberglass arched entry hood at top of slide
+          // 6. Glossy molded fiberglass arched entry hood
           const hoodU = 1.54;
           for (const sv of [stairV0 + 0.04, stairV1 - 0.04]) {
             const [hx, hy] = pt(hoodU, sv);
             batch.addCapsule(hx, hy, platH - 0.02, hx, hy, platH + 0.56, 0.072, 0.068, 8, chuteCol, { alpha });
           }
-          // Rounded curved top arch hood dome
-          for (let ai = 0; ai < 5; ai++) {
-            const a = (ai / 4) * Math.PI;
-            const av = stairVc - Math.cos(a) * 0.24;
-            const az = platH + 0.46 + Math.sin(a) * 0.20;
-            const [ax, ay] = pt(hoodU + 0.02, av);
-            batch.addEllipsoid(ax, ay, az, 0.095, 0.095, 0.088, 5, 8, chuteCol, { alpha });
-          }
+          batch.addSweptTube((f) => {
+            const a = f * Math.PI;
+            const [ax, ay] = pt(hoodU + 0.02, stairVc - Math.cos(a) * 0.24);
+            return [ax, ay, platH + 0.48 + Math.sin(a) * 0.22];
+          }, 10, 0.088, 8, chuteCol, { alpha });
 
           // 7. Continuous Swept 3D S-Wave Molded Fiberglass U-Trough Chute!
           const slidePt = (f) => {
@@ -1796,39 +2134,43 @@
             const [wx, wy] = pt(u, v);
             return [wx, wy, z];
           };
-          batch.addSculptedSlideChute(slidePt, 22, 0.23, 0.23, chuteCol, alpha);
+          batch.addSculptedSlideChute(slidePt, 24, 0.23, 0.23, chuteCol, alpha);
 
-          // 8. Dark steel angled mid-chute support strut + Cylindrical Molded Red Exit Pedestal Base!
+          // 8. Dark steel mid-chute support strut + Cylindrical Molded Red Exit Pedestal Base
           const [midX, midY, midZ] = slidePt(0.46);
           batch.addCapsule(midX, midY, 0.08, midX, midY, midZ - 0.06, 0.042, 0.036, 7, steelDark, { alpha });
           const [pedX, pedY, pedZ] = slidePt(0.94);
           if (alpha > 0.9) {
             trans.addCastShadow(pedX + 0.06, pedY + 0.06, 0.34, 0.30, 0.30, 0.095);
           }
-          batch.addCylinder(pedX, pedY, 0.08, 0.24, 0.21, Math.max(0.24, pedZ - 0.08), 12, chuteCol, chuteCol, 0, alpha);
+          batch.addCylinder(pedX, pedY, 0.08, 0.24, 0.21, Math.max(0.24, pedZ - 0.08), 14, chuteCol, chuteCol, 0, alpha);
 
-          // 9. Active 3D visiting dogs happily sliding down the curved U-trough!
+          // 9. Active 3D visiting dogs SITTING cleanly while sliding down the curved U-trough!
           if (!s.isBroken && alpha > 0.9 && activeRiders.length > 0) {
             activeRiders.slice(0, 4).forEach((rider, idx) => {
               const f = (elapsed * 0.42 + idx / Math.min(4, activeRiders.length) + s.x * 0.17) % 1;
               const [rx, ry, rz] = slidePt(f);
               const [nx, ny] = slidePt(Math.min(1, f + 0.04));
-              addRider(rider, rx, ry, rz + 0.04, Math.atan2(ny - ry, nx - rx), 1.12);
+              addRider(rider, rx, ry, rz + 0.03, Math.atan2(ny - ry, nx - rx), 1.10, true, false);
             });
           }
           break;
         }
         case 'BARK_CAROUSEL': {
-          // Enlarged 3x3 Ornate Bark Carousel: stone/timber deck + golden poles + striped canopy + warm festoon string lights!
+          // Sculpted 3x3 Ornate Bark Carousel: circular cedar/stone deck + brass torus trims + contoured dog saddle seats + spherical festoon bulbs + SITTING dogs!
           const deckH = 0.30;
           const canopyBottom = 1.98;
-          const canopyTop = 2.78 + tier * 0.08;
+          const canopyTop = 2.82 + tier * 0.08;
+          const rad = Math.min(w, h) * 0.48;
           const orbitR = Math.min(w, h) * 0.34;
           const spin = s.isBroken ? 0 : elapsed * 1.15 + s.x;
 
-          batch.addCylinder(cx, cy, 0, Math.min(w, h) * 0.49, Math.min(w, h) * 0.48, deckH, 12, '#b45309', '#f5deb3', spin * 0.4, alpha, MAT.WOOD);
-          batch.addCylinder(cx, cy, deckH, Math.min(w, h) * 0.37, Math.min(w, h) * 0.37, 0.035, 12, '#dc2626', '#ef4444', spin * 0.4, alpha);
-          batch.addCylinder(cx, cy, deckH, 0.25, 0.21, canopyBottom - deckH, 8, '#d97706', '#f4b942', spin, alpha);
+          batch.addCylinder(cx, cy, 0, rad + 0.05, rad + 0.03, 0.09, 20, '#cbd5e1', '#e2e8f0', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.08, rad, rad * 0.98, deckH - 0.08, 20, '#b45309', '#f5deb3', spin * 0.4, alpha, MAT.WOOD);
+          batch.addTorus(cx, cy, deckH, rad * 0.96, 0.038, 22, 6, '#f4b942', { alpha });
+          batch.addCylinder(cx, cy, deckH, rad * 0.74, rad * 0.74, 0.03, 18, '#dc2626', '#ef4444', spin * 0.4, alpha);
+          batch.addCylinder(cx, cy, deckH, 0.25, 0.21, canopyBottom - deckH, 12, '#d97706', '#f4b942', spin, alpha);
+          batch.addTorus(cx, cy, deckH + 0.14, 0.26, 0.045, 14, 6, '#fef08a', { alpha });
 
           const seatCols = ['#ef4444', '#38bdf8', '#4ade80', '#a855f7', '#f97316', '#ec4899'];
           for (let i = 0; i < 6; i++) {
@@ -1837,100 +2179,125 @@
             const sy = cy + Math.sin(ang) * orbitR;
             const bob = s.isBroken ? 0 : 0.16 * Math.sin(elapsed * 3.6 + i * 1.1);
             const seatZ = deckH + 0.38 + bob;
-            batch.addCylinder(sx, sy, deckH, 0.036, 0.036, canopyBottom - deckH, 6, '#f4b942', '#fde047', 0, alpha);
-            batch.addBox(sx, sy, seatZ, 0.46, 0.26, 0.15, seatCols[i], { yaw: ang + Math.PI * 0.5, topColor: '#fbf7ee', alpha });
+            const faceYaw = ang + Math.PI * 0.5;
+            batch.addCylinder(sx, sy, deckH, 0.034, 0.034, canopyBottom - deckH, 8, '#f4b942', '#fde047', 0, alpha);
+            // Sculpted contoured dog saddle seat + cushioned torus bolster (zero blocky boxes!)
+            batch.addEllipsoid(sx, sy, seatZ + 0.04, 0.26, 0.20, 0.085, 5, 10, seatCols[i], { yaw: faceYaw, topColor: '#fbf7ee', alpha });
+            batch.addTorus(sx, sy, seatZ + 0.09, 0.21, 0.042, 12, 6, seatCols[i], { alpha });
             if (alpha > 0.9 && activeRiders[i]) {
-              addRider(activeRiders[i], sx, sy, seatZ + 0.15, ang + Math.PI * 0.5, 1.16);
+              addRider(activeRiders[i], sx, sy, seatZ + 0.10, faceYaw, 1.12, true, false);
             }
           }
 
-          // Ornate striped circus canopy + glowing golden festoon string lights around the rim
-          const canopyR = Math.min(w, h) * 0.50;
-          batch.addCylinder(cx, cy, canopyBottom, canopyR, canopyR, 0.16, 12, '#ffffff', '#fef3c7', spin * 0.25, alpha, MAT.AWNING_RED);
-          batch.addCone(cx, cy, canopyBottom + 0.16, canopyR, canopyTop - canopyBottom - 0.16, 12, '#ef4444', '#fbf7ee', spin * 0.25, alpha);
-          batch.addCylinder(cx, cy, canopyTop, 0.06, 0.02, 0.38, 6, '#f4b942', '#fef08a', 0, alpha);
-          // Warm festoon bulbs along rim
+          // Ornate scalloped circus canopy + glowing spherical festoon bulbs
+          const canopyR = Math.min(w, h) * 0.51;
+          batch.addCylinder(cx, cy, canopyBottom, canopyR, canopyR, 0.15, 18, '#ffffff', '#fef3c7', spin * 0.25, alpha, MAT.AWNING_RED);
+          batch.addTorus(cx, cy, canopyBottom, canopyR, 0.048, 22, 6, '#f4b942', { alpha });
+          batch.addCone(cx, cy, canopyBottom + 0.15, canopyR, canopyTop - canopyBottom - 0.15, 18, '#ef4444', '#fbf7ee', spin * 0.25, alpha);
+          batch.addCylinder(cx, cy, canopyTop, 0.055, 0.02, 0.38, 8, '#f4b942', '#fef08a', 0, alpha);
+          batch.addEllipsoid(cx, cy, canopyTop + 0.40, 0.075, 0.075, 0.075, 5, 8, '#fef08a', { topColor: '#ffffff', alpha });
           for (let i = 0; i < 12; i++) {
             const ba = spin * 0.25 + (i / 12) * Math.PI * 2;
             const bx = cx + Math.cos(ba) * (canopyR + 0.03);
             const by = cy + Math.sin(ba) * (canopyR + 0.03);
             const pulse = 0.78 + 0.22 * Math.sin(elapsed * 4 + i * 0.8);
-            batch.addBox(bx, by, canopyBottom - 0.04, 0.08, 0.08, 0.08, pulse > 0.88 ? '#ffffff' : '#fef08a', { alpha });
+            batch.addEllipsoid(bx, by, canopyBottom - 0.04, 0.046, 0.046, 0.046, 4, 7, pulse > 0.88 ? '#ffffff' : '#fef08a', { alpha });
           }
           break;
         }
         case 'SPLASH_FLUME': {
-          // Enlarged 3x2 Timber Trestle Splash Flume + stone splash pool + foaming trough + paw-rafts
-          const flumeH = 1.52 + tier * 0.09;
-          batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.24, '#cbd5e1', { topColor: '#f1f5f9', mat: MAT.STONE, alpha });
-          batch.addBox(cx, cy, 0.22, w - 0.32, h - 0.32, 0.06, '#0284c7', { topColor: '#38bdf8', mat: MAT.WATER, alpha });
-          batch.addBox(x0 + 0.54, y0 + 0.52, 0.24, 0.80, 0.76, flumeH - 0.24, '#78350f', { topColor: '#a16207', mat: MAT.WOOD, alpha });
-          batch.addCone(x0 + 0.54, y0 + 0.52, flumeH + 0.40, 0.64, 0.44, 4, '#0284c7', '#38bdf8', Math.PI * 0.25, alpha, MAT.ROOF);
-          for (const [px, py] of [[0.22, 0.22], [0.84, 0.22], [0.22, 0.82], [0.84, 0.82]]) {
-            batch.addCylinder(x0 + px, y0 + py, flumeH, 0.042, 0.042, 0.42, 6, '#5c280b', '#5c280b', 0, alpha, MAT.WOOD);
+          // Sculpted 3x2 Timber Splash Flume: curved stone lagoon + round timber lift tower + swept U-trough water chute + torus inner-tube rafts + SITTING dogs!
+          const flumeH = 1.48 + tier * 0.09;
+          const radX = w * 0.48, radY = h * 0.47;
+          batch.addEllipsoid(cx, cy, 0.06, radX, radY, 0.18, 5, 18, '#cbd5e1', { topColor: '#f1f5f9', mat: MAT.STONE, alpha });
+          batch.addCylinder(cx, cy, 0.16, Math.min(w, h) * 0.44, Math.min(w, h) * 0.44, 0.06, 18, '#0284c7', '#38bdf8', elapsed * 0.25, alpha, MAT.WATER);
+          // Cylindrical rustic timber lift tower with conical shingle roof
+          const twX = x0 + 0.56, twY = y0 + 0.54;
+          batch.addCylinder(twX, twY, 0.16, 0.42, 0.38, flumeH - 0.16, 12, '#78350f', '#a16207', 0, alpha, MAT.WOOD);
+          for (let p = 0; p < 4; p++) {
+            const a = (p / 4) * Math.PI * 2 + Math.PI * 0.25;
+            batch.addCylinder(twX + Math.cos(a) * 0.32, twY + Math.sin(a) * 0.32, flumeH, 0.038, 0.034, 0.44, 7, '#5c280b', '#78350f', 0, alpha, MAT.WOOD);
           }
+          batch.addCone(twX, twY, flumeH + 0.42, 0.56, 0.44, 12, '#0284c7', '#38bdf8', 0, alpha, MAT.ROOF);
+
           const flumePt = (f) => [
             x0 + 0.62 + f * (w - 1.18) + Math.sin(f * Math.PI) * 0.38,
             y0 + 0.52 + f * (h - 1.00) - Math.sin(f * Math.PI) * 0.24,
-            flumeH * (1 - f * f) + 0.28
+            flumeH * (1 - f * f) + 0.26
           ];
-          const segs = 16;
-          for (let i = 0; i < segs; i++) {
-            const [ax, ay, az] = flumePt(i / segs);
-            const [bx, by, bz] = flumePt((i + 1) / segs);
-            const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5, mz = (az + bz) * 0.5;
-            const yaw = Math.atan2(by - ay, bx - ax);
-            const segLen = Math.hypot(bx - ax, by - ay) + 0.08;
-            batch.addBox(mx, my, mz - 0.09, segLen, 0.48, 0.16, '#78350f', { yaw, topColor: '#38bdf8', mat: MAT.WOOD, topMat: MAT.WATER, alpha });
-            if (i % 4 === 2) {
-              batch.addBox(mx, my, 0.24, 0.10, 0.42, Math.max(0.1, mz - 0.30), '#5c280b', { yaw, mat: MAT.WOOD, alpha });
-            }
+          // Continuous sculpted U-trough timber flume with sparkling rushing water interior!
+          batch.addSculptedSlideChute(flumePt, 20, 0.26, 0.22, '#78350f', alpha, MAT.WOOD, '#38bdf8', MAT.WATER);
+          // Timber trestle A-frame supports along the flume
+          for (const tf of [0.28, 0.52, 0.76]) {
+            const [mx, my, mz] = flumePt(tf);
+            batch.addCapsule(mx - 0.16, my - 0.12, 0.16, mx - 0.06, my, mz - 0.06, 0.038, 0.032, 6, '#5c280b', { mat: MAT.WOOD, alpha });
+            batch.addCapsule(mx + 0.16, my + 0.12, 0.16, mx + 0.06, my, mz - 0.06, 0.038, 0.032, 6, '#5c280b', { mat: MAT.WOOD, alpha });
           }
+
           if (!s.isBroken && alpha > 0.9) {
             if (activeRiders.length > 0) {
               activeRiders.slice(0, 3).forEach((rider, idx) => {
-                const f = (elapsed * 0.50 + idx / Math.min(3, activeRiders.length) + s.y * 0.19) % 1;
+                const f = (elapsed * 0.48 + idx / Math.min(3, activeRiders.length) + s.y * 0.19) % 1;
                 const [rx, ry, rz] = flumePt(f);
                 const [nx, ny] = flumePt(Math.min(1, f + 0.05));
-                batch.addCylinder(rx, ry, rz + 0.04, 0.28, 0.28, 0.12, 8, '#eab308', '#fde047', 0, alpha);
-                addRider(rider, rx, ry, rz + 0.15, Math.atan2(ny - ry, nx - rx), 1.14);
+                // Rounded torus inner-tube raft with SITTING dog nestled inside!
+                batch.addTorus(rx, ry, rz + 0.09, 0.22, 0.085, 14, 8, '#eab308', { topColor: '#fde047', alpha });
+                batch.addCylinder(rx, ry, rz + 0.02, 0.16, 0.16, 0.04, 10, '#ca8a04', '#facc15', 0, alpha);
+                addRider(rider, rx, ry, rz + 0.06, Math.atan2(ny - ry, nx - rx), 1.10, true, false);
               });
             } else {
               const [endX, endY] = flumePt(1);
-              batch.addCylinder(endX, endY, 0.27 + Math.sin(elapsed * 2.5) * 0.04, 0.26, 0.26, 0.11, 8, '#eab308', '#fde047', 0, alpha);
+              const bob = Math.sin(elapsed * 2.5) * 0.04;
+              batch.addTorus(endX, endY, 0.27 + bob, 0.21, 0.08, 14, 8, '#eab308', { topColor: '#fde047', alpha });
             }
           }
           break;
         }
         case 'PAW_COASTER': {
-          // Enlarged 4x3 Grand Paw-Coaster: speckled slate pad + brick station + wooden crossties + steel rails + trains
+          // Sculpted 4x3 Grand Paw-Coaster: oval stone plaza + rounded brick boarding station + twin continuous swept tubular steel rails + contoured coaster cars + SITTING dogs!
           const rx = w * 0.40, ry = h * 0.37;
-          batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.16, '#334155', { topColor: '#475569', mat: MAT.ASPHALT, alpha });
-          batch.addBox(x0 + 0.58, y0 + 0.50, 0.16, 0.88, 0.68, 0.66, '#b91c1c', { topColor: '#fde68a', mat: MAT.BRICK, alpha });
-          batch.addCone(x0 + 0.58, y0 + 0.50, 0.82, 0.66, 0.38, 4, tAcc, '#fbf7ee', Math.PI * 0.25, alpha, MAT.AWNING_RED);
+          batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.12, '#475569', { topColor: '#64748b', mat: MAT.STONE, alpha });
+          // Rounded brick boarding station with scalloped canopy
+          const stX = x0 + 0.62, stY = y0 + 0.54;
+          batch.addCylinder(stX, stY, 0.12, 0.48, 0.46, 0.64, 12, '#b91c1c', '#fde68a', 0, alpha, MAT.BRICK);
+          batch.addCone(stX, stY, 0.76, 0.58, 0.38, 12, tAcc, '#fbf7ee', 0, alpha, MAT.AWNING_RED);
 
           const trackPt = (ang) => [
             cx + Math.cos(ang) * rx,
             cy + Math.sin(ang) * ry,
             0.58 + 0.68 * ((Math.sin(ang * 2) + 1) * 0.5) + tier * 0.07
           ];
+          const offsetTrackPt = (f, lateral) => {
+            const ang = f * Math.PI * 2;
+            const p = trackPt(ang);
+            const pN = trackPt(ang + 0.03);
+            let tx = pN[0] - p[0], ty = pN[1] - p[1];
+            const len = Math.hypot(tx, ty) || 1;
+            tx /= len; ty /= len;
+            return [p[0] + ty * lateral, p[1] - tx * lateral, p[2]];
+          };
+
           const railCols = ['#ef4444', '#f97316', '#0ea5e9', '#a855f7', '#f4b942'];
           const railCol = railCols[(tier - 1) % railCols.length];
-          const steps = 32;
-          for (let i = 0; i < steps; i++) {
-            const a0 = (i / steps) * Math.PI * 2;
-            const a1 = ((i + 1) / steps) * Math.PI * 2;
-            const [ax, ay, az] = trackPt(a0);
-            const [bx, by, bz] = trackPt(a1);
-            if (i % 3 === 0) {
-              batch.addCylinder(ax, ay, 0.16, 0.055, 0.045, Math.max(0.1, az - 0.18), 6, '#94a3b8', '#cbd5e1', 0, alpha);
+          // Twin continuous smooth tubular steel rails + central spine tube!
+          batch.addSweptTube((f) => offsetTrackPt(f, -0.11), 40, 0.032, 7, railCol, { closed: true, alpha });
+          batch.addSweptTube((f) => offsetTrackPt(f,  0.11), 40, 0.032, 7, railCol, { closed: true, alpha });
+          batch.addSweptTube((f) => {
+            const p = trackPt(f * Math.PI * 2);
+            return [p[0], p[1], p[2] - 0.09];
+          }, 40, 0.044, 7, '#e2e8f0', { closed: true, alpha });
+
+          // Tubular steel support columns & sleek cross-ties
+          for (let i = 0; i < 24; i++) {
+            const a = (i / 24) * Math.PI * 2;
+            const [ax, ay, az] = trackPt(a);
+            const [lx, ly, lz] = offsetTrackPt(i / 24, -0.11);
+            const [rx2, ry2, rz2] = offsetTrackPt(i / 24, 0.11);
+            batch.addCapsule(lx, ly, lz - 0.02, rx2, ry2, rz2 - 0.02, 0.020, 0.020, 5, '#cbd5e1', { alpha });
+            if (i % 2 === 0) {
+              batch.addCylinder(ax, ay, 0.12, 0.052, 0.042, Math.max(0.1, az - 0.21), 8, '#94a3b8', '#cbd5e1', 0, alpha);
+              batch.addTorus(ax, ay, 0.14, 0.068, 0.024, 8, 5, '#475569', { alpha });
             }
-            const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5, mz = (az + bz) * 0.5;
-            const yaw = Math.atan2(by - ay, bx - ax);
-            const segLen = Math.hypot(bx - ax, by - ay) + 0.06;
-            // Wooden crosstie + steel tubular rail
-            batch.addBox(mx, my, mz - 0.09, 0.10, 0.34, 0.05, '#78350f', { yaw, mat: MAT.WOOD, alpha });
-            batch.addBox(mx, my, mz - 0.05, segLen, 0.24, 0.09, railCol, { yaw, topColor: '#f8fafc', alpha });
           }
 
           if (!s.isBroken && alpha > 0.9) {
@@ -1944,18 +2311,20 @@
                 const [tx, ty, tz] = trackPt(ang);
                 const [nx, ny] = trackPt(ang + 0.12);
                 const yaw = Math.atan2(ny - ty, nx - tx);
-                batch.addBox(tx, ty, tz + 0.04, cIdx === 0 ? 0.54 : 0.46, 0.36, 0.20, carCols[cIdx], { yaw, topColor: '#1e293b', alpha });
+                // Sleek sculpted oval open-cockpit coaster car (zero blocky boxes!)
+                batch.addEllipsoid(tx, ty, tz + 0.10, cIdx === 0 ? 0.30 : 0.25, 0.20, 0.11, 5, 10, carCols[cIdx], { yaw, topColor: '#f8fafc', alpha });
+                batch.addTorus(tx, ty, tz + 0.15, 0.18, 0.036, 12, 6, '#1e293b', { alpha });
                 const rider = activeRiders[t * 3 + cIdx];
-                if (rider) addRider(rider, tx, ty, tz + 0.20, yaw, 1.14);
+                if (rider) addRider(rider, tx, ty, tz + 0.13, yaw, 1.08, true, false);
               }
             }
           }
           break;
         }
         default: {
-          batch.addBox(cx, cy, 0, w - 0.14, h - 0.14, 0.14, '#64748b', { topColor: '#cbd5e1', mat: MAT.STONE, alpha });
-          batch.addBox(cx, cy, 0.14, w - 0.28, h - 0.28, 0.78, prim, { topColor: '#fbf7ee', mat: MAT.WOOD, alpha });
-          batch.addCone(cx, cy, 0.92, Math.min(w, h) * 0.58, 0.44, 4, tAcc, '#fbf7ee', Math.PI * 0.25, alpha, MAT.ROOF);
+          batch.addCylinder(cx, cy, 0, Math.min(w, h) * 0.45, Math.min(w, h) * 0.44, 0.14, 14, '#64748b', '#cbd5e1', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.14, Math.min(w, h) * 0.38, Math.min(w, h) * 0.38, 0.76, 12, prim, '#fbf7ee', 0, alpha, MAT.WOOD);
+          batch.addCone(cx, cy, 0.90, Math.min(w, h) * 0.56, 0.44, 12, tAcc, '#fbf7ee', 0, alpha, MAT.ROOF);
           break;
         }
       }
@@ -2279,18 +2648,23 @@
         }
       }
 
-      // 3. Dressed Stone Park Entrance Archway with Glowing Lanterns
+      // 3. Sculpted Dressed-Stone Park Entrance Archway with Swept Timber Arch & Glowing Lanterns
       const ent = park.entranceTile;
-      trans.addCastShadow(ent.x + 0.55, ent.y + 0.68, 0.62, 0.34, 0.25);
-      batch.addBox(ent.x + 0.5, ent.y + 0.64, 0.03, 0.84, 0.62, 0.04, '#9e8c76', { mat: MAT.STONE });
-      batch.addBox(ent.x + 0.16, ent.y + 0.68, 0.04, 0.26, 0.28, 1.24, '#d6c7b2', { topColor: '#ede4d5', mat: MAT.STONE });
-      batch.addBox(ent.x + 0.84, ent.y + 0.68, 0.04, 0.26, 0.28, 1.24, '#d6c7b2', { topColor: '#ede4d5', mat: MAT.STONE });
-      batch.addBox(ent.x + 0.50, ent.y + 0.68, 1.26, 1.02, 0.34, 0.32, '#1d4c33', { topColor: '#24573b', mat: MAT.WOOD });
-      batch.addBox(ent.x + 0.50, ent.y + 0.68, 1.58, 0.94, 0.30, 0.09, '#f4b942', { topColor: '#fef08a' });
-      // Warm entrance lanterns
-      for (const lx of [ent.x + 0.16, ent.x + 0.84]) {
-        batch.addBox(lx, ent.y + 0.68, 1.30, 0.11, 0.11, 0.14, '#fef08a', { topColor: '#ffffff' });
+      trans.addCastShadow(ent.x + 0.55, ent.y + 0.68, 0.64, 0.36, 0.26);
+      batch.addCylinder(ent.x + 0.50, ent.y + 0.64, 0.02, 0.48, 0.46, 0.05, 16, '#9e8c76', '#b5a48e', 0, 1, MAT.STONE);
+      for (const lx of [ent.x + 0.14, ent.x + 0.86]) {
+        batch.addCylinder(lx, ent.y + 0.68, 0.04, 0.15, 0.13, 1.24, 12, '#d6c7b2', '#ede4d5', 0, 1, MAT.STONE);
+        batch.addTorus(lx, ent.y + 0.68, 1.26, 0.14, 0.036, 12, 6, '#ede4d5', { mat: MAT.STONE });
+        batch.addEllipsoid(lx, ent.y + 0.68, 1.38, 0.075, 0.075, 0.095, 5, 8, '#fef08a', { topColor: '#ffffff' });
       }
+      batch.addSweptTube((f) => {
+        const a = f * Math.PI;
+        return [ent.x + 0.50 - Math.cos(a) * 0.38, ent.y + 0.68, 1.24 + Math.sin(a) * 0.42];
+      }, 14, 0.085, 8, '#1d4c33', { mat: MAT.WOOD });
+      batch.addSweptTube((f) => {
+        const a = f * Math.PI;
+        return [ent.x + 0.50 - Math.cos(a) * 0.38, ent.y + 0.68, 1.33 + Math.sin(a) * 0.42];
+      }, 14, 0.030, 6, '#f4b942');
 
       // 4. Realistic Tier 1–5 Fences & Translucent Smart Glass Walls
       const fenceCols = ['#94a3b8', '#f5efe6', '#8d5524', '#334155', '#38bdf8'];
@@ -2396,7 +2770,7 @@
           const collarPt = batch.addDog(
             v.fx, v.fy, leapZ, dogYaw, coat, accent, dogScale,
             v.animPhase || 0, elapsed, dogMoving, false, !!v.perkedEars,
-            trans, v.dogBreed || '', isDrinking
+            trans, v.breed || v.dogBreed || '', isDrinking, false
           );
           if (isLeashed) {
             const leashCols = ['#5a3a22', '#3f2e21', '#7c2d12', '#1e3a5f'];

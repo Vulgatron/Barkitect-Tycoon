@@ -168,7 +168,9 @@ object StructureDrawers {
         zBase: Float,
         yawRad: Float,
         elapsed: Float,
-        scaleMul: Float = 1.12f
+        scaleMul: Float = 1.12f,
+        isSitting: Boolean = true,
+        isMoving: Boolean = false
     ) {
         val coat = GameCatalog.dogCoatColors[rider.coatColorIndex % GameCatalog.dogCoatColors.size]
         val accent = when (rider.coatColorIndex % 4) {
@@ -186,13 +188,14 @@ object StructureDrawers {
             coatColor = coat,
             accentColor = accent,
             scale = scale,
-            animPhase = rider.animPhase,
+            animPhase = if (isMoving) elapsed * 5.2f + rider.animPhase else rider.animPhase,
             elapsed = elapsed,
-            isMoving = false,
-            isRiding = true,
+            isMoving = isMoving,
+            isRiding = isSitting,
             castShadow = false,
             perkedEars = (rider.dogBreed.hashCode() and 1) == 0,
-            breed = rider.dogBreed
+            breed = rider.dogBreed,
+            isSitting = isSitting
         )
     }
 
@@ -337,36 +340,48 @@ object StructureDrawers {
         val x = tile.x.toFloat()
         val y = tile.y.toFloat()
         val z = camera.zoom
-        // Ground welcome mat
-        val mat = Path().apply {
-            val c0 = IsoMath.worldToScreen(x + 0.14f, y + 0.35f, 0.01f, camera, size.width, size.height)
-            val c1 = IsoMath.worldToScreen(x + 0.86f, y + 0.35f, 0.01f, camera, size.width, size.height)
-            val c2 = IsoMath.worldToScreen(x + 0.86f, y + 0.94f, 0.01f, camera, size.width, size.height)
-            val c3 = IsoMath.worldToScreen(x + 0.14f, y + 0.94f, 0.01f, camera, size.width, size.height)
-            moveTo(c0.x, c0.y); lineTo(c1.x, c1.y); lineTo(c2.x, c2.y); lineTo(c3.x, c3.y); close()
+        val gateBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+
+        // Cobblestone welcome apron
+        gateBuf.addBox(x + 0.5f, y + 0.65f, 0f, 0.86f, 0.64f, 0.04f, Color(0xFFD6CFC4), topColor = Color(0xFFE7DFD3), alpha = alpha, strokeAlpha = 0.04f, material = SurfaceMaterial.STONE)
+
+        // Two dressed masonry pillars with carved stone plinths, tapered columns & lantern capstones
+        for (px in listOf(x + 0.16f, x + 0.84f)) {
+            gateBuf.addBox(px, y + 0.70f, 0f, 0.30f, 0.34f, 0.16f, Color(0xFFC2B29C), topColor = Color(0xFFD6C7B2), alpha = alpha, strokeAlpha = 0.05f, material = SurfaceMaterial.STONE)
+            gateBuf.addBox(px, y + 0.70f, 0.16f, 0.24f, 0.28f, 1.16f, Color(0xFFD6C7B2), topColor = Color(0xFFE8DDCC), alpha = alpha, strokeAlpha = 0.05f, material = SurfaceMaterial.BRICK)
+            gateBuf.addBox(px, y + 0.70f, 1.32f, 0.30f, 0.34f, 0.09f, Color(0xFFB5A48C), topColor = Color(0xFFDED2BF), alpha = alpha, strokeAlpha = 0.05f, material = SurfaceMaterial.STONE)
+            // Wrought-iron lantern housing
+            gateBuf.addCylinder(px, y + 0.70f, 1.41f, 0.075f, 0.09f, 0.16f, 6, Color(0xFFFEF08A), topColor = Color(0xFF1F2937), alpha = alpha, gloss = 0.42f)
+            gateBuf.addCone(px, y + 0.70f, 1.57f, 0.11f, 0.11f, 6, Color(0xFF1F2937), alpha = alpha, strokeAlpha = 0f, gloss = 0.30f)
         }
-        drawPath(mat, Color(0xFF8C7B68).copy(alpha = alpha))
-        // Two dressed masonry pillars + carved stone plinths & capstones
-        drawIsoBox(x + 0.01f, y + 0.51f, x + 0.33f, y + 0.89f, 0f, 0.14f, Color(0xFFC2B29C), Color(0xFF9F8E78), Color(0xFF7D6D59), camera, alpha = alpha)
-        drawIsoBox(x + 0.67f, y + 0.51f, x + 0.99f, y + 0.89f, 0f, 0.14f, Color(0xFFC2B29C), Color(0xFF9F8E78), Color(0xFF7D6D59), camera, alpha = alpha)
-        drawIsoBox(x + 0.04f, y + 0.54f, x + 0.30f, y + 0.86f, 0.14f, 1.32f, Color(0xFFD6C7B2), Color(0xFFB5A48C), Color(0xFF91806A), camera, alpha = alpha)
-        drawIsoBox(x + 0.70f, y + 0.54f, x + 0.96f, y + 0.86f, 0.14f, 1.32f, Color(0xFFD6C7B2), Color(0xFFB5A48C), Color(0xFF91806A), camera, alpha = alpha)
-        // Archway timber signboard + gilded crest rail
-        drawIsoBox(x + 0.01f, y + 0.50f, x + 0.99f, y + 0.90f, 1.32f, 1.70f, Color(0xFF24573B), Color(0xFF173626), Color(0xFF1D432E), camera, alpha = alpha)
-        drawIsoBox(x + 0.04f, y + 0.53f, x + 0.96f, y + 0.87f, 1.70f, 1.78f, Color(0xFFF4B942), Color(0xFFC5891B), Color(0xFF9A670E), camera, alpha = alpha)
 
-        // Golden paw medallion on crest
-        val emblem = IsoMath.worldToScreen(x + 0.5f, y + 0.70f, 1.88f, camera, size.width, size.height)
-        drawCircle(Color(0xFFF4B942).copy(alpha = alpha), radius = 6.2f * z, center = emblem)
-        drawCircle(Color(0xFF173626).copy(alpha = alpha), radius = 3.2f * z, center = emblem)
+        // Curved wrought-iron & cedar-timber arched park entry sign
+        val archPts = (0..10).map { i ->
+            val t = i / 10f
+            val ax = x + 0.16f + t * 0.68f
+            val az = 1.34f + sin(t * PI).toFloat() * 0.34f
+            LowPoly3D.Vec3(ax, y + 0.70f, az)
+        }
+        gateBuf.addSweptTube(archPts, 0.055f, 8, Color(0xFF24573B), alpha = alpha, gloss = 0.28f, material = SurfaceMaterial.WOOD)
+        val crestPts = (0..10).map { i ->
+            val t = i / 10f
+            val ax = x + 0.16f + t * 0.68f
+            val az = 1.44f + sin(t * PI).toFloat() * 0.36f
+            LowPoly3D.Vec3(ax, y + 0.70f, az)
+        }
+        gateBuf.addSweptTube(crestPts, 0.026f, 6, Color(0xFFF4B942), alpha = alpha, gloss = 0.46f)
+        // Central carved timber welcome plaque + brass paw medallion
+        gateBuf.addBox(x + 0.50f, y + 0.70f, 1.38f, 0.54f, 0.12f, 0.26f, Color(0xFF1D432E), topColor = Color(0xFF2B6244), alpha = alpha, strokeAlpha = 0.06f, material = SurfaceMaterial.WOOD)
+        gateBuf.addEllipsoid(x + 0.50f, y + 0.70f, 1.82f, 0.12f, 0.06f, 0.12f, 5, 8, Color(0xFFF4B942), alpha = alpha, gloss = 0.48f)
+        gateBuf.flush(this)
 
-        // Pillar lanterns (glow warmly during Golden Hour!)
-        for (lx in listOf(x + 0.17f, x + 0.83f)) {
-            val lPos = IsoMath.worldToScreen(lx, y + 0.70f, 1.36f, camera, size.width, size.height)
+        // Warm pillar lantern halos during Golden Hour
+        for (lx in listOf(x + 0.16f, x + 0.84f)) {
+            val lPos = IsoMath.worldToScreen(lx, y + 0.70f, 1.48f, camera, size.width, size.height)
             if (goldenHour && alpha > 0.85f) {
-                drawCircle(Color(0x44FBBF24), radius = 14f * z, center = lPos)
+                drawCircle(Color(0x48FBBF24), radius = 15f * z, center = lPos)
             }
-            drawCircle(Color(0xFFFEF08A).copy(alpha = alpha), radius = 3.0f * z, center = lPos)
+            drawCircle(Color(0xFFFEF08A).copy(alpha = alpha), radius = 2.8f * z, center = lPos)
         }
     }
 
@@ -407,19 +422,30 @@ object StructureDrawers {
 
         when (s.type) {
             StructureType.WATER_BOWL -> {
-                // Smooth 3D round dressed-stone fountain basin (1-to-1 with WebGL!)
+                // Sculpted 3D round dressed-stone park dog drinking fountain with curved chrome bubbler
                 val cx = x0 + 0.5f
                 val cy = y0 + 0.5f
                 val rimCol = if (tier >= 4) Color(0xFFF5EFE6) else Color(0xFFCBD5E1)
                 val waterBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
-                waterBuf.addBox(cx, cy, 0f, 0.84f, 0.84f, 0.12f, rimCol, topColor = Color(0xFFF1F5F9), alpha = alpha, strokeAlpha = 0.08f)
-                waterBuf.addCylinder(cx, cy, 0.10f, 0.34f, 0.36f, 0.16f, 10, rimCol, topColor = Color(0xFFE2E8F0), alpha = alpha, gloss = 0.22f)
-                waterBuf.addCylinder(cx, cy, 0.21f, 0.28f, 0.28f, 0.05f, 10, Color(0xFF0284C7), topColor = Color(0xFF38BDF8), yawOffset = elapsedSec * 0.2f, alpha = alpha, gloss = 0.38f)
+                waterBuf.addCylinder(cx, cy, 0f, 0.44f, 0.42f, 0.10f, 14, Color(0xFF94A3B8), topColor = rimCol, alpha = alpha, strokeAlpha = 0.03f, gloss = 0.18f, material = SurfaceMaterial.STONE)
+                waterBuf.addCylinder(cx, cy, 0.09f, 0.34f, 0.36f, 0.18f, 14, rimCol, topColor = Color(0xFFE2E8F0), alpha = alpha, strokeAlpha = 0.03f, gloss = 0.24f, material = SurfaceMaterial.STONE)
+                waterBuf.addTorus(cx, cy, 0.26f, 0.32f, 0.055f, 16, 7, rimCol, topColor = Color(0xFFF8FAFC), alpha = alpha, gloss = 0.28f)
+                waterBuf.addCylinder(cx, cy, 0.21f, 0.29f, 0.29f, 0.05f, 14, Color(0xFF0284C7), topColor = Color(0xFF38BDF8), yawOffset = elapsedSec * 0.2f, alpha = alpha, gloss = 0.44f, material = SurfaceMaterial.WATER)
                 if (tier >= 2) {
-                    waterBuf.addCylinder(cx, cy, 0.24f, 0.06f, 0.04f, 0.24f, 6, Color(0xFF94A3B8), topColor = tierAccent, alpha = alpha, gloss = 0.32f)
+                    val spoutPts = listOf(
+                        LowPoly3D.Vec3(cx - 0.24f, cy, 0.25f),
+                        LowPoly3D.Vec3(cx - 0.22f, cy, 0.48f),
+                        LowPoly3D.Vec3(cx - 0.12f, cy, 0.56f),
+                        LowPoly3D.Vec3(cx - 0.03f, cy, 0.51f)
+                    )
+                    waterBuf.addSweptTube(spoutPts, 0.028f, 6, Color(0xFFE2E8F0), alpha = alpha, gloss = 0.52f)
                     if (!s.isBroken && alpha > 0.9f) {
-                        val jetH = 0.16f + abs(sin(elapsedSec * 4.2f + s.x)) * 0.10f
-                        waterBuf.addCylinder(cx, cy, 0.46f, 0.03f, 0.065f, jetH, 6, Color(0xFF7DD3FC), topColor = Color(0xFFFFFFFF), alpha = 0.72f * alpha, gloss = 0.4f)
+                        val jetPts = (0..6).map { i ->
+                            val t = i / 6f
+                            val jz = 0.50f - t * 0.24f + sin(t * PI).toFloat() * (0.08f + abs(sin(elapsedSec * 4.2f + s.x)) * 0.05f)
+                            LowPoly3D.Vec3(cx - 0.03f + t * 0.08f, cy, jz)
+                        }
+                        waterBuf.addSweptTube(jetPts, 0.018f, 5, Color(0xFFBAE6FD), alpha = 0.80f * alpha, gloss = 0.48f)
                     }
                 }
                 waterBuf.flush(this)
@@ -436,7 +462,8 @@ object StructureDrawers {
             }
 
             StructureType.AGILITY_RAMP -> {
-                val peakH = 0.78f + tier * 0.10f
+                // Sculpted Real-Life Timber & Steel Dog Park A-Frame Agility Ramp + Running 3D Dogs!
+                val peakH = 0.86f + tier * 0.09f
                 val primary = when (tier) {
                     1 -> Color(0xFFD97706)
                     2 -> Color(0xFFE11D48)
@@ -444,131 +471,255 @@ object StructureDrawers {
                     4 -> Color(0xFF7C3AED)
                     else -> Color(0xFF0EA5E9)
                 }
-                drawIsoBox(x0 + 0.10f, y0 + 0.12f, x0 + w - 0.10f, y0 + h - 0.12f, 0f, 0.28f, primary, shadeColor(primary, 0.85f), shadeColor(primary, 0.70f), camera, alpha = alpha)
-                drawIsoBox(x0 + 0.26f, y0 + 0.18f, x0 + w - 0.26f, y0 + h - 0.18f, 0.28f, peakH, Color(0xFFFDE68A), primary, shadeColor(primary, 0.78f), camera, alpha = alpha)
-                // Contact-zone yellow grip rungs on close zoom
-                if (z >= 1.15f && alpha > 0.8f) {
-                    for (stepIdx in 1..3) {
-                        val f = stepIdx / 4f
-                        val s0 = IsoMath.worldToScreen(x0 + 0.28f + f * (w - 0.56f), y0 + 0.20f, peakH + 0.01f, camera, size.width, size.height)
-                        val s1 = IsoMath.worldToScreen(x0 + 0.28f + f * (w - 0.56f), y0 + h - 0.20f, peakH + 0.01f, camera, size.width, size.height)
-                        drawLine(Color(0xAA78350F), s0, s1, strokeWidth = 1.4f * z)
-                    }
+                val rotSwap = h > w
+                val length = maxOf(w, h)
+                val span = minOf(w, h)
+                fun pt(u: Float, v: Float): Pair<Float, Float> = if (rotSwap) (x0 + v) to (y0 + u) else (x0 + u) to (y0 + v)
+                val rampBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+
+                // Soft cedar woodchip safety mat underneath
+                rampBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0f, w - 0.08f, h - 0.08f, 0.05f, Color(0xFF6B4423), topColor = Color(0xFF8C5A34), alpha = alpha, strokeAlpha = 0.03f, material = SurfaceMaterial.WOOD)
+
+                // Continuous sloped timber A-frame planks (two angled climbing slopes + rounded apex hinge)
+                val rampV0 = 0.18f
+                val rampV1 = span - 0.18f
+                val halfLen = length * 0.5f
+                val stepsPerSide = 6
+                fun rampZAt(u: Float): Float {
+                    val norm = (1f - abs(u - halfLen) / (halfLen - 0.12f)).coerceIn(0f, 1f)
+                    return 0.06f + norm * (peakH - 0.06f)
                 }
+                for (seg in 0 until stepsPerSide * 2) {
+                    val u0 = 0.12f + (seg.toFloat() / (stepsPerSide * 2)) * (length - 0.24f)
+                    val u1 = 0.12f + ((seg + 1).toFloat() / (stepsPerSide * 2)) * (length - 0.24f)
+                    val z0 = rampZAt(u0)
+                    val z1 = rampZAt(u1)
+                    val isContactZone = seg <= 1 || seg >= stepsPerSide * 2 - 2
+                    val plankCol = if (isContactZone) Color(0xFFFACC15) else primary
+                    val (a0x, a0y) = pt(u0, rampV0)
+                    val (a1x, a1y) = pt(u0, rampV1)
+                    val (b0x, b0y) = pt(u1, rampV0)
+                    val (b1x, b1y) = pt(u1, rampV1)
+                    // Top textured grip plank
+                    rampBuf.addPoly(
+                        listOf(
+                            LowPoly3D.Vec3(a0x, a0y, z0),
+                            LowPoly3D.Vec3(b0x, b0y, z1),
+                            LowPoly3D.Vec3(b1x, b1y, z1),
+                            LowPoly3D.Vec3(a1x, a1y, z0)
+                        ),
+                        baseColor = plankCol, alpha = alpha, cullBackFace = false, strokeAlpha = 0.04f, gloss = 0.16f, material = SurfaceMaterial.WOOD
+                    )
+                    // Side fascia rails
+                    rampBuf.addPoly(
+                        listOf(
+                            LowPoly3D.Vec3(a0x, a0y, z0),
+                            LowPoly3D.Vec3(a0x, a0y, (z0 - 0.09f).coerceAtLeast(0.03f)),
+                            LowPoly3D.Vec3(b0x, b0y, (z1 - 0.09f).coerceAtLeast(0.03f)),
+                            LowPoly3D.Vec3(b0x, b0y, z1)
+                        ),
+                        baseColor = Color(0xFF78350F), alpha = alpha, cullBackFace = false, strokeAlpha = 0.04f, material = SurfaceMaterial.WOOD
+                    )
+                    rampBuf.addPoly(
+                        listOf(
+                            LowPoly3D.Vec3(a1x, a1y, z0),
+                            LowPoly3D.Vec3(b1x, b1y, z1),
+                            LowPoly3D.Vec3(b1x, b1y, (z1 - 0.09f).coerceAtLeast(0.03f)),
+                            LowPoly3D.Vec3(a1x, a1y, (z0 - 0.09f).coerceAtLeast(0.03f))
+                        ),
+                        baseColor = Color(0xFF78350F), alpha = alpha, cullBackFace = false, strokeAlpha = 0.04f, material = SurfaceMaterial.WOOD
+                    )
+                    // Raised anti-slip grip cleats across ramp
+                    val (cl0x, cl0y) = pt((u0 + u1) * 0.5f, rampV0 + 0.04f)
+                    val (cl1x, cl1y) = pt((u0 + u1) * 0.5f, rampV1 - 0.04f)
+                    val clZ = (z0 + z1) * 0.5f + 0.015f
+                    rampBuf.addCapsule(cl0x, cl0y, clZ, cl1x, cl1y, clZ, 0.016f, 0.016f, 5, Color(0xFFFEF3C7), alpha = alpha, gloss = 0.14f)
+                }
+
+                // Galvanized steel A-frame support struts & apex hinge tube
+                val (ap0x, ap0y) = pt(halfLen, rampV0)
+                val (ap1x, ap1y) = pt(halfLen, rampV1)
+                rampBuf.addCapsule(ap0x, ap0y, peakH - 0.02f, ap1x, ap1y, peakH - 0.02f, 0.038f, 0.038f, 7, Color(0xFFCBD5E1), alpha = alpha, gloss = 0.44f)
+                for (sv in listOf(rampV0 + 0.04f, rampV1 - 0.04f)) {
+                    val (legAx, legAy) = pt(halfLen, sv)
+                    val (legBx, legBy) = pt(halfLen - 0.35f, sv)
+                    val (legCx, legCy) = pt(halfLen + 0.35f, sv)
+                    rampBuf.addCapsule(legAx, legAy, peakH - 0.04f, legBx, legBy, 0.04f, 0.028f, 0.028f, 6, Color(0xFF475569), alpha = alpha, gloss = 0.34f)
+                    rampBuf.addCapsule(legAx, legAy, peakH - 0.04f, legCx, legCy, 0.04f, 0.028f, 0.028f, 6, Color(0xFF475569), alpha = alpha, gloss = 0.34f)
+                }
+
+                // Agility championship pennants on Tier 3+
                 if (tier >= 3) {
-                    // Fluttering agility pennant flags
-                    val flutter = sin(elapsedSec * 6f + s.x) * 3.5f * z
-                    val poleB = IsoMath.worldToScreen(x0 + 0.16f, y0 + 0.16f, 0.28f, camera, size.width, size.height)
-                    val poleT = IsoMath.worldToScreen(x0 + 0.16f, y0 + 0.16f, peakH + 0.35f, camera, size.width, size.height)
-                    drawLine(Color(0xFFF8FAFC).copy(alpha = alpha), poleB, poleT, strokeWidth = 2f * z)
-                    val flag = Path().apply {
-                        moveTo(poleT.x, poleT.y)
-                        lineTo(poleT.x + 11f * z, poleT.y + 2f * z + flutter * 0.4f)
-                        lineTo(poleT.x, poleT.y + 6f * z)
-                        close()
-                    }
-                    drawPath(flag, Color(0xFFF4B942).copy(alpha = alpha))
+                    val (flx, fly) = pt(halfLen, rampV0 - 0.04f)
+                    rampBuf.addCylinder(flx, fly, 0.04f, 0.022f, 0.018f, peakH + 0.42f, 6, Color(0xFFE2E8F0), alpha = alpha, gloss = 0.42f)
+                    val flt = sin(elapsedSec * 6f + s.x) * 0.06f
+                    rampBuf.addPoly(
+                        listOf(
+                            LowPoly3D.Vec3(flx, fly, peakH + 0.44f),
+                            LowPoly3D.Vec3(flx + 0.28f, fly + flt, peakH + 0.34f),
+                            LowPoly3D.Vec3(flx, fly, peakH + 0.22f)
+                        ),
+                        baseColor = Color(0xFFF4B942), alpha = alpha, cullBackFace = false, strokeAlpha = 0f
+                    )
                 }
-                if (tier >= 4) {
-                    drawIsoBox(x0 + w * 0.44f, y0 + 0.16f, x0 + w * 0.56f, y0 + h - 0.16f, peakH, peakH + 0.18f, Color(0xFFF4B942), Color(0xFFC5891B), Color(0xFF9A670E), camera, alpha = alpha)
-                }
-                // Active dogs visibly bounding across the top of the agility A-frame ramp!
+
+                // Active 3D dogs energetically RUNNING & BOUNDING over the A-frame (NOT sitting!)
                 if (alpha > 0.9f && activeRiders.isNotEmpty()) {
                     for ((idx, rider) in activeRiders.take(3).withIndex()) {
-                        val phase = (elapsedSec * 0.72f + idx * 0.34f + s.x * 0.13f) % 1f
-                        val prog = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
-                        val rx = if (w >= h) x0 + 0.24f + prog * (w - 0.48f) else x0 + w * 0.5f
-                        val ry = if (w >= h) y0 + h * 0.5f else y0 + 0.24f + prog * (h - 0.48f)
-                        val rampZ = 0.28f + sin(prog * PI).toFloat() * (peakH - 0.24f) + abs(sin(elapsedSec * 9f + idx)) * 0.08f
-                        val rPos = IsoMath.worldToScreen(rx, ry, rampZ + 0.06f, camera, size.width, size.height)
-                        drawRidingDog(rider, rPos, z, elapsedSec, rider.id == selectedVisitorId, scaleMul = 1.08f, faceLeft = phase >= 0.5f)
+                        val phase = (elapsedSec * 0.62f + idx * 0.34f + s.x * 0.13f) % 1f
+                        val goingForward = phase < 0.5f
+                        val prog = if (goingForward) phase * 2f else (1f - phase) * 2f
+                        val u = 0.22f + prog * (length - 0.44f)
+                        val (rx, ry) = pt(u, span * 0.5f + (idx - 1) * 0.08f)
+                        val rz = rampZAt(u) + 0.02f + abs(sin(elapsedSec * 8.5f + idx)) * 0.05f
+                        val uNext = (u + (if (goingForward) 0.12f else -0.12f)).coerceIn(0.12f, length - 0.12f)
+                        val (nx, ny) = pt(uNext, span * 0.5f)
+                        val yaw = kotlin.math.atan2((ny - ry).toDouble(), (nx - rx).toDouble()).toFloat()
+                        addRiderTo3DBuffer(rampBuf, rider, rx, ry, rz, yaw, elapsedSec, scaleMul = 1.04f, isSitting = false, isMoving = true)
                     }
                 }
+                rampBuf.flush(this)
             }
 
             StructureType.WEAVE_POLES -> {
-                drawIsoBox(x0 + 0.08f, y0 + 0.32f, x0 + w - 0.08f, y0 + h - 0.32f, 0f, 0.11f, Color(0xFFE2E8F0), Color(0xFF94A3B8), Color(0xFF64748B), camera, alpha = alpha)
+                // Sculpted 3D Competition Agility Weave Poles + 3D Slalom Running Dogs!
+                val wpBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+                val rotSwap = h > w
+                val length = maxOf(w, h)
+                val span = minOf(w, h)
+                fun pt(u: Float, v: Float): Pair<Float, Float> = if (rotSwap) (x0 + v) to (y0 + u) else (x0 + u) to (y0 + v)
+
+                // Low beveled steel & stone base channel
+                wpBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0f, if (rotSwap) 0.24f else length - 0.16f, if (rotSwap) length - 0.16f else 0.24f, 0.08f, Color(0xFF94A3B8), topColor = Color(0xFFE2E8F0), alpha = alpha, strokeAlpha = 0.04f, gloss = 0.30f, material = SurfaceMaterial.STONE)
                 val count = 4 + tier.coerceAtMost(2)
                 for (i in 0 until count) {
                     val f = (i + 0.5f) / count
-                    val px = if (w >= h) x0 + 0.12f + f * (w - 0.24f) else x0 + 0.5f
-                    val py = if (w >= h) y0 + 0.5f else y0 + 0.12f + f * (h - 0.24f)
-                    val sway = if (!s.isBroken) sin(elapsedSec * 3.2f + i * 0.9f) * 1.4f * z else 0f
-                    val pBot = IsoMath.worldToScreen(px, py, 0.11f, camera, size.width, size.height)
-                    val pTopRaw = IsoMath.worldToScreen(px, py, 0.90f + tier * 0.06f, camera, size.width, size.height)
-                    val pTop = Offset(pTopRaw.x + sway, pTopRaw.y)
-                    val c = if (i % 2 == 0) tierAccent else Color(0xFFF8FAFC)
-                    drawLine(c.copy(alpha = alpha), pBot, pTop, strokeWidth = 3.6f * z, cap = StrokeCap.Round)
-                    // Striped mid-band + cap ball
-                    val mid = Offset((pBot.x + pTop.x) * 0.5f, (pBot.y + pTop.y) * 0.5f)
-                    drawCircle((if (i % 2 == 0) Color(0xFFF8FAFC) else tierAccent).copy(alpha = alpha), radius = 2.0f * z, center = mid)
-                    drawCircle(Color(0xFFF4B942).copy(alpha = alpha), radius = 2.1f * z, center = pTop)
+                    val u = 0.14f + f * (length - 0.28f)
+                    val (px, py) = pt(u, span * 0.5f)
+                    val sway = if (!s.isBroken) sin(elapsedSec * 3.4f + i * 0.9f) * 0.045f else 0f
+                    val poleH = 0.92f + tier * 0.06f
+                    val colA = if (i % 2 == 0) tierAccent else Color(0xFFF8FAFC)
+                    val colB = if (i % 2 == 0) Color(0xFFF8FAFC) else tierAccent
+                    wpBuf.addCylinder(px, py, 0.07f, 0.065f, 0.045f, 0.06f, 8, Color(0xFF334155), alpha = alpha, gloss = 0.34f)
+                    wpBuf.addCapsule(px, py, 0.11f, px + sway * 0.5f, py + sway * 0.4f, poleH * 0.52f, 0.032f, 0.028f, 7, colA, alpha = alpha, gloss = 0.38f)
+                    wpBuf.addCapsule(px + sway * 0.5f, py + sway * 0.4f, poleH * 0.52f, px + sway, py + sway * 0.8f, poleH, 0.028f, 0.024f, 7, colB, alpha = alpha, gloss = 0.38f)
+                    wpBuf.addEllipsoid(px + sway, py + sway * 0.8f, poleH + 0.025f, 0.038f, 0.038f, 0.038f, 4, 6, Color(0xFFF4B942), alpha = alpha, gloss = 0.46f)
                 }
+
+                // Active 3D dogs weaving swiftly in slalom arcs through the poles (RUNNING!)
                 if (alpha > 0.9f && activeRiders.isNotEmpty()) {
                     for ((idx, rider) in activeRiders.take(3).withIndex()) {
-                        val phase = (elapsedSec * 0.65f + idx * 0.35f) % 1f
-                        val prog = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f
-                        val weave = sin(prog * count * PI).toFloat() * 0.24f
-                        val rx = if (w >= h) x0 + 0.16f + prog * (w - 0.32f) else x0 + 0.5f + weave
-                        val ry = if (w >= h) y0 + 0.5f + weave else y0 + 0.16f + prog * (h - 0.32f)
-                        val rPos = IsoMath.worldToScreen(rx, ry, 0.14f + abs(sin(elapsedSec * 10f + idx)) * 0.07f, camera, size.width, size.height)
-                        drawRidingDog(rider, rPos, z, elapsedSec, rider.id == selectedVisitorId, scaleMul = 1.06f, faceLeft = phase >= 0.5f)
+                        val phase = (elapsedSec * 0.58f + idx * 0.35f) % 1f
+                        val forward = phase < 0.5f
+                        val prog = if (forward) phase * 2f else (1f - phase) * 2f
+                        val u = 0.16f + prog * (length - 0.32f)
+                        val weave = sin(prog * count * PI).toFloat() * 0.28f
+                        val (rx, ry) = pt(u, span * 0.5f + weave)
+                        val progN = (prog + (if (forward) 0.04f else -0.04f)).coerceIn(0f, 1f)
+                        val uN = 0.16f + progN * (length - 0.32f)
+                        val weaveN = sin(progN * count * PI).toFloat() * 0.28f
+                        val (nx, ny) = pt(uN, span * 0.5f + weaveN)
+                        val yaw = kotlin.math.atan2((ny - ry).toDouble(), (nx - rx).toDouble()).toFloat()
+                        addRiderTo3DBuffer(wpBuf, rider, rx, ry, 0.04f, yaw, elapsedSec, scaleMul = 1.04f, isSitting = false, isMoving = true)
                     }
                 }
+                wpBuf.flush(this)
             }
 
             StructureType.BALL_LAUNCHER -> {
-                drawIsoBox(x0 + 0.20f, y0 + 0.20f, x0 + 0.80f, y0 + 0.80f, 0f, 0.54f + tier * 0.08f, tierAccent, Color(0xFF334155), Color(0xFF1E293B), camera, alpha = alpha)
-                // Hopper filled with lime tennis balls on top
-                val hop = IsoMath.worldToScreen(x0 + 0.50f, y0 + 0.50f, 0.58f + tier * 0.08f, camera, size.width, size.height)
-                drawCircle(Color(0xFF1E293B).copy(alpha = alpha), radius = 6.5f * z, center = hop)
-                drawCircle(Color(0xFFBEF264).copy(alpha = alpha), radius = 2.6f * z, center = Offset(hop.x - 2.2f * z, hop.y - 1f * z))
-                drawCircle(Color(0xFFD9F99D).copy(alpha = alpha), radius = 2.6f * z, center = Offset(hop.x + 2.2f * z, hop.y + 0.5f * z))
+                // Sculpted 3D Automatic Tennis Ball Launcher + 3D Bounding Fetch Dogs!
+                val blBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+                val cx = x0 + 0.5f
+                val cy = y0 + 0.5f
+                val (fdx, fdy) = IsoMath.facingVector(s.rotation)
+                val yawFace = kotlin.math.atan2(fdy.toDouble(), fdx.toDouble()).toFloat()
+                val bodyH = 0.52f + tier * 0.07f
+
+                // Round stone base + sculpted cylindrical enamel turret + angled launch cannon + hopper funnel
+                blBuf.addCylinder(cx, cy, 0f, 0.38f, 0.34f, 0.10f, 12, Color(0xFF475569), topColor = Color(0xFF64748B), alpha = alpha, material = SurfaceMaterial.STONE)
+                blBuf.addCylinder(cx, cy, 0.10f, 0.26f, 0.23f, bodyH, 12, Color(0xFF1E293B), topColor = tierAccent, alpha = alpha, gloss = 0.34f)
+                blBuf.addTorus(cx, cy, 0.10f + bodyH, 0.23f, 0.045f, 12, 6, tierAccent, topColor = Color(0xFFF8FAFC), alpha = alpha, gloss = 0.42f)
+                // Hopper tennis balls nestled inside
+                blBuf.addEllipsoid(cx - 0.06f, cy - 0.04f, 0.10f + bodyH + 0.03f, 0.065f, 0.065f, 0.065f, 4, 6, Color(0xFFBEF264), alpha = alpha, gloss = 0.20f)
+                blBuf.addEllipsoid(cx + 0.07f, cy + 0.03f, 0.10f + bodyH + 0.04f, 0.065f, 0.065f, 0.065f, 4, 6, Color(0xFFD9F99D), alpha = alpha, gloss = 0.20f)
+                // Angled tubular steel launch barrel
+                blBuf.addCapsule(cx, cy, 0.28f + tier * 0.04f, cx + fdx * 0.42f, cy + fdy * 0.42f, 0.56f + tier * 0.05f, 0.075f, 0.062f, 8, Color(0xFF94A3B8), alpha = alpha, gloss = 0.48f)
+
+                // Launched glowing tennis ball arcing in true 3D
                 if (!s.isBroken && alpha > 0.9f) {
-                    val phase = (elapsedSec * 1.4f + s.x * 0.7f) % 1f
-                    val (fdx, fdy) = IsoMath.facingVector(s.rotation)
-                    val bx = x0 + 0.5f + fdx * phase * 1.65f
-                    val by = y0 + 0.5f + fdy * phase * 1.65f
-                    val bz = 0.65f + sin(phase * PI).toFloat() * 1.2f
-                    val bPos = IsoMath.worldToScreen(bx, by, bz, camera, size.width, size.height)
-                    // Subtle arc trail
-                    val prevPhase = (phase - 0.12f).coerceAtLeast(0f)
-                    val tPos = IsoMath.worldToScreen(
-                        x0 + 0.5f + fdx * prevPhase * 1.65f,
-                        y0 + 0.5f + fdy * prevPhase * 1.65f,
-                        0.65f + sin(prevPhase * PI).toFloat() * 1.2f,
-                        camera, size.width, size.height
-                    )
-                    drawCircle(Color(0x66D9F99D), radius = 2.4f * z, center = tPos)
-                    drawCircle(Color(0xFFD9F99D), radius = 4.0f * z, center = bPos)
-                    drawCircle(Color(0xFFFFFFFF), radius = 1.4f * z, center = Offset(bPos.x - 1f * z, bPos.y - 1f * z))
+                    val phase = (elapsedSec * 1.35f + s.x * 0.7f) % 1f
+                    val bx = cx + fdx * (0.42f + phase * 1.35f)
+                    val by = cy + fdy * (0.42f + phase * 1.35f)
+                    val bz = 0.58f + sin(phase * PI).toFloat() * 1.15f
+                    blBuf.addEllipsoid(bx, by, bz, 0.068f, 0.068f, 0.068f, 4, 6, Color(0xFFD9F99D), alpha = alpha, gloss = 0.26f)
                 }
+
+                // Active 3D dogs leaping & running excitedly to catch the tennis ball!
                 if (alpha > 0.9f && activeRiders.isNotEmpty()) {
-                    val (fdx, fdy) = IsoMath.facingVector(s.rotation)
                     for ((idx, rider) in activeRiders.take(2).withIndex()) {
-                        val leap = abs(sin(elapsedSec * 6.5f + idx * 1.7f)) * 0.22f
-                        val rx = x0 + 0.5f + fdx * (0.42f + idx * 0.18f)
-                        val ry = y0 + 0.5f + fdy * (0.42f + idx * 0.18f)
-                        val rPos = IsoMath.worldToScreen(rx, ry, 0.10f + leap, camera, size.width, size.height)
-                        drawRidingDog(rider, rPos, z, elapsedSec, rider.id == selectedVisitorId, scaleMul = 1.08f)
+                        val leap = abs(sin(elapsedSec * 5.8f + idx * 1.7f)) * 0.22f
+                        val chase = sin(elapsedSec * 2.8f + idx * 2.1f) * 0.24f
+                        val rx = cx + fdx * (0.62f + chase) - fdy * (idx * 0.22f - 0.10f)
+                        val ry = cy + fdy * (0.62f + chase) + fdx * (idx * 0.22f - 0.10f)
+                        addRiderTo3DBuffer(blBuf, rider, rx, ry, 0.02f + leap, yawFace + PI.toFloat(), elapsedSec, scaleMul = 1.05f, isSitting = false, isMoving = true)
                     }
                 }
+                blBuf.flush(this)
             }
 
             StructureType.SPLASH_PAD -> {
-                val rimColor = if (tier >= 4) Color(0xFFF1ECE1) else Color(0xFFCBD5E1)
-                drawIsoBox(x0 + 0.06f, y0 + 0.06f, x0 + w - 0.06f, y0 + h - 0.06f, 0f, 0.22f, rimColor, Color(0xFF94A3B8), Color(0xFF64748B), camera, alpha = alpha)
-                val waterPoly = Path().apply {
-                    val c0 = IsoMath.worldToScreen(x0 + 0.18f, y0 + 0.18f, 0.23f, camera, size.width, size.height)
-                    val c1 = IsoMath.worldToScreen(x0 + w - 0.18f, y0 + 0.18f, 0.23f, camera, size.width, size.height)
-                    val c2 = IsoMath.worldToScreen(x0 + w - 0.18f, y0 + h - 0.18f, 0.23f, camera, size.width, size.height)
-                    val c3 = IsoMath.worldToScreen(x0 + 0.18f, y0 + h - 0.18f, 0.23f, camera, size.width, size.height)
-                    moveTo(c0.x, c0.y); lineTo(c1.x, c1.y); lineTo(c2.x, c2.y); lineTo(c3.x, c3.y); close()
-                }
-                drawPath(waterPoly, Color(0xFF0EA5E9).copy(alpha = 0.90f * alpha))
+                // Sculpted Circular Dressed-Stone Splash Pad with Sparkling Caustic Water & 3D Parabolic Spray Jets!
+                val spBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+                val cx = x0 + w * 0.5f
+                val cy = y0 + h * 0.5f
+                val outerR = min(w, h) * 0.48f
+                val poolR = outerR - 0.14f
+                val rimColor = if (tier >= 4) Color(0xFFF5EFE6) else Color(0xFFCBD5E1)
 
-                // Dual-phase animated concentric ripples + sunlit water glints
-                val center = IsoMath.worldToScreen(x0 + w * 0.5f, y0 + h * 0.5f, 0.24f, camera, size.width, size.height)
+                // Circular dressed-stone coping rim + rolled bullnose torus lip + photographic caustic water
+                spBuf.addCylinder(cx, cy, 0f, outerR, outerR, 0.18f, 18, Color(0xFF94A3B8), topColor = rimColor, alpha = alpha, strokeAlpha = 0.03f, material = SurfaceMaterial.STONE)
+                spBuf.addTorus(cx, cy, 0.19f, outerR - 0.05f, 0.06f, 18, 7, rimColor, topColor = Color(0xFFF8FAFC), alpha = alpha, gloss = 0.26f)
+                spBuf.addCylinder(cx, cy, 0.14f, poolR, poolR, 0.07f, 18, Color(0xFF0284C7), topColor = Color(0xFF38BDF8), yawOffset = elapsedSec * 0.15f, alpha = 0.94f * alpha, gloss = 0.48f, material = SurfaceMaterial.WATER)
+
+                // Sculpted tiered central fountain column + brass spray ring
+                val obeliskH = 0.54f + tier * 0.12f
+                spBuf.addCylinder(cx, cy, 0.19f, 0.22f, 0.14f, obeliskH * 0.55f, 12, rimColor, topColor = Color(0xFFE2E8F0), alpha = alpha, material = SurfaceMaterial.STONE)
+                spBuf.addTorus(cx, cy, 0.19f + obeliskH * 0.55f, 0.20f, 0.042f, 12, 6, tierAccent, topColor = Color(0xFFF8FAFC), alpha = alpha, gloss = 0.42f)
+                spBuf.addCylinder(cx, cy, 0.19f + obeliskH * 0.55f, 0.12f, 0.07f, obeliskH * 0.45f, 10, tierAccent, topColor = Color(0xFFE0F2FE), alpha = alpha, gloss = 0.42f)
+
+                // 4 smooth 3D parabolic water spray arcs arching from rim jets toward center
+                if (!s.isBroken && alpha > 0.9f) {
+                    for (ji in 0 until 4) {
+                        val ang = ji * (PI.toFloat() * 0.5f) + 0.785f
+                        val jx0 = cx + cos(ang) * (poolR * 0.84f)
+                        val jy0 = cy + sin(ang) * (poolR * 0.84f)
+                        val pulse = 0.52f + 0.18f * sin(elapsedSec * 5f + ji)
+                        val arcPts = (0..7).map { k ->
+                            val t = k / 7f
+                            val ax = jx0 + (cx - jx0) * t * 0.78f
+                            val ay = jy0 + (cy - jy0) * t * 0.78f
+                            val az = 0.22f + sin(t * PI).toFloat() * pulse
+                            LowPoly3D.Vec3(ax, ay, az)
+                        }
+                        spBuf.addSweptTube(arcPts, 0.020f, 5, Color(0xFFE0F2FE), alpha = 0.80f * alpha, gloss = 0.52f)
+                    }
+                }
+
+                // Active 3D dogs splashing & running joyously around the pool (RUNNING!)
+                if (alpha > 0.9f && activeRiders.isNotEmpty()) {
+                    val count = activeRiders.take(4).size
+                    for ((idx, rider) in activeRiders.take(4).withIndex()) {
+                        val ang = elapsedSec * 1.15f + idx * (2f * PI.toFloat() / count.coerceAtLeast(1))
+                        val rx = cx + cos(ang) * (poolR * 0.56f)
+                        val ry = cy + sin(ang) * (poolR * 0.56f)
+                        val leap = abs(sin(elapsedSec * 6.5f + idx * 1.4f)) * 0.14f
+                        addRiderTo3DBuffer(spBuf, rider, rx, ry, 0.21f + leap, ang + PI.toFloat() * 0.5f, elapsedSec, scaleMul = 1.05f, isSitting = false, isMoving = true)
+                    }
+                }
+                spBuf.flush(this)
+
+                // Concentric water shimmer ripples
+                val center = IsoMath.worldToScreen(cx, cy, 0.22f, camera, size.width, size.height)
                 for (waveIdx in 0..1) {
                     val rWave = ((elapsedSec * 0.85f + waveIdx * 0.5f) % 1f)
                     drawOval(
@@ -578,143 +729,137 @@ object StructureDrawers {
                         style = Stroke(1.7f * z)
                     )
                 }
-                if (!s.isBroken && alpha > 0.9f) {
-                    // 4 animated corner jet arcs spraying toward center
-                    val jetCorners = listOf(
-                        (x0 + 0.30f) to (y0 + 0.30f),
-                        (x0 + w - 0.30f) to (y0 + 0.30f),
-                        (x0 + w - 0.30f) to (y0 + h - 0.30f),
-                        (x0 + 0.30f) to (y0 + h - 0.30f)
-                    )
-                    for ((idx, pt) in jetCorners.withIndex()) {
-                        val jetBase = IsoMath.worldToScreen(pt.first, pt.second, 0.24f, camera, size.width, size.height)
-                        val pulse = 0.55f + 0.25f * sin(elapsedSec * 5f + idx)
-                        val jetApex = IsoMath.worldToScreen((pt.first + x0 + w * 0.5f) * 0.5f, (pt.second + y0 + h * 0.5f) * 0.5f, pulse, camera, size.width, size.height)
-                        drawLine(Color(0x99E0F2FE), jetBase, jetApex, strokeWidth = 1.6f * z, cap = StrokeCap.Round)
-                        drawCircle(Color(0xCCFFFFFF), radius = 2.0f * z, center = jetApex)
-                    }
-                }
-                // Central fountain obelisk (grows grander at higher tiers, matches WebGL 1-to-1)
-                val obeliskH = 0.54f + tier * 0.12f
-                drawIsoBox(x0 + w * 0.43f, y0 + h * 0.43f, x0 + w * 0.57f, y0 + h * 0.57f, 0.22f, obeliskH, tierAccent, Color(0xFF0284C7), Color(0xFF0369A1), camera, alpha = alpha)
-                if (!s.isBroken && alpha > 0.9f) {
-                    val crown = IsoMath.worldToScreen(x0 + w * 0.5f, y0 + h * 0.5f, obeliskH + 0.06f, camera, size.width, size.height)
-                    drawCircle(Color(0xCCE0F2FE), radius = (3.4f + sin(elapsedSec * 7f) * 0.9f) * z, center = crown)
-                }
-                if (alpha > 0.9f && activeRiders.isNotEmpty()) {
-                    for ((idx, rider) in activeRiders.take(4).withIndex()) {
-                        val ang = elapsedSec * 1.2f + idx * (2f * PI.toFloat() / activeRiders.take(4).size.coerceAtLeast(1))
-                        val rx = x0 + w * 0.5f + cos(ang) * (w * 0.28f)
-                        val ry = y0 + h * 0.5f + sin(ang) * (h * 0.28f)
-                        val leap = abs(sin(elapsedSec * 7f + idx * 1.4f)) * 0.18f
-                        val rPos = IsoMath.worldToScreen(rx, ry, 0.26f + leap, camera, size.width, size.height)
-                        drawRidingDog(rider, rPos, z, elapsedSec, rider.id == selectedVisitorId, scaleMul = 1.08f, faceLeft = sin(ang) < 0f)
-                    }
-                }
             }
 
             StructureType.BENCH -> {
-                // Detailed timber bench with iron side supports
-                drawIsoBox(x0 + 0.16f, y0 + 0.28f, x0 + 0.84f, y0 + 0.72f, 0.08f, 0.28f, Color(0xFFB45309), Color(0xFF92400E), Color(0xFF78350F), camera, alpha = alpha)
-                drawIsoBox(x0 + 0.16f, y0 + 0.22f, x0 + 0.84f, y0 + 0.35f, 0.28f, 0.58f, Color(0xFFD97706), Color(0xFF92400E), Color(0xFF78350F), camera, alpha = alpha)
-                // Dark iron bench legs
-                for ((lx, ly) in listOf(0.20f to 0.32f, 0.80f to 0.32f, 0.20f to 0.68f, 0.80f to 0.68f)) {
-                    val b = IsoMath.worldToScreen(x0 + lx, y0 + ly, 0f, camera, size.width, size.height)
-                    val t = IsoMath.worldToScreen(x0 + lx, y0 + ly, 0.18f, camera, size.width, size.height)
-                    drawLine(Color(0xFF1F2937).copy(alpha = alpha), b, t, strokeWidth = 2.0f * z)
+                // Sculpted Real-Life Cedar-Slat & Cast-Iron Park Bench (+ Market Umbrella at Tier 2+)
+                val bBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+                val cx = x0 + 0.5f
+                val cy = y0 + 0.5f
+                val cedar = Color(0xFFB8763C)
+                val cedarHi = Color(0xFFD49354)
+                val iron = Color(0xFF1F2937)
+
+                // 3 contoured seat slats + 2 angled backrest slats in real wood texture
+                for (si in 0..2) {
+                    bBuf.addBox(cx, y0 + 0.36f + si * 0.13f, 0.20f, 0.72f, 0.10f, 0.045f, cedar, topColor = cedarHi, alpha = alpha, strokeAlpha = 0.04f, material = SurfaceMaterial.WOOD)
+                }
+                for (bi in 0..1) {
+                    bBuf.addBox(cx, y0 + 0.27f - bi * 0.03f, 0.34f + bi * 0.13f, 0.72f, 0.055f, 0.095f, cedar, tiltPitchRad = -0.22f, topColor = cedarHi, alpha = alpha, strokeAlpha = 0.04f, material = SurfaceMaterial.WOOD)
+                }
+                // Curved wrought-iron side frames & armrests
+                for (sx in listOf(x0 + 0.18f, x0 + 0.82f)) {
+                    bBuf.addCapsule(sx, y0 + 0.32f, 0f, sx, y0 + 0.32f, 0.24f, 0.024f, 0.024f, 5, iron, alpha = alpha, gloss = 0.34f)
+                    bBuf.addCapsule(sx, y0 + 0.66f, 0f, sx, y0 + 0.66f, 0.24f, 0.024f, 0.024f, 5, iron, alpha = alpha, gloss = 0.34f)
+                    val armPts = listOf(
+                        LowPoly3D.Vec3(sx, y0 + 0.26f, 0.52f),
+                        LowPoly3D.Vec3(sx, y0 + 0.34f, 0.36f),
+                        LowPoly3D.Vec3(sx, y0 + 0.62f, 0.34f),
+                        LowPoly3D.Vec3(sx, y0 + 0.66f, 0.22f)
+                    )
+                    bBuf.addSweptTube(armPts, 0.022f, 5, iron, alpha = alpha, gloss = 0.36f)
                 }
                 if (tier >= 2) {
-                    val roofH = if (tier >= 4) 1.26f else 1.06f
-                    val poleBot = IsoMath.worldToScreen(x0 + 0.5f, y0 + 0.5f, 0.28f, camera, size.width, size.height)
-                    val poleTop = IsoMath.worldToScreen(x0 + 0.5f, y0 + 0.5f, roofH, camera, size.width, size.height)
-                    drawLine(Color(0xFF78350F).copy(alpha = alpha), poleBot, poleTop, strokeWidth = 2.8f * z)
-                    drawIsoBox(x0 + 0.06f, y0 + 0.06f, x0 + 0.94f, y0 + 0.94f, roofH, roofH + 0.20f, tierAccent, shadeColor(tierAccent, 0.82f), shadeColor(tierAccent, 0.68f), camera, alpha = alpha)
-                    if (goldenHour && alpha > 0.9f) {
-                        val lamp = IsoMath.worldToScreen(x0 + 0.5f, y0 + 0.5f, roofH - 0.05f, camera, size.width, size.height)
-                        drawCircle(Color(0x40FBBF24), radius = 14f * z, center = lamp)
-                        drawCircle(Color(0xFFFEF08A), radius = 2.6f * z, center = lamp)
-                    }
+                    val roofH = if (tier >= 4) 1.24f else 1.06f
+                    bBuf.addCylinder(cx, cy, 0.20f, 0.032f, 0.028f, roofH - 0.14f, 8, Color(0xFF78350F), alpha = alpha, material = SurfaceMaterial.WOOD)
+                    bBuf.addCone(cx, cy, roofH, 0.56f, 0.28f, 10, tierAccent, Color(0xFFFBF7EE), alpha = alpha, strokeAlpha = 0.04f, gloss = 0.20f)
+                    bBuf.addEllipsoid(cx, cy, roofH + 0.29f, 0.045f, 0.045f, 0.045f, 4, 6, Color(0xFFF4B942), alpha = alpha, gloss = 0.45f)
+                }
+                bBuf.flush(this)
+                if (tier >= 2 && goldenHour && alpha > 0.9f) {
+                    val roofH = if (tier >= 4) 1.24f else 1.06f
+                    val lamp = IsoMath.worldToScreen(cx, cy, roofH - 0.05f, camera, size.width, size.height)
+                    drawCircle(Color(0x40FBBF24), radius = 14f * z, center = lamp)
+                    drawCircle(Color(0xFFFEF08A), radius = 2.6f * z, center = lamp)
                 }
             }
 
             StructureType.WASTE_STATION -> {
-                drawIsoBox(x0 + 0.26f, y0 + 0.26f, x0 + 0.74f, y0 + 0.74f, 0f, 0.68f + tier * 0.06f, Color(0xFF15803D), Color(0xFF166534), Color(0xFF14532D), camera, alpha = alpha)
-                drawIsoBox(x0 + 0.22f, y0 + 0.22f, x0 + 0.78f, y0 + 0.78f, 0.68f + tier * 0.06f, 0.82f + tier * 0.06f, tierAccent, Color(0xFF14532D), Color(0xFF0F3D21), camera, alpha = alpha)
-                // Green bag roll & paw emblem detail on close zoom
-                val badge = IsoMath.worldToScreen(x0 + 0.5f, y0 + 0.76f, 0.45f, camera, size.width, size.height)
-                drawCircle(Color(0xFF86EFAC).copy(alpha = alpha), radius = 3.2f * z, center = badge)
+                // Sculpted 3D Cylindrical Park Waste Receptacle & Bag Dispenser Post
+                val wBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+                val cx = x0 + 0.5f
+                val cy = y0 + 0.5f
+                val binH = 0.62f + tier * 0.05f
+                wBuf.addCylinder(cx - 0.10f, cy, 0f, 0.22f, 0.24f, binH, 12, Color(0xFF166534), topColor = Color(0xFF15803D), alpha = alpha, gloss = 0.26f)
+                wBuf.addEllipsoid(cx - 0.10f, cy, binH, 0.24f, 0.24f, 0.16f, 5, 10, tierAccent, alpha = alpha, gloss = 0.34f)
+                // Timber bag-dispenser post next to bin
+                wBuf.addCylinder(cx + 0.22f, cy, 0f, 0.042f, 0.038f, binH + 0.34f, 7, Color(0xFF78350F), alpha = alpha, material = SurfaceMaterial.WOOD)
+                wBuf.addBox(cx + 0.22f, cy, binH + 0.02f, 0.16f, 0.12f, 0.24f, Color(0xFF15803D), topColor = Color(0xFF4ADE80), alpha = alpha, strokeAlpha = 0.05f)
+                wBuf.flush(this)
             }
 
             StructureType.TREAT_STAND -> {
-                drawIsoBox(x0 + 0.10f, y0 + 0.10f, x0 + 0.90f, y0 + 0.90f, 0f, 0.74f, Color(0xFFFDE68A), Color(0xFFD97706), Color(0xFFB45309), camera, alpha = alpha)
-                // Display biscuit jars on counter
-                if (z >= 1.05f && alpha > 0.85f) {
-                    val jar1 = IsoMath.worldToScreen(x0 + 0.35f, y0 + 0.52f, 0.80f, camera, size.width, size.height)
-                    val jar2 = IsoMath.worldToScreen(x0 + 0.65f, y0 + 0.52f, 0.80f, camera, size.width, size.height)
-                    drawCircle(Color(0xCCFFFFFF), radius = 3.4f * z, center = jar1)
-                    drawCircle(Color(0xFFD97706), radius = 2.0f * z, center = jar1)
-                    drawCircle(Color(0xCCFFFFFF), radius = 3.4f * z, center = jar2)
-                    drawCircle(Color(0xFFEC4899), radius = 2.0f * z, center = jar2)
+                // Sculpted 3D Artisanal Cedar Treat Kiosk with Glass Biscuit Jars & Curved Striped Awning
+                val tBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+                val cx = x0 + 0.5f
+                val cy = y0 + 0.5f
+                tBuf.addBox(cx, cy, 0f, 0.80f, 0.80f, 0.72f, Color(0xFFB46930), topColor = Color(0xFFFDE68A), alpha = alpha, strokeAlpha = 0.05f, material = SurfaceMaterial.WOOD)
+                // Glass biscuit jars on counter
+                tBuf.addCylinder(x0 + 0.34f, y0 + 0.54f, 0.72f, 0.08f, 0.08f, 0.16f, 8, Color(0xFFD97706), topColor = Color(0xFFF8FAFC), alpha = alpha, gloss = 0.44f)
+                tBuf.addCylinder(x0 + 0.66f, y0 + 0.54f, 0.72f, 0.08f, 0.08f, 0.16f, 8, Color(0xFFEC4899), topColor = Color(0xFFF8FAFC), alpha = alpha, gloss = 0.44f)
+                for ((px, py) in listOf(0.14f to 0.14f, 0.86f to 0.14f, 0.14f to 0.86f, 0.86f to 0.86f)) {
+                    tBuf.addCylinder(x0 + px, y0 + py, 0.72f, 0.032f, 0.028f, 0.42f, 6, Color(0xFF78350F), alpha = alpha, material = SurfaceMaterial.WOOD)
                 }
-                for ((px, py) in listOf(0.12f to 0.12f, 0.88f to 0.12f, 0.12f to 0.88f, 0.88f to 0.88f)) {
-                    val b = IsoMath.worldToScreen(x0 + px, y0 + py, 0.74f, camera, size.width, size.height)
-                    val t = IsoMath.worldToScreen(x0 + px, y0 + py, 1.06f, camera, size.width, size.height)
-                    drawLine(Color(0xFF78350F).copy(alpha = alpha), b, t, strokeWidth = 2.2f * z)
-                }
-                // Cream valance trim + Striped Red & Cream Fabric Awning (1-to-1 with WebGL!)
-                drawIsoBox(x0 + 0.06f, y0 + 0.06f, x0 + 0.94f, y0 + 0.94f, 1.02f, 1.08f, Color(0xFFFEF3C7), Color(0xFFFDE68A), Color(0xFFF59E0B), camera, alpha = alpha)
-                val roofTop = 1.34f + tier * 0.06f
-                val stripeCount = 5
-                val sw = 0.92f / stripeCount
-                for (si in 0 until stripeCount) {
-                    val sx0 = x0 + 0.04f + si * sw
-                    val sx1 = sx0 + sw
-                    val isRed = si % 2 == 0
-                    val topC = if (isRed) Color(0xFFEF4444) else Color(0xFFFDF8EE)
-                    val leftC = if (isRed) Color(0xFFDC2626) else Color(0xFFE7DFCF)
-                    val rightC = if (isRed) Color(0xFFB91C1C) else Color(0xFFD6CCB8)
-                    drawIsoBox(sx0, y0 + 0.04f, sx1, y0 + 0.96f, 1.06f, roofTop, topC, leftC, rightC, camera, alpha = alpha)
-                }
+                // Scalloped red & cream pitched fabric canopy (10-sided smooth tent, zero blocky boxes!)
+                tBuf.addTorus(cx, cy, 1.14f, 0.50f, 0.045f, 12, 6, Color(0xFFFEF3C7), alpha = alpha, gloss = 0.18f)
+                tBuf.addCone(cx, cy, 1.14f, 0.58f, 0.34f + tier * 0.05f, 10, Color(0xFFEF4444), Color(0xFFFDF8EE), alpha = alpha, strokeAlpha = 0.03f, gloss = 0.18f)
+                tBuf.addEllipsoid(cx, cy, 1.48f + tier * 0.05f, 0.06f, 0.06f, 0.06f, 4, 6, Color(0xFFF4B942), alpha = alpha, gloss = 0.46f)
+                tBuf.flush(this)
                 if (goldenHour && alpha > 0.9f) {
-                    val glow = IsoMath.worldToScreen(x0 + 0.5f, y0 + 0.5f, 1.0f, camera, size.width, size.height)
+                    val glow = IsoMath.worldToScreen(cx, cy, 1.0f, camera, size.width, size.height)
                     drawCircle(Color(0x3AFBBF24), radius = 16f * z, center = glow)
                 }
             }
 
             StructureType.COFFEE_CART -> {
-                drawIsoBox(x0 + 0.08f, y0 + 0.12f, x0 + w - 0.08f, y0 + h - 0.12f, 0f, 0.78f, Color(0xFF92400E), Color(0xFF78350F), Color(0xFF5C280B), camera, alpha = alpha)
-                // Chrome espresso unit on counter
-                drawIsoBox(x0 + 0.25f, y0 + 0.26f, x0 + 0.65f, y0 + 0.62f, 0.78f, 1.02f, Color(0xFFE2E8F0), Color(0xFF94A3B8), Color(0xFF64748B), camera, alpha = alpha)
-                for ((px, py) in listOf(0.12f to 0.16f, (w - 0.12f) to 0.16f, 0.12f to (h - 0.16f), (w - 0.12f) to (h - 0.16f))) {
-                    val b = IsoMath.worldToScreen(x0 + px, y0 + py, 0.78f, camera, size.width, size.height)
-                    val t = IsoMath.worldToScreen(x0 + px, y0 + py, 1.16f, camera, size.width, size.height)
-                    drawLine(Color(0xFF451A03).copy(alpha = alpha), b, t, strokeWidth = 2.2f * z)
+                // Sculpted 3D Artisanal Cedar Espresso Cart with Spoked Wheels, Curved Striped Canopy & 3D Porcelain Mug Topper
+                val cBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+                val cx = x0 + w * 0.5f
+                val cy = y0 + h * 0.5f
+                cBuf.addBox(cx, cy, 0.08f, w - 0.18f, h - 0.24f, 0.70f, Color(0xFF8C5327), topColor = Color(0xFFD6A068), alpha = alpha, strokeAlpha = 0.05f, material = SurfaceMaterial.WOOD)
+                // Chrome espresso machine + boiler dome
+                cBuf.addBox(x0 + 0.46f, cy, 0.78f, 0.38f, 0.34f, 0.24f, Color(0xFF94A3B8), topColor = Color(0xFFE2E8F0), alpha = alpha, gloss = 0.52f)
+                cBuf.addCylinder(x0 + 0.46f, cy, 1.00f, 0.09f, 0.07f, 0.10f, 8, Color(0xFFF4B942), alpha = alpha, gloss = 0.56f)
+                for ((px, py) in listOf(0.14f to 0.18f, (w - 0.14f) to 0.18f, 0.14f to (h - 0.18f), (w - 0.14f) to (h - 0.18f))) {
+                    cBuf.addCylinder(x0 + px, y0 + py, 0.78f, 0.032f, 0.028f, 0.44f, 6, Color(0xFF451A03), alpha = alpha, material = SurfaceMaterial.WOOD)
                 }
-                // Striped Forest-Green & Cream Fabric Awning (1-to-1 with WebGL!)
-                val roofTop = 1.44f + tier * 0.06f
+                // Arched barrel-vault forest-green & cream café awning (zero blocky bricks!)
                 val stripeCount = 6
                 val sw = (w - 0.08f) / stripeCount
                 for (si in 0 until stripeCount) {
-                    val sx0 = x0 + 0.04f + si * sw
-                    val sx1 = sx0 + sw
-                    val isGreen = si % 2 == 0
-                    val topC = if (isGreen) Color(0xFF1F6F4A) else Color(0xFFF3EFE6)
-                    val leftC = if (isGreen) Color(0xFF155236) else Color(0xFFDED7C8)
-                    val rightC = if (isGreen) Color(0xFF0E3B26) else Color(0xFFC9C0AE)
-                    drawIsoBox(sx0, y0 + 0.08f, sx1, y0 + h - 0.08f, 1.16f, roofTop, topC, leftC, rightC, camera, alpha = alpha)
+                    val u0 = x0 + 0.04f + si * sw
+                    val u1 = u0 + sw
+                    val col = if (si % 2 == 0) Color(0xFF1F6F4A) else Color(0xFFF3EFE6)
+                    for (ay in 0 until 6) {
+                        val t0 = ay / 6f
+                        val t1 = (ay + 1) / 6f
+                        val vy0 = y0 + 0.06f + t0 * (h - 0.12f)
+                        val vy1 = y0 + 0.06f + t1 * (h - 0.12f)
+                        val vz0 = 1.20f + sin(t0 * PI).toFloat() * (0.28f + tier * 0.04f)
+                        val vz1 = 1.20f + sin(t1 * PI).toFloat() * (0.28f + tier * 0.04f)
+                        cBuf.addPoly(
+                            listOf(
+                                LowPoly3D.Vec3(u0, vy0, vz0),
+                                LowPoly3D.Vec3(u1, vy0, vz0),
+                                LowPoly3D.Vec3(u1, vy1, vz1),
+                                LowPoly3D.Vec3(u0, vy1, vz1)
+                            ),
+                            baseColor = col, alpha = alpha, cullBackFace = false, strokeAlpha = 0.02f, gloss = 0.16f
+                        )
+                    }
                 }
-                // Coffee cup topper + animated rising espresso steam wisps!
-                val cupTopZ = 1.56f + tier * 0.06f
-                val cup = IsoMath.worldToScreen(x0 + w * 0.5f, y0 + h * 0.5f, cupTopZ, camera, size.width, size.height)
-                drawCircle(Color(0xFFFBF7EE).copy(alpha = alpha), radius = 6.0f * z, center = cup)
-                drawCircle(Color(0xFF78350F).copy(alpha = alpha), radius = 3.5f * z, center = cup)
+                // Sculpted 3D porcelain coffee cup topper
+                val cupBaseZ = 1.48f + tier * 0.04f
+                cBuf.addCylinder(cx, cy, cupBaseZ, 0.13f, 0.16f, 0.22f, 12, Color(0xFFFBF7EE), topColor = Color(0xFF6B3E1E), alpha = alpha, gloss = 0.36f)
+                cBuf.flush(this)
+
                 if (!s.isBroken && alpha > 0.9f) {
                     for (si in 0..2) {
                         val sp = (elapsedSec * 0.75f + si * 0.33f) % 1f
                         val sPos = IsoMath.worldToScreen(
-                            x0 + w * 0.5f + sin(elapsedSec * 2.5f + si) * 0.08f,
-                            y0 + h * 0.5f,
-                            cupTopZ + 0.12f + sp * 0.48f,
+                            cx + sin(elapsedSec * 2.5f + si) * 0.08f,
+                            cy,
+                            cupBaseZ + 0.26f + sp * 0.48f,
                             camera, size.width, size.height
                         )
                         drawCircle(Color(0xFFFFFFFF).copy(alpha = (1f - sp) * 0.56f), radius = (2.2f + sp * 2.9f) * z, center = sPos)
@@ -723,37 +868,36 @@ object StructureDrawers {
             }
 
             StructureType.DOG_WASH -> {
-                drawIsoBox(x0 + 0.08f, y0 + 0.10f, x0 + w - 0.08f, y0 + h - 0.10f, 0f, 0.65f, Color(0xFFE0F2FE), Color(0xFF7DD3FC), Color(0xFF38BDF8), camera, alpha = alpha)
-                // Blue spa tub water surface
-                val tubCenter = IsoMath.worldToScreen(x0 + w * 0.5f, y0 + h * 0.5f, 0.67f, camera, size.width, size.height)
-                drawOval(
-                    color = Color(0xFF38BDF8).copy(alpha = 0.85f * alpha),
-                    topLeft = Offset(tubCenter.x - 16f * z, tubCenter.y - 7.5f * z),
-                    size = Size(32f * z, 15f * z)
-                )
-                // Translucent blue glass enclosure panels + metallic corner posts + diagonal glass glare (1-to-1 with WebGL!)
-                val g00b = IsoMath.worldToScreen(x0 + 0.10f, y0 + 0.12f, 0.65f, camera, size.width, size.height)
-                val g10b = IsoMath.worldToScreen(x0 + w - 0.10f, y0 + 0.12f, 0.65f, camera, size.width, size.height)
-                val g11b = IsoMath.worldToScreen(x0 + w - 0.10f, y0 + h - 0.12f, 0.65f, camera, size.width, size.height)
-                val g01b = IsoMath.worldToScreen(x0 + 0.10f, y0 + h - 0.12f, 0.65f, camera, size.width, size.height)
-                val g00t = IsoMath.worldToScreen(x0 + 0.10f, y0 + 0.12f, 1.18f, camera, size.width, size.height)
-                val g10t = IsoMath.worldToScreen(x0 + w - 0.10f, y0 + 0.12f, 1.18f, camera, size.width, size.height)
-                val g11t = IsoMath.worldToScreen(x0 + w - 0.10f, y0 + h - 0.12f, 1.18f, camera, size.width, size.height)
-                val g01t = IsoMath.worldToScreen(x0 + 0.10f, y0 + h - 0.12f, 1.18f, camera, size.width, size.height)
-                for ((bA, bB, tB, tA) in listOf(
-                    listOf(g01b, g11b, g11t, g01t),
-                    listOf(g10b, g11b, g11t, g10t)
-                )) {
-                    val gp = Path().apply {
-                        moveTo(bA.x, bA.y); lineTo(bB.x, bB.y); lineTo(tB.x, tB.y); lineTo(tA.x, tA.y); close()
-                    }
-                    drawPath(gp, Color(0xFF38BDF8).copy(alpha = 0.28f * alpha))
-                    drawLine(Color(0x55FFFFFF).copy(alpha = 0.42f * alpha), bA, tB, strokeWidth = 1.4f * z)
+                // Sculpted 3D Fiberglass Dog Spa Tub with Rolled Rim, Sparkling Water, Arched Chrome Sprayer & Curved Glass Canopy
+                val dBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+                val cx = x0 + w * 0.5f
+                val cy = y0 + h * 0.5f
+                val rx = w * 0.42f
+                val ry = h * 0.38f
+
+                // Stone spa tile plinth + rounded molded porcelain tub + rolled torus rim + caustic spa water
+                dBuf.addBox(cx, cy, 0f, w - 0.08f, h - 0.08f, 0.10f, Color(0xFFCBD5E1), topColor = Color(0xFFF1F5F9), alpha = alpha, strokeAlpha = 0.03f, material = SurfaceMaterial.STONE)
+                dBuf.addCylinder(cx, cy, 0.10f, min(rx, ry), min(rx, ry) * 1.04f, 0.54f, 16, Color(0xFFBAE6FD), topColor = Color(0xFFE0F2FE), alpha = alpha, gloss = 0.40f)
+                dBuf.addTorus(cx, cy, 0.64f, min(rx, ry) * 0.98f, 0.065f, 16, 7, Color(0xFFE0F2FE), topColor = Color(0xFFFFFFFF), alpha = alpha, gloss = 0.48f)
+                dBuf.addCylinder(cx, cy, 0.54f, min(rx, ry) * 0.88f, min(rx, ry) * 0.88f, 0.08f, 14, Color(0xFF0284C7), topColor = Color(0xFF38BDF8), alpha = 0.90f * alpha, gloss = 0.48f, material = SurfaceMaterial.WATER)
+
+                // Arched chrome overhead hose & showerhead
+                val hosePts = (0..8).map { i ->
+                    val t = i / 8f
+                    val hx = cx - rx * 0.72f + t * rx * 0.72f
+                    val hz = 0.64f + sin(t * PI * 0.82).toFloat() * 0.74f
+                    LowPoly3D.Vec3(hx, cy, hz)
                 }
-                for ((b, t) in listOf(g00b to g00t, g10b to g10t, g11b to g11t, g01b to g01t)) {
-                    drawLine(Color(0xFF94A3B8).copy(alpha = alpha), b, t, strokeWidth = 2.0f * z)
+                dBuf.addSweptTube(hosePts, 0.028f, 6, Color(0xFFE2E8F0), alpha = alpha, gloss = 0.58f)
+                dBuf.addCone(cx, cy, 1.04f, 0.10f, 0.10f, 8, Color(0xFFCBD5E1), alpha = alpha, gloss = 0.54f)
+
+                // Curved spa canopy on corner chrome posts
+                for ((px, py) in listOf(0.14f to 0.14f, (w - 0.14f) to 0.14f, 0.14f to (h - 0.14f), (w - 0.14f) to (h - 0.14f))) {
+                    dBuf.addCylinder(x0 + px, y0 + py, 0.10f, 0.032f, 0.030f, 1.16f, 6, Color(0xFF94A3B8), alpha = alpha, gloss = 0.46f)
                 }
-                drawIsoBox(x0 + 0.04f, y0 + 0.06f, x0 + w - 0.04f, y0 + h - 0.06f, 1.18f, 1.46f + tier * 0.06f, Color(0xFF0284C7), Color(0xFF0369A1), Color(0xFF075985), camera, alpha = alpha)
+                dBuf.addCone(cx, cy, 1.24f, min(w, h) * 0.54f, 0.28f + tier * 0.05f, 12, Color(0xFF0284C7), Color(0xFF38BDF8), alpha = alpha, strokeAlpha = 0.02f, gloss = 0.32f)
+                dBuf.flush(this)
+
                 if (!s.isBroken && alpha > 0.9f) {
                     // Rising multi-bubble soap foam puffs
                     for (bi in 0..2) {
@@ -796,16 +940,16 @@ object StructureDrawers {
                 val steelTop = Color(0xFF322D29)
                 val slideBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
 
-                // 1. Dark rubber mulch / woodchip safety bed + low timber landscape edging
-                slideBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0f, w - 0.06f, h - 0.06f, 0.085f, Color(0xFF3B271B), topColor = Color(0xFF4A3122), alpha = alpha, strokeAlpha = 0.04f)
+                // 1. Textured woodchip safety bed + real cedar timber landscape edging
+                slideBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0f, w - 0.06f, h - 0.06f, 0.085f, Color(0xFF5A3B24), topColor = Color(0xFF704A2E), alpha = alpha, strokeAlpha = 0.03f, material = SurfaceMaterial.WOOD)
                 val (cn0x, cn0y) = pt(length * 0.5f, 0.06f)
                 val (cn1x, cn1y) = pt(length * 0.5f, span - 0.06f)
                 val (cw0x, cw0y) = pt(0.06f, span * 0.5f)
                 val (ce0x, ce0y) = pt(length - 0.06f, span * 0.5f)
-                slideBuf.addBox(cn0x, cn0y, 0f, if (rotSwap) 0.08f else length - 0.04f, if (rotSwap) length - 0.04f else 0.08f, 0.11f, Color(0xFF6B4423), alpha = alpha, strokeAlpha = 0.06f)
-                slideBuf.addBox(cn1x, cn1y, 0f, if (rotSwap) 0.08f else length - 0.04f, if (rotSwap) length - 0.04f else 0.08f, 0.11f, Color(0xFF6B4423), alpha = alpha, strokeAlpha = 0.06f)
-                slideBuf.addBox(cw0x, cw0y, 0f, if (rotSwap) span - 0.04f else 0.08f, if (rotSwap) 0.08f else span - 0.04f, 0.11f, Color(0xFF6B4423), alpha = alpha, strokeAlpha = 0.06f)
-                slideBuf.addBox(ce0x, ce0y, 0f, if (rotSwap) span - 0.04f else 0.08f, if (rotSwap) 0.08f else span - 0.04f, 0.11f, Color(0xFF6B4423), alpha = alpha, strokeAlpha = 0.06f)
+                slideBuf.addBox(cn0x, cn0y, 0f, if (rotSwap) 0.08f else length - 0.04f, if (rotSwap) length - 0.04f else 0.08f, 0.11f, Color(0xFF8C5A34), alpha = alpha, strokeAlpha = 0.04f, material = SurfaceMaterial.WOOD)
+                slideBuf.addBox(cn1x, cn1y, 0f, if (rotSwap) 0.08f else length - 0.04f, if (rotSwap) length - 0.04f else 0.08f, 0.11f, Color(0xFF8C5A34), alpha = alpha, strokeAlpha = 0.04f, material = SurfaceMaterial.WOOD)
+                slideBuf.addBox(cw0x, cw0y, 0f, if (rotSwap) span - 0.04f else 0.08f, if (rotSwap) 0.08f else span - 0.04f, 0.11f, Color(0xFF8C5A34), alpha = alpha, strokeAlpha = 0.04f, material = SurfaceMaterial.WOOD)
+                slideBuf.addBox(ce0x, ce0y, 0f, if (rotSwap) span - 0.04f else 0.08f, if (rotSwap) 0.08f else span - 0.04f, 0.11f, Color(0xFF8C5A34), alpha = alpha, strokeAlpha = 0.04f, material = SurfaceMaterial.WOOD)
 
                 // 2. Dark perforated steel staircase (8 treads + sloped side stringer beams)
                 val stairV0 = 0.28f
@@ -891,7 +1035,7 @@ object StructureDrawers {
                 }
                 slideBuf.addCylinder(pedX, pedY, 0.08f, 0.24f, 0.21f, (pedZ - 0.08f).coerceAtLeast(0.24f), 12, chuteCol, topColor = chuteCol, alpha = alpha, gloss = 0.36f)
 
-                // 9. Real 3D visiting dogs visibly sliding down the sculpted S-wave U-trough!
+                // 9. Real 3D visiting dogs SITTING happily as they slide down the sculpted S-wave U-trough!
                 if (!s.isBroken && alpha > 0.9f && activeRiders.isNotEmpty()) {
                     val riders = activeRiders.take(4)
                     riders.forEachIndexed { idx, rider ->
@@ -899,59 +1043,73 @@ object StructureDrawers {
                         val (rx, ry, rz) = slidePoint(f)
                         val (nx, ny, _) = slidePoint((f + 0.04f).coerceAtMost(1f))
                         val yaw = kotlin.math.atan2((ny - ry).toDouble(), (nx - rx).toDouble()).toFloat()
-                        addRiderTo3DBuffer(slideBuf, rider, rx, ry, rz + 0.04f, yaw, elapsedSec, scaleMul = 1.12f)
+                        addRiderTo3DBuffer(slideBuf, rider, rx, ry, rz + 0.03f, yaw, elapsedSec, scaleMul = 1.10f, isSitting = true, isMoving = false)
                     }
                 }
                 slideBuf.flush(this)
             }
 
             StructureType.BARK_CAROUSEL -> {
-                // Full Low-Poly 3D Bark Carousel (3x3) with octagonal turntable, 3D striped circus cone canopy & 3D riding dogs!
+                // Sculpted Grand Circular Bark Carousel (3x3): 18-seg cedar deck, brass trim torus,
+                // contoured curved fiberglass dog seats (zero boxes!), 18-seg striped canopy & SITTING 3D dogs!
                 val carBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
                 val deckH = 0.28f
-                val canopyBottom = 1.96f
-                val canopyTop = 2.68f + tier * 0.07f
+                val canopyBottom = 1.98f
+                val canopyTop = 2.74f + tier * 0.07f
                 val cx = x0 + w * 0.5f
                 val cy = y0 + h * 0.5f
+                val deckR = min(w, h) * 0.47f
                 val orbitR = min(w, h) * 0.34f
-                val spinAngle = if (!s.isBroken) elapsedSec * 1.15f + s.x else 0f
+                val spinAngle = if (!s.isBroken) elapsedSec * 1.10f + s.x else 0f
 
-                // Octagonal rotating base deck + crimson ring
-                carBuf.addCylinder(cx, cy, 0f, min(w, h) * 0.47f, min(w, h) * 0.46f, deckH, 8, Color(0xFFD97706), Color(0xFFFDE68A), yawOffset = spinAngle * 0.5f, alpha = alpha)
-                carBuf.addCylinder(cx, cy, deckH, min(w, h) * 0.36f, min(w, h) * 0.36f, 0.03f, 8, Color(0xFFDC2626), Color(0xFFEF4444), yawOffset = spinAngle * 0.5f, alpha = alpha)
-                // Gilded octagonal center pillar
-                carBuf.addCylinder(cx, cy, deckH, 0.24f, 0.20f, canopyBottom - deckH, 8, Color(0xFFD97706), Color(0xFFF4B942), yawOffset = spinAngle, alpha = alpha)
+                // Smooth 18-sided circular cedar turntable deck + brass curb molding
+                carBuf.addCylinder(cx, cy, 0f, deckR, deckR * 0.99f, deckH, 18, Color(0xFFB46B2E), Color(0xFFE0B47B), yawOffset = spinAngle * 0.5f, alpha = alpha, strokeAlpha = 0.02f, gloss = 0.22f, material = SurfaceMaterial.WOOD)
+                carBuf.addTorus(cx, cy, deckH, deckR * 0.96f, 0.045f, 18, 6, Color(0xFFF4B942), topColor = Color(0xFFFEF08A), alpha = alpha, gloss = 0.48f)
+                carBuf.addCylinder(cx, cy, deckH, deckR * 0.76f, deckR * 0.76f, 0.025f, 18, Color(0xFFDC2626), Color(0xFFEF4444), yawOffset = spinAngle * 0.5f, alpha = alpha, strokeAlpha = 0f)
+                // Turned gilded central brass column
+                carBuf.addCylinder(cx, cy, deckH, 0.26f, 0.20f, canopyBottom - deckH, 14, Color(0xFFD97706), Color(0xFFF4B942), yawOffset = spinAngle, alpha = alpha, strokeAlpha = 0f, gloss = 0.48f)
+                carBuf.addTorus(cx, cy, deckH + 0.14f, 0.26f, 0.055f, 14, 6, Color(0xFFF4B942), alpha = alpha, gloss = 0.52f)
+                carBuf.addTorus(cx, cy, canopyBottom - 0.12f, 0.22f, 0.055f, 14, 6, Color(0xFFF4B942), alpha = alpha, gloss = 0.52f)
 
-                // 6 orbiting 3D brass poles, colorful 3D saddle seats & visible 3D riding dogs!
+                // 6 orbiting sculpted fiberglass carriage bucket seats on turned brass poles + SITTING 3D dogs!
                 val seatColors = listOf(Color(0xFFEF4444), Color(0xFF38BDF8), Color(0xFF4ADE80), Color(0xFFA855F7), Color(0xFFF97316), Color(0xFFEC4899))
                 for (i in 0 until 6) {
                     val ang = spinAngle + i * (2f * PI.toFloat() / 6f)
                     val sx = cx + cos(ang) * orbitR
                     val sy = cy + sin(ang) * orbitR
-                    val bob = if (!s.isBroken) 0.16f * sin(elapsedSec * 3.6f + i * 1.1f) else 0f
-                    val seatZ = deckH + 0.38f + bob
-                    carBuf.addCylinder(sx, sy, deckH, 0.035f, 0.035f, canopyBottom - deckH, 5, Color(0xFFF4B942), alpha = alpha)
-                    carBuf.addBox(sx, sy, seatZ, 0.42f, 0.24f, 0.14f, seatColors[i % seatColors.size], yawRad = ang + PI.toFloat() * 0.5f, topColor = Color(0xFFFBF7EE), alpha = alpha)
+                    val bob = if (!s.isBroken) 0.15f * sin(elapsedSec * 3.4f + i * 1.1f) else 0f
+                    val seatZ = deckH + 0.36f + bob
+                    val seatYaw = ang + PI.toFloat() * 0.5f
+                    val seatCol = seatColors[i % seatColors.size]
+                    carBuf.addCylinder(sx, sy, deckH, 0.032f, 0.032f, canopyBottom - deckH, 7, Color(0xFFF4B942), alpha = alpha, strokeAlpha = 0f, gloss = 0.52f)
+                    // Contoured rounded fiberglass bucket carriage + plush backrest shell
+                    carBuf.addEllipsoid(sx, sy, seatZ + 0.05f, 0.24f, 0.18f, 0.09f, 5, 10, seatCol, yawRad = seatYaw, topColor = Color(0xFFFBF7EE), alpha = alpha, gloss = 0.38f)
+                    carBuf.addTorus(sx, sy, seatZ + 0.08f, 0.19f, 0.042f, 12, 6, seatCol, topColor = Color(0xFFF8FAFC), alpha = alpha, gloss = 0.42f)
+                    val bx = sx - cos(seatYaw) * 0.16f
+                    val by = sy - sin(seatYaw) * 0.16f
+                    carBuf.addEllipsoid(bx, by, seatZ + 0.17f, 0.08f, 0.16f, 0.14f, 4, 8, seatCol, yawRad = seatYaw, alpha = alpha, gloss = 0.38f)
                     val rider = activeRiders.getOrNull(i)
                     if (alpha > 0.9f && rider != null) {
-                        addRiderTo3DBuffer(carBuf, rider, sx, sy, seatZ + 0.14f, ang + PI.toFloat() * 0.5f, elapsedSec, scaleMul = 1.14f)
+                        addRiderTo3DBuffer(carBuf, rider, sx + cos(seatYaw) * 0.02f, sy + sin(seatYaw) * 0.02f, seatZ + 0.09f, seatYaw, elapsedSec, scaleMul = 1.12f, isSitting = true, isMoving = false)
                     }
                 }
 
-                // High-clearance 10-sided alternating red & cream striped 3D cone canopy + golden finial!
-                carBuf.addCylinder(cx, cy, canopyBottom, min(w, h) * 0.49f, min(w, h) * 0.49f, 0.14f, 10, Color(0xFFDC2626), Color(0xFFFEF3C7), yawOffset = spinAngle * 0.25f, alpha = alpha)
-                carBuf.addCone(cx, cy, canopyBottom + 0.14f, min(w, h) * 0.49f, canopyTop - canopyBottom - 0.14f, 10, Color(0xFFEF4444), Color(0xFFFBF7EE), yawOffset = spinAngle * 0.25f, alpha = alpha)
-                carBuf.addCylinder(cx, cy, canopyTop, 0.05f, 0.02f, 0.34f, 6, Color(0xFFF4B942), Color(0xFFFEF08A), alpha = alpha)
+                // Smooth 18-sided scalloped striped circus canopy + golden crown finial
+                carBuf.addTorus(cx, cy, canopyBottom + 0.04f, deckR * 1.02f, 0.065f, 18, 7, Color(0xFFDC2626), topColor = Color(0xFFF4B942), alpha = alpha, gloss = 0.36f)
+                carBuf.addCylinder(cx, cy, canopyBottom, deckR * 1.03f, deckR * 1.03f, 0.14f, 18, Color(0xFFDC2626), Color(0xFFFEF3C7), yawOffset = spinAngle * 0.25f, alpha = alpha, strokeAlpha = 0f, gloss = 0.24f)
+                carBuf.addCone(cx, cy, canopyBottom + 0.14f, deckR * 1.04f, canopyTop - canopyBottom - 0.14f, 18, Color(0xFFEF4444), Color(0xFFFBF7EE), yawOffset = spinAngle * 0.25f, alpha = alpha, strokeAlpha = 0f, gloss = 0.22f)
+                carBuf.addCylinder(cx, cy, canopyTop, 0.05f, 0.02f, 0.34f, 8, Color(0xFFF4B942), Color(0xFFFEF08A), alpha = alpha, gloss = 0.54f)
+                carBuf.addEllipsoid(cx, cy, canopyTop + 0.34f, 0.08f, 0.08f, 0.08f, 4, 7, Color(0xFFF4B942), alpha = alpha, gloss = 0.56f)
                 carBuf.flush(this)
 
-                // Warm carnival festoon string lights around canopy edge (1-to-1 with WebGL!)
+                // Warm carnival festoon string lights around canopy edge
                 if (alpha > 0.9f) {
                     val lightAlpha = if (goldenHour) 0.98f else 0.84f
                     val bulbPts = ArrayList<Pair<Offset, Float>>(12)
                     for (i in 0 until 12) {
                         val a = spinAngle * 0.25f + (i / 12f) * (2f * PI.toFloat())
-                        val lx = cx + cos(a) * (min(w, h) * 0.49f)
-                        val ly = cy + sin(a) * (min(w, h) * 0.49f)
+                        val lx = cx + cos(a) * (deckR * 1.04f)
+                        val ly = cy + sin(a) * (deckR * 1.04f)
                         val lp = IsoMath.worldToScreen(lx, ly, canopyBottom + 0.04f, camera, size.width, size.height)
                         val pz = IsoMath.perspectiveScale(lx, ly, canopyBottom, camera).coerceIn(0.5f, 4f)
                         bulbPts.add(lp to pz)
@@ -969,61 +1127,55 @@ object StructureDrawers {
             }
 
             StructureType.SPLASH_FLUME -> {
-                // Full Low-Poly 3D Splash Flume (3x2) with turquoise lagoon, timber tower, 3D water chute & 3D rafts with riding dogs!
+                // Sculpted Photorealistic 3D Splash Flume (3x2): stone lagoon + caustic water,
+                // cedar launch tower, continuous swept fiberglass U-trough water chute (ZERO boxes!),
+                // inflatable yellow torus inner-tube rafts & SITTING 3D dogs!
                 val flumeBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
-                val poolRim = if (tier >= 4) Color(0xFFF1ECE1) else Color(0xFFCBD5E1)
-                flumeBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0f, w - 0.12f, h - 0.12f, 0.24f, Color(0xFF94A3B8), topColor = poolRim, alpha = alpha)
-                flumeBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0.22f, w - 0.34f, h - 0.34f, 0.06f, Color(0xFF0284C7), topColor = Color(0xFF38BDF8), alpha = alpha)
+                val poolRim = if (tier >= 4) Color(0xFFF5EFE6) else Color(0xFFCBD5E1)
+                flumeBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0f, w - 0.10f, h - 0.10f, 0.24f, Color(0xFF94A3B8), topColor = poolRim, alpha = alpha, strokeAlpha = 0.03f, material = SurfaceMaterial.STONE)
+                flumeBuf.addBox(x0 + w * 0.5f, y0 + h * 0.5f, 0.21f, w - 0.30f, h - 0.30f, 0.06f, Color(0xFF0284C7), topColor = Color(0xFF38BDF8), alpha = 0.94f * alpha, strokeAlpha = 0f, gloss = 0.48f, material = SurfaceMaterial.WATER)
 
-                // Timber launch tower + pitched aqua roof
-                val flumeH = 1.48f + tier * 0.09f
-                flumeBuf.addBox(x0 + 0.54f, y0 + 0.52f, 0.24f, 0.78f, 0.74f, flumeH - 0.24f, Color(0xFF78350F), topColor = Color(0xFF92400E), alpha = alpha)
-                flumeBuf.addCone(x0 + 0.54f, y0 + 0.52f, flumeH + 0.36f, 0.62f, 0.42f, 4, Color(0xFF0EA5E9), Color(0xFF38BDF8), yawOffset = 0.785f, alpha = alpha)
+                // Rustic cedar timber launch tower + pitched aqua pavilion roof
+                val flumeH = 1.52f + tier * 0.09f
+                flumeBuf.addBox(x0 + 0.54f, y0 + 0.52f, 0.24f, 0.76f, 0.72f, flumeH - 0.24f, Color(0xFF8C5327), topColor = Color(0xFFB8763C), alpha = alpha, strokeAlpha = 0.04f, material = SurfaceMaterial.WOOD)
+                flumeBuf.addCone(x0 + 0.54f, y0 + 0.52f, flumeH + 0.38f, 0.64f, 0.44f, 8, Color(0xFF0EA5E9), Color(0xFF7DD3FC), alpha = alpha, strokeAlpha = 0.02f, gloss = 0.28f)
                 for ((px, py) in listOf(0.22f to 0.22f, 0.84f to 0.22f, 0.22f to 0.82f, 0.84f to 0.82f)) {
-                    flumeBuf.addCylinder(x0 + px, y0 + py, flumeH, 0.04f, 0.04f, 0.38f, 5, Color(0xFF5C280B), alpha = alpha)
+                    flumeBuf.addCylinder(x0 + px, y0 + py, flumeH, 0.042f, 0.038f, 0.40f, 7, Color(0xFF6B3E1E), alpha = alpha, material = SurfaceMaterial.WOOD)
                 }
 
                 fun flumePoint(f: Float): Triple<Float, Float, Float> {
-                    val fx = x0 + 0.62f + f * (w - 1.18f) + sin(f * PI).toFloat() * 0.38f
-                    val fy = y0 + 0.52f + f * (h - 1.00f) - sin(f * PI).toFloat() * 0.24f
-                    val fz = flumeH * (1f - f * f) + 0.28f
+                    val fx = x0 + 0.62f + f * (w - 1.16f) + sin(f * PI).toFloat() * 0.42f
+                    val fy = y0 + 0.52f + f * (h - 0.98f) - sin(f * PI).toFloat() * 0.26f
+                    val fz = 0.30f + (flumeH - 0.30f) * kotlin.math.exp(kotlin.math.ln((1f - f).coerceAtLeast(1e-4f)) * 1.38f)
                     return Triple(fx, fy, fz)
                 }
 
-                // 3D curved aqua water-slide chute segments + timber trestle supports
-                val segs = 14
-                for (i in 0 until segs) {
-                    val f0 = i / segs.toFloat()
-                    val f1 = (i + 1) / segs.toFloat()
-                    val (ax, ay, az) = flumePoint(f0)
-                    val (bx, by, bz) = flumePoint(f1)
-                    val mx = (ax + bx) * 0.5f
-                    val my = (ay + by) * 0.5f
-                    val mz = (az + bz) * 0.5f
-                    val yaw = kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
-                    val segLen = kotlin.math.hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat().coerceAtLeast(0.16f) + 0.08f
-                    flumeBuf.addBox(mx, my, mz - 0.08f, segLen, 0.46f, 0.14f, Color(0xFF0369A1), yawRad = yaw, topColor = Color(0xFF38BDF8), alpha = alpha)
-                    if (i % 3 == 1 && mz > 0.42f) {
-                        flumeBuf.addCylinder(mx, my, 0.24f, 0.045f, 0.045f, (mz - 0.28f).coerceAtLeast(0.08f), 5, Color(0xFF78350F), alpha = alpha)
+                // Continuous sculpted swept U-trough aqua fiberglass water chute + cylindrical timber trestles
+                flumeBuf.addSculptedSlideChute(::flumePoint, steps = 20, baseHalfW = 0.27f, baseWallH = 0.24f, color = Color(0xFF0EA5E9), alpha = alpha)
+                for (ti in listOf(0.24f, 0.48f, 0.72f)) {
+                    val (tx, ty, tz) = flumePoint(ti)
+                    if (tz > 0.38f) {
+                        flumeBuf.addCylinder(tx, ty, 0.22f, 0.052f, 0.044f, (tz - 0.26f).coerceAtLeast(0.08f), 8, Color(0xFF78350F), alpha = alpha, material = SurfaceMaterial.WOOD)
                     }
                 }
 
-                // 3D Yellow Paw-Rafts carrying real 3D dogs!
+                // Inflatable 3D Yellow Inner-Tube Rafts (addTorus!) carrying SITTING 3D dogs!
                 val (endX, endY, _) = flumePoint(1f)
                 if (!s.isBroken && alpha > 0.9f) {
                     if (activeRiders.isNotEmpty()) {
                         val riders = activeRiders.take(3)
                         riders.forEachIndexed { idx, rider ->
-                            val f = (elapsedSec * 0.50f + idx * (1f / riders.size) + s.y * 0.19f) % 1f
+                            val f = (elapsedSec * 0.48f + idx * (1f / riders.size) + s.y * 0.19f) % 1f
                             val (rx, ry, rz) = flumePoint(f)
                             val (nx, ny, _) = flumePoint((f + 0.05f).coerceAtMost(1f))
                             val yaw = kotlin.math.atan2((ny - ry).toDouble(), (nx - rx).toDouble()).toFloat()
-                            flumeBuf.addCylinder(rx, ry, rz + 0.04f, 0.26f, 0.26f, 0.11f, 8, Color(0xFFEAB308), Color(0xFFFDE047), alpha = alpha)
-                            addRiderTo3DBuffer(flumeBuf, rider, rx, ry, rz + 0.14f, yaw, elapsedSec, scaleMul = 1.12f)
+                            flumeBuf.addTorus(rx, ry, rz + 0.09f, 0.20f, 0.085f, 14, 7, Color(0xFFEAB308), topColor = Color(0xFFFEF08A), alpha = alpha, gloss = 0.44f)
+                            flumeBuf.addCylinder(rx, ry, rz + 0.03f, 0.17f, 0.17f, 0.05f, 10, Color(0xFFCA8A04), alpha = alpha)
+                            addRiderTo3DBuffer(flumeBuf, rider, rx, ry, rz + 0.07f, yaw, elapsedSec, scaleMul = 1.08f, isSitting = true, isMoving = false)
                         }
                     } else {
                         val bob = sin(elapsedSec * 2.5f) * 0.04f
-                        flumeBuf.addCylinder(endX, endY, 0.26f + bob, 0.25f, 0.25f, 0.10f, 8, Color(0xFFEAB308), Color(0xFFFDE047), alpha = alpha)
+                        flumeBuf.addTorus(endX, endY, 0.30f + bob, 0.20f, 0.085f, 14, 7, Color(0xFFEAB308), topColor = Color(0xFFFEF08A), alpha = alpha, gloss = 0.44f)
                     }
                 }
                 flumeBuf.flush(this)
@@ -1042,23 +1194,25 @@ object StructureDrawers {
             }
 
             StructureType.PAW_COASTER -> {
-                // Full Low-Poly 3D Grand Paw-Coaster (4x3) with 3D truss supports, banked 3D rails & pitched 3D cars carrying visible 3D dogs!
+                // Sculpted Real-Life Grand Paw-Coaster (4x3): stone plaza, brick/cedar station,
+                // TWIN CONTINUOUS TUBULAR STEEL RAILS (addSweptTube — zero blocky segments!),
+                // tapered steel pylons, sculpted rounded coaster cars & SITTING 3D dogs!
                 val coastBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
                 val cx = x0 + w * 0.5f
                 val cy = y0 + h * 0.5f
                 val rx = w * 0.40f
                 val ry = h * 0.37f
 
-                // Coaster plaza deck + boarding station house with pitched 3D roof
-                coastBuf.addBox(cx, cy, 0f, w - 0.12f, h - 0.12f, 0.16f, Color(0xFF334155), topColor = Color(0xFF475569), alpha = alpha)
-                coastBuf.addBox(x0 + 0.56f, y0 + 0.48f, 0.16f, 0.82f, 0.64f, 0.64f, Color(0xFFEF4444), topColor = Color(0xFFFDE68A), alpha = alpha)
-                coastBuf.addCone(x0 + 0.56f, y0 + 0.48f, 0.80f, 0.62f, 0.34f, 4, tierAccent, Color(0xFFFBF7EE), yawOffset = 0.785f, alpha = alpha)
+                // Stone plaza deck + brick & timber boarding station house with pitched roof
+                coastBuf.addBox(cx, cy, 0f, w - 0.10f, h - 0.10f, 0.15f, Color(0xFF64748B), topColor = Color(0xFF94A3B8), alpha = alpha, strokeAlpha = 0.03f, material = SurfaceMaterial.STONE)
+                coastBuf.addBox(x0 + 0.58f, y0 + 0.48f, 0.15f, 0.86f, 0.66f, 0.62f, Color(0xFFC85A46), topColor = Color(0xFFFDE68A), alpha = alpha, strokeAlpha = 0.04f, material = SurfaceMaterial.BRICK)
+                coastBuf.addCone(x0 + 0.58f, y0 + 0.48f, 0.77f, 0.66f, 0.38f, 4, tierAccent, Color(0xFFFBF7EE), yawOffset = 0.785f, alpha = alpha, strokeAlpha = 0.04f)
 
-                val trackSteps = 28
+                val trackSteps = 32
                 fun trackPointAtAngle(ang: Float): Triple<Float, Float, Float> {
                     val tx = cx + cos(ang) * rx
                     val ty = cy + sin(ang) * ry
-                    val hillH = 0.56f + 0.62f * ((sin(ang * 2f) + 1f) * 0.5f) + tier * 0.07f
+                    val hillH = 0.56f + 0.66f * ((sin(ang * 2f) + 1f) * 0.5f) + tier * 0.07f
                     return Triple(tx, ty, hillH)
                 }
 
@@ -1070,28 +1224,41 @@ object StructureDrawers {
                     else -> Color(0xFFF4B942)
                 }
 
-                // 3D support columns, wooden crossties & faceted banked steel track segments (1-to-1 with WebGL!)
+                // Compute smooth continuous inner/outer rail polylines + central steel spine tube
+                val leftRailPts = ArrayList<LowPoly3D.Vec3>(trackSteps)
+                val rightRailPts = ArrayList<LowPoly3D.Vec3>(trackSteps)
+                val spinePts = ArrayList<LowPoly3D.Vec3>(trackSteps)
                 for (i in 0 until trackSteps) {
-                    val a0 = (i.toFloat() / trackSteps) * (2f * PI.toFloat())
-                    val a1 = (((i + 1) % trackSteps).toFloat() / trackSteps) * (2f * PI.toFloat())
-                    val (ax, ay, az) = trackPointAtAngle(a0)
-                    val (bx, by, bz) = trackPointAtAngle(a1)
-                    if (i % 3 == 0) {
-                        coastBuf.addCylinder(ax, ay, 0.16f, 0.055f, 0.045f, (az - 0.18f).coerceAtLeast(0.1f), 5, Color(0xFF94A3B8), alpha = alpha)
-                    }
-                    val mx = (ax + bx) * 0.5f
-                    val my = (ay + by) * 0.5f
-                    val mz = (az + bz) * 0.5f
-                    val yaw = kotlin.math.atan2((by - ay).toDouble(), (bx - ax).toDouble()).toFloat()
-                    val segLen = kotlin.math.hypot((bx - ax).toDouble(), (by - ay).toDouble()).toFloat() + 0.06f
-                    coastBuf.addBox(mx, my, mz - 0.06f, segLen, 0.24f, 0.09f, railColor, yawRad = yaw, topColor = Color(0xFFF8FAFC), alpha = alpha)
-                    // Dark timber crosstie sleeper bar
-                    coastBuf.addBox(mx, my, mz - 0.08f, 0.09f, 0.36f, 0.05f, Color(0xFF78350F), yawRad = yaw, topColor = Color(0xFF92400E), alpha = alpha)
-                }
+                    val a = (i.toFloat() / trackSteps) * (2f * PI.toFloat())
+                    val (ax, ay, az) = trackPointAtAngle(a)
+                    val (nx, ny, _) = trackPointAtAngle(a + 0.05f)
+                    val dx = nx - ax
+                    val dy = ny - ay
+                    val len = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1e-4f)
+                    val latX = -dy / len
+                    val latY = dx / len
+                    leftRailPts.add(LowPoly3D.Vec3(ax - latX * 0.125f, ay - latY * 0.125f, az))
+                    rightRailPts.add(LowPoly3D.Vec3(ax + latX * 0.125f, ay + latY * 0.125f, az))
+                    spinePts.add(LowPoly3D.Vec3(ax, ay, az - 0.10f))
 
-                // Articulated 3D Paw-Coaster trains carrying real visible 3D dogs!
+                    // Tapered steel support pylons & wooden crosstie sleepers
+                    if (i % 4 == 0) {
+                        coastBuf.addCylinder(ax, ay, 0.15f, 0.062f, 0.044f, (az - 0.24f).coerceAtLeast(0.10f), 8, Color(0xFF94A3B8), topColor = Color(0xFFE2E8F0), alpha = alpha, gloss = 0.42f)
+                        coastBuf.addCylinder(ax, ay, 0.15f, 0.11f, 0.08f, 0.08f, 8, Color(0xFF475569), alpha = alpha, material = SurfaceMaterial.STONE)
+                    }
+                    if (i % 2 == 0) {
+                        val yaw = kotlin.math.atan2(dy.toDouble(), dx.toDouble()).toFloat()
+                        coastBuf.addBox(ax, ay, az - 0.08f, 0.07f, 0.30f, 0.045f, Color(0xFF78350F), yawRad = yaw, topColor = Color(0xFF9C6233), alpha = alpha, strokeAlpha = 0f, material = SurfaceMaterial.WOOD)
+                    }
+                }
+                // Swept continuous tubular steel track rails & backbone spine
+                coastBuf.addSweptTube(spinePts, 0.052f, 6, railColor, closed = true, alpha = alpha, gloss = 0.44f)
+                coastBuf.addSweptTube(leftRailPts, 0.030f, 6, Color(0xFFF8FAFC), closed = true, alpha = alpha, gloss = 0.56f)
+                coastBuf.addSweptTube(rightRailPts, 0.030f, 6, Color(0xFFF8FAFC), closed = true, alpha = alpha, gloss = 0.56f)
+
+                // Sculpted Aerodynamic Rounded Paw-Coaster Cars carrying SITTING 3D dogs!
                 if (!s.isBroken && alpha > 0.9f) {
-                    val baseAng = (elapsedSec * 1.85f + s.x) % (2f * PI.toFloat())
+                    val baseAng = (elapsedSec * 1.75f + s.x) % (2f * PI.toFloat())
                     val carColors = listOf(Color(0xFFF4B942), Color(0xFFEF4444), Color(0xFF38BDF8))
                     val trainCount = if (activeRiders.size > 3) 2 else 1
                     for (tIdx in 0 until trainCount) {
@@ -1099,23 +1266,20 @@ object StructureDrawers {
                         for (carIdx in 0 until 3) {
                             val ang = tAng - carIdx * 0.28f
                             val (tx, ty, tz) = trackPointAtAngle(ang)
-                            val (nx, ny, nz) = trackPointAtAngle(ang + 0.12f)
+                            val (nx, ny, _) = trackPointAtAngle(ang + 0.12f)
                             val yaw = kotlin.math.atan2((ny - ty).toDouble(), (nx - tx).toDouble()).toFloat()
-                            coastBuf.addBox(
-                                cx = tx,
-                                cy = ty,
-                                zBottom = tz + 0.04f,
-                                widthX = if (carIdx == 0) 0.52f else 0.44f,
-                                depthY = 0.34f,
-                                heightZ = 0.20f,
-                                color = carColors[carIdx],
-                                yawRad = yaw,
-                                topColor = Color(0xFF1E293B),
-                                alpha = alpha
-                            )
+                            val carCol = carColors[carIdx]
+                            // Rounded fiberglass coaster nose/tub + dark interior cushion + glossy safety lap bar
+                            coastBuf.addEllipsoid(tx, ty, tz + 0.12f, if (carIdx == 0) 0.29f else 0.24f, 0.19f, 0.11f, 5, 10, carCol, yawRad = yaw, topColor = carCol, alpha = alpha, gloss = 0.46f)
+                            coastBuf.addEllipsoid(tx, ty, tz + 0.16f, 0.17f, 0.14f, 0.05f, 4, 8, Color(0xFF1E293B), yawRad = yaw, alpha = alpha, gloss = 0.18f)
+                            val barX = tx + cos(yaw) * 0.10f
+                            val barY = ty + sin(yaw) * 0.10f
+                            val latX = -sin(yaw) * 0.14f
+                            val latY = cos(yaw) * 0.14f
+                            coastBuf.addCapsule(barX - latX, barY - latY, tz + 0.25f, barX + latX, barY + latY, tz + 0.25f, 0.020f, 0.020f, 5, Color(0xFFE2E8F0), alpha = alpha, gloss = 0.56f)
                             val rider = activeRiders.getOrNull(tIdx * 3 + carIdx)
                             if (rider != null) {
-                                addRiderTo3DBuffer(coastBuf, rider, tx, ty, tz + 0.20f, yaw, elapsedSec, scaleMul = 1.12f)
+                                addRiderTo3DBuffer(coastBuf, rider, tx, ty, tz + 0.15f, yaw, elapsedSec, scaleMul = 1.08f, isSitting = true, isMoving = false)
                             }
                         }
                     }

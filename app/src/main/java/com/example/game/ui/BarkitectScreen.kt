@@ -100,6 +100,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
     }
 
     LaunchedEffect(Unit) {
+        com.example.game.render.ParkTextureAtlas.init(context)
         runCatching { focusRequester.requestFocus() }
     }
 
@@ -657,6 +658,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                 BannedGuestsModal(
                     parkName = activeParkName,
                     park = state.activePark,
+                    currentDay = state.franchise.dayNumber,
                     onSubmitAppealOffer = viewModel::submitBannedAppealOffer,
                     onDeclineAppeal = viewModel::declineBannedAppeal,
                     onPardonGuest = viewModel::pardonBannedGuest,

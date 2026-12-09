@@ -411,9 +411,31 @@ object ParkSimulator {
         // 3.5 Build/fetch cached 36x36 Navigation & Collision Grid
         val nav = ParkNavigation.getGrid(park, structures)
 
-        // 4. Update Autonomous Visitors (Owner + Dog pairs)
+        // 4. Update Autonomous Visitors (Owner + Dog pairs) with Single-File Queues & Crowd Separation
         val trainers = staffList.filter { it.role == StaffRole.TRAINER }
         val wasteStations = structures.filter { it.type == StructureType.WASTE_STATION && !it.isBroken }
+
+        // Precompute active occupancy, canonical single-file queue slots, and FIFO queue membership per structure
+        val activeOccupancyByStruct = HashMap<String, Int>(structures.size)
+        for (vis in visitors) {
+            if (vis.activityTimer > 0f) {
+                val sid = vis.activeRideStructureId ?: vis.targetStructureId
+                if (sid != null) {
+                    activeOccupancyByStruct[sid] = (activeOccupancyByStruct[sid] ?: 0) + 1
+                }
+            }
+        }
+        val queueSlotsByStruct = HashMap<String, List<ParkNavigation.QueueSlot>>(structures.size)
+        val queueMembersByStruct = HashMap<String, MutableList<String>>(structures.size)
+        val validStructIds = structures.filter { !it.isBroken }.mapTo(HashSet()) { it.id }
+        for (vis in visitors.sortedWith(compareBy<VisitorPair> { if (it.queueSlotIndex >= 0) it.queueSlotIndex else 999 }.thenByDescending { it.stayDuration })) {
+            val qid = vis.queueStructureId
+            if (vis.activity == VisitorActivity.QUEUING && qid != null && qid in validStructIds) {
+                queueMembersByStruct.getOrPut(qid) { ArrayList() }.add(vis.id)
+            }
+        }
+        fun getQueueSlots(s: PlacedStructure): List<ParkNavigation.QueueSlot> =
+            queueSlotsByStruct.getOrPut(s.id) { nav.computeQueueSlots(s, park.pathTiles, maxSlots = 8) }
 
         val updatedVisitors = ArrayList<VisitorPair>(visitors.size)
         for (v0 in visitors) {
@@ -549,6 +571,8 @@ object ParkSimulator {
                             targetStructureId = null,
                             playReturnTile = null,
                             activeRideStructureId = null,
+                            queueStructureId = null,
+                            queueSlotIndex = -1,
                             pathWaypoints = exitPath
                         )
                         alertToast = "${v.ownerName} & ${v.dogName} were banned (4 litter fines in 7 days)!"
@@ -682,6 +706,107 @@ object ParkSimulator {
                 }
 
                 val targetStruct = v.targetStructureId?.let { tid -> structures.firstOrNull { it.id == tid } }
+
+                // Dedicated Single-File Queue State: walk cleanly to assigned queue slot, heel dog beside owner,
+                // and advance to ride/shop as soon as slot 0 is reached and capacity opens!
+                if (v.activity == VisitorActivity.QUEUING) {
+                    val qStruct = v.queueStructureId?.let { qid -> structures.firstOrNull { it.id == qid } }
+                    val qMembers = qStruct?.let { queueMembersByStruct[it.id] }
+                    val mySlotIdx = qMembers?.indexOf(v.id) ?: -1
+                    val qSlots = qStruct?.let { getQueueSlots(it) }.orEmpty()
+
+                    if (qStruct == null || qStruct.isBroken || mySlotIdx < 0 || qSlots.isEmpty()) {
+                        v = v.copy(
+                            activity = VisitorActivity.EXPLORING,
+                            queueStructureId = null,
+                            queueSlotIndex = -1,
+                            pathWaypoints = emptyList()
+                        )
+                        v = chooseNextVisitorGoal(v, park, structures, nav, startTileOverride = curTile)
+                        updatedVisitors.add(v)
+                        continue
+                    }
+
+                    val slot = qSlots[mySlotIdx.coerceAtMost(qSlots.lastIndex)]
+                    val cap = ParkNavigation.structureCapacity(qStruct.type)
+                    val curOcc = activeOccupancyByStruct[qStruct.id] ?: 0
+                    val distToSlot = hypot(slot.fx - v.ownerFx, slot.fy - v.ownerFy)
+                    val canBoardNow = mySlotIdx == 0 && curOcc < cap && distToSlot <= 0.65f
+
+                    if (canBoardNow) {
+                        // Advance out of queue into interaction block below!
+                        qMembers?.remove(v.id)
+                        activeOccupancyByStruct[qStruct.id] = curOcc + 1
+                        v = v.copy(
+                            activity = VisitorActivity.EXPLORING,
+                            queueStructureId = null,
+                            queueSlotIndex = -1,
+                            targetStructureId = qStruct.id,
+                            pathWaypoints = emptyList()
+                        )
+                    } else {
+                        // Walk smoothly to exact single-file slot; dog heels neatly beside owner's right shoulder
+                        val turnBlend = (1f - kotlin.math.exp(-9.0f * dt)).coerceIn(0.10f, 1f)
+                        val stepCap = moveSpeed * dt
+                        val nextOwnerPos = if (distToSlot > 0.05f) {
+                            if (distToSlot < 1.35f && nav.isSegmentPassable(v.ownerFx, v.ownerFy, slot.fx, slot.fy)) {
+                                val step = min(distToSlot, stepCap)
+                                nav.tryNudgeWalkable(
+                                    v.ownerFx, v.ownerFy,
+                                    (slot.fx - v.ownerFx) / distToSlot * step,
+                                    (slot.fy - v.ownerFy) / distToSlot * step
+                                )
+                            } else {
+                                val ownerTile = GridCoord(floor(v.ownerFx).toInt(), floor(v.ownerFy).toInt())
+                                val qPath = nav.findPath(ownerTile, listOf(slot.tile), dogSize = null)
+                                if (qPath != null && qPath.isNotEmpty()) {
+                                    val res = nav.advanceAlongWaypoints(v.ownerFx, v.ownerFy, qPath, stepCap)
+                                    res.fx to res.fy
+                                } else {
+                                    val step = min(distToSlot, stepCap)
+                                    nav.tryNudgeWalkable(
+                                        v.ownerFx, v.ownerFy,
+                                        (slot.fx - v.ownerFx) / distToSlot * step,
+                                        (slot.fy - v.ownerFy) / distToSlot * step
+                                    )
+                                }
+                            }
+                        } else {
+                            slot.fx to slot.fy
+                        }
+                        val (nox, noy) = nextOwnerPos
+                        // Place dog neatly heeled beside owner (perpendicular to queue direction)
+                        val perpX = -kotlin.math.sin(slot.faceYawRad.toDouble()).toFloat()
+                        val perpY = kotlin.math.cos(slot.faceYawRad.toDouble()).toFloat()
+                        val desiredDogX = nox + perpX * 0.34f + kotlin.math.cos(slot.faceYawRad.toDouble()).toFloat() * 0.14f
+                        val desiredDogY = noy + perpY * 0.34f + kotlin.math.sin(slot.faceYawRad.toDouble()).toFloat() * 0.14f
+                        val ddx = desiredDogX - v.fx
+                        val ddy = desiredDogY - v.fy
+                        val dDist = hypot(ddx, ddy)
+                        val (ndx, ndy) = if (dDist > 0.04f) {
+                            val dStep = min(dDist, stepCap * 1.15f)
+                            nav.tryNudgeWalkable(v.fx, v.fy, ddx / dDist * dStep, ddy / dDist * dStep)
+                        } else {
+                            v.fx to v.fy
+                        }
+                        val moveYaw = if (distToSlot > 0.12f) {
+                            kotlin.math.atan2((slot.fy - v.ownerFy).toDouble(), (slot.fx - v.ownerFx).toDouble()).toFloat()
+                        } else slot.faceYawRad
+                        v = v.copy(
+                            fx = ndx,
+                            fy = ndy,
+                            ownerFx = nox,
+                            ownerFy = noy,
+                            queueSlotIndex = mySlotIdx,
+                            headingRad = lerpAngle(v.headingRad, slot.faceYawRad, turnBlend),
+                            ownerHeadingRad = lerpAngle(v.ownerHeadingRad, moveYaw, turnBlend),
+                            pathWaypoints = emptyList()
+                        )
+                        updatedVisitors.add(v)
+                        continue
+                    }
+                }
+
                 val targetAccessTiles = if (targetStruct != null) {
                     nav.reachableAccessTiles(targetStruct.id)
                 } else emptyList()
@@ -695,12 +820,48 @@ object ParkSimulator {
                         v.pathWaypoints.isEmpty() && hypot(v.targetFx - v.fx, v.targetFy - v.fy) < 0.48f
                 }
 
+                // Join single-file queue cleanly when nearing a busy structure (or one with a line already formed)
+                if (!arrived && targetStruct != null && !targetStruct.isBroken && v.activity != VisitorActivity.LEAVING) {
+                    val qSlots = getQueueSlots(targetStruct)
+                    if (qSlots.isNotEmpty()) {
+                        val tailSlot = qSlots[(queueMembersByStruct[targetStruct.id]?.size ?: 0).coerceAtMost(qSlots.lastIndex)]
+                        val distToTail = hypot(tailSlot.fx - v.ownerFx, tailSlot.fy - v.ownerFy)
+                        val occ = activeOccupancyByStruct[targetStruct.id] ?: 0
+                        val existingQ = queueMembersByStruct[targetStruct.id]?.size ?: 0
+                        if (distToTail <= 1.35f && (occ >= ParkNavigation.structureCapacity(targetStruct.type) || existingQ > 0)) {
+                            if (existingQ < 7) {
+                                val members = queueMembersByStruct.getOrPut(targetStruct.id) { ArrayList() }
+                                members.add(v.id)
+                                v = v.copy(
+                                    activity = VisitorActivity.QUEUING,
+                                    queueStructureId = targetStruct.id,
+                                    queueSlotIndex = members.lastIndex,
+                                    pathWaypoints = emptyList()
+                                )
+                                updatedVisitors.add(v)
+                                continue
+                            } else {
+                                // Queue full: cheerfully pick a different attraction!
+                                v = chooseNextVisitorGoal(v, park, structures, nav, startTileOverride = curTile)
+                                updatedVisitors.add(v)
+                                continue
+                            }
+                        }
+                    }
+                }
+
                 if (!arrived) {
                     var waypoints = v.pathWaypoints
                     if (waypoints.isEmpty()) {
                         val goalTiles = when {
                             v.activity == VisitorActivity.LEAVING -> listOf(nav.entranceTile)
-                            targetStruct != null -> targetAccessTiles
+                            targetStruct != null -> {
+                                val slots = getQueueSlots(targetStruct)
+                                if (slots.isNotEmpty()) {
+                                    val qLen = queueMembersByStruct[targetStruct.id]?.size ?: 0
+                                    listOf(slots[qLen.coerceAtMost(slots.lastIndex)].tile)
+                                } else targetAccessTiles
+                            }
                             else -> {
                                 val gt = GridCoord(floor(v.targetFx).toInt(), floor(v.targetFy).toInt())
                                 if (nav.isWalkable(gt) && nav.isReachable(gt)) listOf(gt) else emptyList()
@@ -715,7 +876,6 @@ object ParkSimulator {
                         if (computed == null) {
                             // Goal is unreachable (boxed in / gateless fence) -> skip cleanly & pick another reachable goal!
                             if (v.activity == VisitorActivity.LEAVING) {
-                                // Entrance always reachable after trapped recovery; fallback directly if needed
                                 val safe = nav.entranceTile
                                 v = v.copy(fx = safe.x + 0.5f, fy = safe.y + 0.5f, pathWaypoints = emptyList())
                                 continue
@@ -736,7 +896,8 @@ object ParkSimulator {
                             ownerFy = v.ownerFy,
                             anchorFx = stepRes.fx,
                             anchorFy = stepRes.fy,
-                            maxStep = moveSpeed * 0.96f * dt
+                            maxStep = moveSpeed * 0.96f * dt,
+                            preferredDist = 0.48f
                         )
                         val ddx = stepRes.fx - v.fx
                         val ddy = stepRes.fy - v.fy
@@ -771,8 +932,31 @@ object ParkSimulator {
                     continue // Departed cleanly from park
                 }
 
-                // Resolve interaction with target structure if any
+                // If arriving at an occupied attraction/shop, step neatly into the single-file queue!
                 val sIdx = structures.indexOfFirst { it.id == v.targetStructureId }
+                if (sIdx >= 0) {
+                    val sCheck = structures[sIdx]
+                    val occ = activeOccupancyByStruct[sCheck.id] ?: 0
+                    val cap = ParkNavigation.structureCapacity(sCheck.type)
+                    val members = queueMembersByStruct[sCheck.id]
+                    if (!sCheck.isBroken && (occ >= cap || (members != null && members.isNotEmpty()))) {
+                        val slots = getQueueSlots(sCheck)
+                        if (slots.isNotEmpty() && (members?.size ?: 0) < 7) {
+                            val qList = queueMembersByStruct.getOrPut(sCheck.id) { ArrayList() }
+                            qList.add(v.id)
+                            v = v.copy(
+                                activity = VisitorActivity.QUEUING,
+                                queueStructureId = sCheck.id,
+                                queueSlotIndex = qList.lastIndex,
+                                pathWaypoints = emptyList()
+                            )
+                            updatedVisitors.add(v)
+                            continue
+                        }
+                    } else if (!sCheck.isBroken) {
+                        activeOccupancyByStruct[sCheck.id] = occ + 1
+                    }
+                }
                 if (sIdx >= 0) {
                     val s = structures[sIdx]
                     if (s.isBroken) {
@@ -1487,8 +1671,11 @@ object ParkSimulator {
             }
         }
 
+        // 5.5 Continuous Personal-Space Crowd Separation & Owner-Dog Heel Pass (prevents clipping!)
+        val separatedVisitors = applyCrowdSeparation(updatedVisitors, updatedStaff, nav, dt)
+
         // 7. Recompute Park Rating, Cleanliness, Beauty & Alerts
-        val metrics = computeParkMetrics(park, structures, updatedVisitors, updatedStaff, litter, nav.blockedStructureIds.size)
+        val metrics = computeParkMetrics(park, structures, separatedVisitors, updatedStaff, litter, nav.blockedStructureIds.size)
         val nextSocialFeed = if (newSocialPosts.isNotEmpty()) {
             (newSocialPosts + park.socialFeed).take(SocialFeedGenerator.MAX_FEED_SIZE)
         } else park.socialFeed
@@ -1496,7 +1683,7 @@ object ParkSimulator {
 
         val nextPark = park.copy(
             structures = structures,
-            visitors = updatedVisitors,
+            visitors = separatedVisitors,
             staff = updatedStaff,
             litter = litter,
             popups = popups,
@@ -2022,5 +2209,204 @@ object ParkSimulator {
             brokenCount = brokenCount,
             alertBadge = alert
         )
+    }
+
+    /**
+     * Full personal-space crowd separation pass preventing owners, dogs, and staff from overlapping
+     * anywhere in the park while strictly clamping every nudge inside walkable tiles.
+     */
+    internal fun applyCrowdSeparation(
+        visitors: List<VisitorPair>,
+        staff: List<StaffEntity>,
+        nav: ParkNavigation.NavGrid,
+        dt: Float
+    ): List<VisitorPair> {
+        val n = visitors.size
+        if (n == 0) return visitors
+
+        val ox = FloatArray(n) { visitors[it].ownerFx }
+        val oy = FloatArray(n) { visitors[it].ownerFy }
+        val dx = FloatArray(n) { visitors[it].fx }
+        val dy = FloatArray(n) { visitors[it].fy }
+        val riding = BooleanArray(n) { visitors[it].activeRideStructureId != null && visitors[it].activity == VisitorActivity.PLAYING }
+        val queuing = BooleanArray(n) { visitors[it].activity == VisitorActivity.QUEUING }
+
+        val oPushX = FloatArray(n)
+        val oPushY = FloatArray(n)
+        val dPushX = FloatArray(n)
+        val dPushY = FloatArray(n)
+
+        val ownerMinDist = 0.62f
+        val dogMinDist = 0.50f
+        val crossMinDist = 0.52f
+        val ownLeashMin = 0.42f
+        val strength = (dt * 4.8f).coerceIn(0.14f, 0.55f)
+
+        for (i in 0 until n) {
+            // 1. Keep each dog comfortably beside their own owner (never clipping inside owner's legs)
+            if (!riding[i]) {
+                var sx = dx[i] - ox[i]
+                var sy = dy[i] - oy[i]
+                var dist = hypot(sx, sy)
+                if (dist < ownLeashMin) {
+                    if (dist < 0.001f) {
+                        val a = visitors[i].ownerHeadingRad + 1.15f
+                        sx = kotlin.math.cos(a.toDouble()).toFloat()
+                        sy = kotlin.math.sin(a.toDouble()).toFloat()
+                        dist = 1f
+                    }
+                    val push = (ownLeashMin - dist) * 0.65f
+                    dPushX[i] += (sx / dist) * push
+                    dPushY[i] += (sy / dist) * push
+                    if (!queuing[i]) {
+                        oPushX[i] -= (sx / dist) * push * 0.35f
+                        oPushY[i] -= (sy / dist) * push * 0.35f
+                    }
+                }
+            }
+
+            // 2. Pairwise Owner-Owner, Dog-Dog, and Owner-OtherDog personal space separation
+            for (j in i + 1 until n) {
+                // Owner i vs Owner j
+                var oSepX = ox[i] - ox[j]
+                var oSepY = oy[i] - oy[j]
+                var oDist = hypot(oSepX, oSepY)
+                if (oDist < ownerMinDist) {
+                    if (oDist < 0.001f) {
+                        val ang = ((i * 37 + j * 17) % 360) * (Math.PI / 180.0)
+                        oSepX = kotlin.math.cos(ang).toFloat()
+                        oSepY = kotlin.math.sin(ang).toFloat()
+                        oDist = 1f
+                    }
+                    val overlap = (ownerMinDist - oDist) * strength
+                    val nx = oSepX / oDist
+                    val ny = oSepY / oDist
+                    val wi = if (queuing[i] && !queuing[j]) 0.2f else 0.5f
+                    val wj = if (queuing[j] && !queuing[i]) 0.2f else 0.5f
+                    oPushX[i] += nx * overlap * wi
+                    oPushY[i] += ny * overlap * wi
+                    oPushX[j] -= nx * overlap * wj
+                    oPushY[j] -= ny * overlap * wj
+                } else if (oDist < 1.15f && !queuing[i] && !queuing[j]) {
+                    // Subtle right-hand lane passing bias when walking toward each other
+                    val hiX = kotlin.math.cos(visitors[i].ownerHeadingRad.toDouble()).toFloat()
+                    val hiY = kotlin.math.sin(visitors[i].ownerHeadingRad.toDouble()).toFloat()
+                    val hjX = kotlin.math.cos(visitors[j].ownerHeadingRad.toDouble()).toFloat()
+                    val hjY = kotlin.math.sin(visitors[j].ownerHeadingRad.toDouble()).toFloat()
+                    if (hiX * hjX + hiY * hjY < -0.45f) {
+                        val yieldAmt = (1.15f - oDist) * 0.08f * strength
+                        oPushX[i] += -hiY * yieldAmt
+                        oPushY[i] += hiX * yieldAmt
+                        oPushX[j] += -hjY * yieldAmt
+                        oPushY[j] += hjX * yieldAmt
+                    }
+                }
+
+                // Dog i vs Dog j (both off rides)
+                if (!riding[i] && !riding[j]) {
+                    var dSepX = dx[i] - dx[j]
+                    var dSepY = dy[i] - dy[j]
+                    var dDist = hypot(dSepX, dSepY)
+                    if (dDist < dogMinDist) {
+                        if (dDist < 0.001f) {
+                            val ang = ((i * 53 + j * 29) % 360) * (Math.PI / 180.0)
+                            dSepX = kotlin.math.cos(ang).toFloat()
+                            dSepY = kotlin.math.sin(ang).toFloat()
+                            dDist = 1f
+                        }
+                        val overlap = (dogMinDist - dDist) * strength * 0.55f
+                        val nx = dSepX / dDist
+                        val ny = dSepY / dDist
+                        dPushX[i] += nx * overlap
+                        dPushY[i] += ny * overlap
+                        dPushX[j] -= nx * overlap
+                        dPushY[j] -= ny * overlap
+                    }
+                }
+
+                // Owner i vs Dog j
+                if (!riding[j]) {
+                    var cX = dx[j] - ox[i]
+                    var cY = dy[j] - oy[i]
+                    var cDist = hypot(cX, cY)
+                    if (cDist < crossMinDist) {
+                        if (cDist < 0.001f) {
+                            cX = 1f; cY = 0f; cDist = 1f
+                        }
+                        val overlap = (crossMinDist - cDist) * strength * 0.6f
+                        dPushX[j] += (cX / cDist) * overlap
+                        dPushY[j] += (cY / cDist) * overlap
+                        if (!queuing[i]) {
+                            oPushX[i] -= (cX / cDist) * overlap * 0.35f
+                            oPushY[i] -= (cY / cDist) * overlap * 0.35f
+                        }
+                    }
+                }
+                // Owner j vs Dog i
+                if (!riding[i]) {
+                    var cX = dx[i] - ox[j]
+                    var cY = dy[i] - oy[j]
+                    var cDist = hypot(cX, cY)
+                    if (cDist < crossMinDist) {
+                        if (cDist < 0.001f) {
+                            cX = -1f; cY = 0f; cDist = 1f
+                        }
+                        val overlap = (crossMinDist - cDist) * strength * 0.6f
+                        dPushX[i] += (cX / cDist) * overlap
+                        dPushY[i] += (cY / cDist) * overlap
+                        if (!queuing[j]) {
+                            oPushX[j] -= (cX / cDist) * overlap * 0.35f
+                            oPushY[j] -= (cY / cDist) * overlap * 0.35f
+                        }
+                    }
+                }
+            }
+
+            // 3. Separate visitors cleanly from park staff
+            for (st in staff) {
+                var sx = ox[i] - st.fx
+                var sy = oy[i] - st.fy
+                var sDist = hypot(sx, sy)
+                if (sDist < 0.56f && !queuing[i]) {
+                    if (sDist < 0.001f) { sx = 1f; sy = 0f; sDist = 1f }
+                    val overlap = (0.56f - sDist) * strength * 0.65f
+                    oPushX[i] += (sx / sDist) * overlap
+                    oPushY[i] += (sy / sDist) * overlap
+                }
+                if (!riding[i]) {
+                    var dsx = dx[i] - st.fx
+                    var dsy = dy[i] - st.fy
+                    var dsDist = hypot(dsx, dsy)
+                    if (dsDist < 0.48f) {
+                        if (dsDist < 0.001f) { dsx = 0f; dsy = 1f; dsDist = 1f }
+                        val overlap = (0.48f - dsDist) * strength * 0.65f
+                        dPushX[i] += (dsx / dsDist) * overlap
+                        dPushY[i] += (dsy / dsDist) * overlap
+                    }
+                }
+            }
+        }
+
+        val maxNudge = 0.22f
+        val out = ArrayList<VisitorPair>(n)
+        for (i in 0 until n) {
+            val v = visitors[i]
+            val oMag = hypot(oPushX[i], oPushY[i])
+            val (nextOx, nextOy) = if (oMag > 0.002f) {
+                val scale = if (oMag > maxNudge) maxNudge / oMag else 1f
+                nav.tryNudgeWalkable(ox[i], oy[i], oPushX[i] * scale, oPushY[i] * scale)
+            } else ox[i] to oy[i]
+
+            val (nextDx, nextDy) = if (!riding[i]) {
+                val dMag = hypot(dPushX[i], dPushY[i])
+                if (dMag > 0.002f) {
+                    val scale = if (dMag > maxNudge) maxNudge / dMag else 1f
+                    nav.tryNudgeWalkable(dx[i], dy[i], dPushX[i] * scale, dPushY[i] * scale)
+                } else dx[i] to dy[i]
+            } else dx[i] to dy[i]
+
+            out.add(v.copy(fx = nextDx, fy = nextDy, ownerFx = nextOx, ownerFy = nextOy))
+        }
+        return out
     }
 }

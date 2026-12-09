@@ -326,6 +326,7 @@ object SaveManager {
                         .put("hair", gp.hairStyleIndex)
                         .put("diligence", gp.scoopDiligence.toDouble())
                         .put("fineDays", JSONArray(gp.fineDays))
+                        .put("offenseDays", JSONArray(gp.offenseDays))
                         .put("finesCount", gp.totalFinesCount)
                         .put("finesPaid", gp.totalFinesPaid)
                         .put("timesBanned", gp.timesBanned)
@@ -345,6 +346,9 @@ object SaveManager {
                     .put("shirt", bg.shirtColorIndex)
                     .put("bannedDay", bg.bannedDay)
                     .put("offenses", bg.offensesCount)
+                    .put("lifetimeOffenses", bg.lifetimeOffensesCount)
+                    .put("offenseDays", JSONArray(bg.offenseDays))
+                    .put("timesBanned", bg.timesBanned)
                     .put("finesPaid", bg.totalFinesPaid)
                     .put("cooldown", bg.appealCooldownSec.toDouble())
                 bg.activeAppeal?.let { app ->
@@ -683,6 +687,13 @@ object SaveManager {
                 if (fdArr != null) {
                     for (j in 0 until fdArr.length()) fineDays.add(fdArr.optInt(j, 1))
                 }
+                val offenseDays = mutableListOf<Int>()
+                val odArr = g.optJSONArray("offenseDays")
+                if (odArr != null) {
+                    for (j in 0 until odArr.length()) offenseDays.add(odArr.optInt(j, 1))
+                } else {
+                    offenseDays.addAll(fineDays)
+                }
                 guestProfiles.add(
                     GuestProfile(
                         profileId = g.getString("id"),
@@ -698,7 +709,8 @@ object SaveManager {
                         hairStyleIndex = g.optInt("hair", 0),
                         scoopDiligence = g.optDouble("diligence", 0.50).toFloat().coerceIn(0.10f, 0.95f),
                         fineDays = fineDays,
-                        totalFinesCount = g.optInt("finesCount", 0),
+                        offenseDays = offenseDays,
+                        totalFinesCount = g.optInt("finesCount", offenseDays.size),
                         totalFinesPaid = g.optInt("finesPaid", 0),
                         timesBanned = g.optInt("timesBanned", 0)
                     )
@@ -723,6 +735,12 @@ object SaveManager {
                         submittedDay = a.optInt("day", 1)
                     )
                 }
+                val bOffenseDays = mutableListOf<Int>()
+                val bodArr = b.optJSONArray("offenseDays")
+                if (bodArr != null) {
+                    for (j in 0 until bodArr.length()) bOffenseDays.add(bodArr.optInt(j, 1))
+                }
+                val weeklyOff = b.optInt("offenses", 4)
                 bannedGuests.add(
                     BannedGuestRecord(
                         profileId = b.getString("id"),
@@ -734,7 +752,10 @@ object SaveManager {
                         coatColorIndex = b.optInt("coat", 0),
                         shirtColorIndex = b.optInt("shirt", 0),
                         bannedDay = b.optInt("bannedDay", 1),
-                        offensesCount = b.optInt("offenses", 4),
+                        offensesCount = weeklyOff,
+                        lifetimeOffensesCount = b.optInt("lifetimeOffenses", weeklyOff),
+                        offenseDays = bOffenseDays,
+                        timesBanned = b.optInt("timesBanned", 1),
                         totalFinesPaid = b.optInt("finesPaid", 60),
                         appealCooldownSec = b.optDouble("cooldown", 65.0).toFloat().coerceAtLeast(0f),
                         activeAppeal = appeal

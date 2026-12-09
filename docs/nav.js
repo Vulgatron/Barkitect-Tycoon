@@ -519,11 +519,142 @@
     return paddocks;
   }
 
+  const SEATED_RIDES = new Set(['PUPPY_SLIDE', 'BARK_CAROUSEL', 'SPLASH_FLUME', 'PAW_COASTER']);
+  const AGILITY_ATTRACTIONS = new Set(['AGILITY_RAMP', 'WEAVE_POLES', 'BALL_LAUNCHER', 'SPLASH_PAD']);
+
+  function isSeatedRide(type) {
+    return SEATED_RIDES.has(type);
+  }
+
+  function isAgilityAttraction(type) {
+    return AGILITY_ATTRACTIONS.has(type);
+  }
+
+  function structureCapacity(s, catalog) {
+    if (!s) return 1;
+    const def = catalog && catalog.STRUCTURES ? catalog.STRUCTURES[s.type] : null;
+    if (!def) return 3;
+    const base = typeof def.cap === 'number' && def.cap > 0 ? def.cap : 3;
+    return Math.max(1, base + Math.max(0, (s.tier || 1) - 1));
+  }
+
+  function tryNudgeWalkable(cache, curX, curY, dx, dy) {
+    if (!cache || (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6)) return [curX, curY];
+    const fromTx = Math.floor(curX);
+    const fromTy = Math.floor(curY);
+    const canMoveTo = (nx, ny) => {
+      const ntx = Math.floor(nx);
+      const nty = Math.floor(ny);
+      if (!cache.isWalkable(ntx, nty)) return false;
+      if (ntx === fromTx && nty === fromTy) return true;
+      if (Math.abs(ntx - fromTx) + Math.abs(nty - fromTy) === 1) {
+        return cache.canStep(fromTx, fromTy, ntx, nty);
+      }
+      // Diagonal corner check: require at least one orthogonal L-path open so nobody clips fence corners
+      return (
+        (cache.canStep(fromTx, fromTy, ntx, fromTy) && cache.canStep(ntx, fromTy, ntx, nty)) ||
+        (cache.canStep(fromTx, fromTy, fromTx, nty) && cache.canStep(fromTx, nty, ntx, nty))
+      );
+    };
+    const tx = curX + dx;
+    const ty = curY + dy;
+    if (canMoveTo(tx, ty)) return [tx, ty];
+    if (Math.abs(dx) >= 1e-5 && canMoveTo(tx, curY)) return [tx, curY];
+    if (Math.abs(dy) >= 1e-5 && canMoveTo(curX, ty)) return [curX, ty];
+    return [curX, curY];
+  }
+
+  function computeQueueSlots(cache, park, structure, catalog, maxSlots = 8) {
+    if (!cache || !structure) return [];
+    const tiles = cache.interactionTilesByStruct.get(structure.id);
+    if (!tiles || tiles.length === 0) return [];
+
+    const { w, h } = structSize(structure, catalog);
+    const structCx = structure.x + w * 0.5;
+    const structCy = structure.y + h * 0.5;
+    const ent = park.entranceTile || { x: 17, y: 23 };
+
+    // Choose the entrance-facing (and preferably paved) interaction tile as slot 0 anchor
+    let anchor = tiles[0];
+    let bestScore = Infinity;
+    for (const t of tiles) {
+      const hasPath = park.pathTiles && park.pathTiles[tileKey(t.x, t.y)] ? -1.8 : 0;
+      const dEnt = Math.hypot(t.x - ent.x, t.y - ent.y);
+      const sc = dEnt + hasPath;
+      if (sc < bestScore) {
+        bestScore = sc;
+        anchor = t;
+      }
+    }
+
+    // Build an ordered chain of walkable tiles extending smoothly backward away from the structure
+    const usedTileKeys = new Set([tileKey(anchor.x, anchor.y)]);
+    const chainTiles = [anchor];
+    // Preferred outward direction away from structure center
+    const outDx = anchor.x + 0.5 - structCx;
+    const outDy = anchor.y + 0.5 - structCy;
+    let prefDir = Math.abs(outDx) >= Math.abs(outDy)
+      ? [outDx >= 0 ? 1 : -1, 0]
+      : [0, outDy >= 0 ? 1 : -1];
+
+    const allDirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    while (chainTiles.length < maxSlots) {
+      const cur = chainTiles[chainTiles.length - 1];
+      let bestNext = null;
+      let bestNextScore = -Infinity;
+      for (const [dx, dy] of allDirs) {
+        const nx = cur.x + dx;
+        const ny = cur.y + dy;
+        const nk = tileKey(nx, ny);
+        if (usedTileKeys.has(nk)) continue;
+        if (!cache.canStep(cur.x, cur.y, nx, ny)) continue;
+        // Prefer continuing straight in prefDir, staying on paved paths, and moving away from structure
+        const dotPref = dx * prefDir[0] + dy * prefDir[1];
+        const pathBonus = (park.pathTiles && park.pathTiles[nk]) ? 1.6 : 0;
+        const distFromStruct = Math.hypot(nx + 0.5 - structCx, ny + 0.5 - structCy);
+        const score = dotPref * 3.0 + pathBonus + distFromStruct * 0.25;
+        if (score > bestNextScore) {
+          bestNextScore = score;
+          bestNext = { x: nx, y: ny, dx, dy };
+        }
+      }
+      if (!bestNext) break;
+      usedTileKeys.add(tileKey(bestNext.x, bestNext.y));
+      chainTiles.push({ x: bestNext.x, y: bestNext.y });
+      prefDir = [bestNext.dx, bestNext.dy];
+    }
+
+    // Convert tile chain into evenly spaced single-file queue slots facing forward
+    const slots = [];
+    for (let i = 0; i < chainTiles.length && i < maxSlots; i++) {
+      const t = chainTiles[i];
+      const fx = t.x + 0.5;
+      const fy = t.y + 0.5;
+      const targetX = i === 0 ? structCx : chainTiles[i - 1].x + 0.5;
+      const targetY = i === 0 ? structCy : chainTiles[i - 1].y + 0.5;
+      const faceYaw = Math.atan2(targetY - fy, targetX - fx);
+      slots.push({
+        slotIndex: i,
+        tileX: t.x,
+        tileY: t.y,
+        fx,
+        fy,
+        faceYaw
+      });
+    }
+    return slots;
+  }
+
   B.IsoMath = IsoMath;
   B.ParkNav = {
     isTileOwned,
     isBoundaryEdgeTile,
     structSize,
+    isSeatedRide,
+    isAgilityAttraction,
+    structureCapacity,
+    tryNudgeWalkable,
+    computeQueueSlots,
     buildNavCache,
     findPath,
     findNearestReachable,

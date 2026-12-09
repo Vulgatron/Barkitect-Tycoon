@@ -44,6 +44,47 @@ object ParkNavigation {
         else -> false
     }
 
+    /** Rides where dogs sit comfortably in seats/chutes/rafts rather than standing/running. */
+    fun isSeatedRide(type: StructureType): Boolean = when (type) {
+        StructureType.PUPPY_SLIDE,
+        StructureType.BARK_CAROUSEL,
+        StructureType.SPLASH_FLUME,
+        StructureType.PAW_COASTER -> true
+        else -> false
+    }
+
+    /** Agility & play gear where dogs actively run, climb, weave, fetch, or splash. */
+    fun isAgilityAttraction(type: StructureType): Boolean = when (type) {
+        StructureType.AGILITY_RAMP,
+        StructureType.WEAVE_POLES,
+        StructureType.BALL_LAUNCHER,
+        StructureType.SPLASH_PAD -> true
+        else -> false
+    }
+
+    /** Realistic active simultaneous occupancy before extra guests wait in the single-file queue. */
+    fun structureCapacity(type: StructureType): Int = when (type) {
+        StructureType.PUPPY_SLIDE -> 2
+        StructureType.BARK_CAROUSEL -> 4
+        StructureType.SPLASH_FLUME -> 3
+        StructureType.PAW_COASTER -> 6
+        StructureType.AGILITY_RAMP -> 2
+        StructureType.WEAVE_POLES -> 2
+        StructureType.BALL_LAUNCHER -> 2
+        StructureType.SPLASH_PAD -> 4
+        StructureType.WATER_BOWL -> 2
+        StructureType.BENCH -> 2
+        StructureType.TREAT_STAND, StructureType.COFFEE_CART, StructureType.DOG_WASH -> 1
+        else -> 2
+    }
+
+    data class QueueSlot(
+        val fx: Float,
+        val fy: Float,
+        val faceYawRad: Float,
+        val tile: GridCoord
+    )
+
     /**
      * Lightweight layout cache per park so NavGrid is only rebuilt when plots,
      * fences, structures, paths, paddocks, or entrance change.
@@ -639,6 +680,127 @@ object ParkNavigation {
             }
             val stepResult = advanceAlongWaypoints(ownerFx, ownerFy, path, maxStep)
             return stepResult.fx to stepResult.fy
+        }
+
+        /**
+         * Computes a tidy single-file queue starting at the structure's preferred entrance access tile
+         * and extending backward along connected walkable path tiles (or straight back across open lawn).
+         * Slots are evenly spaced (~0.76 tiles apart) and face smoothly toward the ride/shop entrance.
+         */
+        fun computeQueueSlots(
+            structure: PlacedStructure,
+            pathTiles: Map<GridCoord, Int>,
+            maxSlots: Int = 8
+        ): List<QueueSlot> {
+            val access = reachableAccessTiles(structure.id)
+            if (access.isEmpty()) return emptyList()
+
+            val scx = structure.centerFx()
+            val scy = structure.centerFy()
+
+            // Pick canonical entrance tile: prefer path tile, then closest to front/south-east approach
+            val headTile = access.minByOrNull { t ->
+                val isPathBonus = if (pathTiles.containsKey(t)) -10f else 0f
+                val frontBias = -(t.y - scy) * 0.35f - (t.x - scx) * 0.15f
+                isPathBonus + frontBias + hypot(t.x + 0.5f - scx, t.y + 0.5f - scy) * 0.25f
+            } ?: access.first()
+
+            // Trace backward chain of walkable tiles preferring connected paths
+            val tileChain = ArrayList<GridCoord>(maxSlots + 1)
+            val visited = HashSet<GridCoord>(maxSlots * 2)
+            tileChain.add(headTile)
+            visited.add(headTile)
+
+            var outDx = (headTile.x + 0.5f) - scx
+            var outDy = (headTile.y + 0.5f) - scy
+            val outLen = hypot(outDx, outDy).coerceAtLeast(0.01f)
+            outDx /= outLen
+            outDy /= outLen
+
+            var cur = headTile
+            while (tileChain.size < maxSlots + 2) {
+                var bestNext: GridCoord? = null
+                var bestScore = Float.NEGATIVE_INFINITY
+                for (d in 0 until 4) {
+                    val cand = GridCoord(cur.x + DIRS_X[d], cur.y + DIRS_Y[d])
+                    if (cand in visited || !isWalkable(cand) || !isReachable(cand) || !canStep(cur, cand)) continue
+                    val dotOut = DIRS_X[d] * outDx + DIRS_Y[d] * outDy
+                    val pathBonus = if (pathTiles.containsKey(cand)) 3.2f else 0f
+                    val awayFromStruct = hypot(cand.x + 0.5f - scx, cand.y + 0.5f - scy) * 0.35f
+                    val score = pathBonus + dotOut * 1.8f + awayFromStruct
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestNext = cand
+                    }
+                }
+                if (bestNext == null) break
+                outDx = (bestNext.x - cur.x).toFloat()
+                outDy = (bestNext.y - cur.y).toFloat()
+                tileChain.add(bestNext)
+                visited.add(bestNext)
+                cur = bestNext
+            }
+
+            // Resample the polyline at uniform 0.78-tile spacing for crisp single-file queuing
+            val slots = ArrayList<QueueSlot>(maxSlots)
+            val spacing = 0.78f
+            val pts = tileChain.map { (it.x + 0.5f) to (it.y + 0.5f) }
+
+            fun sampleAtDist(distAlong: Float): Pair<Float, Float> {
+                if (pts.size <= 1 || distAlong <= 0f) return pts.first()
+                var rem = distAlong
+                for (i in 0 until pts.size - 1) {
+                    val (ax, ay) = pts[i]
+                    val (bx, by) = pts[i + 1]
+                    val seg = hypot(bx - ax, by - ay).coerceAtLeast(0.001f)
+                    if (rem <= seg) {
+                        val f = rem / seg
+                        return (ax + (bx - ax) * f) to (ay + (by - ay) * f)
+                    }
+                    rem -= seg
+                }
+                return pts.last()
+            }
+
+            for (slotIdx in 0 until maxSlots) {
+                val (rawX, rawY) = sampleAtDist(slotIdx * spacing)
+                val tile = GridCoord(floor(rawX).toInt(), floor(rawY).toInt())
+                val safeTile = if (isWalkable(tile) && isReachable(tile)) tile else tileChain.last()
+                val (cx, cy) = clampPositionInTile(rawX, rawY, safeTile)
+                val lookX = if (slotIdx == 0) scx else slots[slotIdx - 1].fx
+                val lookY = if (slotIdx == 0) scy else slots[slotIdx - 1].fy
+                val yaw = kotlin.math.atan2((lookY - cy).toDouble(), (lookX - cx).toDouble()).toFloat()
+                slots.add(QueueSlot(cx, cy, yaw, safeTile))
+            }
+            return slots
+        }
+
+        /**
+         * Safely nudges a position by (dx, dy) only if the destination remains on a walkable,
+         * reachable tile without crossing a solid fence or structure boundary.
+         */
+        fun tryNudgeWalkable(curFx: Float, curFy: Float, dx: Float, dy: Float): Pair<Float, Float> {
+            val curTile = GridCoord(floor(curFx).toInt(), floor(curFy).toInt())
+            if (!isWalkable(curTile)) return curFx to curFy
+            val nx = curFx + dx
+            val ny = curFy + dy
+            val nextTile = GridCoord(floor(nx).toInt(), floor(ny).toInt())
+            if (nextTile == curTile) {
+                return clampPositionInTile(nx, ny, curTile)
+            }
+            if (isWalkable(nextTile) && isReachable(nextTile) && canStep(curTile, nextTile)) {
+                return clampPositionInTile(nx, ny, nextTile)
+            }
+            // Slide along single axis if diagonal nudge hit a wall
+            val txOnly = GridCoord(floor(nx).toInt(), floor(curFy).toInt())
+            if (isWalkable(txOnly) && (txOnly == curTile || canStep(curTile, txOnly))) {
+                return clampPositionInTile(nx, curFy, txOnly)
+            }
+            val tyOnly = GridCoord(floor(curFx).toInt(), floor(ny).toInt())
+            if (isWalkable(tyOnly) && (tyOnly == curTile || canStep(curTile, tyOnly))) {
+                return clampPositionInTile(curFx, ny, tyOnly)
+            }
+            return clampPositionInTile(curFx, curFy, curTile)
         }
     }
 
