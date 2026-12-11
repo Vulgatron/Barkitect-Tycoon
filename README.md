@@ -8,16 +8,14 @@ This repository includes:
 
 ---
 
-## Publish to GitHub Pages (3 Steps)
+## Publish to GitHub Pages (Automated via GitHub Actions)
 
-1. **Push this repository to GitHub** (from AI Studio's GitHub export or `git push`).
+1. **Push this repository to `main`** on GitHub.
 2. Open your GitHub repository → **Settings** → **Pages**.
-3. Under **Build and deployment**, set **Source** to **Deploy from a branch**, pick your default branch (e.g. `main`), choose either **`/ (root)`** or **`/docs`**, and click **Save**.
+3. Under **Build and deployment**, set **Source** to **GitHub Actions**.
 
-Both `/ (root)` and `/docs` include `.nojekyll` and direct PWA entry points, so GitHub Pages will always launch the playable game at:
+Every push to `main` automatically runs `.github/workflows/deploy.yml`, verifies all PWA scripts/assets, and deploys the self-contained `/docs` PWA directly to:
 `https://<your-username>.github.io/<your-repo-name>/`
-
-> **Tip if you still see this README page:** Open your repository's **Actions** tab and wait 1–2 minutes for the latest `pages-build-deployment` run to finish with a green checkmark, then hard-refresh your browser (`Ctrl+Shift+R` / `Cmd+Shift+R`) or open the URL in a private tab to clear any cached README build.
 
 ---
 

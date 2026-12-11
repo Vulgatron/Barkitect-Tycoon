@@ -1,4 +1,4 @@
-const CACHE_NAME = 'barkitect-pwa-v11';
+const CACHE_NAME = 'barkitect-pwa-v12';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -17,6 +17,16 @@ const PRECACHE_ASSETS = [
   './docs/textures/tex_park_water.jpg',
   './docs/textures/tex_park_stone.jpg'
 ];
+
+function isCodeOrDocumentRequest(request, url) {
+  if (request.mode === 'navigate') return true;
+  const p = url.pathname.toLowerCase();
+  return p.endsWith('/') ||
+    p.endsWith('.html') ||
+    p.endsWith('.js') ||
+    p.endsWith('.css') ||
+    p.endsWith('.webmanifest');
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -42,6 +52,24 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const reqUrl = new URL(event.request.url);
   if (reqUrl.origin !== self.location.origin) return;
+
+  if (isCodeOrDocumentRequest(event.request, reqUrl)) {
+    event.respondWith(
+      fetch(event.request, { cache: 'no-cache' })
+        .then((response) => {
+          if (response && response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() =>
+          caches.match(event.request, { ignoreSearch: true })
+            .then((cached) => cached || caches.match('./index.html'))
+        )
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(event.request, { ignoreSearch: true }).then((cached) => {

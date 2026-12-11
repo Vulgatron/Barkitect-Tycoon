@@ -1,0 +1,86 @@
+name: Deploy Barkitect Tycoon PWA to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Verify PWA bundle syntax, manifest, and relative asset paths
+        run: |
+          node --check docs/nav.js
+          node --check docs/render3d.js
+          node --check docs/render.js
+          node --check docs/game.js
+          node --check docs/sw.js
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const manifest = JSON.parse(fs.readFileSync("docs/manifest.webmanifest", "utf8"));
+            if (manifest.start_url !== "./" || manifest.scope !== "./") {
+              throw new Error("manifest.webmanifest must use relative start_url and scope (./)");
+            }
+            for (const icon of manifest.icons || []) {
+              if (!icon.src.startsWith("./")) throw new Error("Icon path must be relative: " + icon.src);
+              const target = path.join("docs", icon.src.replace(/^\.\//, ""));
+              if (!fs.existsSync(target)) throw new Error("Missing manifest icon: " + target);
+            }
+            const sw = fs.readFileSync("docs/sw.js", "utf8");
+            const arrMatch = sw.match(/PRECACHE_ASSETS\s*=\s*\[([\s\S]*?)\]/);
+            if (!arrMatch) throw new Error("Missing PRECACHE_ASSETS in docs/sw.js");
+            const assets = [...arrMatch[1].matchAll(/[\x27"]([^\x27"]+)[\x27"]/g)].map(m => m[1]);
+            for (const item of assets) {
+              if (!item.startsWith("./")) throw new Error("SW asset must be relative: " + item);
+              if (item === "./") continue;
+              const target = path.join("docs", item.replace(/^\.\//, ""));
+              if (!fs.existsSync(target)) throw new Error("Missing SW asset: " + target);
+            }
+            const html = fs.readFileSync("docs/index.html", "utf8");
+            const refs = [...html.matchAll(/(?:src|href)=["\x27]([^"\x27]+)["\x27]/g)].map(m => m[1])
+              .filter(u => !u.startsWith("http") && !u.startsWith("data:") && !u.startsWith("#"));
+            for (const ref of refs) {
+              if (!ref.startsWith("./")) throw new Error("HTML ref must be relative: " + ref);
+              const target = path.join("docs", ref.split("?")[0].replace(/^\.\//, ""));
+              if (!fs.existsSync(target)) throw new Error("Missing HTML ref: " + target);
+            }
+            console.log("PWA verification passed:", assets.length, "SW assets,", refs.length, "HTML refs");
+          '
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload PWA artifact (docs/)
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './docs'
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
