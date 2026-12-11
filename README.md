@@ -1,10 +1,8 @@
 # Barkitect Tycoon
 
-Build, customize, and manage 2.5D isometric dog parks with enlarged dog rides where every visiting dog visibly rides the slide, carousel, splash flume, and coaster, complete with collision-free pathfinding and a collapsible Left Side Rail for foldables, dual-screen phones, and wide screens.
+Build, customize, and manage sunlit 3D isometric dog parks where every visiting dog visibly plays and rides the Spiral Puppy Slide, Bark Carousel, Splash Flume, and Paw-Coaster—complete with collision-free pathfinding, a guided first-play tutorial, staff management, park pricing, weather, and BarkCam photography.
 
-This repository includes:
-- **Native Android App** (`/app`) built with Kotlin & Jetpack Compose.
-- **Installable Web PWA** (root `/` and `/docs`) ready for zero-build hosting on GitHub Pages so anyone can install and play on **iPhone (Safari)** or **Android (Chrome/Edge)**.
+**Barkitect Tycoon** is a self-contained, offline-capable **Progressive Web App (PWA)** hosted directly on GitHub Pages so you can play in any modern desktop or mobile browser and install it to your home screen or desktop.
 
 ---
 
@@ -14,19 +12,19 @@ This repository includes:
 2. Open your GitHub repository → **Settings** → **Pages**.
 3. Under **Build and deployment**, set **Source** to **GitHub Actions**.
 
-Every push to `main` automatically runs `.github/workflows/deploy.yml`, verifies all PWA scripts/assets, and deploys the self-contained `/docs` PWA directly to:
+Every push to `main` automatically runs `.github/workflows/deploy.yml`, verifies all PWA scripts and assets, and deploys the self-contained `/docs` PWA directly to:
 `https://<your-username>.github.io/<your-repo-name>/`
 
 ---
 
-## Install to Your Phone from the Browser
+## Install as a Standalone App (PWA)
 
-### iPhone & iPad (Safari)
-1. Open your GitHub Pages link in **Safari**.
-2. Tap the **Share** button (square with upward arrow) at the bottom of the screen.
-3. Tap **Add to Home Screen** → **Add** to launch fullscreen and play offline.
+### Desktop & Mobile Browsers (Chrome, Edge, Brave, Arc)
+1. Open the Barkitect Tycoon link in your browser.
+2. Click the **Install** button in the Left Side Rail (or the install icon in your browser's address bar / menu).
+3. Launch **Barkitect Tycoon** directly from your desktop or home screen in fullscreen standalone mode—even offline.
 
-### Android & Foldables (Chrome / Edge)
-1. Open your GitHub Pages link in **Chrome** or **Edge**.
-2. Tap the **Install** button in the Left Side Rail (or browser menu **⋮ → Install app**).
-3. Launch **Barkitect** from your home screen in fullscreen standalone mode.
+### Safari (iPhone, iPad & Mac)
+1. Open the Barkitect Tycoon link in **Safari**.
+2. Tap or click the **Share** button (square with upward arrow).
+3. Select **Add to Home Screen** (or **Add to Dock** on Mac) to play fullscreen and offline.

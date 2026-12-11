@@ -16,16 +16,10 @@
   --text-primary: #f6f4ee;
   --text-secondary: #a7c4b5;
   --rail-width: 78px;
-  --safe-top: max(env(safe-area-inset-top, 0px), var(--android-inset-top, 0px));
-  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-inset-bottom, 0px));
-  --safe-left: max(env(safe-area-inset-left, 0px), var(--android-inset-left, 0px));
-  --safe-right: max(env(safe-area-inset-right, 0px), var(--android-inset-right, 0px));
-}
-
-body.android-native .install-accent,
-body.android-native #compact-install-btn,
-body.android-native [data-open-sub="install"] {
-  display: none !important;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
 * {
@@ -560,6 +554,26 @@ button.chip {
   animation: tutorialPulse 1.3s ease-in-out infinite !important;
   position: relative;
   z-index: 28;
+  opacity: 1 !important;
+  filter: none !important;
+}
+
+.tutorial-locked {
+  opacity: 0.34 !important;
+  filter: grayscale(0.55);
+  cursor: not-allowed !important;
+  position: relative;
+}
+
+.tutorial-locked::after {
+  content: '🔒';
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: 9px;
+  line-height: 1;
+  opacity: 0.85;
+  pointer-events: none;
 }
 
 .tutorial-card {
@@ -568,21 +582,22 @@ button.chip {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 8px 12px;
+  padding: 9px 12px;
   border-radius: 15px;
-  background: rgba(13, 30, 22, 0.92);
+  background: rgba(13, 30, 22, 0.94);
   border: 1.5px solid rgba(244, 185, 66, 0.85);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
-  max-width: 450px;
-  width: min(450px, 100%);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  max-width: 470px;
+  width: min(470px, 100%);
 }
 
 .tutorial-top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  flex-wrap: wrap;
 }
 
 .tutorial-badge {
@@ -601,27 +616,35 @@ button.chip {
   font-size: 12px;
   font-weight: 800;
   flex: 1;
+  min-width: 110px;
 }
 
-.tutorial-next-btn {
-  border: 1px solid rgba(74, 222, 128, 0.72);
-  background: rgba(74, 222, 128, 0.2);
+.tutorial-grant-pill {
+  background: rgba(74, 222, 128, 0.16);
+  border: 1px solid rgba(74, 222, 128, 0.55);
   color: var(--meadow);
-  border-radius: 7px;
-  padding: 3px 9px;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
-  cursor: pointer;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .tutorial-skip-btn {
-  border: none;
-  background: transparent;
+  border: 1px solid rgba(167, 196, 181, 0.35);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--text-secondary);
-  font-size: 11px;
+  border-radius: 7px;
+  font-size: 10.5px;
   font-weight: 700;
-  padding: 3px 5px;
+  padding: 3px 8px;
   cursor: pointer;
+}
+
+.tutorial-skip-btn:hover {
+  color: var(--text-primary);
+  border-color: rgba(244, 185, 66, 0.6);
 }
 
 .tutorial-body {

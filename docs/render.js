@@ -1020,10 +1020,10 @@
       }
     }
 
-    // 6. Upgraded 5-Weather Atmospheric Effects & Golden Hour Glow (1:1 with Android WeatherRenderer)
+    // 6. Upgraded 5-Weather Atmospheric Effects & Golden Hour Glow
     drawWeatherAtmosphere(ctx, W, H, park, state, elapsed);
 
-    // 7. Floating White Pill Visitor Thought Bubbles (1-to-1 with Android)
+    // 7. Floating White Pill Visitor Thought Bubbles
     drawVisitorThoughtBubbles(ctx, W, H, park, cam, z);
 
     // 8. Floating Cash & Happiness Popups
@@ -1089,7 +1089,7 @@
       ctx.fillStyle = 'rgba(11,31,22,0.22)';
       drawRoundedRectPath(ctx, bx, by + 2.5, pillW, pillH, 7);
       ctx.fill();
-      // Crisp white pill matching Android thought bubble
+      // Crisp white pill thought bubble
       ctx.fillStyle = 'rgba(255,255,255,0.96)';
       drawRoundedRectPath(ctx, bx, by, pillW, pillH, 7);
       ctx.fill();
@@ -1205,7 +1205,7 @@
       drawCircle(ctx, cx - 34 * sc, cy + 3 * sc, 13 * sc, cloudTop);
     }
 
-    // 4. Park-Specific 360-Degree Distant Horizon Vista (matches Android 1-to-1)
+    // 4. Park-Specific 360-Degree Distant Horizon Vista
     if (parkId === 'LAKESIDE_RETREAT') {
       const farMtn = golden ? 'rgba(107,78,110,0.56)' : 'rgba(79,122,154,0.52)';
       const nearMtn = golden ? 'rgba(76,58,82,0.72)' : 'rgba(43,91,110,0.68)';
@@ -1330,7 +1330,7 @@
       }
     }
 
-    // 5. Weather sky tint (all 5 weather states matching Android)
+    // 5. Weather sky tint (all 5 weather states)
     if (park.weather === 'RAINY') {
       ctx.fillStyle = 'rgba(30, 58, 95, 0.28)';
       ctx.fillRect(0, 0, W, H);
@@ -1571,7 +1571,7 @@
       }
     }
 
-    // 1b. Paddock Size Rule Badges (SM / LG) matching Android screenshots
+    // 1b. Paddock Size Rule Badges (SM / LG)
     for (const p of park.paddocks || []) {
       if (!p || !p.rule || p.rule === 'ALL_DOGS') continue;
       let anchorX = 0;
@@ -1669,10 +1669,10 @@
       }
     }
 
-    // 3. Upgraded 5-Weather Atmospheric Effects & Golden Hour Wash (1:1 with Android WeatherRenderer)
+    // 3. Upgraded 5-Weather Atmospheric Effects & Golden Hour Wash
     drawWeatherAtmosphere(ctx, W, H, park, state, elapsed);
 
-    // 4. Floating White Pill Visitor Thought Bubbles (1-to-1 with Android)
+    // 4. Floating White Pill Visitor Thought Bubbles
     drawVisitorThoughtBubbles(ctx, W, H, park, cam, z);
 
     // 5. Floating Cash & Happiness Popups

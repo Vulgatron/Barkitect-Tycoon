@@ -1,4 +1,4 @@
-const CACHE_NAME = 'barkitect-pwa-v13';
+const CACHE_NAME = 'barkitect-pwa-v14';
 const PRECACHE_ASSETS = [
   './',
   './index.html',

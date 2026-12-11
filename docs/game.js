@@ -139,8 +139,14 @@
     return Math.floor(structureTierCost(type, tier) * 0.60);
   }
 
-  function emergencyRepairCost(tier) {
-    return 15 + Math.max(1, Math.min(5, tier || 1)) * 12;
+  function emergencyRepairCost(tierOrStruct) {
+    const rawTier = (tierOrStruct && typeof tierOrStruct === 'object') ? tierOrStruct.tier : tierOrStruct;
+    return 15 + Math.max(1, Math.min(5, Number(rawTier) || 1)) * 12;
+  }
+
+  function nextPlotCost(park) {
+    const count = (park && Array.isArray(park.ownedPlots)) ? park.ownedPlots.length : 1;
+    return 850 + count * 450;
   }
 
   function staffUpgradeCost(role, currentLevel) {
@@ -220,8 +226,9 @@
 
   function triggerHaptic(kind = 'tap') {
     try {
-      if (window.BarkitectNative && typeof window.BarkitectNative.haptic === 'function') {
-        window.BarkitectNative.haptic(kind);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        const ms = kind === 'warning' || kind === 'error' ? [18, 28, 18] : kind === 'medium' ? 16 : 8;
+        navigator.vibrate(ms);
       }
     } catch (_) {}
   }
@@ -802,13 +809,21 @@
       elapsedSec: 0,
       activeParkId: 'NEIGHBORHOOD_MEADOW',
       goldenHour: false,
-      invertRotation: false,
-      oneFingerMode: 'PAN',
+      invertRotation: true,
+      oneFingerMode: 'ROTATE',
       muted: false,
       activeTab: 'paths',
       dockExpanded: false,
       railCollapsed: false,
       tutorialStep: 0,
+      tutorialV2: true,
+      tutorialProgress: {
+        pathsPlaced: 0,
+        fencesPlaced: 0,
+        cameraMoved: false,
+        demoBrokenId: null,
+        priceAdjusted: false
+      },
       tool: { kind: 'inspect' },
       itemRotation: 0,
       ghost: null,
@@ -919,7 +934,18 @@
       }
       if (typeof pk.spawnAccumulator !== 'number') pk.spawnAccumulator = 0;
     }
-    if (typeof loaded.tutorialStep !== 'number') loaded.tutorialStep = 7;
+    if (typeof loaded.tutorialStep !== 'number') {
+      loaded.tutorialStep = 12;
+      loaded.tutorialV2 = true;
+    } else if (!loaded.tutorialV2 && loaded.tutorialStep >= 7) {
+      loaded.tutorialStep = 12;
+      loaded.tutorialV2 = true;
+    } else {
+      loaded.tutorialV2 = true;
+    }
+    if (!loaded.tutorialProgress || typeof loaded.tutorialProgress !== 'object') {
+      loaded.tutorialProgress = { pathsPlaced: 0, fencesPlaced: 0, cameraMoved: false, demoBrokenId: null, priceAdjusted: false };
+    }
     const meadow = loaded.parks.NEIGHBORHOOD_MEADOW;
     if (
       loaded.dayNumber === 1 &&
@@ -938,14 +964,7 @@
 
   function loadState() {
     try {
-      let raw = null;
-      if (window.BarkitectNative && typeof window.BarkitectNative.loadInitialSaveJson === 'function') {
-        const nativeRaw = window.BarkitectNative.loadInitialSaveJson();
-        if (nativeRaw && nativeRaw.length > 2) raw = nativeRaw;
-      }
-      if (!raw) {
-        raw = localStorage.getItem(SAVE_KEY);
-      }
+      const raw = localStorage.getItem(SAVE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && parsed.parks && parsed.parks.NEIGHBORHOOD_MEADOW) {
@@ -965,11 +984,8 @@
     try {
       const copy = { ...state, ghost: null, activeModal: null, isPhotoMode: false };
       const json = JSON.stringify(copy);
-      if (window.BarkitectNative && typeof window.BarkitectNative.saveUnifiedJson === 'function') {
-        window.BarkitectNative.saveUnifiedJson(json);
-      }
       try { localStorage.setItem(SAVE_KEY, json); } catch (_) {}
-      if (!silent) showToast(window.BarkitectNative ? 'Park saved to device storage!' : 'Game saved to browser storage!');
+      if (!silent) showToast('Game saved to browser storage!');
     } catch (_) {}
   }
 
@@ -1057,9 +1073,8 @@
     state.cash += fee;
     park.todayIncome.admission += fee;
     addPopup(park, ex, ey, `+$${fee}`, '#86efac');
-    if (state.tutorialStep === 0 && state.cash >= 8) {
-      state.tutorialStep = 1;
-      updateTutorialUI();
+    if (state.tutorialStep === 0 && state.cash >= CATALOG.PATH_TIERS[0].cost) {
+      completeTutorialStep(0);
     }
 
     park.visitors.push({
@@ -1492,6 +1507,9 @@
               damaged.condition = 100;
               damaged.isBroken = false;
               addPopup(park, st.fx, st.fy, '🔧 Fixed!', '#38bdf8');
+              if (state.tutorialStep === 10 && (!state.tutorialProgress.demoBrokenId || damaged.id === state.tutorialProgress.demoBrokenId)) {
+                completeTutorialStep(10, 'Your Park Ranger handled the repair!');
+              }
             } else {
               const path = ParkNav.findPath(navCache, park, Math.floor(st.fx), Math.floor(st.fy), tiles);
               if (path) st.path = path.slice(1);
@@ -2108,7 +2126,7 @@
       if (state.activeModal === 'banned') openModal('banned');
     }
 
-    // Advance 3-day weather forecast (all 5 weather states matching Android)
+    // Advance 3-day weather forecast (all 5 weather states)
     park.weather = park.forecast.shift() || 'SUNNY';
     const wPool = ['SUNNY', 'SUNNY', 'CLOUDY', 'BREEZY', 'RAINY', 'HEATWAVE'];
     park.forecast.push(wPool[Math.floor(Math.random() * wPool.length)]);
@@ -2131,6 +2149,10 @@
 
   // ---------- BUILDING & INTERACTION ----------
   function setTool(tool) {
+    if (isTutorialActive() && !TutorialGate.isToolAllowed(tool)) {
+      tutorialLockNotice();
+      return;
+    }
     const wasMove = state.tool.kind === 'relocate';
     const isMove = tool.kind === 'relocate';
     if (!wasMove && isMove) {
@@ -2171,6 +2193,23 @@
     const tx = Math.floor(world.x);
     const ty = Math.floor(world.y);
     const tool = state.tool;
+
+    if (isTutorialActive() && !TutorialGate.isCanvasTapAllowed(tool)) {
+      if (tool.kind !== 'inspect') {
+        tutorialLockNotice();
+      } else if (state.tutorialStep === 10) {
+        // Step 11 (Repairs): allow tapping the broken structure directly
+        const hitStruct = navCache.structByTile.get(IsoMath.tileKey(tx, ty));
+        if (hitStruct && (hitStruct.isBroken || hitStruct.condition < 95)) {
+          state.inspector = { kind: 'structure', id: hitStruct.id };
+          renderInspector();
+          updateTutorialUI();
+          return;
+        }
+        tutorialLockNotice('Tap the broken attraction (or open Items) to repair it.');
+      }
+      return;
+    }
 
     if (tool.kind === 'inspect') {
       if (tx === park.entranceTile.x && ty === park.entranceTile.y) {
@@ -2216,15 +2255,21 @@
     if (tool.kind === 'path') {
       if (!ParkNav.isTileOwned(park, tx, ty)) return;
       const spec = CATALOG.PATH_TIERS[tool.tier - 1];
-      if (state.cash < spec.cost) return showToast('Not enough cash for path!');
+      if (state.cash < spec.cost) return showToast(`Need $${spec.cost} for ${spec.name}!`);
       const tk = IsoMath.tileKey(tx, ty);
       if (park.pathTiles[tk] === tool.tier) return;
       state.cash -= spec.cost;
       park.todayExpense.builds += spec.cost;
       park.pathTiles[tk] = tool.tier;
       addPopup(park, tx + 0.5, ty + 0.5, `-$${spec.cost}`, '#e85d56');
-      if (state.tutorialStep <= 2) state.tutorialStep = 3;
       rebuildNav();
+      if (state.tutorialStep === 2) {
+        state.tutorialProgress.pathsPlaced = (state.tutorialProgress.pathsPlaced || 0) + 1;
+        if (state.tutorialProgress.pathsPlaced >= 3) {
+          completeTutorialStep(2);
+          return;
+        }
+      }
       updateHud();
       return;
     }
@@ -2233,14 +2278,18 @@
       const edge = IsoMath.nearestEdge(world.x, world.y);
       const spec = CATALOG.FENCE_TIERS[tool.tier - 1];
       const cost = tool.isGate ? spec.gateCost : spec.cost;
-      if (state.cash < cost) return showToast('Not enough cash!');
+      if (state.cash < cost) return showToast(`Need $${cost} for ${tool.isGate ? spec.name + ' Gate' : spec.name}!`);
       const ek = IsoMath.edgeKey(edge.x, edge.y, edge.horizontal);
       state.cash -= cost;
       park.todayExpense.builds += cost;
       park.fences[ek] = { ...edge, tier: tool.tier, isGate: tool.isGate };
       rebuildNav();
-      if (state.tutorialStep === 4 && (Object.keys(park.fences).length >= 3 || (park.paddocks && park.paddocks.length > 0))) {
-        state.tutorialStep = 5;
+      if (state.tutorialStep === 3) {
+        state.tutorialProgress.fencesPlaced = (state.tutorialProgress.fencesPlaced || 0) + 1;
+        if (park.paddocks && park.paddocks.length > 0) {
+          completeTutorialStep(3);
+          return;
+        }
       }
       showToast(tool.isGate ? 'Placed Fence Gate!' : 'Placed Fence!');
       updateHud();
@@ -2274,11 +2323,22 @@
       };
       park.structures.push(s);
       onStructureAddedOrUpgraded(park, tool.type, 1);
-      if (state.tutorialStep <= 3 && tool.type === 'WATER_BOWL') state.tutorialStep = 4;
-      else if (state.tutorialStep <= 5 && def.isPlay) state.tutorialStep = 6;
       addPopup(park, tx + 0.5, ty + 0.5, `-$${def.cost}`, '#e85d56');
       triggerHaptic('light');
       rebuildNav();
+      if (state.tutorialStep === 4 && tool.type === 'WATER_BOWL') {
+        completeTutorialStep(4);
+        return;
+      } else if (state.tutorialStep === 5 && (tool.type === 'AGILITY_RAMP' || tool.type === 'WEAVE_POLES')) {
+        completeTutorialStep(5);
+        return;
+      } else if (state.tutorialStep === 6 && tool.type === 'TREAT_STAND') {
+        completeTutorialStep(6);
+        return;
+      } else if (state.tutorialStep === 7 && tool.type === 'PUPPY_SLIDE') {
+        completeTutorialStep(7);
+        return;
+      }
       showToast(`Built ${def.name}!`);
       updateHud();
       saveState(true);
@@ -2500,83 +2560,522 @@
     }
   }
 
+  // ---------- LOCKED 12-STEP INTERACTIVE FIRST-PLAY TUTORIAL ----------
+  const TUTORIAL_COMPLETE_STEP = 12;
+
+  function createFreshTutorialProgress() {
+    return {
+      pathsPlaced: 0,
+      fencesPlaced: 0,
+      cameraMoved: false,
+      demoBrokenId: null,
+      priceAdjusted: false
+    };
+  }
+
   const TUTORIAL_STEPS = [
     {
+      id: 'gate_income',
       title: 'Open for Business',
-      body: 'Welcome to your empty meadow! You start at $0—neighborhood dog walkers pay $8 gate admission right away. Tap 2x or 3x speed to earn faster!',
-      goal: 8,
-      targets: ['#hud-cash', '#hud-speed-group']
+      grant: 50,
+      body: (park) => {
+        const pathCost = CATALOG.PATH_TIERS[0].cost;
+        return `Welcome to your meadow! Visiting dog owners pay $${park.admissionFee} at the gate. Use 2x or 3x speed until you earn $${pathCost} for your first Dirt Trail!`;
+      },
+      progress: () => {
+        const goal = CATALOG.PATH_TIERS[0].cost;
+        return { cur: state.cash, max: goal, label: state.cash >= goal ? `Ready ($${state.cash})` : `$${state.cash} / $${goal}` };
+      },
+      allowedTabs: [],
+      allowedModals: [],
+      allowPause: false,
+      allowTool: (t) => t.kind === 'inspect',
+      allowDockAction: () => false,
+      allowCanvasTap: () => false,
+      targets: () => ['#hud-cash', '#hud-speed-group']
     },
     {
+      id: 'camera_3d',
       title: 'Explore in 3D',
-      body: 'Drag with one finger to orbit 360° around your park and tilt down to dog eye-level, or use the glowing 3D Compass controls.',
-      goal: null,
-      targets: ['#compass-cluster']
+      grant: 40,
+      body: () => 'Drag with 1 finger to orbit 360° around your park (inverted rotation is ON by default), pinch to zoom, or use the glowing 3D Compass controls.',
+      progress: () => null,
+      allowedTabs: [],
+      allowedModals: [],
+      allowPause: true,
+      allowTool: (t) => t.kind === 'inspect',
+      allowDockAction: () => false,
+      allowCanvasTap: () => false,
+      targets: () => ['#compass-cluster']
     },
     {
-      title: 'Lay Your First Path',
-      body: 'Once you have $8, open the highlighted Paths tab, choose Dirt Trail, and drag a walkway inside from the entrance gate.',
-      goal: 8,
-      targets: ['#side-rail [data-tab="paths"]', '#dock-expand-pill', '[data-compact-tab="paths"]']
+      id: 'paths',
+      title: 'Lay Park Paths',
+      grant: 140,
+      body: () => {
+        const p = CATALOG.PATH_TIERS[0];
+        return `Open the glowing Paths tab, select T1 ${p.name} ($${p.cost}/tile), and drag or tap to place 3 walkway tiles from the entrance.`;
+      },
+      progress: () => {
+        const cur = Math.min(3, state.tutorialProgress.pathsPlaced || 0);
+        return { cur, max: 3, label: `${cur} / 3 path tiles` };
+      },
+      allowedTabs: ['paths'],
+      allowedModals: [],
+      allowPause: true,
+      allowTool: (t) => t.kind === 'inspect' || (t.kind === 'path' && t.tier === 1),
+      allowDockAction: (act, ds) => act === 'path' && Number(ds.tier) === 1,
+      allowCanvasTap: (t) => t.kind === 'path' && t.tier === 1,
+      targets: () => (state.dockExpanded && state.activeTab === 'paths')
+        ? ['#dock-items-strip [data-act="path"][data-tier="1"]']
+        : ['#side-rail [data-tab="paths"]', '#dock-expand-pill', '[data-compact-tab="paths"]']
     },
     {
-      title: 'Hydrate Visiting Pups',
-      body: 'Save up from gate admissions, open the highlighted Shops/Amenities tab, and place a Water Bowl ($85) so pups stay refreshed.',
-      goal: 85,
-      targets: ['#side-rail [data-tab="amenities"]', '#dock-expand-pill', '[data-compact-tab="amenities"]']
-    },
-    {
+      id: 'fences',
       title: 'Fence a Dog Paddock',
-      body: 'Open the highlighted Fences tab to enclose a grassy yard and snap a Gate onto one edge to create an off-leash Dog Paddock!',
-      goal: null,
-      targets: ['#side-rail [data-tab="fences"]', '#dock-expand-pill', '[data-compact-tab="fences"]']
+      grant: 130,
+      body: () => {
+        const f = CATALOG.FENCE_TIERS[0];
+        return `Open Fences to enclose a grassy yard using ${f.name} ($${f.cost}/edge) and snap a ${f.name} Gate ($${f.gateCost}) onto one edge to form an off-leash Dog Paddock!`;
+      },
+      progress: (park) => {
+        const done = (park.paddocks || []).length > 0;
+        const placed = state.tutorialProgress.fencesPlaced || 0;
+        return { cur: done ? 4 : Math.min(3, placed), max: 4, label: done ? 'Paddock Ready!' : `${placed} edges placed • enclose + add Gate` };
+      },
+      allowedTabs: ['fences'],
+      allowedModals: [],
+      allowPause: true,
+      allowTool: (t) => t.kind === 'inspect' || (t.kind === 'fence' && t.tier === 1),
+      allowDockAction: (act, ds) => act === 'fence' && Number(ds.tier) === 1,
+      allowCanvasTap: (t) => t.kind === 'fence' && t.tier === 1,
+      targets: () => (state.dockExpanded && state.activeTab === 'fences')
+        ? ['#dock-items-strip [data-act="fence"][data-tier="1"]']
+        : ['#side-rail [data-tab="fences"]', '#dock-expand-pill', '[data-compact-tab="fences"]']
     },
     {
-      title: 'Build Your First Attraction',
-      body: 'Open the highlighted Rides tab and place Weave Poles ($160) or an Agility Ramp to boost Dog Fun, Star Rating, and visitor crowds!',
-      goal: 160,
-      targets: ['#side-rail [data-tab="attractions"]', '#dock-expand-pill', '[data-compact-tab="attractions"]']
+      id: 'amenities',
+      title: 'Place Essential Amenities',
+      grant: 260,
+      body: () => {
+        const wb = CATALOG.STRUCTURES.WATER_BOWL;
+        return `Open the Shops/Amenities tab, choose ${wb.short} ($${wb.cost}), and place it on owned grass so visiting pups stay hydrated!`;
+      },
+      progress: () => {
+        const cost = CATALOG.STRUCTURES.WATER_BOWL.cost;
+        return { cur: state.cash, max: cost, label: state.cash >= cost ? `Ready ($${cost})` : `$${state.cash} / $${cost}` };
+      },
+      allowedTabs: ['amenities'],
+      allowedModals: [],
+      allowPause: true,
+      allowTool: (t) => t.kind === 'inspect' || (t.kind === 'structure' && t.type === 'WATER_BOWL'),
+      allowDockAction: (act, ds) => act === 'struct' && ds.type === 'WATER_BOWL',
+      allowCanvasTap: (t) => t.kind === 'structure' && t.type === 'WATER_BOWL',
+      targets: () => (state.dockExpanded && state.activeTab === 'amenities')
+        ? ['#dock-items-strip [data-act="struct"][data-type="WATER_BOWL"]']
+        : ['#side-rail [data-tab="amenities"]', '#dock-expand-pill', '[data-compact-tab="amenities"]']
     },
     {
-      title: 'Hire Park Staff',
-      body: 'Open the highlighted Hire tab and recruit a Scoop Crew ($150) or Park Ranger to keep lawns spotless and attractions maintained!',
-      goal: 150,
-      targets: ['#side-rail [data-tab="staff"]', '#dock-expand-pill', '[data-compact-tab="staff"]']
+      id: 'attractions',
+      title: 'Build a Dog Attraction',
+      grant: 360,
+      body: () => {
+        const ramp = CATALOG.STRUCTURES.AGILITY_RAMP;
+        const weave = CATALOG.STRUCTURES.WEAVE_POLES;
+        return `Open Rides & Play and place an ${ramp.short} ($${ramp.cost}) or ${weave.short} ($${weave.cost}) to boost Dog Fun and Star Rating!`;
+      },
+      progress: () => {
+        const cost = CATALOG.STRUCTURES.AGILITY_RAMP.cost;
+        return { cur: state.cash, max: cost, label: state.cash >= cost ? `Ready ($${cost}+)` : `$${state.cash} / $${cost}` };
+      },
+      allowedTabs: ['attractions'],
+      allowedModals: [],
+      allowPause: true,
+      allowTool: (t) => t.kind === 'inspect' || (t.kind === 'structure' && (t.type === 'AGILITY_RAMP' || t.type === 'WEAVE_POLES')),
+      allowDockAction: (act, ds) => act === 'struct' && (ds.type === 'AGILITY_RAMP' || ds.type === 'WEAVE_POLES'),
+      allowCanvasTap: (t) => t.kind === 'structure' && (t.type === 'AGILITY_RAMP' || t.type === 'WEAVE_POLES'),
+      targets: () => (state.dockExpanded && state.activeTab === 'attractions')
+        ? ['#dock-items-strip [data-act="struct"][data-type="AGILITY_RAMP"]', '#dock-items-strip [data-act="struct"][data-type="WEAVE_POLES"]']
+        : ['#side-rail [data-tab="attractions"]', '#dock-expand-pill', '[data-compact-tab="attractions"]']
+    },
+    {
+      id: 'concessions',
+      title: 'Open a Concession Stand',
+      grant: 520,
+      body: () => {
+        const ts = CATALOG.STRUCTURES.TREAT_STAND;
+        return `Open Shops & Amenities and build a ${ts.short} ($${ts.cost}) to sell pup snacks! (Concessions earn extra income once staffed.)`;
+      },
+      progress: () => {
+        const cost = CATALOG.STRUCTURES.TREAT_STAND.cost;
+        return { cur: state.cash, max: cost, label: state.cash >= cost ? `Ready ($${cost})` : `$${state.cash} / $${cost}` };
+      },
+      allowedTabs: ['amenities'],
+      allowedModals: [],
+      allowPause: true,
+      allowTool: (t) => t.kind === 'inspect' || (t.kind === 'structure' && t.type === 'TREAT_STAND'),
+      allowDockAction: (act, ds) => act === 'struct' && ds.type === 'TREAT_STAND',
+      allowCanvasTap: (t) => t.kind === 'structure' && t.type === 'TREAT_STAND',
+      targets: () => (state.dockExpanded && state.activeTab === 'amenities')
+        ? ['#dock-items-strip [data-act="struct"][data-type="TREAT_STAND"]']
+        : ['#side-rail [data-tab="amenities"]', '#dock-expand-pill', '[data-compact-tab="amenities"]']
+    },
+    {
+      id: 'rides',
+      title: 'Build a Paid Dog Ride',
+      grant: 440,
+      body: () => {
+        const slide = CATALOG.STRUCTURES.PUPPY_SLIDE;
+        return `Open Rides & Play and build your first paid thrill ride: ${slide.name} ($${slide.cost}, Ticket $${slide.defaultPrice})!`;
+      },
+      progress: () => {
+        const cost = CATALOG.STRUCTURES.PUPPY_SLIDE.cost;
+        return { cur: state.cash, max: cost, label: state.cash >= cost ? `Ready ($${cost})` : `$${state.cash} / $${cost}` };
+      },
+      allowedTabs: ['attractions'],
+      allowedModals: [],
+      allowPause: true,
+      allowTool: (t) => t.kind === 'inspect' || (t.kind === 'structure' && t.type === 'PUPPY_SLIDE'),
+      allowDockAction: (act, ds) => act === 'struct' && ds.type === 'PUPPY_SLIDE',
+      allowCanvasTap: (t) => t.kind === 'structure' && t.type === 'PUPPY_SLIDE',
+      targets: () => (state.dockExpanded && state.activeTab === 'attractions')
+        ? ['#dock-items-strip [data-act="struct"][data-type="PUPPY_SLIDE"]']
+        : ['#side-rail [data-tab="attractions"]', '#dock-expand-pill', '[data-compact-tab="attractions"]']
+    },
+    {
+      id: 'staff',
+      title: 'Hire Your Park Crew',
+      grant: 150,
+      body: (park) => {
+        const att = CATALOG.STAFF_ROLES.ATTENDANT;
+        const scp = CATALOG.STAFF_ROLES.SCOOPER;
+        const rng = CATALOG.STAFF_ROLES.CLEANER;
+        const hasAtt = (park.staff || []).some((e) => e.role === 'ATTENDANT');
+        if (!hasAtt) {
+          return `Open Hire Staff and recruit a ${att.name} ($${att.hire}) to run your Treat Stand & Puppy Slide, plus a ${scp.name} ($${scp.hire}) or ${rng.name} ($${rng.hire})!`;
+        }
+        return `Great! Now hire a ${scp.name} ($${scp.hire}) or ${rng.name} ($${rng.hire}) to keep lawns clean and attractions repaired.`;
+      },
+      progress: (park) => {
+        const hasAtt = (park.staff || []).some((e) => e.role === 'ATTENDANT') ? 1 : 0;
+        const hasCare = (park.staff || []).some((e) => e.role === 'SCOOPER' || e.role === 'CLEANER') ? 1 : 0;
+        const cur = hasAtt + hasCare;
+        return { cur, max: 2, label: `${cur} / 2 crew hired (${hasAtt ? '✓' : '○'} Attendant, ${hasCare ? '✓' : '○'} Care)` };
+      },
+      allowedTabs: ['staff'],
+      allowedModals: [],
+      allowPause: true,
+      allowTool: (t) => t.kind === 'inspect',
+      allowDockAction: (act, ds) => {
+        if (act !== 'hire') return false;
+        const p = activePark();
+        const hasAtt = (p.staff || []).some((e) => e.role === 'ATTENDANT');
+        const hasCare = (p.staff || []).some((e) => e.role === 'SCOOPER' || e.role === 'CLEANER');
+        if (!hasAtt && ds.role === 'ATTENDANT') return true;
+        if (!hasCare && (ds.role === 'SCOOPER' || ds.role === 'CLEANER')) return true;
+        return false;
+      },
+      allowCanvasTap: () => false,
+      targets: (park) => {
+        if (state.dockExpanded && state.activeTab === 'staff') {
+          const hasAtt = (park.staff || []).some((e) => e.role === 'ATTENDANT');
+          return hasAtt
+            ? ['#dock-items-strip [data-act="hire"][data-role="SCOOPER"]', '#dock-items-strip [data-act="hire"][data-role="CLEANER"]']
+            : ['#dock-items-strip [data-act="hire"][data-role="ATTENDANT"]'];
+        }
+        return ['#side-rail [data-tab="staff"]', '#dock-expand-pill', '[data-compact-tab="staff"]'];
+      }
+    },
+    {
+      id: 'pricing',
+      title: 'Tune Park & Ride Prices',
+      grant: 120,
+      body: () => 'Open the glowing Prices panel (or Cash tab → Park Prices) and adjust your Gate Admission, Ride Ticket, or Treat Stand price using the Fair Value guide!',
+      progress: () => ({ cur: state.tutorialProgress.priceAdjusted ? 1 : 0, max: 1, label: 'Adjust any price in Park Prices' }),
+      allowedTabs: ['finances'],
+      allowedModals: ['prices'],
+      allowPause: true,
+      allowTool: (t) => t.kind === 'inspect',
+      allowDockAction: (act, ds) => act === 'openModal' && ds.modal === 'prices',
+      allowCanvasTap: () => false,
+      targets: () => state.activeModal === 'prices'
+        ? ['#price-adm-fair', '#price-adm-up', '#price-adm-dn', '[data-pstep-type]']
+        : ['#side-rail [data-modal="prices"]', '#dock-items-strip [data-modal="prices"]', '#dock-expand-pill', '[data-compact-tab="finances"]']
+    },
+    {
+      id: 'repairs',
+      title: 'Perform Emergency Repairs',
+      grant: 1350,
+      body: (park) => {
+        const broken = park.structures.find((s) => s.id === state.tutorialProgress.demoBrokenId) || park.structures.find((s) => s.isBroken || s.condition < 95);
+        const repCost = emergencyRepairCost(broken || 1);
+        const name = broken ? CATALOG.STRUCTURES[broken.type].short : 'attraction';
+        return `Oh no—heavy pup play wore down your ${name}! Tap the glowing Repair ($${repCost}) button in the Inspector (or open Items) to restore it to 100%!`;
+      },
+      progress: (park) => {
+        const broken = park.structures.find((s) => s.id === state.tutorialProgress.demoBrokenId) || park.structures.find((s) => s.isBroken || s.condition < 95);
+        const cond = broken ? Math.round(broken.condition) : 100;
+        const repCost = emergencyRepairCost(broken || 1);
+        return { cur: cond, max: 100, label: `Condition ${cond}% • Repair $${repCost}` };
+      },
+      allowedTabs: [],
+      allowedModals: ['inventory'],
+      allowPause: true,
+      allowTool: (t) => t.kind === 'inspect',
+      allowDockAction: () => false,
+      allowCanvasTap: () => false,
+      targets: () => {
+        if (state.activeModal === 'inventory') return ['[data-fix-s]'];
+        if (state.inspector && state.inspector.kind === 'structure') return ['#insp-repair'];
+        return ['#side-rail [data-modal="inventory"]'];
+      }
+    },
+    {
+      id: 'land',
+      title: 'Expand Your Park Land',
+      grant: 250,
+      body: (park) => {
+        const cost = nextPlotCost(park);
+        return `You earned an Expansion Grant! Open the glowing Land tab and purchase an adjacent Expand Parcel ($${cost.toLocaleString()}) to unlock +144 buildable tiles!`;
+      },
+      progress: (park) => {
+        const cost = nextPlotCost(park);
+        return { cur: state.cash, max: cost, label: state.cash >= cost ? `Ready ($${cost.toLocaleString()})` : `$${state.cash.toLocaleString()} / $${cost.toLocaleString()}` };
+      },
+      allowedTabs: ['land'],
+      allowedModals: [],
+      allowPause: true,
+      allowTool: (t) => t.kind === 'inspect',
+      allowDockAction: (act) => act === 'buyPlot',
+      allowCanvasTap: () => false,
+      targets: () => (state.dockExpanded && state.activeTab === 'land')
+        ? ['#dock-items-strip [data-act="buyPlot"]']
+        : ['#side-rail [data-tab="land"]', '#dock-expand-pill', '[data-compact-tab="land"]']
     }
   ];
+
+  function isTutorialActive() {
+    return typeof state.tutorialStep === 'number' && state.tutorialStep >= 0 && state.tutorialStep < TUTORIAL_STEPS.length;
+  }
+
+  function currentTutorialSpec() {
+    return isTutorialActive() ? TUTORIAL_STEPS[state.tutorialStep] : null;
+  }
+
+  function tutorialLockNotice(customMsg) {
+    const spec = currentTutorialSpec();
+    if (!spec) return;
+    triggerHaptic('warning');
+    showToast(customMsg || `Tutorial Step ${state.tutorialStep + 1}/${TUTORIAL_STEPS.length}: ${spec.title} (or tap Skip)`);
+  }
+
+  const TutorialGate = {
+    isTabAllowed(tab) {
+      const spec = currentTutorialSpec();
+      return !spec || spec.allowedTabs.includes(tab);
+    },
+    isModalAllowed(kind) {
+      const spec = currentTutorialSpec();
+      if (!spec) return true;
+      if (kind === 'fourthBanEscalation' || kind === 'monthlySummary') return true;
+      return spec.allowedModals.includes(kind);
+    },
+    isToolAllowed(tool) {
+      const spec = currentTutorialSpec();
+      return !spec || spec.allowTool(tool);
+    },
+    isDockActionAllowed(act, dataset) {
+      const spec = currentTutorialSpec();
+      return !spec || spec.allowDockAction(act, dataset || {});
+    },
+    isCanvasTapAllowed(tool) {
+      const spec = currentTutorialSpec();
+      return !spec || spec.allowCanvasTap(tool);
+    },
+    isSpeedAllowed(spd) {
+      const spec = currentTutorialSpec();
+      if (!spec) return true;
+      return spd !== 0 || spec.allowPause;
+    },
+    isInspectorActionAllowed(action) {
+      const spec = currentTutorialSpec();
+      if (!spec) return true;
+      return state.tutorialStep === 10 && action === 'repair';
+    },
+    isExtraButtonAllowed() {
+      return !isTutorialActive();
+    }
+  };
+
+  function triggerTutorialDemoBreakdown(park) {
+    const candidates = (park.structures || []).filter((s) => s.type === 'PUPPY_SLIDE')
+      .concat((park.structures || []).filter((s) => CATALOG.STRUCTURES[s.type]?.isPlay))
+      .concat(park.structures || []);
+    const target = candidates[0];
+    if (!target) {
+      completeTutorialStep(10, 'No structures needed repair!');
+      return;
+    }
+    target.condition = 22;
+    target.isBroken = true;
+    state.tutorialProgress.demoBrokenId = target.id;
+    focusWorld(target.x + 1, target.y + 1);
+    state.inspector = { kind: 'structure', id: target.id };
+    renderInspector();
+    addPopup(park, target.x + 0.5, target.y + 0.5, '⚠ Needs Repair!', '#e85d56');
+  }
+
+  function completeTutorialStep(expectedStep, customNote) {
+    if (state.tutorialStep !== expectedStep) return;
+    const spec = TUTORIAL_STEPS[expectedStep];
+    if (!spec) return;
+    const grant = spec.grant || 0;
+    if (grant > 0) {
+      state.cash += grant;
+    }
+    state.tutorialStep = expectedStep + 1;
+    state.tool = { kind: 'inspect' };
+    state.ghost = null;
+    if (state.activeModal === 'prices' || state.activeModal === 'inventory') {
+      closeModal();
+    }
+    state.dockExpanded = false;
+    triggerHaptic('medium');
+
+    if (state.tutorialStep >= TUTORIAL_STEPS.length) {
+      state.inspector = null;
+      renderInspector();
+      showToast(`🎉 Tutorial Complete! +$${grant} Graduation Bonus — Full Park Unlocked!`);
+      saveState(true);
+      updateHud();
+      return;
+    }
+
+    const nextSpec = TUTORIAL_STEPS[state.tutorialStep];
+    showToast(customNote
+      ? `✓ ${customNote}${grant > 0 ? ` (+$${grant} Grant)` : ''}`
+      : `✓ ${spec.title} complete! +$${grant} Grant → Next: ${nextSpec.title}`);
+
+    // On entering Step 11 (index 10): trigger quick demo breakdown on a built attraction
+    if (state.tutorialStep === 10) {
+      triggerTutorialDemoBreakdown(activePark());
+    } else if (state.tutorialStep === 11) {
+      state.inspector = null;
+      renderInspector();
+      if ((activePark().ownedPlots || []).length >= 9) {
+        completeTutorialStep(11, 'All parcels already owned!');
+        return;
+      }
+    }
+
+    saveState(true);
+    updateHud();
+  }
+
+  function applyTutorialLocks(park) {
+    const active = isTutorialActive();
+    const spec = currentTutorialSpec();
+
+    // Rail tools (Inspect, Move, Clear)
+    document.querySelectorAll('[data-tool]').forEach((b) => {
+      const k = b.dataset.tool;
+      const allowed = !active || (k === 'inspect' && state.tutorialStep === 10);
+      b.classList.toggle('tutorial-locked', active && !allowed);
+    });
+
+    // Rail build tabs
+    document.querySelectorAll('#side-rail [data-tab]').forEach((b) => {
+      b.classList.toggle('tutorial-locked', active && !TutorialGate.isTabAllowed(b.dataset.tab));
+    });
+
+    // Compact dock tabs
+    document.querySelectorAll('[data-compact-tab]').forEach((b) => {
+      b.classList.toggle('tutorial-locked', active && !TutorialGate.isTabAllowed(b.dataset.compactTab));
+    });
+
+    // Rail modal buttons
+    document.querySelectorAll('[data-modal]').forEach((b) => {
+      b.classList.toggle('tutorial-locked', active && !TutorialGate.isModalAllowed(b.dataset.modal));
+    });
+
+    // Speed buttons
+    document.querySelectorAll('.speed-btn').forEach((b) => {
+      b.classList.toggle('tutorial-locked', active && !TutorialGate.isSpeedAllowed(Number(b.dataset.speed)));
+    });
+
+    // Secondary top/rail buttons locked during tutorial
+    ['rail-photo-mode-btn', 'rail-install-btn', 'compact-install-btn', 'compact-hub-btn', 'park-switcher-btn', 'weather-pill-btn'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle('tutorial-locked', active);
+    });
+
+    // Dock expand pill on narrow screens
+    const expandPill = document.getElementById('dock-expand-pill');
+    if (expandPill) {
+      expandPill.classList.toggle('tutorial-locked', active && (!spec || spec.allowedTabs.length === 0));
+    }
+
+    // Individual dock item cards
+    document.querySelectorAll('#dock-items-strip [data-act]').forEach((btn) => {
+      const allowed = !active || TutorialGate.isDockActionAllowed(btn.dataset.act, btn.dataset);
+      btn.classList.toggle('tutorial-locked', active && !allowed);
+    });
+
+    // Inspector secondary buttons during Repairs step
+    if (active && state.inspector) {
+      ['insp-upg', 'insp-move', 'insp-sell', 'insp-pr-dn', 'insp-pr-up', 'insp-pr-all', 'insp-open-prices', 'insp-move-gate'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('tutorial-locked', true);
+      });
+    }
+  }
 
   function updateTutorialUI() {
     document.querySelectorAll('.tutorial-spotlight').forEach((el) => el.classList.remove('tutorial-spotlight'));
     const card = document.getElementById('tutorial-card');
     if (!card) return;
-    const step = typeof state.tutorialStep === 'number' ? state.tutorialStep : 7;
-    if (step >= TUTORIAL_STEPS.length || state.isPhotoMode) {
+    const park = activePark();
+    applyTutorialLocks(park);
+
+    if (!isTutorialActive() || state.isPhotoMode) {
       card.classList.add('hidden');
       return;
     }
+    const step = state.tutorialStep;
     const spec = TUTORIAL_STEPS[step];
     card.classList.remove('hidden');
-    document.getElementById('tutorial-badge').textContent = `STEP ${step + 1}/7`;
+    document.getElementById('tutorial-badge').textContent = `STEP ${step + 1}/${TUTORIAL_STEPS.length}`;
     document.getElementById('tutorial-title').textContent = spec.title;
-    document.getElementById('tutorial-body').textContent = spec.body;
-    document.getElementById('tutorial-next-btn').textContent = step === TUTORIAL_STEPS.length - 1 ? 'Finish' : 'Next';
+    document.getElementById('tutorial-body').textContent = typeof spec.body === 'function' ? spec.body(park) : spec.body;
+
+    const grantEl = document.getElementById('tutorial-grant');
+    if (grantEl) {
+      if (spec.grant > 0) {
+        grantEl.textContent = `Grant +$${spec.grant.toLocaleString()}`;
+        grantEl.classList.remove('hidden');
+      } else {
+        grantEl.classList.add('hidden');
+      }
+    }
 
     const progRow = document.getElementById('tutorial-progress-row');
-    if (spec.goal) {
+    const prog = typeof spec.progress === 'function' ? spec.progress(park) : null;
+    if (prog && prog.max > 0) {
       progRow.classList.remove('hidden');
-      const pct = Math.min(100, Math.max(0, (state.cash / spec.goal) * 100));
-      const ready = state.cash >= spec.goal;
+      const pct = Math.min(100, Math.max(0, (prog.cur / prog.max) * 100));
+      const ready = prog.cur >= prog.max;
       const fill = document.getElementById('tutorial-progress-fill');
       const lbl = document.getElementById('tutorial-progress-lbl');
       fill.style.width = `${pct.toFixed(1)}%`;
       fill.classList.toggle('ready', ready);
-      lbl.textContent = ready ? `Ready ($${state.cash})` : `$${state.cash} / $${spec.goal}`;
+      lbl.textContent = prog.label;
       lbl.classList.toggle('ready', ready);
     } else {
       progRow.classList.add('hidden');
     }
 
-    for (const sel of spec.targets) {
+    const targetSelectors = typeof spec.targets === 'function' ? spec.targets(park) : (spec.targets || []);
+    for (const sel of targetSelectors) {
       document.querySelectorAll(sel).forEach((el) => {
         if (!el.classList.contains('hidden')) el.classList.add('tutorial-spotlight');
       });
@@ -2596,7 +3095,12 @@
       `<button class="chip-tab ${state.activeTab === k ? 'active' : ''}" data-compact-tab="${k}">${lbl.split(' ')[0]}</button>`
     ).join('');
     compactTabs.querySelectorAll('[data-compact-tab]').forEach((b) => {
-      b.onclick = () => { state.activeTab = b.dataset.compactTab; state.dockExpanded = true; updateHud(); };
+      b.onclick = () => {
+        if (!TutorialGate.isTabAllowed(b.dataset.compactTab)) return tutorialLockNotice();
+        state.activeTab = b.dataset.compactTab;
+        state.dockExpanded = true;
+        updateHud();
+      };
     });
 
     let html = '';
@@ -2685,6 +3189,9 @@
     strip.querySelectorAll('[data-act]').forEach((btn) => {
       btn.onclick = () => {
         const act = btn.dataset.act;
+        if (!TutorialGate.isDockActionAllowed(act, btn.dataset)) {
+          return tutorialLockNotice();
+        }
         if (act === 'path') {
           const t = Number(btn.dataset.tier);
           if (park.rating < CATALOG.PATH_TIERS[t - 1].minStars) return showToast('Locked — grow your star rating!');
@@ -2726,6 +3233,8 @@
       role,
       level: 1,
       duty: role === 'CLEANER' ? 'FLOATING' : 'CLEANING',
+      morale: 84,
+      lastFeedbackDay: 0,
       fx: park.entranceTile.x + 0.5,
       fy: park.entranceTile.y + 0.5,
       path: [],
@@ -2735,9 +3244,14 @@
       hairStyleIndex: Math.floor(Math.random() * 5)
     });
     assignAttendants(park);
-    if (state.tutorialStep <= 6) {
-      state.tutorialStep = 7;
-      showToast('Tutorial complete! Grow your park into a 5-star dog paradise!');
+    if (state.tutorialStep === 8) {
+      const hasAtt = park.staff.some((e) => e.role === 'ATTENDANT');
+      const hasCare = park.staff.some((e) => e.role === 'SCOOPER' || e.role === 'CLEANER');
+      if (hasAtt && hasCare) {
+        completeTutorialStep(8);
+        return;
+      }
+      showToast(`Hired ${def.name}! ${!hasAtt ? 'Now hire a Ride & Stall Attendant.' : 'Now hire a Scoop Crew or Park Ranger.'}`);
     } else {
       showToast(`Hired ${def.name}!`);
     }
@@ -2747,11 +3261,15 @@
 
   function buyPlot(px, py) {
     const park = activePark();
-    const cost = 850 + park.ownedPlots.length * 450;
+    const cost = nextPlotCost(park);
     if (state.cash < cost) return showToast(`Need $${cost.toLocaleString()}!`);
     state.cash -= cost;
     park.ownedPlots.push({ px, py });
     rebuildNav();
+    if (state.tutorialStep === 11) {
+      completeTutorialStep(11);
+      return;
+    }
     showToast('Unlocked new 12×12 Park Parcel!');
     updateHud();
   }
@@ -2842,18 +3360,34 @@
         </div>`;
       if (document.getElementById('insp-pr-dn')) {
         const pol = effectivePricePolicy(park, s.type);
-        document.getElementById('insp-pr-dn').onclick = () => { setTypeReferencePrice(park, s.type, pol.referencePrice - 1); updateHud(); renderInspector(); };
-        document.getElementById('insp-pr-up').onclick = () => { setTypeReferencePrice(park, s.type, pol.referencePrice + 1); updateHud(); renderInspector(); };
-        document.getElementById('insp-pr-all').onclick = () => openModal('prices');
+        document.getElementById('insp-pr-dn').onclick = () => {
+          if (!TutorialGate.isInspectorActionAllowed('price')) return tutorialLockNotice();
+          setTypeReferencePrice(park, s.type, pol.referencePrice - 1); updateHud(); renderInspector();
+        };
+        document.getElementById('insp-pr-up').onclick = () => {
+          if (!TutorialGate.isInspectorActionAllowed('price')) return tutorialLockNotice();
+          setTypeReferencePrice(park, s.type, pol.referencePrice + 1); updateHud(); renderInspector();
+        };
+        document.getElementById('insp-pr-all').onclick = () => {
+          if (!TutorialGate.isModalAllowed('prices')) return tutorialLockNotice();
+          openModal('prices');
+        };
       }
       if (document.getElementById('insp-repair')) {
         document.getElementById('insp-repair').onclick = () => {
+          if (!TutorialGate.isInspectorActionAllowed('repair')) return tutorialLockNotice();
           if (state.cash < repCost) return showToast(`Need $${repCost}!`);
-          state.cash -= repCost; s.condition = 100; s.isBroken = false; triggerHaptic('light'); updateHud(); renderInspector();
+          state.cash -= repCost; s.condition = 100; s.isBroken = false; triggerHaptic('light');
+          if (state.tutorialStep === 10) {
+            completeTutorialStep(10);
+            return;
+          }
+          updateHud(); renderInspector();
         };
       }
       if (document.getElementById('insp-upg')) {
         document.getElementById('insp-upg').onclick = () => {
+          if (!TutorialGate.isInspectorActionAllowed('upgrade')) return tutorialLockNotice();
           if (state.cash < upgCost) return showToast(`Need $${upgCost}!`);
           state.cash -= upgCost; s.tier++; s.condition = 100; s.isBroken = false;
           onStructureAddedOrUpgraded(park, s.type, s.tier);
@@ -2862,10 +3396,12 @@
         };
       }
       document.getElementById('insp-move').onclick = () => {
+        if (!TutorialGate.isInspectorActionAllowed('move')) return tutorialLockNotice();
         state.inspector = null; renderInspector(); state.itemRotation = s.rotation;
         setTool({ kind: 'relocate', movingGate: false, structureId: s.id });
       };
       document.getElementById('insp-sell').onclick = () => {
+        if (!TutorialGate.isInspectorActionAllowed('sell')) return tutorialLockNotice();
         park.structures = park.structures.filter((x) => x.id !== s.id);
         state.cash += refund;
         state.inspector = null; rebuildNav(); updateHud(); renderInspector();
@@ -2968,8 +3504,12 @@
     }
   }
 
-  // ---------- MODALS (Material-3 Forest-Glass 1:1 Android Parity) ----------
+  // ---------- MODALS (Material-3 Forest-Glass) ----------
   function openModal(kind) {
+    if (!TutorialGate.isModalAllowed(kind)) {
+      tutorialLockNotice();
+      return;
+    }
     state.activeModal = kind;
     const backdrop = document.getElementById('modal-backdrop');
     const modalCard = document.getElementById('modal-card');
@@ -3088,10 +3628,18 @@
           ? '<div class="fg-card"><div class="fg-meta">Build a Puppuccino Stand, Treat Bakery, or Collar &amp; Toy Shop to customize concession prices!</div></div>'
           : concTypes.map(renderPolicyCard).join('')}`;
 
+      const onTutorialPriceAdjusted = () => {
+        if (state.tutorialStep === 9) {
+          state.tutorialProgress.priceAdjusted = true;
+          completeTutorialStep(9);
+          return true;
+        }
+        return false;
+      };
       const updateAdm = (val) => {
         park.admissionFee = Math.max(ENFORCEMENT.MIN_ADMISSION_FEE, Math.min(ENFORCEMENT.MAX_ADMISSION_FEE, Math.round(val)));
         saveState(true);
-        openModal('prices');
+        if (!onTutorialPriceAdjusted()) openModal('prices');
       };
       document.getElementById('price-adm-dn').onclick = () => updateAdm(park.admissionFee - 1);
       document.getElementById('price-adm-up').onclick = () => updateAdm(park.admissionFee + 1);
@@ -3104,16 +3652,17 @@
           const pol = effectivePricePolicy(park, type);
           setTypeReferencePrice(park, type, pol.referencePrice + Number(b.dataset.delta));
           saveState(true);
-          openModal('prices');
+          if (!onTutorialPriceAdjusted()) openModal('prices');
         };
       });
       body.querySelectorAll('[data-prange-type]').forEach((inp) => {
         inp.oninput = () => {
           setTypeReferencePrice(park, inp.dataset.prangeType, Number(inp.value));
           saveState(true);
-          openModal('prices');
+          if (!onTutorialPriceAdjusted()) openModal('prices');
         };
       });
+      if (isTutorialActive()) updateTutorialUI();
     } else if (kind === 'inventory') {
       const all = park.structures || [];
       const needsCareList = all.filter((s) => s.isBroken || s.condition < 65 || park.blockedStructureIds.includes(s.id));
@@ -3122,17 +3671,25 @@
       setHeader('📦', 'green', 'Installed Park Inventory', `${theme.name} • Upgrade, repair, or jump straight to any structure`);
 
       const catFilter = uiFilters.invCat || 'all';
+      const matchesInvCat = (s, k) => {
+        const d = CATALOG.STRUCTURES[s.type];
+        if (!d) return false;
+        if (k === 'attractions') return d.cat === 'attractions';
+        if (k === 'concessions') return !!d.isConcession;
+        if (k === 'amenities') return d.cat === 'amenities' && !d.isConcession;
+        return true;
+      };
       const counts = {
         all: all.length,
-        attractions: all.filter((s) => CATALOG.STRUCTURES[s.type]?.subcat === 'attractions').length,
-        amenities: all.filter((s) => CATALOG.STRUCTURES[s.type]?.subcat === 'amenities').length,
-        concessions: all.filter((s) => CATALOG.STRUCTURES[s.type]?.subcat === 'concessions').length,
+        attractions: all.filter((s) => matchesInvCat(s, 'attractions')).length,
+        amenities: all.filter((s) => matchesInvCat(s, 'amenities')).length,
+        concessions: all.filter((s) => matchesInvCat(s, 'concessions')).length,
         care: needsCareList.length
       };
       const filtered = all.filter((s) => {
         if (catFilter === 'care') return s.isBroken || s.condition < 65 || park.blockedStructureIds.includes(s.id);
         if (catFilter === 'all') return true;
-        return CATALOG.STRUCTURES[s.type]?.subcat === catFilter;
+        return matchesInvCat(s, catFilter);
       }).sort((a, b) => (Number(b.isBroken) - Number(a.isBroken)) || (a.condition - b.condition) || (b.tier - a.tier));
 
       body.innerHTML = `
@@ -3201,11 +3758,18 @@
           if (!s) return;
           const cost = emergencyRepairCost(s);
           if (state.cash < cost) return showToast(`Need $${cost}!`);
-          state.cash -= cost; s.condition = 100; s.isBroken = false; triggerHaptic('light'); updateHud(); openModal('inventory');
+          state.cash -= cost; s.condition = 100; s.isBroken = false; triggerHaptic('light');
+          if (state.tutorialStep === 10) {
+            completeTutorialStep(10);
+            return;
+          }
+          updateHud(); openModal('inventory');
         };
       });
       body.querySelectorAll('[data-upg-s]').forEach((b) => {
+        if (isTutorialActive()) b.classList.add('tutorial-locked');
         b.onclick = () => {
+          if (isTutorialActive()) return tutorialLockNotice();
           const s = park.structures.find((x) => x.id === b.dataset.upgS);
           if (!s || s.tier >= 5) return;
           const cost = structureUpgradeCost(s.type, s.tier);
@@ -3216,6 +3780,7 @@
           saveState(true); updateHud(); openModal('inventory');
         };
       });
+      if (isTutorialActive()) updateTutorialUI();
     } else if (kind === 'staffRoster') {
       const dailyWages = park.staff.reduce((sum, e) => sum + staffEffectiveWage(e), 0);
       const unreadFb = park.unreadStaffFeedback || 0;
@@ -3840,31 +4405,31 @@
           <div class="stat-bar"><div class="stat-bar-fill" style="width:${(h.expense / maxVal) * 100}%;background:#e85d56"></div></div>
         </div>`).join('');
     } else if (kind === 'install') {
-      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      title.textContent = 'Install Barkitect Tycoon to Phone';
+      const isSafari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent);
+      setHeader('📲', 'gold', 'Install Barkitect Tycoon', 'Fullscreen standalone Progressive Web App with offline play');
       body.innerHTML = `
         <div class="ui-card">
-          <strong>Play fullscreen & offline like a native app!</strong>
-          <p style="margin:4px 0;color:#a7c4b5">Works on both Android phones/foldables and iPhones directly from your browser.</p>
-          ${deferredInstallPrompt ? `<button class="ui-btn primary" id="trigger-android-install">📲 Install App Now (Android / Chrome)</button>` : ''}
+          <strong>Play fullscreen &amp; offline as a standalone PWA!</strong>
+          <p style="margin:4px 0;color:#a7c4b5">Install Barkitect Tycoon directly from your browser onto your desktop, tablet, or phone home screen—no app store required.</p>
+          ${deferredInstallPrompt ? `<button class="ui-btn primary" id="trigger-pwa-install">📲 Install App Now</button>` : ''}
         </div>
         <div class="ui-card">
-          <strong>🍎 iPhone / iPad Safari (2 quick steps)</strong>
+          <strong>🌐 Desktop &amp; Mobile Browsers (Chrome, Edge, Brave)</strong>
           <ol style="margin:4px 0 0 18px;padding:0;line-height:1.6">
-            <li>Tap the <strong>Share</strong> icon (square with upward arrow) at the bottom of Safari.</li>
-            <li>Scroll down and tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.</li>
-          </ol>
-        </div>
-        <div class="ui-card">
-          <strong>🤖 Android Chrome / Edge / Foldables</strong>
-          <ol style="margin:4px 0 0 18px;padding:0;line-height:1.6">
-            <li>Tap the <strong>Install App</strong> button above (or browser menu <strong>⋮</strong>).</li>
+            <li>Click the <strong>Install App</strong> button above, or click the install icon in your browser's address bar / menu (<strong>⋮</strong>).</li>
             <li>Choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>
           </ol>
         </div>
-        ${isIOS ? '<span class="pill-badge gold">Detected Safari / iOS — Use Share → Add to Home Screen</span>' : ''}`;
-      if (document.getElementById('trigger-android-install')) {
-        document.getElementById('trigger-android-install').onclick = async () => {
+        <div class="ui-card">
+          <strong>🧭 Safari (iPhone, iPad &amp; Mac)</strong>
+          <ol style="margin:4px 0 0 18px;padding:0;line-height:1.6">
+            <li>Tap or click the <strong>Share</strong> icon (square with upward arrow).</li>
+            <li>Select <strong>Add to Home Screen</strong> (or <strong>Add to Dock</strong> on Mac) and confirm.</li>
+          </ol>
+        </div>
+        ${isSafari ? '<span class="pill-badge gold">Tip: In Safari, use Share → Add to Home Screen</span>' : ''}`;
+      if (document.getElementById('trigger-pwa-install')) {
+        document.getElementById('trigger-pwa-install').onclick = async () => {
           deferredInstallPrompt.prompt();
           await deferredInstallPrompt.userChoice;
           deferredInstallPrompt = null;
@@ -3912,17 +4477,21 @@
         </div>`;
       body.querySelectorAll('[data-open-sub]').forEach((b) => { b.onclick = () => openModal(b.dataset.openSub); });
       document.getElementById('hub-photo-mode').onclick = () => { closeModal(); enterPhotoMode(); };
-      document.getElementById('set-1f-rot').onclick = () => { state.oneFingerMode = 'ROTATE'; openModal('settings'); };
-      document.getElementById('set-1f-pan').onclick = () => { state.oneFingerMode = 'PAN'; openModal('settings'); };
-      document.getElementById('set-inv-rot').onclick = () => { state.invertRotation = !state.invertRotation; openModal('settings'); };
-      document.getElementById('set-golden').onclick = () => { state.goldenHour = !state.goldenHour; openModal('settings'); };
+      document.getElementById('set-1f-rot').onclick = () => { state.oneFingerMode = 'ROTATE'; saveState(true); openModal('settings'); };
+      document.getElementById('set-1f-pan').onclick = () => { state.oneFingerMode = 'PAN'; saveState(true); openModal('settings'); };
+      document.getElementById('set-inv-rot').onclick = () => { state.invertRotation = !state.invertRotation; saveState(true); openModal('settings'); };
+      document.getElementById('set-golden').onclick = () => { state.goldenHour = !state.goldenHour; saveState(true); openModal('settings'); };
       document.getElementById('btn-replay-tutorial').onclick = () => {
         state.tutorialStep = 0;
+        state.tutorialV2 = true;
+        state.tutorialProgress = createFreshTutorialProgress();
         state.dockExpanded = false;
-        setTool({ kind: 'inspect' });
+        state.inspector = null;
+        state.tool = { kind: 'inspect' };
         closeModal();
+        renderInspector();
         updateHud();
-        showToast('Tutorial restarted!');
+        showToast('12-step guided tutorial restarted!');
       };
       document.getElementById('btn-save-now').onclick = () => saveState(false);
       document.getElementById('btn-export-json').onclick = () => {
@@ -4209,19 +4778,22 @@
           if (isRightDrag) {
             IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + dx * ENFORCEMENT.CAMERA_ORBIT_SENSITIVITY * (state.invertRotation ? -1 : 1));
             cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + dy * 0.16);
+            if (state.tutorialStep === 1 && moved > 24) completeTutorialStep(1);
             updateCameraHud();
           } else if (state.isPhotoMode || state.tool.kind === 'inspect') {
             if (state.oneFingerMode === 'ROTATE') {
               IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + dx * ENFORCEMENT.CAMERA_ORBIT_SENSITIVITY * (state.invertRotation ? -1 : 1));
               cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + dy * 0.16);
               if (state.tutorialStep === 1 && moved > 24) {
-                state.tutorialStep = 2;
-                updateTutorialUI();
+                completeTutorialStep(1);
               }
             } else {
               const sinP = Math.max(0.32, Math.sin((IsoMath.clampPitch(cam.pitchDegrees) * Math.PI) / 180));
               cam.centerIsoX -= dx / cam.zoom;
               cam.centerIsoY -= dy / (cam.zoom * sinP);
+              if (state.tutorialStep === 1 && moved > 24) {
+                completeTutorialStep(1);
+              }
             }
             updateCameraHud();
           } else if (state.tool.kind === 'path') {
@@ -4246,6 +4818,7 @@
       e.preventDefault();
       const cam = activePark().camera;
       cam.zoom = Math.max(0.5, Math.min(3.5, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+      if (state.tutorialStep === 1) completeTutorialStep(1);
       updateCameraHud();
     }, { passive: false });
   }
@@ -4257,6 +4830,9 @@
     document.querySelectorAll('[data-tool]').forEach((b) => {
       b.onclick = () => {
         const k = b.dataset.tool;
+        if (isTutorialActive() && !(k === 'inspect' && state.tutorialStep === 10)) {
+          return tutorialLockNotice();
+        }
         setTool(k === 'relocate' ? { kind: 'relocate', movingGate: false, structureId: null } : { kind: k });
       };
     });
@@ -4264,6 +4840,7 @@
     document.querySelectorAll('#side-rail [data-tab]').forEach((b) => {
       b.onclick = () => {
         const tab = b.dataset.tab;
+        if (!TutorialGate.isTabAllowed(tab)) return tutorialLockNotice();
         if (state.dockExpanded && state.activeTab === tab) {
           state.dockExpanded = false;
         } else {
@@ -4278,16 +4855,34 @@
       b.onclick = () => openModal(b.dataset.modal);
     });
 
-    document.getElementById('rail-photo-mode-btn').onclick = enterPhotoMode;
-    document.getElementById('rail-install-btn').onclick = () => openModal('install');
-    document.getElementById('compact-install-btn').onclick = () => openModal('install');
-    document.getElementById('compact-hub-btn').onclick = () => openModal('settings');
+    document.getElementById('rail-photo-mode-btn').onclick = () => {
+      if (!TutorialGate.isExtraButtonAllowed()) return tutorialLockNotice();
+      enterPhotoMode();
+    };
+    document.getElementById('rail-install-btn').onclick = () => {
+      if (!TutorialGate.isExtraButtonAllowed()) return tutorialLockNotice();
+      openModal('install');
+    };
+    document.getElementById('compact-install-btn').onclick = () => {
+      if (!TutorialGate.isExtraButtonAllowed()) return tutorialLockNotice();
+      openModal('install');
+    };
+    document.getElementById('compact-hub-btn').onclick = () => {
+      if (!TutorialGate.isExtraButtonAllowed()) return tutorialLockNotice();
+      openModal('settings');
+    };
 
     document.querySelectorAll('.speed-btn').forEach((b) => {
-      b.onclick = () => { state.simSpeed = Number(b.dataset.speed); updateHud(); };
+      b.onclick = () => {
+        const spd = Number(b.dataset.speed);
+        if (!TutorialGate.isSpeedAllowed(spd)) return tutorialLockNotice('Keep time running so guests pay gate admission!');
+        state.simSpeed = spd;
+        updateHud();
+      };
     });
 
     document.getElementById('park-switcher-btn').onclick = () => {
+      if (!TutorialGate.isExtraButtonAllowed()) return tutorialLockNotice();
       const dd = document.getElementById('park-dropdown');
       dd.classList.toggle('hidden');
       dd.innerHTML = Object.values(CATALOG.PARKS).map((pk) => {
@@ -4302,6 +4897,7 @@
     };
 
     document.getElementById('weather-pill-btn').onclick = () => {
+      if (!TutorialGate.isExtraButtonAllowed()) return tutorialLockNotice();
       const pop = document.getElementById('weather-popover');
       pop.classList.toggle('hidden');
       const park = activePark();
@@ -4316,58 +4912,65 @@
       const cam = activePark().camera;
       IsoMath.rotateAroundFocus(cam, 0);
       cam.pitchDegrees = IsoMath.DEFAULT_PITCH;
+      if (state.tutorialStep === 1) completeTutorialStep(1);
       updateHud();
     };
     document.getElementById('cam-rot-ccw').onclick = () => {
       const cam = activePark().camera;
       IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 24);
-      if (state.tutorialStep === 1) state.tutorialStep = 2;
+      if (state.tutorialStep === 1) completeTutorialStep(1);
       updateCameraHud();
     };
     document.getElementById('cam-rot-cw').onclick = () => {
       const cam = activePark().camera;
       IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 24);
-      if (state.tutorialStep === 1) state.tutorialStep = 2;
+      if (state.tutorialStep === 1) completeTutorialStep(1);
       updateCameraHud();
     };
     document.getElementById('cam-tilt-up').onclick = () => {
       const cam = activePark().camera;
       cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + 8);
-      if (state.tutorialStep === 1) state.tutorialStep = 2;
+      if (state.tutorialStep === 1) completeTutorialStep(1);
       updateHud();
     };
     document.getElementById('cam-tilt-down').onclick = () => {
       const cam = activePark().camera;
       cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) - 8);
-      if (state.tutorialStep === 1) state.tutorialStep = 2;
+      if (state.tutorialStep === 1) completeTutorialStep(1);
       updateHud();
     };
     document.getElementById('cam-eye-toggle').onclick = () => {
       const cam = activePark().camera;
       const cur = IsoMath.clampPitch(cam.pitchDegrees);
       cam.pitchDegrees = cur <= 24 ? IsoMath.DEFAULT_PITCH : IsoMath.EYE_LEVEL_PITCH;
-      if (state.tutorialStep === 1) state.tutorialStep = 2;
-      updateHud();
-    };
-    document.getElementById('tutorial-next-btn').onclick = () => {
-      state.tutorialStep = Math.min(7, (state.tutorialStep || 0) + 1);
-      if (state.tutorialStep >= 7) showToast('Tutorial complete! Grow your park into a 5-star dog paradise!');
-      saveState(true);
+      if (state.tutorialStep === 1) completeTutorialStep(1);
       updateHud();
     };
     document.getElementById('tutorial-skip-btn').onclick = () => {
-      state.tutorialStep = 7;
+      state.tutorialStep = TUTORIAL_COMPLETE_STEP;
+      state.tutorialV2 = true;
+      state.tool = { kind: 'inspect' };
+      showToast('Tutorial skipped — full park controls unlocked!');
       saveState(true);
       updateHud();
     };
-    document.getElementById('cam-zoom-in').onclick = () => { activePark().camera.zoom = Math.min(3.5, activePark().camera.zoom * 1.2); updateHud(); };
-    document.getElementById('cam-zoom-out').onclick = () => { activePark().camera.zoom = Math.max(0.5, activePark().camera.zoom * 0.84); updateHud(); };
+    document.getElementById('cam-zoom-in').onclick = () => {
+      activePark().camera.zoom = Math.min(3.5, activePark().camera.zoom * 1.2);
+      if (state.tutorialStep === 1) completeTutorialStep(1);
+      updateHud();
+    };
+    document.getElementById('cam-zoom-out').onclick = () => {
+      activePark().camera.zoom = Math.max(0.5, activePark().camera.zoom * 0.84);
+      if (state.tutorialStep === 1) completeTutorialStep(1);
+      updateHud();
+    };
     const recenterBtn = document.getElementById('cam-recenter-btn');
     if (recenterBtn) {
       recenterBtn.onclick = () => {
         const cam = activePark().camera;
         focusWorld(18, 18);
         cam.zoom = 1.05;
+        if (state.tutorialStep === 1) completeTutorialStep(1);
         updateCameraHud();
         showToast('Centered camera on park');
       };
@@ -4380,8 +4983,16 @@
 
     document.getElementById('dock-hide-btn').onclick = () => { state.dockExpanded = false; updateHud(); };
     document.getElementById('dock-collapse-compact').onclick = () => { state.dockExpanded = false; updateHud(); };
-    document.getElementById('dock-expand-pill').onclick = () => { state.dockExpanded = true; updateHud(); };
-    document.getElementById('insp-close-btn').onclick = () => { state.inspector = null; renderInspector(); };
+    document.getElementById('dock-expand-pill').onclick = () => {
+      const spec = currentTutorialSpec();
+      if (spec) {
+        if (spec.allowedTabs.length === 0) return tutorialLockNotice();
+        state.activeTab = spec.allowedTabs[0];
+      }
+      state.dockExpanded = true;
+      updateHud();
+    };
+    document.getElementById('insp-close-btn').onclick = () => { state.inspector = null; renderInspector(); updateTutorialUI(); };
     document.getElementById('modal-close-btn').onclick = closeModal;
     document.getElementById('modal-backdrop').onclick = (e) => { if (e.target.id === 'modal-backdrop') closeModal(); };
 
@@ -4405,15 +5016,24 @@
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
       const cam = activePark().camera;
-      if (e.key === 'w' || e.key === 'ArrowUp') cam.centerIsoY -= 32 / cam.zoom;
-      else if (e.key === 's' || e.key === 'ArrowDown') cam.centerIsoY += 32 / cam.zoom;
-      else if (e.key === 'a' || e.key === 'ArrowLeft') cam.centerIsoX -= 32 / cam.zoom;
-      else if (e.key === 'd' || e.key === 'ArrowRight') cam.centerIsoX += 32 / cam.zoom;
-      else if (e.key === 'q') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 18); updateCameraHud(); }
-      else if (e.key === 'e') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 18); updateCameraHud(); }
-      else if (e.key === 'r') { state.itemRotation = (state.itemRotation + 1) % 4; updateHud(); }
-      else if (e.key === ' ') { state.simSpeed = state.simSpeed === 0 ? 1 : 0; updateHud(); }
-      else if (e.key === 'Escape') { closeModal(); setTool({ kind: 'inspect' }); }
+      if (e.key === 'w' || e.key === 'ArrowUp') { cam.centerIsoY -= 32 / cam.zoom; if (state.tutorialStep === 1) completeTutorialStep(1); }
+      else if (e.key === 's' || e.key === 'ArrowDown') { cam.centerIsoY += 32 / cam.zoom; if (state.tutorialStep === 1) completeTutorialStep(1); }
+      else if (e.key === 'a' || e.key === 'ArrowLeft') { cam.centerIsoX -= 32 / cam.zoom; if (state.tutorialStep === 1) completeTutorialStep(1); }
+      else if (e.key === 'd' || e.key === 'ArrowRight') { cam.centerIsoX += 32 / cam.zoom; if (state.tutorialStep === 1) completeTutorialStep(1); }
+      else if (e.key === 'q') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 18); if (state.tutorialStep === 1) completeTutorialStep(1); updateCameraHud(); }
+      else if (e.key === 'e') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 18); if (state.tutorialStep === 1) completeTutorialStep(1); updateCameraHud(); }
+      else if (e.key === 'r') {
+        if (!isTutorialActive() || state.tool.kind === 'structure') {
+          state.itemRotation = (state.itemRotation + 1) % 4;
+          updateHud();
+        }
+      } else if (e.key === ' ') {
+        const nextSpd = state.simSpeed === 0 ? 1 : 0;
+        if (TutorialGate.isSpeedAllowed(nextSpd)) {
+          state.simSpeed = nextSpd;
+          updateHud();
+        }
+      } else if (e.key === 'Escape') { closeModal(); setTool({ kind: 'inspect' }); }
     });
 
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -4486,43 +5106,8 @@
     syncViewportLayout();
   }
 
-  // ---------- BOOTSTRAP & ANDROID BRIDGE ----------
-  function handleAndroidBack() {
-    if (state.activeModal) {
-      if (state.activeModal === 'fourthBanEscalation' && activePark().pendingBanEscalationProfileId) {
-        showToast('Please select a 1-Year Ban or Lifetime Ban to continue.');
-        return true;
-      }
-      closeModal();
-      return true;
-    }
-    if (state.isPhotoMode) {
-      exitPhotoMode();
-      return true;
-    }
-    if (state.inspector) {
-      state.inspector = null;
-      renderInspector();
-      return true;
-    }
-    if (state.tool && state.tool.kind !== 'inspect') {
-      setTool({ kind: 'inspect' });
-      return true;
-    }
-    if (state.dockExpanded) {
-      state.dockExpanded = false;
-      updateHud();
-      return true;
-    }
-    return false;
-  }
-
+  // ---------- BOOTSTRAP & PWA LIFECYCLE ----------
   function start() {
-    const isAndroidNative = !!(window.BarkitectNative || window.location.hostname === 'appassets.barkitect.local');
-    if (isAndroidNative) {
-      document.body.classList.add('android-native');
-    }
-
     const skyCanvas = document.getElementById('park-sky-canvas');
     const skyCtx = skyCanvas ? skyCanvas.getContext('2d') : null;
     const glCanvas = document.getElementById('park-gl-canvas');
@@ -4540,7 +5125,6 @@
     updateHud();
 
     window.BarkitectApp = {
-      handleAndroidBack,
       flushSave: () => saveState(true),
       setPaused: (paused) => {
         if (paused) saveState(true);
@@ -4560,8 +5144,8 @@
       pauseForDecisionModal('monthlySummary');
     }
 
-    // Register Service Worker for offline + installable PWA on GitHub Pages (skip inside offline Android WebView)
-    if (!isAndroidNative && 'serviceWorker' in navigator) {
+    // Register Service Worker for offline + installable PWA
+    if ('serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;
       let swReloading = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {

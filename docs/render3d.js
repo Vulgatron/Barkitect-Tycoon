@@ -275,7 +275,7 @@
       }
     });
 
-    // 7: MARBLE PLAZA (warm cream stone slab + inlaid gold-trimmed border — 1-to-1 with Android Tier 5!)
+    // 7: MARBLE PLAZA (warm cream stone slab + inlaid gold-trimmed border — Tier 5)
     fillCell(MAT.MARBLE, (ctx, S) => {
       ctx.fillStyle = '#faf6ee';
       ctx.fillRect(0, 0, S, S);
@@ -1189,7 +1189,7 @@
         const [midX, midY] = pt(-0.02 * s * bodyLenMul, 0);
         this.addEllipsoid(midX, midY, chestZ + 0.012 * s - pitchShift * 0.5, 0.135 * s * bodyLenMul, 0.088 * s * bodyWidMul, 0.092 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
         if (hasSaddlePatch) {
-          // Dorsal saddle & flank coat patch (1:1 visual richness with Android)
+          // Dorsal saddle & flank coat patch
           this.addEllipsoid(midX, midY, chestZ + 0.042 * s - pitchShift * 0.5, 0.108 * s * bodyLenMul, 0.086 * s * bodyWidMul, 0.072 * s, 4, 8, saddleCol, { yaw });
         }
         const [rumpX, rumpY] = pt(-0.14 * s * bodyLenMul, -hipSway * 0.7);
@@ -2683,7 +2683,7 @@
             if (pathTier) {
               const tileMat = pathMats[(pathTier - 1) % pathMats.length];
               const baseRgb = hexToRgb(pathTints[(pathTier - 1) % pathTints.length]);
-              // Subtle cool wet-stone sheen during rainy weather (1:1 with Android IsoParkRenderer)
+              // Subtle cool wet-stone sheen during rainy weather
               const tRgb = isRainy
                 ? [baseRgb[0] * 0.84, baseRgb[1] * 0.88, Math.min(1, baseRgb[2] * 0.96 + 0.04)]
                 : baseRgb;
