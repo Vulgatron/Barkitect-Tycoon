@@ -1020,27 +1020,8 @@
       }
     }
 
-    // 6. Weather Rain Streaks / Golden Hour Sunlight Glow
-    if (park.weather === 'RAINY') {
-      ctx.strokeStyle = 'rgba(186,230,253,0.42)';
-      ctx.lineWidth = 1.2;
-      for (let i = 0; i < 45; i++) {
-        const rx = ((i * 73 + elapsed * 140) % (W + 80)) - 40;
-        const ry = ((i * 119 + elapsed * 420) % (H + 80)) - 40;
-        ctx.beginPath();
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(rx - 6, ry + 18);
-        ctx.stroke();
-      }
-    }
-    if (state.goldenHour) {
-      const rg = ctx.createRadialGradient(W * 0.85, H * 0.12, 10, W * 0.85, H * 0.12, W * 0.9);
-      rg.addColorStop(0, 'rgba(255,183,77,0.26)');
-      rg.addColorStop(0.5, 'rgba(249,115,22,0.10)');
-      rg.addColorStop(1, 'rgba(49,27,71,0.16)');
-      ctx.fillStyle = rg;
-      ctx.fillRect(0, 0, W, H);
-    }
+    // 6. Upgraded 5-Weather Atmospheric Effects & Golden Hour Glow (1:1 with Android WeatherRenderer)
+    drawWeatherAtmosphere(ctx, W, H, park, state, elapsed);
 
     // 7. Floating White Pill Visitor Thought Bubbles (1-to-1 with Android)
     drawVisitorThoughtBubbles(ctx, W, H, park, cam, z);
@@ -1349,12 +1330,195 @@
       }
     }
 
-    // 5. Weather sky tint
+    // 5. Weather sky tint (all 5 weather states matching Android)
     if (park.weather === 'RAINY') {
       ctx.fillStyle = 'rgba(30, 58, 95, 0.28)';
       ctx.fillRect(0, 0, W, H);
     } else if (park.weather === 'CLOUDY') {
       ctx.fillStyle = 'rgba(100, 116, 139, 0.16)';
+      ctx.fillRect(0, 0, W, H);
+    } else if (park.weather === 'HEATWAVE') {
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.14)';
+      ctx.fillRect(0, 0, W, H);
+    } else if (park.weather === 'BREEZY') {
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.08)';
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  function drawWeatherAtmosphere(ctx, W, H, park, state, elapsed) {
+    const weather = park.weather || 'SUNNY';
+    const golden = !!state.goldenHour;
+
+    if (weather === 'RAINY') {
+      // Subtle cool slate overcast wash
+      ctx.fillStyle = 'rgba(20, 42, 72, 0.10)';
+      ctx.fillRect(0, 0, W, H);
+
+      // Layer 1: Distant fine mist rain streaks (parallax slower)
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.24)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      for (let i = 0; i < 42; i++) {
+        const rx = (((i * 61 + elapsed * 115) % (W + 90)) + (W + 90)) % (W + 90) - 45;
+        const ry = (((i * 97 + elapsed * 310) % (H + 90)) + (H + 90)) % (H + 90) - 45;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 4.5, ry + 13);
+      }
+      ctx.stroke();
+
+      // Layer 2: Foreground crisp angled raindrops (batched into one path)
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.52)';
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      for (let i = 0; i < 48; i++) {
+        const rx = (((i * 83 + elapsed * 165) % (W + 100)) + (W + 100)) % (W + 100) - 50;
+        const ry = (((i * 131 + elapsed * 510) % (H + 100)) + (H + 100)) % (H + 100) - 50;
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 7, ry + 22);
+      }
+      ctx.stroke();
+
+      // Layer 3: Expanding double-ring puddle splash ripples across the ground plane
+      for (let i = 0; i < 12; i++) {
+        const ph = (elapsed * 1.35 + i * 0.27) % 1;
+        const sx = ((i * 197 + Math.floor(elapsed * 1.35 + i * 0.27) * 89) % Math.max(1, W - 80)) + 40;
+        const sy = H * 0.34 + ((i * 137 + Math.floor(elapsed * 1.35 + i * 0.27) * 53) % Math.max(1, Math.round(H * 0.58)));
+        const aOuter = (1 - ph) * 0.44;
+        const rOuter = 3 + ph * 14;
+        drawOval(ctx, sx, sy, rOuter, rOuter * 0.46, null, `rgba(224,242,254,${aOuter.toFixed(2)})`, 1.1);
+        if (ph > 0.25) {
+          const ph2 = (ph - 0.25) / 0.75;
+          const rInner = 2 + ph2 * 8.5;
+          drawOval(ctx, sx, sy, rInner, rInner * 0.46, null, `rgba(186,230,253,${((1 - ph2) * 0.30).toFixed(2)})`, 0.9);
+        }
+      }
+      ctx.restore();
+    } else if (weather === 'CLOUDY') {
+      // Drifting layered volumetric cloud shadows moving smoothly across the park
+      ctx.fillStyle = 'rgba(51, 65, 85, 0.08)';
+      ctx.fillRect(0, 0, W, H);
+      const span = W + 340;
+      for (let i = 0; i < 4; i++) {
+        const cx = (((i * 310 + elapsed * (18 + i * 4)) % span) + span) % span - 170;
+        const cy = H * (0.28 + (i % 3) * 0.22);
+        const rx = 125 + (i % 2) * 55;
+        const ry = 44 + (i % 3) * 14;
+        drawOval(ctx, cx, cy, rx, ry, 'rgba(30, 41, 59, 0.085)');
+        drawOval(ctx, cx + rx * 0.34, cy - ry * 0.22, rx * 0.68, ry * 0.72, 'rgba(30, 41, 59, 0.06)');
+      }
+    } else if (weather === 'BREEZY') {
+      // Curved translucent sinusoidal wind ribbons + spinning dual-tone meadow leaves
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 5; i++) {
+        const prog = (elapsed * (0.34 + i * 0.04) + i * 0.21) % 1;
+        const x0 = -120 + prog * (W + 240);
+        const yBase = H * (0.18 + i * 0.15);
+        const ribLen = 110 + (i % 3) * 32;
+        const alpha = Math.sin(prog * Math.PI) * 0.28;
+        ctx.strokeStyle = `rgba(240, 249, 255, ${alpha.toFixed(2)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let s = 0; s <= 12; s++) {
+          const f = s / 12;
+          const px = x0 + f * ribLen;
+          const py = yBase + Math.sin(f * Math.PI * 2 + elapsed * 3.5 + i) * 10;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      // Spinning dual-tone meadow leaves riding the breeze
+      const leafCols = ['#4ade80', '#22c55e', '#facc15', '#86efac', '#fb923c'];
+      for (let i = 0; i < 12; i++) {
+        const lx = (((i * 113 + elapsed * (85 + (i % 4) * 24)) % (W + 80)) + (W + 80)) % (W + 80) - 40;
+        const ly = (((i * 89 + elapsed * (24 + (i % 3) * 10) + Math.sin(elapsed * 2.4 + i) * 24) % (H + 60)) + (H + 60)) % (H + 60) - 30;
+        const rot = elapsed * (3.2 + (i % 3)) + i * 1.4;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(rot);
+        ctx.fillStyle = leafCols[i % leafCols.length];
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 5.2, 2.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(-4.2, 0);
+        ctx.lineTo(4.2, 0);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    } else if (weather === 'HEATWAVE') {
+      // Warm amber atmospheric wash + shimmering horizon heat mirage lines
+      const hg = ctx.createLinearGradient(0, 0, 0, H);
+      hg.addColorStop(0, 'rgba(251, 146, 60, 0.14)');
+      hg.addColorStop(0.55, 'rgba(253, 186, 116, 0.08)');
+      hg.addColorStop(1, 'rgba(234, 88, 12, 0.11)');
+      ctx.fillStyle = hg;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.save();
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < 6; i++) {
+        const yLine = H * (0.24 + i * 0.11);
+        const shimmerA = 0.09 + 0.05 * Math.sin(elapsed * 3.1 + i * 1.3);
+        ctx.strokeStyle = `rgba(254, 243, 199, ${shimmerA.toFixed(2)})`;
+        ctx.beginPath();
+        const segW = W * 0.34;
+        const xStart = ((i * 190 + elapsed * 24) % (W + segW)) - segW * 0.5;
+        for (let s = 0; s <= 14; s++) {
+          const f = s / 14;
+          const px = xStart + f * segW;
+          const py = yLine + Math.sin(f * Math.PI * 4 + elapsed * 6.5 + i) * 3.2;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (!golden) {
+      // SUNNY: diagonal golden god-rays + drifting sunlit dust motes + soft top-right bloom
+      const sg = ctx.createRadialGradient(W * 0.86, H * 0.08, 12, W * 0.86, H * 0.08, W * 0.72);
+      sg.addColorStop(0, 'rgba(255,248,220,0.13)');
+      sg.addColorStop(0.5, 'rgba(255,243,199,0.04)');
+      sg.addColorStop(1, 'rgba(255,243,199,0)');
+      ctx.fillStyle = sg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Gentle diagonal golden sunbeams from top-right
+      const rayPulse = 0.045 + 0.015 * Math.sin(elapsed * 0.8);
+      ctx.fillStyle = `rgba(254, 243, 199, ${rayPulse.toFixed(3)})`;
+      for (let r = 0; r < 3; r++) {
+        const rx = W * (0.68 + r * 0.11);
+        drawPoly(ctx, [
+          { x: rx, y: 0 },
+          { x: rx + 36, y: 0 },
+          { x: rx - W * 0.24 + 88, y: H * 0.78 },
+          { x: rx - W * 0.24, y: H * 0.78 }
+        ], `rgba(254, 243, 199, ${rayPulse.toFixed(3)})`);
+      }
+
+      // Floating warm sunlit pollen / dust motes
+      for (let i = 0; i < 16; i++) {
+        const mx = (((i * 127 + elapsed * (8 + (i % 3) * 4)) % W) + W) % W;
+        const my = (((i * 83 + Math.sin(elapsed * 0.9 + i * 1.7) * 28) % H) + H) % H;
+        const ma = 0.22 + 0.22 * Math.sin(elapsed * 2.2 + i * 2.1);
+        drawCircle(ctx, mx, my, 1.4 + (i % 3) * 0.6, `rgba(254, 249, 195, ${ma.toFixed(2)})`);
+      }
+    }
+
+    if (golden) {
+      const rg = ctx.createRadialGradient(W * 0.85, H * 0.12, 10, W * 0.85, H * 0.12, W * 0.9);
+      rg.addColorStop(0, 'rgba(255,183,77,0.24)');
+      rg.addColorStop(0.5, 'rgba(249,115,22,0.09)');
+      rg.addColorStop(1, 'rgba(49,27,71,0.14)');
+      ctx.fillStyle = rg;
       ctx.fillRect(0, 0, W, H);
     }
   }
@@ -1466,35 +1630,8 @@
       }
     }
 
-    // 3. Weather Rain Streaks / Sunlit & Golden Hour Atmospheric Wash
-    if (park.weather === 'RAINY') {
-      ctx.strokeStyle = 'rgba(186,230,253,0.44)';
-      ctx.lineWidth = 1.2;
-      for (let i = 0; i < 45; i++) {
-        const rx = ((i * 73 + elapsed * 140) % (W + 80)) - 40;
-        const ry = ((i * 119 + elapsed * 420) % (H + 80)) - 40;
-        ctx.beginPath();
-        ctx.moveTo(rx, ry);
-        ctx.lineTo(rx - 6, ry + 18);
-        ctx.stroke();
-      }
-    }
-    if (state.goldenHour) {
-      const rg = ctx.createRadialGradient(W * 0.85, H * 0.12, 10, W * 0.85, H * 0.12, W * 0.9);
-      rg.addColorStop(0, 'rgba(255,183,77,0.24)');
-      rg.addColorStop(0.5, 'rgba(249,115,22,0.09)');
-      rg.addColorStop(1, 'rgba(49,27,71,0.14)');
-      ctx.fillStyle = rg;
-      ctx.fillRect(0, 0, W, H);
-    } else if (park.weather === 'SUNNY') {
-      // Soft sunlit miniature rim bloom from top-right sun
-      const sg = ctx.createRadialGradient(W * 0.86, H * 0.08, 12, W * 0.86, H * 0.08, W * 0.72);
-      sg.addColorStop(0, 'rgba(255,248,220,0.11)');
-      sg.addColorStop(0.5, 'rgba(255,243,199,0.03)');
-      sg.addColorStop(1, 'rgba(255,243,199,0)');
-      ctx.fillStyle = sg;
-      ctx.fillRect(0, 0, W, H);
-    }
+    // 3. Upgraded 5-Weather Atmospheric Effects & Golden Hour Wash (1:1 with Android WeatherRenderer)
+    drawWeatherAtmosphere(ctx, W, H, park, state, elapsed);
 
     // 4. Floating White Pill Visitor Thought Bubbles (1-to-1 with Android)
     drawVisitorThoughtBubbles(ctx, W, H, park, cam, z);

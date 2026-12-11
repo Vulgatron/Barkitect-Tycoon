@@ -23,6 +23,8 @@ import kotlin.math.sin
  */
 object StructureDrawers {
 
+    private val pooledEarPath = Path()
+
     private fun shadeColor(color: Color, factor: Float): Color = Color(
         red = (color.red * factor).coerceIn(0f, 1f),
         green = (color.green * factor).coerceIn(0f, 1f),
@@ -102,13 +104,12 @@ object StructureDrawers {
         val perkedEars = (v.dogBreed.hashCode() and 1) == 0
         val earFlutter = sin(elapsed * 14f + v.fy) * 1.1f * s * z
         if (perkedEars) {
-            val earPath = Path().apply {
-                moveTo(headCenter.x - dir * 2.6f * s * z, headCenter.y - 2.6f * s * z)
-                lineTo(headCenter.x - dir * 4.8f * s * z, headCenter.y - 7.4f * s * z + earFlutter)
-                lineTo(headCenter.x - dir * 0.4f * s * z, headCenter.y - 3.6f * s * z)
-                close()
-            }
-            drawPath(earPath, coatAccent)
+            pooledEarPath.reset()
+            pooledEarPath.moveTo(headCenter.x - dir * 2.6f * s * z, headCenter.y - 2.6f * s * z)
+            pooledEarPath.lineTo(headCenter.x - dir * 4.8f * s * z, headCenter.y - 7.4f * s * z + earFlutter)
+            pooledEarPath.lineTo(headCenter.x - dir * 0.4f * s * z, headCenter.y - 3.6f * s * z)
+            pooledEarPath.close()
+            drawPath(pooledEarPath, coatAccent)
         } else {
             drawOval(
                 coatAccent,

@@ -122,18 +122,30 @@ class GuestEnforcementUnitTest {
             assertTrue("Banned profile must never spawn", chosen.profileId != bannedProfile.profileId)
         }
 
-        // Ticking appeals past cooldown generates a valid ReentryAppeal
+        // Ticking appeals BEFORE 1-week minimum ban duration (bannedDay = 2 -> eligible Day 9) must block appeals
+        val (stillLocked, earlySubmitted) = GuestEnforcement.tickBannedAppeals(
+            bannedGuests = listOf(banRecord),
+            dt = 12f,
+            dayRolledOver = false,
+            currentDay = 8,
+            parkRating = 2.5f,
+            rng = Random(42)
+        )
+        assertTrue("Appeals must be blocked during minimum 1-week ban duration", earlySubmitted.isEmpty())
+        assertNull("No appeal may be submitted before bannedDay + 7", stillLocked.first().activeAppeal)
+
+        // Ticking appeals on/after Day 9 (1 full week) generates a valid ReentryAppeal
         val (updatedBanned, newlySubmitted) = GuestEnforcement.tickBannedAppeals(
             bannedGuests = listOf(banRecord),
             dt = 12f,
             dayRolledOver = false,
-            currentDay = 3,
+            currentDay = 9,
             parkRating = 2.5f,
             rng = Random(42)
         )
         assertEquals(1, newlySubmitted.size)
         val appeal = updatedBanned.first().activeAppeal
-        assertNotNull("Appeal should be generated once cooldown expires", appeal)
+        assertNotNull("Appeal should be generated once 1-week lock & cooldown expire", appeal)
         assertTrue("Base offer should be within $25..$65", appeal!!.baseOffer in 25..65)
     }
 
@@ -294,5 +306,98 @@ class GuestEnforcementUnitTest {
         assertEquals("Second ban must increment timesBanned to 2", 2, ban2Rec.timesBanned)
         assertEquals("Offense history must contain all 8 dated offenses", listOf(2, 3, 5, 6, 9, 10, 11, 12), ban2Rec.offenseDays)
     }
+
+    @Test
+    fun `fourth ban triggers escalation choice between 1-year auto-expiring ban and permanent lifetime ban`() {
+        val repeatProfile = sampleProfile("gp_fourth_ban").copy(
+            timesBanned = 3,
+            fineDays = listOf(10, 11, 12),
+            offenseDays = listOf(10, 11, 12),
+            totalFinesCount = 15,
+            totalFinesPaid = 225
+        )
+        val visitor = sampleVisitor(repeatProfile)
+        val ban4 = GuestEnforcement.recordLitterFine(
+            profiles = listOf(repeatProfile),
+            bannedGuests = emptyList(),
+            visitor = visitor,
+            currentDay = 13,
+            rng = Random(99)
+        )
+        assertTrue("4th strike must trigger ban", ban4.newlyBanned)
+        val rec = ban4.bannedRecord!!
+        assertEquals(4, rec.timesBanned)
+        assertTrue("4th ban must flag needsEscalationDecision", rec.needsEscalationDecision)
+
+        // While awaiting sentencing choice, appeals must NOT fire even after 10 days
+        val (waitingList, waitingAppeals) = GuestEnforcement.tickBannedAppeals(
+            bannedGuests = ban4.updatedBannedGuests,
+            dt = 100f,
+            dayRolledOver = true,
+            currentDay = 30,
+            parkRating = 3.0f,
+            rng = Random(1)
+        )
+        assertTrue("No appeals allowed while awaiting 4th-ban sentence", waitingAppeals.isEmpty())
+        assertNull(waitingList.first().activeAppeal)
+
+        // Option A: 1-Year Ban (365 days, no appeals during term, auto-lifts on Day 13 + 365 = 378)
+        val oneYearList = GuestEnforcement.applyFourthBanSentence(
+            bannedGuests = ban4.updatedBannedGuests,
+            profileId = repeatProfile.profileId,
+            sentenceType = BanSentenceType.ONE_YEAR,
+            currentDay = 13
+        )
+        val oneYearRec = oneYearList.first()
+        assertEquals(BanSentenceType.ONE_YEAR, oneYearRec.sentenceType)
+        assertFalse(oneYearRec.needsEscalationDecision)
+        assertEquals(13 + 365, oneYearRec.banExpiresDay)
+
+        val (midYearList, midYearAppeals) = GuestEnforcement.tickBannedAppeals(
+            bannedGuests = oneYearList,
+            dt = 100f,
+            dayRolledOver = true,
+            currentDay = 200,
+            parkRating = 3.0f,
+            rng = Random(2)
+        )
+        assertEquals("Guest remains banned mid-year", 1, midYearList.size)
+        assertTrue("No appeals during 1-year ban", midYearAppeals.isEmpty())
+
+        val (expiredList, _) = GuestEnforcement.tickBannedAppeals(
+            bannedGuests = oneYearList,
+            dt = 1f,
+            dayRolledOver = true,
+            currentDay = 378,
+            parkRating = 3.0f,
+            rng = Random(3)
+        )
+        assertTrue("1-Year Ban must auto-lift once 365 days elapse", expiredList.isEmpty())
+
+        // Option B: Lifetime Ban (permanent, never appeals, never expires)
+        val lifetimeList = GuestEnforcement.applyFourthBanSentence(
+            bannedGuests = ban4.updatedBannedGuests,
+            profileId = repeatProfile.profileId,
+            sentenceType = BanSentenceType.LIFETIME,
+            currentDay = 13
+        )
+        val lifeRec = lifetimeList.first()
+        assertEquals(BanSentenceType.LIFETIME, lifeRec.sentenceType)
+        assertFalse(lifeRec.needsEscalationDecision)
+        assertNull(lifeRec.banExpiresDay)
+        assertEquals(Int.MAX_VALUE, GuestEnforcement.daysUntilAppealEligible(lifeRec, currentDay = 10_000))
+
+        val (stillBannedForever, foreverAppeals) = GuestEnforcement.tickBannedAppeals(
+            bannedGuests = lifetimeList,
+            dt = 500f,
+            dayRolledOver = true,
+            currentDay = 10_000,
+            parkRating = 5.0f,
+            rng = Random(4)
+        )
+        assertEquals("Lifetime ban must never auto-lift", 1, stillBannedForever.size)
+        assertTrue("Lifetime ban must never generate appeals", foreverAppeals.isEmpty())
+    }
 }
+
 

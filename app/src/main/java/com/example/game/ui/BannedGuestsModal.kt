@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.game.engine.GuestEnforcement
+import com.example.game.engine.ParkBalance
 import com.example.game.model.*
 import com.example.ui.theme.*
 import kotlin.math.roundToInt
@@ -252,6 +253,7 @@ fun BannedGuestsModal(
                             items(waitingGuests, key = { "banned_${it.profileId}" }) { rec ->
                                 BannedWaitingRowCard(
                                     record = rec,
+                                    currentDay = currentDay,
                                     onPardon = { onPardonGuest(rec.profileId) }
                                 )
                             }
@@ -618,18 +620,43 @@ private fun PendingAppealCard(
 @Composable
 private fun BannedWaitingRowCard(
     record: BannedGuestRecord,
+    currentDay: Int,
     onPardon: () -> Unit
 ) {
     val coatColor = GameCatalog.dogCoatColors[record.coatColorIndex % GameCatalog.dogCoatColors.size]
     val shirtColor = GameCatalog.ownerShirtColors[record.shirtColorIndex % GameCatalog.ownerShirtColors.size]
     val secsLeft = record.appealCooldownSec.roundToInt().coerceAtLeast(1)
+    val daysLeft = GuestEnforcement.daysUntilAppealEligible(record, currentDay)
+
+    val statusText = when {
+        record.sentenceType == BanSentenceType.LIFETIME ->
+            "Lifetime Ban • Permanently barred (no appeals)"
+        record.sentenceType == BanSentenceType.ONE_YEAR -> {
+            val rem = ((record.banExpiresDay ?: (record.bannedDay + ParkBalance.ONE_YEAR_BAN_DAYS)) - currentDay).coerceAtLeast(1)
+            "1-Year Ban • $rem days remaining (no appeals)"
+        }
+        daysLeft > 0 ->
+            "1-Week Min Ban • Appeal eligible in $daysLeft day${if (daysLeft == 1) "" else "s"}"
+        secsLeft <= 20 -> "Preparing a re-entry appeal soon..."
+        else -> "Eligible • Next appeal in ~${secsLeft}s"
+    }
+    val statusColor = when {
+        record.sentenceType == BanSentenceType.LIFETIME -> CoralAlert
+        record.sentenceType == BanSentenceType.ONE_YEAR -> WarmGold
+        daysLeft > 0 -> SkyWater
+        else -> WarmGold
+    }
 
     Surface(
         color = ForestSurface,
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, HudBorder, RoundedCornerShape(14.dp))
+            .border(
+                1.dp,
+                if (record.sentenceType == BanSentenceType.LIFETIME) CoralAlert.copy(alpha = 0.65f) else HudBorder,
+                RoundedCornerShape(14.dp)
+            )
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
@@ -641,20 +668,40 @@ private fun BannedWaitingRowCard(
             ) {
                 DualGuestAvatar(shirtColor = shirtColor, coatColor = coatColor)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "${record.ownerName} & ${record.dogName}",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = HudTextPrimary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${record.ownerName} & ${record.dogName}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = HudTextPrimary
+                        )
+                        if (record.sentenceType != BanSentenceType.STANDARD) {
+                            Surface(
+                                color = statusColor.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = record.sentenceType.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusColor,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = "${record.dogBreed} • Banned Day ${record.bannedDay} • \$${record.totalFinesPaid} paid",
                         style = MaterialTheme.typography.bodySmall,
                         color = HudTextSecondary
                     )
                     Text(
-                        text = if (secsLeft <= 20) "Preparing a re-entry appeal soon..." else "Cooling off • Next appeal in ~${secsLeft}s",
+                        text = statusText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = WarmGold
+                        color = statusColor,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
                 OutlinedButton(

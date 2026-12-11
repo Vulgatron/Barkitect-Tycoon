@@ -317,7 +317,7 @@ object SaveManager {
             put("mWag", f.monthlyWages)
             put("mMnt", f.monthlyMaintenance)
             put("hist", JsonArr().apply {
-                f.history.takeLast(14).forEach { h ->
+                f.history.takeLast(ParkBalance.DAYS_PER_MONTH).forEach { h ->
                     put(
                         JsonObj()
                             .put("d", h.day)
@@ -364,7 +364,7 @@ object SaveManager {
         put("todaySatSum", park.todaySatisfactionSum.toDouble())
         put("todaySatSamples", park.todaySatisfactionSamples)
         put("analyticsHistory", JsonArr().apply {
-            park.analyticsHistory.takeLast(7).forEach { pt ->
+            park.analyticsHistory.takeLast(ParkBalance.DAYS_PER_MONTH).forEach { pt ->
                 put(
                     JsonObj()
                         .put("d", pt.day)
@@ -512,6 +512,10 @@ object SaveManager {
                     .put("timesBanned", bg.timesBanned)
                     .put("finesPaid", bg.totalFinesPaid)
                     .put("cooldown", bg.appealCooldownSec.toDouble())
+                    .put("minEligibleDay", bg.minAppealEligibleDay)
+                    .put("sentence", bg.sentenceType.id)
+                    .put("needsEscalation", bg.needsEscalationDecision)
+                bg.banExpiresDay?.let { obj.put("expiresDay", it) }
                 bg.activeAppeal?.let { app ->
                     obj.put(
                         "appeal",
@@ -525,6 +529,84 @@ object SaveManager {
                 put(obj)
             }
         })
+        park.pendingBanEscalationProfileId?.let { put("pendingBanEscalationId", it) }
+        park.pendingMonthlySummary?.let { put("pendingMonthlySummary", encodeMonthlySummary(it)) }
+        put("monthlySummaryHistory", JsonArr().apply {
+            park.monthlySummaryHistory.takeLast(ParkBalance.MAX_MONTHLY_SUMMARIES).forEach { ms ->
+                put(encodeMonthlySummary(ms))
+            }
+        })
+    }
+
+    private fun encodeMonthlySummary(ms: MonthlyGuestSummary): JsonObj = JsonObj()
+        .put("month", ms.monthNumber)
+        .put("startDay", ms.startDay)
+        .put("endDay", ms.endDay)
+        .put("sentiment", ms.overallSentiment.id)
+        .put("avgRating", ms.avgRating.toDouble())
+        .put("avgSat", ms.avgSatisfaction.toDouble())
+        .put("visitors", ms.totalVisitors)
+        .put("revenue", ms.totalRevenue)
+        .put("headline", ms.headline)
+        .put("rec", ms.managerRecommendation)
+        .put("praises", JsonArr().apply {
+            ms.topPraises.forEach { item ->
+                put(
+                    JsonObj()
+                        .put("topic", item.topic.id)
+                        .put("label", item.label)
+                        .put("count", item.count)
+                        .put("quote", item.sampleQuote)
+                        .put("tip", item.actionableTip)
+                )
+            }
+        })
+        .put("complaints", JsonArr().apply {
+            ms.topComplaints.forEach { item ->
+                put(
+                    JsonObj()
+                        .put("topic", item.topic.id)
+                        .put("label", item.label)
+                        .put("count", item.count)
+                        .put("quote", item.sampleQuote)
+                        .put("tip", item.actionableTip)
+                )
+            }
+        })
+
+    private fun decodeMonthlySummary(obj: JsonObj): MonthlyGuestSummary {
+        fun parseItems(arr: JsonArr?): List<FeedbackTrendItem> {
+            val out = mutableListOf<FeedbackTrendItem>()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    out.add(
+                        FeedbackTrendItem(
+                            topic = SocialPostTopic.fromId(o.optString("topic", SocialPostTopic.ATTRACTIONS.id)),
+                            label = o.optString("label", "Park Highlight"),
+                            count = o.optInt("count", 1).coerceAtLeast(1),
+                            sampleQuote = o.optString("quote", ""),
+                            actionableTip = o.optString("tip", "")
+                        )
+                    )
+                }
+            }
+            return out
+        }
+        return MonthlyGuestSummary(
+            monthNumber = obj.optInt("month", 1).coerceAtLeast(1),
+            startDay = obj.optInt("startDay", 1).coerceAtLeast(1),
+            endDay = obj.optInt("endDay", 30).coerceAtLeast(1),
+            overallSentiment = SocialSentiment.fromId(obj.optString("sentiment", SocialSentiment.MIXED.id)),
+            avgRating = obj.optDouble("avgRating", 1.5).toFloat().coerceIn(0f, 5f),
+            avgSatisfaction = obj.optDouble("avgSat", 70.0).toFloat().coerceIn(0f, 100f),
+            totalVisitors = obj.optInt("visitors", 0).coerceAtLeast(0),
+            totalRevenue = obj.optInt("revenue", 0),
+            topPraises = parseItems(obj.optJSONArray("praises")),
+            topComplaints = parseItems(obj.optJSONArray("complaints")),
+            headline = obj.optString("headline", "Monthly Guest Report"),
+            managerRecommendation = obj.optString("rec", "")
+        )
     }
 
     private fun decodePark(obj: JsonObj): ParkState {
@@ -912,6 +994,15 @@ object SaveManager {
                     for (j in 0 until bodArr.length()) bOffenseDays.add(bodArr.optInt(j, 1))
                 }
                 val weeklyOff = b.optInt("offenses", 4)
+                val bannedDayVal = b.optInt("bannedDay", 1)
+                val sentenceType = BanSentenceType.fromId(b.optString("sentence", BanSentenceType.STANDARD.id))
+                val minEligibleDay = if (b.has("minEligibleDay")) {
+                    b.optInt("minEligibleDay", bannedDayVal + ParkBalance.MIN_BAN_DURATION_DAYS)
+                } else {
+                    if (sentenceType == BanSentenceType.LIFETIME) Int.MAX_VALUE
+                    else bannedDayVal + ParkBalance.MIN_BAN_DURATION_DAYS
+                }
+                val expiresDay = if (b.has("expiresDay") && !b.isNull("expiresDay")) b.optInt("expiresDay") else null
                 bannedGuests.add(
                     BannedGuestRecord(
                         profileId = b.getString("id"),
@@ -922,14 +1013,18 @@ object SaveManager {
                         ownerPersona = OwnerPersona.fromId(b.optString("persona", "explorer")),
                         coatColorIndex = b.optInt("coat", 0),
                         shirtColorIndex = b.optInt("shirt", 0),
-                        bannedDay = b.optInt("bannedDay", 1),
+                        bannedDay = bannedDayVal,
                         offensesCount = weeklyOff,
                         lifetimeOffensesCount = b.optInt("lifetimeOffenses", weeklyOff),
                         offenseDays = bOffenseDays,
                         timesBanned = b.optInt("timesBanned", 1),
                         totalFinesPaid = b.optInt("finesPaid", 60),
                         appealCooldownSec = b.optDouble("cooldown", 65.0).toFloat().coerceAtLeast(0f),
-                        activeAppeal = appeal
+                        activeAppeal = appeal,
+                        minAppealEligibleDay = minEligibleDay,
+                        sentenceType = sentenceType,
+                        banExpiresDay = expiresDay,
+                        needsEscalationDecision = b.optBoolean("needsEscalation", false)
                     )
                 )
             }
@@ -1007,6 +1102,17 @@ object SaveManager {
             }
         }
 
+        val pendingMonthlySummary = obj.optJSONObject("pendingMonthlySummary")?.let { decodeMonthlySummary(it) }
+        val monthlySummaryHistory = mutableListOf<MonthlyGuestSummary>()
+        val msArr = obj.optJSONArray("monthlySummaryHistory")
+        if (msArr != null) {
+            for (i in 0 until msArr.length()) {
+                val msObj = msArr.optJSONObject(i) ?: continue
+                monthlySummaryHistory.add(decodeMonthlySummary(msObj))
+            }
+        }
+        val pendingBanEscalationId = obj.optString("pendingBanEscalationId", "").takeIf { it.isNotBlank() }
+
         return ParkState(
             parkId = parkId,
             unlocked = unlocked,
@@ -1046,7 +1152,10 @@ object SaveManager {
             concessionPricePolicies = concessionPolicies,
             payrollQuartersPaidToday = obj.optInt("payrollQuartersPaidToday", 0).coerceIn(0, ParkBalance.PAYROLL_INSTALLMENTS_PER_DAY),
             staffFeedback = staffFeedbackList,
-            unreadStaffFeedbackCount = obj.optInt("unreadStaffFeedback", 0).coerceIn(0, 99)
+            unreadStaffFeedbackCount = obj.optInt("unreadStaffFeedback", 0).coerceIn(0, 99),
+            pendingMonthlySummary = pendingMonthlySummary,
+            monthlySummaryHistory = monthlySummaryHistory,
+            pendingBanEscalationProfileId = pendingBanEscalationId
         )
     }
 

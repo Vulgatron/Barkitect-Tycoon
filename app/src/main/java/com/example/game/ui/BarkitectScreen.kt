@@ -754,6 +754,29 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                     onReplayTutorial = viewModel::replayTutorial
                 )
             }
+
+            // 4th-Ban Repeat Offender Sentencing Modal (1-Year Ban vs Lifetime Ban)
+            val escalationId = state.activePark.pendingBanEscalationProfileId
+            val escalationRecord = escalationId?.let { id ->
+                state.activePark.bannedGuests.firstOrNull { it.profileId == id }
+            }
+            if (escalationRecord != null) {
+                FourthBanEscalationModal(
+                    record = escalationRecord,
+                    onChooseSentence = { sentence ->
+                        viewModel.applyFourthBanSentence(escalationRecord.profileId, sentence)
+                    }
+                )
+            } else {
+                // Consolidated Monthly Guest Feedback Summary Modal (every 30 in-game days)
+                state.activePark.pendingMonthlySummary?.let { summary ->
+                    MonthlySummaryModal(
+                        parkName = activeParkName,
+                        summary = summary,
+                        onDismiss = viewModel::dismissMonthlySummary
+                    )
+                }
+            }
         }
 
         // Unified Park Photo Gallery Modal (accessible from HUD, BarkFeed inline photos, and Photo Mode)

@@ -60,6 +60,63 @@ class SaveAndSoakUnitTest {
             payrollQuartersPaidToday = 2,
             staffFeedback = listOf(fbEntry),
             unreadStaffFeedbackCount = 1,
+            bannedGuests = listOf(
+                BannedGuestRecord(
+                    profileId = "gp_ban_save",
+                    ownerName = "Jordan",
+                    dogName = "Biscuit",
+                    dogBreed = "Pug",
+                    dogSize = DogSize.SMALL,
+                    ownerPersona = OwnerPersona.WEEKEND_EXPLORER,
+                    coatColorIndex = 1,
+                    shirtColorIndex = 2,
+                    bannedDay = 4,
+                    offensesCount = 4,
+                    lifetimeOffensesCount = 16,
+                    timesBanned = 4,
+                    totalFinesPaid = 240,
+                    appealCooldownSec = 30f,
+                    minAppealEligibleDay = 369,
+                    sentenceType = BanSentenceType.ONE_YEAR,
+                    banExpiresDay = 369,
+                    needsEscalationDecision = false
+                )
+            ),
+            pendingBanEscalationProfileId = "gp_ban_save",
+            pendingMonthlySummary = MonthlyGuestSummary(
+                monthNumber = 1,
+                startDay = 1,
+                endDay = 30,
+                overallSentiment = SocialSentiment.RAVE,
+                avgRating = 4.2f,
+                avgSatisfaction = 85f,
+                totalVisitors = 120,
+                totalRevenue = 3200,
+                topPraises = listOf(
+                    FeedbackTrendItem(SocialPostTopic.ATTRACTIONS, "Beloved Rides", 5, "Awesome!", "Keep upgrading.")
+                ),
+                topComplaints = listOf(
+                    FeedbackTrendItem(SocialPostTopic.PRICING, "Gate Pushback", 2, "Steep!", "Lower gate.")
+                ),
+                headline = "Month 1 was a hit!",
+                managerRecommendation = "Lower gate."
+            ),
+            monthlySummaryHistory = listOf(
+                MonthlyGuestSummary(
+                    monthNumber = 1,
+                    startDay = 1,
+                    endDay = 30,
+                    overallSentiment = SocialSentiment.RAVE,
+                    avgRating = 4.2f,
+                    avgSatisfaction = 85f,
+                    totalVisitors = 120,
+                    totalRevenue = 3200,
+                    topPraises = emptyList(),
+                    topComplaints = emptyList(),
+                    headline = "Month 1",
+                    managerRecommendation = "Keep going"
+                )
+            ),
             guestProfiles = franchise.activePark.guestProfiles.mapIndexed { i, gp ->
                 if (i == 0) gp.copy(dailyOffenseDay = 4, dailyOffenseCount = 3) else gp
             }
@@ -94,6 +151,16 @@ class SaveAndSoakUnitTest {
         assertEquals(1, rp.unreadStaffFeedbackCount)
         assertEquals(4, rp.guestProfiles.first().dailyOffenseDay)
         assertEquals(3, rp.guestProfiles.first().dailyOffenseCount)
+        assertEquals(BanSentenceType.ONE_YEAR, rp.bannedGuests.first().sentenceType)
+        assertEquals(369, rp.bannedGuests.first().banExpiresDay)
+        assertEquals(369, rp.bannedGuests.first().minAppealEligibleDay)
+        assertEquals("gp_ban_save", rp.pendingBanEscalationProfileId)
+        val pms = rp.pendingMonthlySummary
+        assertNotNull(pms)
+        assertEquals(1, pms!!.monthNumber)
+        assertEquals(3200, pms.totalRevenue)
+        assertEquals(1, pms.topPraises.size)
+        assertEquals(1, rp.monthlySummaryHistory.size)
     }
 
     @Test

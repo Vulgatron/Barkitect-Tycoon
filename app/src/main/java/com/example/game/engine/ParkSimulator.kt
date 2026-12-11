@@ -235,6 +235,9 @@ object ParkSimulator {
             park.guestProfiles
         }
         var bannedGuests = park.bannedGuests
+        var pendingBanEscalationId = park.pendingBanEscalationProfileId
+        var pendingMonthlySummary = park.pendingMonthlySummary
+        var monthlySummaryHistory = park.monthlySummaryHistory
         var totalFinesCollected = park.totalFinesCollected
         val popups = park.popups.mapNotNull { p ->
             val nextAge = p.age + dt
@@ -521,6 +524,9 @@ object ParkSimulator {
                     )
                     guestProfiles = fineRes.updatedProfiles
                     bannedGuests = fineRes.updatedBannedGuests
+                    if (fineRes.newlyBanned && fineRes.bannedRecord?.needsEscalationDecision == true) {
+                        pendingBanEscalationId = fineRes.bannedRecord.profileId
+                    }
                     val fineAmt = fineRes.fineAmount
                     val repeatTag = if (fineRes.dailyOffenseCount > 1) " • #${fineRes.dailyOffenseCount} today" else ""
                     cashDelta += fineAmt
@@ -1712,7 +1718,27 @@ object ParkSimulator {
                 weather = park.weatherState.current,
                 event = park.weatherState.activeEvent
             )
-            nextAnalytics = (park.analyticsHistory + analyticsSnap).takeLast(7)
+            nextAnalytics = (park.analyticsHistory + analyticsSnap).takeLast(ParkBalance.DAYS_PER_MONTH)
+            val updatedHistory = (updatedFin.history + snap).takeLast(ParkBalance.DAYS_PER_MONTH)
+
+            // Consolidated Monthly Guest Feedback Summary at the close of every 30-day month
+            if (completedDay >= ParkBalance.DAYS_PER_MONTH && completedDay % ParkBalance.DAYS_PER_MONTH == 0) {
+                val monthSummary = MonthlyFeedbackEngine.generateMonthlySummary(
+                    park = park.copy(
+                        structures = structures,
+                        visitors = updatedVisitors,
+                        litter = litter,
+                        finances = updatedFin,
+                        socialFeed = (newSocialPosts + park.socialFeed).take(SocialFeedGenerator.MAX_FEED_SIZE)
+                    ),
+                    completedDay = completedDay,
+                    monthHistory = updatedHistory,
+                    monthAnalytics = nextAnalytics
+                )
+                pendingMonthlySummary = monthSummary
+                monthlySummaryHistory = (monthlySummaryHistory + monthSummary).takeLast(ParkBalance.MAX_MONTHLY_SUMMARIES)
+            }
+
             nextWeatherState = advanceWeatherForecast(park.parkId, park.weatherState, dayNum)
             todayVisitors = 0
             satSum = 0f
@@ -1727,7 +1753,7 @@ object ParkSimulator {
                 todayWages = 0,
                 todayMaintenance = 0,
                 todayConstruction = 0,
-                history = (updatedFin.history + snap).takeLast(14)
+                history = updatedHistory
             )
         }
 
@@ -1802,7 +1828,10 @@ object ParkSimulator {
             totalFinesCollected = totalFinesCollected,
             payrollQuartersPaidToday = quartersPaidToday,
             staffFeedback = nextStaffFeedback,
-            unreadStaffFeedbackCount = nextUnreadStaffFeedback
+            unreadStaffFeedbackCount = nextUnreadStaffFeedback,
+            pendingMonthlySummary = pendingMonthlySummary,
+            monthlySummaryHistory = monthlySummaryHistory,
+            pendingBanEscalationProfileId = pendingBanEscalationId
         )
         return Triple(nextPark, cashDelta, SimStepEvents(cashEarned, barkSmall, brokeNow, autoSnapshot, alertToast))
     }

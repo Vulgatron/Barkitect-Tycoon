@@ -73,8 +73,10 @@ object StaffFeedbackEngine {
             return staffList to null
         }
 
-        // Prioritize employees who haven't submitted a report yet today
-        val eligible = staffList.filter { it.lastFeedbackDay < currentDay }
+        // Weekly cadence: each individual employee only surfaces feedback once per in-game week (7 days)
+        val eligible = staffList.filter { st ->
+            st.lastFeedbackDay == 0 || (currentDay - st.lastFeedbackDay) >= ParkBalance.STAFF_FEEDBACK_INTERVAL_DAYS
+        }
         if (eligible.isEmpty()) return staffList to null
 
         var chosenStaff: StaffEntity? = null

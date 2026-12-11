@@ -1050,7 +1050,7 @@
      * drinking head-dip pose, 3-segment progressive whip wagging tail, soulful amber eyes with catchlights,
      * breed-matched ears, and colorful nylon collar. Returns exact world 3D collar ring anchor [x, y, z].
      */
-    addDog(fx, fy, zBase, yaw, coatHex, accentHex, scale, animPhase, elapsed, isMoving, isRiding, perkedEars, transBatch, breed = '', isDrinking = false, isSitting = isRiding) {
+    addDog(fx, fy, zBase, yaw, coatHex, accentHex, scale, animPhase, elapsed, isMoving, isRiding, perkedEars, transBatch, breed = '', isDrinking = false, isSitting = isRiding, entitySeed = 0) {
       const s = scale;
       const bUp = String(breed || '').toUpperCase();
       const isLongLow = bUp.includes('CORGI') || bUp.includes('DACHSHUND');
@@ -1058,10 +1058,11 @@
       const isPoodle = bUp.includes('POODLE') || bUp.includes('DOODLE') || bUp.includes('BICHON');
       const isBulldog = bUp.includes('FRENCH') || bUp.includes('BULLDOG') || bUp.includes('PUG');
       const isShepherd = bUp.includes('SHEPHERD') || bUp.includes('COLLIE');
+      const isBeagle = bUp.includes('BEAGLE') || bUp.includes('SPANIEL');
       const usePerked =
         (bUp.includes('CORGI') || isSpitz || isShepherd || bUp.includes('FRENCH') || bUp.includes('TERRIER'))
           ? true
-          : (bUp.includes('DACHSHUND') || bUp.includes('RETRIEVER') || bUp.includes('LABRADOR') || bUp.includes('BEAGLE') || isPoodle || bUp.includes('SPANIEL'))
+          : (bUp.includes('DACHSHUND') || bUp.includes('RETRIEVER') || bUp.includes('LABRADOR') || isBeagle || isPoodle)
             ? false
             : !!perkedEars;
 
@@ -1085,13 +1086,20 @@
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const pt = (lx, ly) => [fx + lx * cy - ly * sy, fy + lx * sy + ly * cy];
 
-      // Subtle lighter sunlit back tint & warm belly blend derived from coat
+      // Subtle lighter sunlit back tint, warm belly & expressive breed coat markings
       const coatRgb = hexToRgb(coatHex);
       const toHex = (r, g, b) => '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0')).join('');
       const coatSun = toHex(coatRgb[0] * 1.12 + 0.03, coatRgb[1] * 1.10 + 0.02, coatRgb[2] * 1.06 + 0.01);
       const coatDark = toHex(coatRgb[0] * 0.76, coatRgb[1] * 0.75, coatRgb[2] * 0.74);
       const chestFur = isPoodle ? coatSun : accentHex;
       const earCol = isPoodle ? coatSun : coatDark;
+      const seed = Math.abs((entitySeed | 0) + Math.round(coatRgb[0] * 37 + coatRgb[1] * 53));
+      const hasSaddlePatch = isShepherd || isBeagle || bUp.includes('CORGI') || (seed % 3 === 0);
+      const saddleCol = isShepherd ? coatDark : (isBeagle ? '#451a03' : accentHex);
+      const hasAccentPaws = isSpitz || bUp.includes('CORGI') || isBeagle || (seed % 4 === 1);
+      const pawCol = hasAccentPaws ? accentHex : coatDark;
+      const hasBlaze = isSpitz || isShepherd || bUp.includes('CORGI') || isBeagle || (seed % 5 === 2);
+      const hasBandana = (seed % 11) < 4; // ~36% of dogs wear a playful park bandana
 
       const legH = 0.185 * s * legHMul;
       let chestZ, chX, chY, neckB_X, neckB_Y, hdX, hdY, headZ, tailZ0, t0X, t0Y;
@@ -1113,6 +1121,9 @@
         [chX, chY] = pt(0.068 * s * bodyLenMul, 0);
         this.addEllipsoid(rumpX, rumpY, rumpZ, 0.115 * s * bodyLenMul, 0.106 * s * bodyWidMul, 0.095 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
         this.addEllipsoid(midX, midY, midZ, 0.125 * s * bodyLenMul, 0.092 * s * bodyWidMul, 0.092 * s, 5, 9, coatHex, { yaw, tilt: -0.58, topColor: coatSun });
+        if (hasSaddlePatch) {
+          this.addEllipsoid(midX - cy * 0.02 * s, midY - sy * 0.02 * s, midZ + 0.024 * s, 0.096 * s * bodyLenMul, 0.086 * s * bodyWidMul, 0.074 * s, 4, 8, saddleCol, { yaw, tilt: -0.58 });
+        }
         this.addEllipsoid(chX, chY, chestZ, 0.132 * s * bodyLenMul, (0.104 * bodyWidMul + breath * 0.4) * s, (0.110 + breath * 0.6) * s, 6, 10, coatHex, { yaw, tilt: -0.42, topColor: coatSun });
         const [ruffX, ruffY] = pt(0.125 * s * bodyLenMul, 0);
         this.addEllipsoid(ruffX, ruffY, chestZ + 0.008 * s, (isSpitz || isShepherd ? 0.092 : 0.072) * s, 0.088 * s * bodyWidMul, 0.088 * s, 5, 8, chestFur, { yaw });
@@ -1124,7 +1135,7 @@
           const [pawX, pawY] = pt(0.035 * s * bodyLenMul, side * (legY + 0.028 * s));
           this.addCapsule(hipX, hipY, rumpZ + 0.015 * s, knX, knY, seatZ + 0.062 * s, 0.052 * s, 0.034 * s, 7, coatHex);
           this.addCapsule(knX, knY, seatZ + 0.062 * s, pawX, pawY, seatZ + 0.024 * s, 0.032 * s, 0.025 * s, 7, coatHex);
-          this.addEllipsoid(pawX + cy * 0.016 * s, pawY + sy * 0.016 * s, seatZ + 0.022 * s, 0.040 * s, 0.030 * s, 0.022 * s, 4, 7, coatDark, { yaw });
+          this.addEllipsoid(pawX + cy * 0.016 * s, pawY + sy * 0.016 * s, seatZ + 0.022 * s, 0.040 * s, 0.030 * s, 0.022 * s, 4, 7, pawCol, { yaw });
         }
 
         // Straight braced front legs planted neatly on the ride seat / chute floor
@@ -1134,7 +1145,7 @@
           const [pawX, pawY] = pt(0.138 * s * bodyLenMul, side * (legY * 0.84));
           this.addCapsule(shX, shY, chestZ - 0.025 * s, elX, elY, seatZ + 0.125 * s, upperR, midR, 7, coatHex);
           this.addCapsule(elX, elY, seatZ + 0.125 * s, pawX, pawY, seatZ + 0.022 * s, midR, ankR, 7, coatHex);
-          this.addEllipsoid(pawX + cy * 0.016 * s, pawY + sy * 0.016 * s, seatZ + 0.022 * s, 0.038 * s, 0.028 * s, 0.022 * s, 4, 7, coatDark, { yaw });
+          this.addEllipsoid(pawX + cy * 0.016 * s, pawY + sy * 0.016 * s, seatZ + 0.022 * s, 0.038 * s, 0.028 * s, 0.022 * s, 4, 7, pawCol, { yaw });
         }
 
         [neckB_X, neckB_Y] = pt(0.095 * s * bodyLenMul, 0);
@@ -1168,15 +1179,19 @@
           const ankR = 0.024 * s * (isPoodle ? 1.15 : 1.0);
           this.addCapsule(topX, topY, topZ, knX, knY, kneeZ, upperR, midR, 7, coatHex);
           this.addCapsule(knX, knY, kneeZ, pawX, pawY, pawZ, midR, ankR, 7, coatHex);
-          this.addEllipsoid(pawX + cy * 0.014 * s, pawY + sy * 0.014 * s, pawZ, 0.038 * s, 0.030 * s, 0.022 * s, 4, 7, coatDark, { yaw });
+          this.addEllipsoid(pawX + cy * 0.014 * s, pawY + sy * 0.014 * s, pawZ, 0.038 * s, 0.030 * s, 0.022 * s, 4, 7, pawCol, { yaw });
         }
 
-        // 2. Sculpted Anatomical Torso (deep muscular chest + breathing + tucked waist + rounded haunches)
+        // 2. Sculpted Anatomical Torso (deep muscular chest + breathing + breed saddle/flank markings + rounded haunches)
         chestZ = hipZ + 0.045 * s + pitchShift;
         [chX, chY] = pt(0.11 * s * bodyLenMul, hipSway * 0.45);
         this.addEllipsoid(chX, chY, chestZ, 0.145 * s * bodyLenMul, (0.105 * bodyWidMul + breath * 0.5) * s, (0.112 + breath * 0.8) * s, 6, 10, coatHex, { yaw, topColor: coatSun });
         const [midX, midY] = pt(-0.02 * s * bodyLenMul, 0);
         this.addEllipsoid(midX, midY, chestZ + 0.012 * s - pitchShift * 0.5, 0.135 * s * bodyLenMul, 0.088 * s * bodyWidMul, 0.092 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
+        if (hasSaddlePatch) {
+          // Dorsal saddle & flank coat patch (1:1 visual richness with Android)
+          this.addEllipsoid(midX, midY, chestZ + 0.042 * s - pitchShift * 0.5, 0.108 * s * bodyLenMul, 0.086 * s * bodyWidMul, 0.072 * s, 4, 8, saddleCol, { yaw });
+        }
         const [rumpX, rumpY] = pt(-0.14 * s * bodyLenMul, -hipSway * 0.7);
         this.addEllipsoid(rumpX, rumpY, chestZ + 0.005 * s - pitchShift, 0.115 * s * bodyLenMul, 0.096 * s * bodyWidMul, 0.098 * s, 5, 9, coatHex, { yaw, topColor: coatSun });
         const [ruffX, ruffY] = pt(0.185 * s * bodyLenMul, hipSway * 0.35);
@@ -1201,9 +1216,9 @@
 
       this.addCapsule(neckB_X, neckB_Y, chestZ + 0.03 * s, hdX, hdY, headZ - 0.02 * s, 0.072 * s, 0.058 * s, 8, coatHex);
 
-      // Vibrant real-world park collar + round gleaming metal ID tag
+      // Vibrant real-world park collar + round gleaming metal ID tag + optional playful bandana
       const collarPalette = ['#ec4899', '#0ea5e9', '#84cc16', '#ef4444', '#f59e0b'];
-      const collarCol = collarPalette[Math.abs(Math.round(coatRgb[0] * 17 + coatRgb[1] * 31)) % collarPalette.length];
+      const collarCol = collarPalette[seed % collarPalette.length];
       const colFracB = 0.38, colFracT = 0.62;
       const colB_X = neckB_X + (hdX - neckB_X) * colFracB;
       const colB_Y = neckB_Y + (hdY - neckB_Y) * colFracB;
@@ -1212,14 +1227,24 @@
       const colT_Y = neckB_Y + (hdY - neckB_Y) * colFracT;
       const colT_Z = (chestZ + 0.03 * s) + ((headZ - 0.02 * s) - (chestZ + 0.03 * s)) * colFracT;
       this.addCapsule(colB_X, colB_Y, colB_Z, colT_X, colT_Y, colT_Z, 0.073 * s, 0.069 * s, 9, collarCol, { capEnds: false });
+      if (hasBandana) {
+        const bandanaCols = ['#ef4444', '#38bdf8', '#f59e0b', '#22c55e', '#a855f7', '#ec4899'];
+        const bandCol = bandanaCols[(seed >> 2) % bandanaCols.length];
+        const [bnX, bnY] = hpt(0.024 * s, 0);
+        this.addEllipsoid(bnX, bnY, colB_Z - 0.034 * s, 0.034 * s, 0.056 * s, 0.044 * s, 4, 7, bandCol, { yaw: headYaw, tilt: 0.35 });
+      }
       const [tgX, tgY] = hpt(0.028 * s, 0);
-      this.addEllipsoid(tgX, tgY, colB_Z - 0.022 * s, 0.018 * s, 0.024 * s, 0.026 * s, 4, 7, '#e2e8f0', { yaw: headYaw, topColor: '#ffffff' });
+      this.addEllipsoid(tgX, tgY, colB_Z - 0.022 * s, 0.018 * s, 0.024 * s, 0.026 * s, 4, 7, '#facc15', { yaw: headYaw, topColor: '#fef9c3' });
       const collarAnchor = [colB_X - cy * 0.035 * s, colB_Y - sy * 0.035 * s, colT_Z + 0.038 * s];
 
-      // 4. Sculpted Canine Cranium, Tapered Muzzle, Wet Black Nose, Soulful Eyes & Panting/Lapping Tongue
+      // 4. Sculpted Canine Cranium, Forehead Blaze, Tapered Muzzle, Wet Black Nose, Blinking Eyes & Eyebrow Pips
       const headWid = (isBulldog ? 0.108 : 0.092) * s;
       const snoutTilt = isDrinking ? 0.55 : (sittingPose ? -0.06 : 0.14);
       this.addEllipsoid(hdX, hdY, headZ, 0.105 * s, headWid, 0.094 * s, 6, 10, coatHex, { yaw: headYaw, topColor: coatSun });
+      if (hasBlaze && !isPoodle) {
+        const [blX, blY] = hpt(0.052 * s, 0);
+        this.addEllipsoid(blX, blY, headZ + 0.032 * s, 0.060 * s, 0.022 * s, 0.056 * s, 4, 6, '#fbf7ee', { yaw: headYaw, tilt: 0.35 });
+      }
 
       if (isPoodle) {
         this.addEllipsoid(hdX, hdY, headZ + 0.075 * s, 0.088 * s, 0.088 * s, 0.062 * s, 5, 8, coatSun);
@@ -1243,15 +1268,25 @@
       const [tnX, tnY] = hpt(snoutOff + 0.045 * s * snoutLenMul, 0);
       this.addEllipsoid(tnX, tnY, snoutZ - 0.048 * s + pantBob, 0.034 * s, 0.024 * s, 0.015 * s, 4, 7, '#f472b6', { yaw: headYaw, tilt: -0.35, topColor: '#fda4af' });
 
-      // Expressive soulful warm amber-brown eyes + glossy white catchlights
+      // Expressive soulful warm amber-brown eyes with natural ~3.8s blinking + warm eyebrow pips
+      const blinkCycle = (elapsed + (seed % 17) * 0.43) % 3.8;
+      const isBlinking = blinkCycle > 3.66;
+      const browCol = isShepherd || isSpitz ? '#f5deb3' : coatSun;
       for (const side of [-0.052, 0.052]) {
         const [ex, ey] = hpt(0.068 * s, side * s);
-        this.addEllipsoid(ex, ey, headZ + 0.024 * s, 0.022 * s, 0.021 * s, 0.023 * s, 4, 8, '#3b1f0b', { yaw: headYaw, topColor: '#111827' });
-        const [gx, gy] = hpt(0.086 * s, side * 1.06 * s);
-        this.addEllipsoid(gx, gy, headZ + 0.034 * s, 0.008 * s, 0.008 * s, 0.008 * s, 3, 5, '#ffffff');
+        if (isBlinking) {
+          this.addEllipsoid(ex, ey, headZ + 0.023 * s, 0.018 * s, 0.022 * s, 0.006 * s, 3, 6, coatDark, { yaw: headYaw });
+        } else {
+          this.addEllipsoid(ex, ey, headZ + 0.024 * s, 0.022 * s, 0.021 * s, 0.023 * s, 4, 8, '#3b1f0b', { yaw: headYaw, topColor: '#111827' });
+          const [gx, gy] = hpt(0.086 * s, side * 1.06 * s);
+          this.addEllipsoid(gx, gy, headZ + 0.034 * s, 0.008 * s, 0.008 * s, 0.008 * s, 3, 5, '#ffffff');
+        }
+        // Expressive eyebrow pip
+        const [brX, brY] = hpt(0.066 * s, side * 0.94 * s);
+        this.addEllipsoid(brX, brY, headZ + 0.052 * s, 0.014 * s, 0.018 * s, 0.009 * s, 3, 5, browCol, { yaw: headYaw });
       }
 
-      // 5. Organic Sculpted Breed-Matched Ears with lively trot bounce & occasional curious twitch
+      // 5. Organic Sculpted Breed-Matched Ears with lively trot bounce, twitch & soft pink inner-ear tint
       const earTwitch = Math.pow(Math.max(0, Math.sin(elapsed * 2.1 + fx * 3.7)), 14) * 0.026 * s;
       const earBob = (activeTrot ? Math.sin(trotPhase * 2.0 + 0.6) * 0.018 * s : 0) + earTwitch;
       for (const side of [-1, 1]) {
@@ -1262,8 +1297,12 @@
           const tipZ = (isShepherd && side < 0) ? (headZ + 0.095 * s) : (headZ + 0.065 * s + earH);
           const [etX, etY] = hpt(-0.01 * s, side * (headWid * 0.78 + tiltOut));
           this.addCapsule(ebX, ebY, headZ + 0.055 * s, etX, etY, tipZ + earBob * (side > 0 ? 1 : 0.4), 0.038 * s, 0.011 * s, 7, earCol);
+          // Soft pink inner-ear lining on forward face of perked ears
+          const [inB_X, inB_Y] = hpt(0.006 * s, side * headWid * 0.76);
+          const [inT_X, inT_Y] = hpt(0.010 * s, side * (headWid * 0.76 + tiltOut * 0.85));
+          this.addCapsule(inB_X, inB_Y, headZ + 0.062 * s, inT_X, inT_Y, tipZ - 0.018 * s + earBob * (side > 0 ? 1 : 0.4), 0.022 * s, 0.006 * s, 5, '#f9a8d4');
         } else {
-          const earDrop = (bUp.includes('DACHSHUND') || bUp.includes('BEAGLE') || isPoodle) ? 0.14 * s : 0.115 * s;
+          const earDrop = (bUp.includes('DACHSHUND') || isBeagle || isPoodle) ? 0.14 * s : 0.115 * s;
           const flapOut = activeTrot ? Math.abs(Math.sin(trotPhase)) * 0.024 * s : 0;
           const [etX, etY] = hpt(-0.015 * s, side * (headWid * 1.05 + flapOut));
           this.addCapsule(ebX, ebY, headZ + 0.048 * s, etX, etY, headZ + 0.048 * s - earDrop + earBob, 0.038 * s, 0.028 * s, 7, earCol);
@@ -1305,7 +1344,7 @@
      * realistic leash-holding posture, idle breathing & glance, 8 diverse hairstyles & cultural headwear.
      * Returns exact world 3D right-hand anchor [x, y, z] for attaching 3D catenary leashes.
      */
-    addPerson(fx, fy, yaw, shirtHex, pantsHex, skinIdx, hairColIdx, hairStyleIdx, animPhase, elapsed, isCheering, staffRole, transBatch, isMoving = true, holdingLeash = false) {
+    addPerson(fx, fy, yaw, shirtHex, pantsHex, skinIdx, hairColIdx, hairStyleIdx, animPhase, elapsed, isCheering, staffRole, transBatch, isMoving = true, holdingLeash = false, weather = 'SUNNY') {
       if (transBatch) transBatch.addCastShadow(fx, fy, 0.24, 0.19, 0.34);
 
       const skinHex = SKIN_TONES[Math.abs(skinIdx) % SKIN_TONES.length];
@@ -1339,6 +1378,8 @@
       const hasScarf = !staffRole && (styleSeed % 3 === 1);
       const hasJacket = !staffRole && (styleSeed % 2 === 0);
       const hasBeard = !staffRole && (style === 6 || (style === 3 && (styleSeed % 2 === 0)));
+      const hasBackpack = !staffRole && (styleSeed % 4 === 2);
+      const hasSunglasses = !staffRole && (styleSeed % 10) < 3 && (weather === 'SUNNY' || weather === 'BREEZY' || weather === 'HEATWAVE');
 
       // 1. Sculpted Sneakers + Articulated Thighs & Calves with Elliptical Foot Lift
       const hipZ = hop + 0.38;
@@ -1358,7 +1399,7 @@
         this.addEllipsoid(ankX + cy * 0.028, ankY + sy * 0.028, footZ - 0.026, 0.070, 0.042, 0.012, 3, 7, '#f8fafc', { yaw, tilt: -lift * 0.22 });
       }
 
-      // 2. Contoured Natural Pelvis, Waist, Chest (with breathing & counter-twist) & Layered Jacket / Cozy Scarf
+      // 2. Contoured Natural Pelvis, Waist, Chest (with breathing & counter-twist) & Layered Jacket / Cozy Scarf / Daypack
       const [pelX, pelY] = pt(0, hipSway);
       this.addEllipsoid(pelX, pelY, hipZ + 0.02, 0.095, 0.125, 0.075, 5, 9, pantsHex, { yaw });
       const torsoCol = hasJacket ? jacketHex : shirtHex;
@@ -1378,14 +1419,26 @@
         const scarfHex = scarfCols[styleSeed % scarfCols.length];
         this.addEllipsoid(pelX, pelY, hop + 0.69, 0.088, 0.102, 0.046, 5, 9, scarfHex, { yaw: torsoYaw });
       }
+      if (hasBackpack) {
+        const packCols = ['#1e3a5f', '#9a3412', '#166534', '#475569', '#7c2d12'];
+        const packHex = packCols[styleSeed % packCols.length];
+        const [bpX, bpY] = tpt(-0.118, 0);
+        this.addEllipsoid(bpX, bpY, hop + 0.545 + breath * 0.3, 0.062, 0.098, 0.118, 5, 8, packHex, { yaw: torsoYaw });
+        const [pkX, pkY] = tpt(-0.156, 0);
+        this.addEllipsoid(pkX, pkY, hop + 0.495 + breath * 0.3, 0.032, 0.072, 0.054, 4, 7, '#f4b942', { yaw: torsoYaw });
+      }
 
-      // 3. Articulated Arms (natural walking counter-swing OR realistic forward leash-holding grip!)
+      // 3. Articulated Arms (natural walking counter-swing OR realistic forward leash-holding grip + gold wristwatch!)
       const shZ = hop + 0.64 + breath * 0.5;
       const [lShX, lShY] = tpt(0, -0.145);
       const [lElX, lElY] = tpt(-swing * 0.65 - 0.015, -0.165);
       const [lHaX, lHaY] = tpt(-swing * 1.15 + 0.045, -0.155);
       this.addCapsule(lShX, lShY, shZ, lElX, lElY, hop + 0.50, 0.042, 0.035, 7, torsoCol);
       this.addCapsule(lElX, lElY, hop + 0.50, lHaX, lHaY, hop + 0.39, 0.034, 0.028, 7, torsoCol);
+      if (!isCheering) {
+        // Subtle gold wristwatch glint on left wrist
+        this.addEllipsoid(lHaX, lHaY, hop + 0.402, 0.031, 0.031, 0.012, 3, 6, '#facc15', { topColor: '#fef08a' });
+      }
       this.addEllipsoid(lHaX, lHaY, hop + 0.375, 0.032, 0.028, 0.034, 4, 6, skinHex);
 
       const [rShX, rShY] = tpt(0, 0.145);
@@ -1432,13 +1485,23 @@
       }
       const [nsX, nsY] = hpt(0.094, 0);
       this.addEllipsoid(nsX, nsY, headCz - 0.008, 0.018, 0.014, 0.020, 4, 6, skinWarm, { yaw: headYaw });
-      for (const side of [-0.032, 0.032]) {
-        const [ewX, ewY] = hpt(0.084, side);
-        this.addEllipsoid(ewX, ewY, headCz + 0.018, 0.011, 0.016, 0.012, 3, 6, '#f8fafc', { yaw: headYaw });
-        const [epX, epY] = hpt(0.091, side);
-        this.addEllipsoid(epX, epY, headCz + 0.018, 0.009, 0.009, 0.010, 3, 6, '#14171c', { yaw: headYaw });
-        const [brX, brY] = hpt(0.084, side);
-        this.addEllipsoid(brX, brY, headCz + 0.036, 0.010, 0.022, 0.006, 3, 5, hairHex, { yaw: headYaw });
+      if (hasSunglasses) {
+        // Stylish outdoor sunglasses (dark lenses + metallic bridge + subtle lens glint)
+        for (const side of [-0.034, 0.034]) {
+          const [sgX, sgY] = hpt(0.094, side);
+          this.addEllipsoid(sgX, sgY, headCz + 0.018, 0.012, 0.024, 0.018, 4, 7, '#0f172a', { yaw: headYaw, topColor: '#38bdf8' });
+        }
+        const [sbX, sbY] = hpt(0.096, 0);
+        this.addEllipsoid(sbX, sbY, headCz + 0.020, 0.008, 0.018, 0.005, 3, 5, '#cbd5e1', { yaw: headYaw });
+      } else {
+        for (const side of [-0.032, 0.032]) {
+          const [ewX, ewY] = hpt(0.084, side);
+          this.addEllipsoid(ewX, ewY, headCz + 0.018, 0.011, 0.016, 0.012, 3, 6, '#f8fafc', { yaw: headYaw });
+          const [epX, epY] = hpt(0.091, side);
+          this.addEllipsoid(epX, epY, headCz + 0.018, 0.009, 0.009, 0.010, 3, 6, '#14171c', { yaw: headYaw });
+          const [brX, brY] = hpt(0.084, side);
+          this.addEllipsoid(brX, brY, headCz + 0.036, 0.010, 0.022, 0.006, 3, 5, hairHex, { yaw: headYaw });
+        }
       }
       const [smX, smY] = hpt(0.083, 0);
       this.addEllipsoid(smX, smY, headCz - 0.044, 0.012, 0.026, 0.009, 3, 6, '#be4b5a', { yaw: headYaw });
@@ -1691,8 +1754,15 @@
       this.canvas = canvas;
       this.gl = null;
       this.ready = false;
-      this.opaque = new MeshBatch(85000);
-      this.translucent = new MeshBatch(14000);
+      // Split geometry into cached static VBOs (rebuilt only on park layout/weather change) and fast dynamic VBOs
+      this.staticOpaque = new MeshBatch(75000);
+      this.staticTrans = new MeshBatch(10000);
+      this.opaque = new MeshBatch(48000);
+      this.translucent = new MeshBatch(10000);
+      this.lastStaticKey = '';
+      this.staticOpaqueCount = 0;
+      this.staticTransCount = 0;
+      this.cachedGrassTufts = [];
       this.initGL();
     }
 
@@ -1747,7 +1817,10 @@
         this.uploadAtlasTexture();
         loadPhotorealisticTextures(atlasCanvas, () => this.uploadAtlasTexture());
 
-        this.vbo = gl.createBuffer();
+        this.staticOpaqueVbo = gl.createBuffer();
+        this.staticTransVbo = gl.createBuffer();
+        this.dynOpaqueVbo = gl.createBuffer();
+        this.dynTransVbo = gl.createBuffer();
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
         gl.enable(gl.BLEND);
@@ -1805,7 +1878,7 @@
           fx, fy, zBase, yaw, coat, accent, sc,
           rider.animPhase || 0, elapsed, isMoving, true,
           !!rider.perkedEars, null, rider.breed || rider.dogBreed || '',
-          false, isSitting
+          false, isSitting, hashStr(rider.id)
         );
       };
 
@@ -2331,7 +2404,35 @@
       }
     }
 
-    addParkSurroundingWorld(batch, trans, parkId, goldenHour, elapsed) {
+    isStaticStructureType(type) {
+      return type === 'BENCH' || type === 'WASTE_STATION' || type === 'POOP_STATION' || type === 'TREAT_STAND';
+    }
+
+    computeStaticKey(park, state, goldenHour, showExpand) {
+      const plotsKey = (park.ownedPlots || []).map((p) => `${p.px},${p.py}`).join(';');
+      const pathEntries = Object.entries(park.pathTiles || {});
+      let pathHash = pathEntries.length;
+      for (let i = 0; i < pathEntries.length; i++) {
+        const [k, v] = pathEntries[i];
+        pathHash = (Math.imul(pathHash, 31) + hashStr(k) + v) | 0;
+      }
+      const fenceEntries = Object.entries(park.fences || {});
+      let fenceHash = fenceEntries.length;
+      for (let i = 0; i < fenceEntries.length; i++) {
+        const [k, seg] = fenceEntries[i];
+        fenceHash = (Math.imul(fenceHash, 31) + hashStr(k) + seg.tier * 7 + (seg.isGate ? 13 : 0)) | 0;
+      }
+      const padKey = (park.paddocks || []).map((p) => `${p.rule}:${p.tiles.length}`).join(';');
+      const movingId = (state.tool && state.tool.kind === 'relocate') ? (state.tool.structureId || '') : '';
+      let structHash = park.structures.length;
+      for (const s of park.structures) {
+        structHash = (Math.imul(structHash, 31) + hashStr(s.id) + s.x * 17 + s.y * 31 + s.rotation * 7 + s.tier * 11 + (s.isBroken ? 1 : 0)) | 0;
+      }
+      const ent = park.entranceTile || { x: 0, y: 0 };
+      return `${park.parkId}|${goldenHour ? 1 : 0}|${park.weather === 'RAINY' ? 1 : 0}|${showExpand ? 1 : 0}|${plotsKey}|p${pathHash}|f${fenceHash}|d${padKey}|e${ent.x},${ent.y}|m${movingId}|s${structHash}`;
+    }
+
+    addParkSurroundingWorldStatic(batch, trans, parkId, goldenHour) {
       const groundQuad = (x0, y0, x1, y1, z, hex, matIdx = MAT.PLAIN, alpha = 1) => {
         const rgb = hexToRgb(hex);
         const target = alpha < 0.99 ? trans : batch;
@@ -2370,18 +2471,6 @@
         groundQuad(-1.8, 0.4, 0.4, 36.2, -0.12, sandCol, MAT.DIRT);
         groundQuad(35.6, 0.4, 37.8, 36.2, -0.12, sandCol, MAT.DIRT);
 
-        // Animated sunlit wave glints across the lake
-        const glintRgb = hexToRgb(goldenHour ? '#fde68a' : '#e0f7ff');
-        const waves = [
-          [4, -7], [14, -12], [26, -8], [33, -14],
-          [-9, 6], [-12, 19], [-7, 29],
-          [43, 8], [46, 22], [42, 31]
-        ];
-        waves.forEach(([wx0, wy], idx) => {
-          const wx = wx0 + Math.sin(elapsed * 1.4 + idx * 1.2) * 0.65;
-          trans.pushQuad([wx - 1.5, wy - 0.16, -0.13], [wx + 1.5, wy - 0.16, -0.13], [wx + 1.5, wy + 0.16, -0.13], [wx - 1.5, wy + 0.16, -0.13], glintRgb, 0.56, MAT.PLAIN);
-        });
-
         // Cedar wooden lakeside pier / dock jutting north into the lake
         batch.addBox(17.5, -4.6, -0.05, 3.0, 8.8, 0.18, '#9c6b3b', { topColor: '#b5824e', mat: MAT.WOOD });
         batch.addBox(17.5, -9.2, -0.05, 5.2, 2.2, 0.18, '#9c6b3b', { topColor: '#b5824e', mat: MAT.WOOD });
@@ -2389,42 +2478,6 @@
           batch.addCylinder(16.2, py, -0.35, 0.14, 0.13, 0.85, 6, '#6b4423', '#9c6b3b', 0, 1, MAT.WOOD);
           batch.addCylinder(18.8, py, -0.35, 0.14, 0.13, 0.85, 6, '#6b4423', '#9c6b3b', 0, 1, MAT.WOOD);
         }
-
-        // Gently bobbing 3D sailboats on the lake!
-        const boats = [
-          [7.5, -9.5, '#ef4444'],
-          [27.5, -11.0, '#2563eb'],
-          [-9.5, 14.0, '#f59e0b'],
-          [44.0, 15.5, '#0ea5e9']
-        ];
-        const sailWhite = hexToRgb('#faf8f5');
-        const uvPlain = matUV(MAT.PLAIN);
-        const uv0 = [uvPlain[0], uvPlain[1]], uv1 = [uvPlain[2], uvPlain[1]], uv2 = [uvPlain[0], uvPlain[3]];
-        boats.forEach(([bx0, by, accent], idx) => {
-          const bob = Math.sin(elapsed * 1.8 + idx * 1.7) * 0.08;
-          const bx = bx0 + Math.sin(elapsed * 0.25 + idx) * 0.6;
-          const yaw = idx * 0.7 - 0.3;
-          batch.addBox(bx, by, -0.12 + bob, 2.2, 0.86, 0.34, '#f8fafc', { yaw, topColor: accent });
-          batch.addCylinder(bx, by, 0.20 + bob, 0.05, 0.04, 2.35, 5, '#78350f', '#78350f', 0, 1, MAT.WOOD);
-          // Double-sided triangular mainsail & accent jib
-          const m0 = [bx - 0.1, by, 0.45 + bob], m1 = [bx + 1.25, by + 0.18, 0.48 + bob], m2 = [bx, by, 2.48 + bob];
-          batch.pushTriUV(m0, m1, m2, uv0, uv1, uv2, sailWhite, 1);
-          batch.pushTriUV(m0, m2, m1, uv0, uv2, uv1, sailWhite, 1);
-          const jRgb = hexToRgb(accent);
-          const j0 = [bx - 0.12, by, 0.52 + bob], j1 = [bx - 0.95, by - 0.14, 0.48 + bob], j2 = [bx, by, 2.18 + bob];
-          batch.pushTriUV(j0, j1, j2, uv0, uv1, uv2, jRgb, 1);
-          batch.pushTriUV(j0, j2, j1, uv0, uv2, uv1, jRgb, 1);
-        });
-
-        // Shoreline Evergreen Pine Groves framing the headland
-        const pines = [
-          [-3.5, 38.5], [4.5, 39.5], [11.5, 40.5], [24.5, 39.8],
-          [31.5, 39.0], [38.5, 38.2], [-3.2, 34.0], [38.2, 33.5]
-        ];
-        pines.forEach(([px, py], i) => {
-          const sw = Math.sin(elapsed * 1.2 + i * 1.4);
-          batch.addTree(px, py, 1.25 + (i % 3) * 0.18, '#156b45', sw, trans, false);
-        });
       } else if (parkId === 'DOWNTOWN_ROOFTOP') {
         // Deep city street canyon below + concrete rooftop parapet + sky-reflecting safety glass balustrade
         groundQuad(-26, -26, 62, 62, -7.2, '#1e293b', MAT.ASPHALT);
@@ -2476,17 +2529,18 @@
           }
         }
       } else {
-        // NEIGHBORHOOD_MEADOW: extended sunlit suburban meadow, neighborhood street, cottages & oak groves
+        // NEIGHBORHOOD_MEADOW: extended sunlit suburban meadow, neighborhood street (zero Z-fighting!), cottages
         const meadowOuter = goldenHour ? '#567343' : '#5b9949';
         const meadowBorder = goldenHour ? '#65854d' : '#6ba857';
-        groundQuad(-24, -24, 60, 58, -0.22, meadowOuter, MAT.GRASS_B);
-        groundQuad(-6, -6, 42, 42, -0.18, meadowBorder, MAT.GRASS_A);
+        groundQuad(-24, -24, 60, 58, -0.24, meadowOuter, MAT.GRASS_B);
+        // Clip meadowBorder strictly at y = 38.2 so it NEVER overlaps or Z-fights with the south sidewalk/asphalt road!
+        groundQuad(-6, -6, 42, 38.2, -0.18, meadowBorder, MAT.GRASS_A);
 
-        // Quiet neighborhood asphalt street + concrete sidewalk along south approach
-        groundQuad(-22, 38.2, 58, 40.0, -0.15, '#cbd5e1', MAT.STONE);
-        groundQuad(-22, 40.0, 58, 44.6, -0.16, '#475569', MAT.ASPHALT);
+        // Quiet neighborhood concrete sidewalk + asphalt street + lane stripes with clean non-overlapping Z elevations
+        groundQuad(-22, 38.2, 58, 40.0, -0.11, '#cbd5e1', MAT.STONE);
+        groundQuad(-22, 40.0, 58, 44.6, -0.12, '#475569', MAT.ASPHALT);
         for (let dx = -18; dx <= 54; dx += 5) {
-          groundQuad(dx, 42.1, dx + 2.4, 42.45, -0.14, '#fde68a', MAT.PLAIN);
+          groundQuad(dx, 42.1, dx + 2.4, 42.45, -0.10, '#fde68a', MAT.PLAIN);
         }
 
         // Charming 3D Suburban Cottages with pitched shingled roofs, brick chimneys & sunlit windows
@@ -2509,7 +2563,58 @@
           batch.addBox(hx + hw * 0.24, hy + hd * 0.50, 0.65, 0.72, 0.08, 0.72, winCol, { mat: MAT.GLASS });
           batch.addBox(hx, hy + hd * 0.50, -0.14, 0.68, 0.09, 1.22, '#78350f', { mat: MAT.WOOD });
         }
+      }
+    }
 
+    addParkSurroundingWorldDynamic(batch, trans, parkId, goldenHour, elapsed) {
+      if (parkId === 'LAKESIDE_RETREAT') {
+        // Animated sunlit wave glints across the lake
+        const glintRgb = hexToRgb(goldenHour ? '#fde68a' : '#e0f7ff');
+        const waves = [
+          [4, -7], [14, -12], [26, -8], [33, -14],
+          [-9, 6], [-12, 19], [-7, 29],
+          [43, 8], [46, 22], [42, 31]
+        ];
+        waves.forEach(([wx0, wy], idx) => {
+          const wx = wx0 + Math.sin(elapsed * 1.4 + idx * 1.2) * 0.65;
+          trans.pushQuad([wx - 1.5, wy - 0.16, -0.13], [wx + 1.5, wy - 0.16, -0.13], [wx + 1.5, wy + 0.16, -0.13], [wx - 1.5, wy + 0.16, -0.13], glintRgb, 0.56, MAT.PLAIN);
+        });
+
+        // Gently bobbing 3D sailboats on the lake!
+        const boats = [
+          [7.5, -9.5, '#ef4444'],
+          [27.5, -11.0, '#2563eb'],
+          [-9.5, 14.0, '#f59e0b'],
+          [44.0, 15.5, '#0ea5e9']
+        ];
+        const sailWhite = hexToRgb('#faf8f5');
+        const uvPlain = matUV(MAT.PLAIN);
+        const uv0 = [uvPlain[0], uvPlain[1]], uv1 = [uvPlain[2], uvPlain[1]], uv2 = [uvPlain[0], uvPlain[3]];
+        boats.forEach(([bx0, by, accent], idx) => {
+          const bob = Math.sin(elapsed * 1.8 + idx * 1.7) * 0.08;
+          const bx = bx0 + Math.sin(elapsed * 0.25 + idx) * 0.6;
+          const yaw = idx * 0.7 - 0.3;
+          batch.addBox(bx, by, -0.12 + bob, 2.2, 0.86, 0.34, '#f8fafc', { yaw, topColor: accent });
+          batch.addCylinder(bx, by, 0.20 + bob, 0.05, 0.04, 2.35, 5, '#78350f', '#78350f', 0, 1, MAT.WOOD);
+          const m0 = [bx - 0.1, by, 0.45 + bob], m1 = [bx + 1.25, by + 0.18, 0.48 + bob], m2 = [bx, by, 2.48 + bob];
+          batch.pushTriUV(m0, m1, m2, uv0, uv1, uv2, sailWhite, 1);
+          batch.pushTriUV(m0, m2, m1, uv0, uv2, uv1, sailWhite, 1);
+          const jRgb = hexToRgb(accent);
+          const j0 = [bx - 0.12, by, 0.52 + bob], j1 = [bx - 0.95, by - 0.14, 0.48 + bob], j2 = [bx, by, 2.18 + bob];
+          batch.pushTriUV(j0, j1, j2, uv0, uv1, uv2, jRgb, 1);
+          batch.pushTriUV(j0, j2, j1, uv0, uv2, uv1, jRgb, 1);
+        });
+
+        // Shoreline Evergreen Pine Groves framing the headland
+        const pines = [
+          [-3.5, 38.5], [4.5, 39.5], [11.5, 40.5], [24.5, 39.8],
+          [31.5, 39.0], [38.5, 38.2], [-3.2, 34.0], [38.2, 33.5]
+        ];
+        pines.forEach(([px, py], i) => {
+          const sw = Math.sin(elapsed * 1.2 + i * 1.4);
+          batch.addTree(px, py, 1.25 + (i % 3) * 0.18, '#156b45', sw, trans, false);
+        });
+      } else if (parkId !== 'DOWNTOWN_ROOFTOP') {
         // Lush deciduous oak & maple trees framing the neighborhood yards
         const oaks = [
           [-3.5, -3.8], [12.2, -4.8], [24.0, -4.6], [38.8, -3.5],
@@ -2524,34 +2629,25 @@
       }
     }
 
-    render(W, H, state, catalog) {
-      if (!this.ready) return false;
+    rebuildStaticGeometry(park, state, theme, catalog, goldenHour, showExpand) {
       const gl = this.gl;
-      const park = state.parks[state.activeParkId];
-      const theme = catalog.PARKS[park.parkId];
-      const cam = park.camera;
-      const elapsed = state.elapsedSec;
-      const goldenHour = !!state.goldenHour;
+      const sBatch = this.staticOpaque;
+      const sTrans = this.staticTrans;
+      sBatch.reset();
+      sTrans.reset();
+      this.cachedGrassTufts = [];
 
-      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-
-      const batch = this.opaque;
-      const trans = this.translucent;
-      batch.reset();
-      trans.reset();
-
-      // 0. Park-Specific 3D Surrounding World (Lake + Sailboats / Suburban Cottages / Downtown Skyscrapers)
-      this.addParkSurroundingWorld(batch, trans, park.parkId, goldenHour, elapsed);
+      // 0. Static Surrounding World (lake bed/pier, meadow ground/road/cottages, downtown towers/parapets)
+      this.addParkSurroundingWorldStatic(sBatch, sTrans, park.parkId, goldenHour);
 
       const paddockLookup = new Map();
       for (const pad of park.paddocks || []) {
         for (const tk of pad.tiles) paddockLookup.set(tk, pad.rule);
       }
 
-      // 1. Sculpted 3D Park Earth Foundation & Seamless Multi-Tile Natural Lawn / Walkways
+      // 1. Owned Plot Foundations, Seamless Multi-Tile Natural Lawn & Rainy Wet-Stone Walkways
       const isRoof = park.parkId === 'DOWNTOWN_ROOFTOP';
+      const isRainy = park.weather === 'RAINY';
       const pathMats = [MAT.DIRT, MAT.GRAVEL, MAT.BRICK, MAT.COBBLE, MAT.MARBLE];
       const pathTints = ['#c7a372', '#d7dde5', '#c85e47', '#a6aeb8', '#faf5ea'];
       const occupiedTiles = new Set();
@@ -2569,11 +2665,11 @@
 
       for (const plot of park.ownedPlots) {
         const x0 = plot.px * 12, y0 = plot.py * 12;
-        batch.addBox(x0 + 6, y0 + 6, -1.35, 12, 12, 1.33, isRoof ? '#475569' : '#6b4f35', {
+        sBatch.addBox(x0 + 6, y0 + 6, -1.35, 12, 12, 1.33, isRoof ? '#475569' : '#6b4f35', {
           topColor: isRoof ? '#64748b' : '#533c27',
           mat: isRoof ? MAT.STONE : MAT.DIRT
         });
-        batch.addBox(x0 + 6, y0 + 6, -1.85, 11.4, 11.4, 0.50, isRoof ? '#334155' : '#4a3525', { mat: MAT.STONE });
+        sBatch.addBox(x0 + 6, y0 + 6, -1.85, 11.4, 11.4, 0.50, isRoof ? '#334155' : '#4a3525', { mat: MAT.STONE });
 
         for (let tx = x0; tx < x0 + 12; tx++) {
           for (let ty = y0; ty < y0 + 12; ty++) {
@@ -2582,10 +2678,16 @@
             const padRule = paddockLookup.get(tk);
             if (pathTier) {
               const tileMat = pathMats[(pathTier - 1) % pathMats.length];
-              const tRgb = hexToRgb(pathTints[(pathTier - 1) % pathTints.length]);
-              batch.pushQuad([tx, ty, 0.055], [tx + 1, ty, 0.055], [tx + 1, ty + 1, 0.055], [tx, ty + 1, 0.055], tRgb, 1, tileMat);
+              const baseRgb = hexToRgb(pathTints[(pathTier - 1) % pathTints.length]);
+              // Subtle cool wet-stone sheen during rainy weather (1:1 with Android IsoParkRenderer)
+              const tRgb = isRainy
+                ? [baseRgb[0] * 0.84, baseRgb[1] * 0.88, Math.min(1, baseRgb[2] * 0.96 + 0.04)]
+                : baseRgb;
+              sBatch.pushQuad([tx, ty, 0.055], [tx + 1, ty, 0.055], [tx + 1, ty + 1, 0.055], [tx, ty + 1, 0.055], tRgb, 1, tileMat);
+              if (isRainy && ((tx * 17 + ty * 31) % 5 === 0)) {
+                sTrans.pushQuad([tx + 0.14, ty + 0.18, 0.060], [tx + 0.86, ty + 0.18, 0.060], [tx + 0.86, ty + 0.82, 0.060], [tx + 0.14, ty + 0.82, 0.060], [0.72, 0.88, 0.98], 0.18, MAT.PLAIN);
+              }
             } else {
-              // Seamless 2x2 sub-UV grass texture mapping + smooth organic sunlight/clover modulation (zero grid borders!)
               const su0 = (tx & 1) * 0.5;
               const sv0 = (ty & 1) * 0.5;
               const su1 = su0 + 0.5;
@@ -2602,21 +2704,16 @@
                   Math.min(1, baseGrassRgb[2] * organicWave)
                 ];
               }
-              batch.pushQuadSubUV([tx, ty, 0.03], [tx + 1, ty, 0.03], [tx + 1, ty + 1, 0.03], [tx, ty + 1, 0.03], tRgb, 1, MAT.GRASS_A, su0, sv0, su1, sv1);
+              sBatch.pushQuadSubUV([tx, ty, 0.03], [tx + 1, ty, 0.03], [tx + 1, ty + 1, 0.03], [tx, ty + 1, 0.03], tRgb, 1, MAT.GRASS_A, su0, sv0, su1, sv1);
 
-              // Subtle 3D meadow grass blade tufts & wildflowers on open natural lawn tiles
+              // Cache open-lawn tuft coordinates once per layout change (zero per-frame tile hashing!)
               if (!isRoof && !occupiedTiles.has(tk)) {
                 const th = ((tx * 73856093) ^ (ty * 19349663)) >>> 0;
                 if ((th % 7) === 0) {
                   const gx = tx + 0.22 + ((th >> 3) & 15) * 0.036;
                   const gy = ty + 0.22 + ((th >> 7) & 15) * 0.036;
-                  const sway = Math.sin(elapsed * 2.1 + tx * 0.65 + ty * 0.55) * 0.035;
-                  batch.addCapsule(gx, gy, 0.03, gx - 0.04 + sway, gy - 0.02, 0.15, 0.015, 0.004, 4, '#3a8436', { capEnds: false });
-                  batch.addCapsule(gx + 0.025, gy + 0.015, 0.03, gx + 0.06 + sway, gy + 0.03, 0.13, 0.014, 0.004, 4, '#4c9c44', { capEnds: false });
-                  if ((th % 21) === 0) {
-                    const flCols = ['#fef08a', '#ffffff', '#fbcfe8', '#bae6fd'];
-                    batch.addEllipsoid(gx + 0.04 + sway * 0.7, gy + 0.01, 0.145, 0.028, 0.028, 0.016, 3, 5, flCols[(th >> 11) & 3]);
-                  }
+                  const flowerIdx = (th % 21) === 0 ? ((th >> 11) & 3) : -1;
+                  this.cachedGrassTufts.push([tx, ty, gx, gy, flowerIdx]);
                 }
               }
             }
@@ -2624,8 +2721,7 @@
         }
       }
 
-      // 2. Adjacent Locked Expansion Plots & Lifelike Swaying 3D Perimeter Trees & Flowering Shrubs
-      const showExpand = state.activeTab === 'land' && state.dockExpanded && !state.isPhotoMode;
+      // 2. Adjacent Locked Expansion Plots & Static Flowering Shrubs
       for (let px = 0; px < 3; px++) {
         for (let py = 0; py < 3; py++) {
           if (park.ownedPlots.some((p) => p.px === px && p.py === py)) continue;
@@ -2633,36 +2729,28 @@
           const x0 = px * 12, y0 = py * 12;
           const colHex = showExpand && adj ? '#f4b942' : adj ? '#1a3829' : '#10241b';
           const alpha = showExpand && adj ? 0.36 : adj ? 0.45 : 0.22;
-          trans.pushQuad([x0, y0, -0.04], [x0 + 12, y0, -0.04], [x0 + 12, y0 + 12, -0.04], [x0, y0 + 12, -0.04], hexToRgb(colHex), alpha, MAT.PLAIN);
-
+          sTrans.pushQuad([x0, y0, -0.04], [x0 + 12, y0, -0.04], [x0 + 12, y0 + 12, -0.04], [x0, y0 + 12, -0.04], hexToRgb(colHex), alpha, MAT.PLAIN);
           if (adj && !isRoof) {
-            const sway = Math.sin(elapsed * 1.3 + px * 1.7 + py * 2.3);
-            const isPine = park.parkId === 'LAKESIDE_RETREAT';
-            const treeCol = isPine ? '#1a6f46' : '#2f8046';
-            const altCol = isPine ? '#238252' : '#47964a';
-            batch.addTree(x0 + 2.4, y0 + 2.6, 1.08, treeCol, sway, trans, !isPine);
-            batch.addTree(x0 + 9.4, y0 + 3.2, 0.92, altCol, -sway, trans, !isPine);
-            batch.addTree(x0 + 5.8, y0 + 8.8, 1.15, treeCol, sway * 0.6, trans, !isPine);
-            batch.addShrub(x0 + 3.8, y0 + 3.4, 0.95, '#fde047', trans);
-            batch.addShrub(x0 + 7.6, y0 + 7.9, 0.85, '#f9a8d4', trans);
+            sBatch.addShrub(x0 + 3.8, y0 + 3.4, 0.95, '#fde047', sTrans);
+            sBatch.addShrub(x0 + 7.6, y0 + 7.9, 0.85, '#f9a8d4', sTrans);
           }
         }
       }
 
       // 3. Sculpted Dressed-Stone Park Entrance Archway with Swept Timber Arch & Glowing Lanterns
       const ent = park.entranceTile;
-      trans.addCastShadow(ent.x + 0.55, ent.y + 0.68, 0.64, 0.36, 0.26);
-      batch.addCylinder(ent.x + 0.50, ent.y + 0.64, 0.02, 0.48, 0.46, 0.05, 16, '#9e8c76', '#b5a48e', 0, 1, MAT.STONE);
+      sTrans.addCastShadow(ent.x + 0.55, ent.y + 0.68, 0.64, 0.36, 0.26);
+      sBatch.addCylinder(ent.x + 0.50, ent.y + 0.64, 0.02, 0.48, 0.46, 0.05, 16, '#9e8c76', '#b5a48e', 0, 1, MAT.STONE);
       for (const lx of [ent.x + 0.14, ent.x + 0.86]) {
-        batch.addCylinder(lx, ent.y + 0.68, 0.04, 0.15, 0.13, 1.24, 12, '#d6c7b2', '#ede4d5', 0, 1, MAT.STONE);
-        batch.addTorus(lx, ent.y + 0.68, 1.26, 0.14, 0.036, 12, 6, '#ede4d5', { mat: MAT.STONE });
-        batch.addEllipsoid(lx, ent.y + 0.68, 1.38, 0.075, 0.075, 0.095, 5, 8, '#fef08a', { topColor: '#ffffff' });
+        sBatch.addCylinder(lx, ent.y + 0.68, 0.04, 0.15, 0.13, 1.24, 12, '#d6c7b2', '#ede4d5', 0, 1, MAT.STONE);
+        sBatch.addTorus(lx, ent.y + 0.68, 1.26, 0.14, 0.036, 12, 6, '#ede4d5', { mat: MAT.STONE });
+        sBatch.addEllipsoid(lx, ent.y + 0.68, 1.38, 0.075, 0.075, 0.095, 5, 8, '#fef08a', { topColor: '#ffffff' });
       }
-      batch.addSweptTube((f) => {
+      sBatch.addSweptTube((f) => {
         const a = f * Math.PI;
         return [ent.x + 0.50 - Math.cos(a) * 0.38, ent.y + 0.68, 1.24 + Math.sin(a) * 0.42];
       }, 14, 0.085, 8, '#1d4c33', { mat: MAT.WOOD });
-      batch.addSweptTube((f) => {
+      sBatch.addSweptTube((f) => {
         const a = f * Math.PI;
         return [ent.x + 0.50 - Math.cos(a) * 0.38, ent.y + 0.68, 1.33 + Math.sin(a) * 0.42];
       }, 14, 0.030, 6, '#f4b942');
@@ -2676,43 +2764,122 @@
         const postCol = isGlass ? '#94a3b8' : col;
         const mat = seg.tier === 2 || seg.tier === 3 ? MAT.WOOD : MAT.PLAIN;
         if (seg.horizontal) {
-          batch.addBox(seg.x, seg.y, 0, 0.10, 0.10, h, postCol, { mat });
-          batch.addBox(seg.x + 1, seg.y, 0, 0.10, 0.10, h, postCol, { mat });
+          sBatch.addBox(seg.x, seg.y, 0, 0.10, 0.10, h, postCol, { mat });
+          sBatch.addBox(seg.x + 1, seg.y, 0, 0.10, 0.10, h, postCol, { mat });
           if (seg.isGate) {
-            batch.addBox(seg.x + 0.5, seg.y, h * 0.88, 0.96, 0.09, 0.10, '#f4b942', { topColor: '#fde68a' });
+            sBatch.addBox(seg.x + 0.5, seg.y, h * 0.88, 0.96, 0.09, 0.10, '#f4b942', { topColor: '#fde68a' });
           } else if (isGlass) {
-            trans.addBox(seg.x + 0.5, seg.y, 0.06, 0.92, 0.05, h - 0.10, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.54 });
-            batch.addBox(seg.x + 0.5, seg.y, h - 0.05, 0.96, 0.07, 0.05, '#67e8f9', { topColor: '#e0f2fe' });
+            sTrans.addBox(seg.x + 0.5, seg.y, 0.06, 0.92, 0.05, h - 0.10, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.54 });
+            sBatch.addBox(seg.x + 0.5, seg.y, h - 0.05, 0.96, 0.07, 0.05, '#67e8f9', { topColor: '#e0f2fe' });
           } else {
-            batch.addBox(seg.x + 0.5, seg.y, h * 0.26, 0.94, 0.06, 0.075, col, { mat });
-            batch.addBox(seg.x + 0.5, seg.y, h * 0.72, 0.94, 0.06, 0.075, col, { mat });
+            sBatch.addBox(seg.x + 0.5, seg.y, h * 0.26, 0.94, 0.06, 0.075, col, { mat });
+            sBatch.addBox(seg.x + 0.5, seg.y, h * 0.72, 0.94, 0.06, 0.075, col, { mat });
             if (seg.tier === 2) {
               for (let pk = 0.2; pk <= 0.82; pk += 0.2) {
-                batch.addBox(seg.x + pk, seg.y, 0.04, 0.07, 0.05, h * 0.92, '#fbf7ee', { mat: MAT.WOOD });
+                sBatch.addBox(seg.x + pk, seg.y, 0.04, 0.07, 0.05, h * 0.92, '#fbf7ee', { mat: MAT.WOOD });
               }
             }
           }
         } else {
-          batch.addBox(seg.x, seg.y, 0, 0.10, 0.10, h, postCol, { mat });
-          batch.addBox(seg.x, seg.y + 1, 0, 0.10, 0.10, h, postCol, { mat });
+          sBatch.addBox(seg.x, seg.y, 0, 0.10, 0.10, h, postCol, { mat });
+          sBatch.addBox(seg.x, seg.y + 1, 0, 0.10, 0.10, h, postCol, { mat });
           if (seg.isGate) {
-            batch.addBox(seg.x, seg.y + 0.5, h * 0.88, 0.09, 0.96, 0.10, '#f4b942', { topColor: '#fde68a' });
+            sBatch.addBox(seg.x, seg.y + 0.5, h * 0.88, 0.09, 0.96, 0.10, '#f4b942', { topColor: '#fde68a' });
           } else if (isGlass) {
-            trans.addBox(seg.x, seg.y + 0.5, 0.06, 0.05, 0.92, h - 0.10, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.54 });
-            batch.addBox(seg.x, seg.y + 0.5, h - 0.05, 0.07, 0.96, 0.05, '#67e8f9', { topColor: '#e0f2fe' });
+            sTrans.addBox(seg.x, seg.y + 0.5, 0.06, 0.05, 0.92, h - 0.10, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.54 });
+            sBatch.addBox(seg.x, seg.y + 0.5, h - 0.05, 0.07, 0.96, 0.05, '#67e8f9', { topColor: '#e0f2fe' });
           } else {
-            batch.addBox(seg.x, seg.y + 0.5, h * 0.26, 0.06, 0.94, 0.075, col, { mat });
-            batch.addBox(seg.x, seg.y + 0.5, h * 0.72, 0.06, 0.94, 0.075, col, { mat });
+            sBatch.addBox(seg.x, seg.y + 0.5, h * 0.26, 0.06, 0.94, 0.075, col, { mat });
+            sBatch.addBox(seg.x, seg.y + 0.5, h * 0.72, 0.06, 0.94, 0.075, col, { mat });
             if (seg.tier === 2) {
               for (let pk = 0.2; pk <= 0.82; pk += 0.2) {
-                batch.addBox(seg.x, seg.y + pk, 0.04, 0.05, 0.07, h * 0.92, '#fbf7ee', { mat: MAT.WOOD });
+                sBatch.addBox(seg.x, seg.y + pk, 0.04, 0.05, 0.07, h * 0.92, '#fbf7ee', { mat: MAT.WOOD });
               }
             }
           }
         }
       }
 
-      // 5. Group Active Riding Dogs by Structure
+      // 5. Static Non-Animated Amenities (BENCH, WASTE_STATION, TREAT_STAND when not relocating)
+      for (const s of park.structures) {
+        if (!this.isStaticStructureType(s.type)) continue;
+        if (state.tool.kind === 'relocate' && state.tool.structureId === s.id) continue;
+        const def = catalog.STRUCTURES[s.type];
+        if (!def) continue;
+        this.addStructure3D(sBatch, sTrans, s, def, 0, [], 1);
+      }
+
+      // Upload static VBOs once to GPU memory (gl.STATIC_DRAW)
+      this.staticOpaqueCount = sBatch.vertCount;
+      this.staticTransCount = sTrans.vertCount;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.staticOpaqueVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, sBatch.data.subarray(0, sBatch.vertCount * FLOATS_PER_VERT), gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.staticTransVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, sTrans.data.subarray(0, sTrans.vertCount * FLOATS_PER_VERT), gl.STATIC_DRAW);
+    }
+
+    render(W, H, state, catalog) {
+      if (!this.ready) return false;
+      const gl = this.gl;
+      const park = state.parks[state.activeParkId];
+      const theme = catalog.PARKS[park.parkId];
+      const cam = park.camera;
+      const elapsed = state.elapsedSec;
+      const goldenHour = !!state.goldenHour;
+      const showExpand = state.activeTab === 'land' && state.dockExpanded && !state.isPhotoMode;
+      const isRoof = park.parkId === 'DOWNTOWN_ROOFTOP';
+
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      // Rebuild GPU-cached static terrain/fences/cottages/towers/amenities ONLY when layout or lighting changes
+      const staticKey = this.computeStaticKey(park, state, goldenHour, showExpand);
+      if (staticKey !== this.lastStaticKey) {
+        this.lastStaticKey = staticKey;
+        this.rebuildStaticGeometry(park, state, theme, catalog, goldenHour, showExpand);
+      }
+
+      const batch = this.opaque;
+      const trans = this.translucent;
+      batch.reset();
+      trans.reset();
+
+      // 0. Animated Surrounding World (lake wave glints, bobbing sailboats, swaying shoreline trees)
+      this.addParkSurroundingWorldDynamic(batch, trans, park.parkId, goldenHour, elapsed);
+
+      // 1. Gently swaying cached meadow grass tufts & wildflowers
+      const flCols = ['#fef08a', '#ffffff', '#fbcfe8', '#bae6fd'];
+      for (let i = 0; i < this.cachedGrassTufts.length; i++) {
+        const [tx, ty, gx, gy, flowerIdx] = this.cachedGrassTufts[i];
+        const sway = Math.sin(elapsed * 2.1 + tx * 0.65 + ty * 0.55) * 0.035;
+        batch.addCapsule(gx, gy, 0.03, gx - 0.04 + sway, gy - 0.02, 0.15, 0.015, 0.004, 4, '#3a8436', { capEnds: false });
+        batch.addCapsule(gx + 0.025, gy + 0.015, 0.03, gx + 0.06 + sway, gy + 0.03, 0.13, 0.014, 0.004, 4, '#4c9c44', { capEnds: false });
+        if (flowerIdx >= 0) {
+          batch.addEllipsoid(gx + 0.04 + sway * 0.7, gy + 0.01, 0.145, 0.028, 0.028, 0.016, 3, 5, flCols[flowerIdx]);
+        }
+      }
+
+      // 2. Swaying Perimeter Trees on Adjacent Locked Expansion Plots
+      if (!isRoof) {
+        const isPine = park.parkId === 'LAKESIDE_RETREAT';
+        const treeCol = isPine ? '#1a6f46' : '#2f8046';
+        const altCol = isPine ? '#238252' : '#47964a';
+        for (let px = 0; px < 3; px++) {
+          for (let py = 0; py < 3; py++) {
+            if (park.ownedPlots.some((p) => p.px === px && p.py === py)) continue;
+            const adj = park.ownedPlots.some((p) => Math.abs(p.px - px) + Math.abs(p.py - py) === 1);
+            if (!adj) continue;
+            const x0 = px * 12, y0 = py * 12;
+            const sway = Math.sin(elapsed * 1.3 + px * 1.7 + py * 2.3);
+            batch.addTree(x0 + 2.4, y0 + 2.6, 1.08, treeCol, sway, trans, !isPine);
+            batch.addTree(x0 + 9.4, y0 + 3.2, 0.92, altCol, -sway, trans, !isPine);
+            batch.addTree(x0 + 5.8, y0 + 8.8, 1.15, treeCol, sway * 0.6, trans, !isPine);
+          }
+        }
+      }
+
+      // 3. Group Active Riding Dogs by Structure
       const structIds = new Set(park.structures.map((s) => s.id));
       const ridersByStruct = new Map();
       for (const v of park.visitors) {
@@ -2722,20 +2889,21 @@
         }
       }
 
-      // 6. All Realistic Architectural 3D Structures (with Visible Riding 3D Dogs!)
+      // 4. Dynamic / Animated 3D Structures & Relocating Structures
       for (const s of park.structures) {
+        const moving = state.tool.kind === 'relocate' && state.tool.structureId === s.id;
+        if (!moving && this.isStaticStructureType(s.type)) continue;
         const def = catalog.STRUCTURES[s.type];
         if (!def) continue;
-        const moving = state.tool.kind === 'relocate' && state.tool.structureId === s.id;
         this.addStructure3D(moving ? trans : batch, trans, s, def, elapsed, ridersByStruct.get(s.id) || [], moving ? 0.65 : 1);
       }
 
-      // 7. 3D Litter Items
+      // 5. 3D Litter Items
       for (const l of park.litter || []) {
         batch.addCylinder(l.fx, l.fy, 0.035, 0.11, 0.05, 0.12, 6, '#6b4423', '#78350f');
       }
 
-      // 8. Lifelike Articulated 3D Visitors (Smooth Steering + Biomechanical Gaits + True 3D Catenary Leashes)
+      // 6. Lifelike Articulated 3D Visitors (Upgraded Dogs + Guests + 3D Catenary Leashes)
       for (const v of park.visitors) {
         const isRiding = v.activity === 'PLAYING' && v.activeRideStructureId && structIds.has(v.activeRideStructureId);
         const isDrinking = v.activity === 'DRINKING';
@@ -2757,7 +2925,7 @@
           v.ownerFx, v.ownerFy, ownerYaw,
           shirtHex, pantsHex, skinIdx, hairColorIdx, hairStyleIdx,
           v.animPhase || 0, elapsed, isRiding, null, trans,
-          ownerMoving, isLeashed
+          ownerMoving, isLeashed, park.weather || 'SUNNY'
         );
 
         if (!isRiding) {
@@ -2771,7 +2939,7 @@
           const collarPt = batch.addDog(
             v.fx, v.fy, leapZ, dogYaw, coat, accent, dogScale,
             v.animPhase || 0, elapsed, dogMoving, false, !!v.perkedEars,
-            trans, v.breed || v.dogBreed || '', isDrinking, false
+            trans, v.breed || v.dogBreed || '', isDrinking, false, h
           );
           if (isLeashed) {
             const leashCols = ['#5a3a22', '#3f2e21', '#7c2d12', '#1e3a5f'];
@@ -2780,7 +2948,7 @@
         }
       }
 
-      // 9. Diverse Articulated 3D Staff (Smooth Steering + Natural Walking Gait)
+      // 7. Diverse Articulated 3D Staff
       for (const st of park.staff) {
         const roleDef = (catalog.STAFF_ROLES || {})[st.role];
         const h = hashStr(st.id);
@@ -2795,12 +2963,12 @@
           roleDef ? roleDef.color : '#22c55e', '#1e293b',
           skinIdx, hairColorIdx, hairStyleIdx,
           st.animPhase || 0, elapsed, false, st.role, trans,
-          staffMoving, false
+          staffMoving, false, park.weather || 'SUNNY'
         );
       }
 
-      // 10. Animated Sunlit Butterflies & Golden Pollen Motes (when weather is clear/sunny)
-      if (!park.weather || park.weather.current === 'SUNNY') {
+      // 8. Animated Sunlit Butterflies & Golden Pollen Motes (fixed string weather check!)
+      if (!park.weather || park.weather === 'SUNNY' || park.weather === 'BREEZY') {
         const bColors = ['#fbbf24', '#fb923c', '#38bdf8', '#f472b6', '#fef08a'];
         const plotSz = catalog.PLOT_SIZE || 12;
         const firstPlot = park.ownedPlots && park.ownedPlots[0] ? park.ownedPlots[0] : { px: 1, py: 1 };
@@ -2815,7 +2983,6 @@
           const col = bColors[bi % bColors.length];
           const dir = Math.atan2(Math.cos(t * 0.85), -Math.sin(t));
           const bc = Math.cos(dir), bs = Math.sin(dir);
-          // Delicate fluttering left & right wings
           const wLx = bx - bs * 0.055, wLy = by + bc * 0.055;
           const wRx = bx + bs * 0.055, wRy = by - bc * 0.055;
           batch.addEllipsoid(wLx, wLy, bz + flap, 0.042, 0.028, 0.010, 2, 5, col, { yaw: dir });
@@ -2823,7 +2990,7 @@
         }
       }
 
-      // Upload and draw textured WebGL batches
+      // Upload uniforms and draw cached Static VBOs + fast Dynamic VBOs
       gl.useProgram(this.prog);
       const vpMat = IsoMath.getGLViewProjMatrix(cam, W, H);
       gl.uniformMatrix4fv(this.uViewProj, false, vpMat);
@@ -2832,7 +2999,6 @@
       gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
       gl.uniform1i(this.uAtlas, 0);
 
-      // Upload active screen focus world coordinate & sunlit aerial perspective haze color
       const focusW = IsoMath.cameraFocusWorld ? IsoMath.cameraFocusWorld(cam) : { x: 18, y: 18 };
       gl.uniform2f(this.uFocusPos, focusW.x, focusW.y);
       if (goldenHour) {
@@ -2845,7 +3011,6 @@
         gl.uniform3f(this.uFogColor, 0.79, 0.90, 0.86);
       }
 
-      // Upload camera view direction for dynamic per-fragment specular & Fresnel rim highlights
       const yawR = ((cam.rotationDegrees || 45) * Math.PI) / 180;
       const pitchR = ((cam.pitchDegrees || 38) * Math.PI) / 180;
       const vx = Math.cos(pitchR) * Math.sin(yawR);
@@ -2858,6 +3023,14 @@
         const sl = Math.hypot(-0.74, -0.42, 0.52);
         gl.uniform3f(this.uSunDir, -0.74 / sl, -0.42 / sl, 0.52 / sl);
         gl.uniform3f(this.uWarmTint, 1.10, 0.98, 0.80);
+      } else if (park.weather === 'HEATWAVE') {
+        const sl = Math.hypot(-0.48, -0.36, 0.80);
+        gl.uniform3f(this.uSunDir, -0.48 / sl, -0.36 / sl, 0.80 / sl);
+        gl.uniform3f(this.uWarmTint, 1.07, 1.01, 0.92);
+      } else if (park.weather === 'RAINY') {
+        const sl = Math.hypot(-0.48, -0.36, 0.80);
+        gl.uniform3f(this.uSunDir, -0.48 / sl, -0.36 / sl, 0.80 / sl);
+        gl.uniform3f(this.uWarmTint, 0.92, 0.96, 1.03);
       } else {
         const sl = Math.hypot(-0.48, -0.36, 0.80);
         gl.uniform3f(this.uSunDir, -0.48 / sl, -0.36 / sl, 0.80 / sl);
@@ -2865,7 +3038,6 @@
       }
 
       const stride = FLOATS_PER_VERT * 4;
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
       gl.enableVertexAttribArray(this.locPos);
       gl.enableVertexAttribArray(this.locNorm);
       gl.enableVertexAttribArray(this.locUv);
@@ -2878,22 +3050,36 @@
         gl.vertexAttribPointer(this.locCol, 4, gl.FLOAT, false, stride, 32);
       };
 
-      // Pass 1: Opaque textured 3D geometry with depth write ON
+      // Pass 1A: Cached Static Opaque VBO (zero CPU rebuild, zero GPU upload!)
+      gl.depthMask(true);
+      if (this.staticOpaqueCount > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.staticOpaqueVbo);
+        bindAttribs();
+        gl.drawArrays(gl.TRIANGLES, 0, this.staticOpaqueCount);
+      }
+
+      // Pass 1B: Dynamic Opaque VBO (animated rides, dogs, visitors, staff, litter, butterflies)
       if (batch.vertCount > 0) {
-        gl.depthMask(true);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.dynOpaqueVbo);
         gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.vertCount * FLOATS_PER_VERT), gl.DYNAMIC_DRAW);
         bindAttribs();
         gl.drawArrays(gl.TRIANGLES, 0, batch.vertCount);
       }
 
-      // Pass 2: Translucent cast shadows, Smart Glass walls, water jets, bubbles & steam with depth write OFF
+      // Pass 2A & 2B: Translucent Shadows, Smart Glass, Water Jets, Steam & Bubbles (depth write OFF)
+      gl.depthMask(false);
+      if (this.staticTransCount > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.staticTransVbo);
+        bindAttribs();
+        gl.drawArrays(gl.TRIANGLES, 0, this.staticTransCount);
+      }
       if (trans.vertCount > 0) {
-        gl.depthMask(false);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.dynTransVbo);
         gl.bufferData(gl.ARRAY_BUFFER, trans.data.subarray(0, trans.vertCount * FLOATS_PER_VERT), gl.DYNAMIC_DRAW);
         bindAttribs();
         gl.drawArrays(gl.TRIANGLES, 0, trans.vertCount);
-        gl.depthMask(true);
       }
+      gl.depthMask(true);
 
       return true;
     }

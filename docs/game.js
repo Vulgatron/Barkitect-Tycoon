@@ -88,8 +88,10 @@
     ],
     WEATHER_TYPES: [
       { id: 'SUNNY', ico: '☀', label: 'Sunny' },
-      { id: 'CLOUDY', ico: '⛅', label: 'Breezy' },
-      { id: 'RAINY', ico: '🌧', label: 'Showers' }
+      { id: 'CLOUDY', ico: '⛅', label: 'Cloudy' },
+      { id: 'RAINY', ico: '🌧', label: 'Showers' },
+      { id: 'BREEZY', ico: '🍃', label: 'Breezy' },
+      { id: 'HEATWAVE', ico: '🌡', label: 'Heatwave' }
     ]
   };
 
@@ -111,6 +113,14 @@
     LITTER_FINE_AMOUNT: 15,
     BAN_STRIKE_THRESHOLD: 4,
     BAN_WINDOW_DAYS: 7,
+    MIN_BAN_DURATION_DAYS: 7,
+    ONE_YEAR_BAN_DAYS: 365,
+    FOURTH_BAN_THRESHOLD: 4,
+    STAFF_FEEDBACK_INTERVAL_DAYS: 7,
+    DAYS_PER_MONTH: 30,
+    MAX_MONTHLY_SUMMARIES: 12,
+    CAMERA_ORBIT_SENSITIVITY: 0.14,
+    CAMERA_TWIST_SENSITIVITY: 0.40,
     COUNTER_OFFER_STEP: 5,
     MAX_EXTRA_REQUEST: 150,
     MIN_ACCEPTANCE_ODDS: 0.05,
@@ -246,6 +256,7 @@
     let bannedRecord = null;
     if (shouldBan) {
       profile.timesBanned = (profile.timesBanned || 0) + 1;
+      const needsEscalation = profile.timesBanned >= ENFORCEMENT.FOURTH_BAN_THRESHOLD;
       if (!park.bannedGuests.some((b) => b.profileId === profile.profileId)) {
         bannedRecord = {
           profileId: profile.profileId,
@@ -261,13 +272,43 @@
           timesBanned: profile.timesBanned,
           totalFinesPaid: profile.totalFinesPaid,
           appealCooldownSec: 55 + Math.random() * 40,
-          activeAppeal: null
+          activeAppeal: null,
+          minAppealEligibleDay: currentDay + ENFORCEMENT.MIN_BAN_DURATION_DAYS,
+          sentenceType: 'STANDARD',
+          banExpiresDay: null,
+          needsEscalationDecision: needsEscalation
         };
         park.bannedGuests.unshift(bannedRecord);
         newlyBanned = true;
+        if (needsEscalation) {
+          park.pendingBanEscalationProfileId = profile.profileId;
+        }
       }
     }
     return { weeklyStrikes, newlyBanned, bannedRecord };
+  }
+
+  function daysUntilAppealEligible(rec, currentDay) {
+    if (!rec) return 0;
+    const minDay = typeof rec.minAppealEligibleDay === 'number' && rec.minAppealEligibleDay > 0
+      ? rec.minAppealEligibleDay
+      : (rec.bannedDay || 1) + ENFORCEMENT.MIN_BAN_DURATION_DAYS;
+    return Math.max(0, minDay - currentDay);
+  }
+
+  function applyFourthBanSentence(park, profileId, sentenceType, currentDay) {
+    const rec = (park.bannedGuests || []).find((r) => r.profileId === profileId);
+    if (!rec) {
+      park.pendingBanEscalationProfileId = null;
+      return null;
+    }
+    rec.sentenceType = sentenceType === 'LIFETIME' ? 'LIFETIME' : 'ONE_YEAR';
+    rec.banExpiresDay = rec.sentenceType === 'ONE_YEAR' ? (currentDay + ENFORCEMENT.ONE_YEAR_BAN_DAYS) : null;
+    rec.needsEscalationDecision = false;
+    rec.activeAppeal = null;
+    rec.appealCooldownSec = 99999;
+    park.pendingBanEscalationProfileId = null;
+    return rec;
   }
 
   function createReentryAppeal(rec, currentDay, parkRating) {
@@ -286,7 +327,18 @@
   function tickBannedAppeals(park, dt, dayRolledOver, currentDay) {
     if (!Array.isArray(park.bannedGuests) || park.bannedGuests.length === 0) return [];
     const newlySubmitted = [];
-    for (const rec of park.bannedGuests) {
+    for (let i = park.bannedGuests.length - 1; i >= 0; i--) {
+      const rec = park.bannedGuests[i];
+      // Auto-lift expired 1-Year Ban sentences
+      if (rec.sentenceType === 'ONE_YEAR' && typeof rec.banExpiresDay === 'number' && currentDay >= rec.banExpiresDay) {
+        park.bannedGuests.splice(i, 1);
+        const prof = (park.guestProfiles || []).find((gp) => gp.profileId === rec.profileId);
+        if (prof) prof.fineDays = [];
+        continue;
+      }
+      // Block appeals for Lifetime bans, active 1-Year bans, pending 4th-ban sentencing, or 1-week minimum ban lock
+      if (rec.sentenceType === 'LIFETIME' || rec.sentenceType === 'ONE_YEAR' || rec.needsEscalationDecision) continue;
+      if (daysUntilAppealEligible(rec, currentDay) > 0) continue;
       if (rec.activeAppeal) continue;
       const dayJump = dayRolledOver ? 28 : 0;
       rec.appealCooldownSec = (rec.appealCooldownSec || 60) - dt - dayJump;
@@ -396,6 +448,10 @@
       todayIncome: { admission: 0, rides: 0, shops: 0, fines: 0 },
       todayExpense: { wages: 0, upkeep: 0, builds: 0 },
       payrollLog: [],
+      staffFeedbackLog: [],
+      pendingMonthlySummary: null,
+      monthlySummaryHistory: [],
+      pendingBanEscalationProfileId: null,
       history: [{ day: 1, revenue: 0, expense: 0, guests: 0, rating: 1.0 }],
       spawnAccumulator: unlocked ? 2.2 : 0,
       camera: { centerIsoX: 0, centerIsoY: 0, zoom: 1.05, rotationDegrees: 0, pitchDegrees: IsoMath.DEFAULT_PITCH }
@@ -410,6 +466,7 @@
       dayProgress: 0,
       simSpeed: 1,
       preMoveSpeed: null,
+      preDecisionSpeed: null,
       elapsedSec: 0,
       activeParkId: 'NEIGHBORHOOD_MEADOW',
       goldenHour: false,
@@ -467,7 +524,15 @@
         if (typeof b.lifetimeOffensesCount !== 'number') b.lifetimeOffensesCount = Math.max(b.offensesCount || 4, 4);
         if (!Array.isArray(b.offenseDays)) b.offenseDays = [];
         if (typeof b.timesBanned !== 'number') b.timesBanned = 1;
+        if (typeof b.minAppealEligibleDay !== 'number') b.minAppealEligibleDay = (b.bannedDay || 1) + ENFORCEMENT.MIN_BAN_DURATION_DAYS;
+        if (!b.sentenceType) b.sentenceType = 'STANDARD';
+        if (typeof b.banExpiresDay === 'undefined') b.banExpiresDay = null;
+        if (typeof b.needsEscalationDecision !== 'boolean') b.needsEscalationDecision = false;
       }
+      if (!Array.isArray(pk.staffFeedbackLog)) pk.staffFeedbackLog = [];
+      if (!Array.isArray(pk.monthlySummaryHistory)) pk.monthlySummaryHistory = [];
+      if (typeof pk.pendingMonthlySummary === 'undefined') pk.pendingMonthlySummary = null;
+      if (typeof pk.pendingBanEscalationProfileId === 'undefined') pk.pendingBanEscalationProfileId = null;
       if (typeof pk.totalFinesCollected !== 'number') pk.totalFinesCollected = 0;
       if (typeof pk.totalBanFeesCollected !== 'number') pk.totalBanFeesCollected = 0;
       if (!pk.todayIncome) pk.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
@@ -485,6 +550,8 @@
       for (const st of pk.staff || []) {
         if (typeof st.skinToneIndex !== 'number') st.skinToneIndex = Math.floor(Math.random() * 8);
         if (typeof st.hairStyleIndex !== 'number') st.hairStyleIndex = Math.floor(Math.random() * 5);
+        if (typeof st.lastFeedbackDay !== 'number') st.lastFeedbackDay = 0;
+        if (typeof st.morale !== 'number') st.morale = 76;
       }
       for (const post of pk.socialFeed || []) {
         if (post.author && post.author.includes('Biscuit')) {
@@ -875,7 +942,11 @@
             v.queueSlotIndex = -1;
             const exitPath = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), [park.entranceTile]);
             v.path = exitPath ? exitPath.slice(1) : [];
-            if (state.activeModal === 'banned') openModal('banned');
+            if (res.bannedRecord && res.bannedRecord.needsEscalationDecision) {
+              pauseForDecisionModal('fourthBanEscalation');
+            } else if (state.activeModal === 'banned') {
+              openModal('banned');
+            }
           } else {
             addPopup(park, v.ownerFx, v.ownerFy, `+$${ENFORCEMENT.LITTER_FINE_AMOUNT} Fine (${res.weeklyStrikes}/4)`, '#f4b942');
             setVisitorThought(park, v, `${v.ownerName} fined $${ENFORCEMENT.LITTER_FINE_AMOUNT} for not scooping! (${res.weeklyStrikes}/4)`, 4.2);
@@ -1325,13 +1396,167 @@
     }
   }
 
+  function staffMarketWage(st) {
+    const def = CATALOG.STAFF_ROLES[st.role] || CATALOG.STAFF_ROLES.SCOOPER;
+    return Math.round(def.wage * (1 + ((st.level || 1) - 1) * 0.25));
+  }
+
+  function staffEffectiveWage(st) {
+    return typeof st.customWage === 'number' && st.customWage > 0 ? st.customWage : staffMarketWage(st);
+  }
+
+  function pauseForDecisionModal(modalKind) {
+    if (state.preDecisionSpeed === null && state.simSpeed > 0) {
+      state.preDecisionSpeed = state.simSpeed;
+      state.simSpeed = 0;
+    }
+    updateHud();
+    openModal(modalKind);
+  }
+
+  function resumeFromDecisionModal() {
+    if (state.preDecisionSpeed !== null) {
+      state.simSpeed = state.preDecisionSpeed;
+      state.preDecisionSpeed = null;
+    }
+  }
+
+  function evaluateWeeklyStaffFeedback(park, completedDay) {
+    if (!Array.isArray(park.staffFeedbackLog)) park.staffFeedbackLog = [];
+    const brokenCount = (park.structures || []).filter((s) => s.isBroken || s.condition < 50).length;
+    const litterCount = (park.litter || []).length;
+    for (const st of park.staff || []) {
+      const lastDay = st.lastFeedbackDay || 0;
+      const eligible = lastDay === 0 || (completedDay - lastDay) >= ENFORCEMENT.STAFF_FEEDBACK_INTERVAL_DAYS;
+      if (!eligible) continue;
+
+      const market = staffMarketWage(st);
+      const actual = staffEffectiveWage(st);
+      const ratio = actual / Math.max(1, market);
+      let sentiment = 'NEUTRAL';
+      let category = 'MORALE';
+      let message = '';
+
+      if (ratio < 0.85) {
+        sentiment = 'NEGATIVE';
+        category = 'WAGE';
+        st.morale = Math.max(20, (st.morale ?? 76) - 10);
+        message = `My $${actual}/day pay is below the $${market}/day market rate—a small raise would really help!`;
+      } else if (ratio >= 1.15) {
+        sentiment = 'POSITIVE';
+        category = 'WAGE';
+        st.morale = Math.min(100, (st.morale ?? 76) + 8);
+        message = `Feeling valued at $${actual}/day! Happy to keep giving 110% for the pups.`;
+      } else if ((st.role === 'SCOOPER' || st.role === 'CLEANER') && litterCount >= 6) {
+        sentiment = 'NEGATIVE';
+        category = 'WORKLOAD';
+        st.morale = Math.max(30, (st.morale ?? 76) - 5);
+        message = `Paths are getting messy (${litterCount} spots)—more Waste Stations or another Scooper would help.`;
+      } else if (st.role === 'CLEANER' && brokenCount >= 2) {
+        sentiment = 'NEGATIVE';
+        category = 'WORKLOAD';
+        st.morale = Math.max(35, (st.morale ?? 76) - 4);
+        message = `${brokenCount} attractions need maintenance—could use an extra Ranger on repair duty!`;
+      } else {
+        sentiment = 'POSITIVE';
+        category = 'MORALE';
+        st.morale = Math.min(100, (st.morale ?? 76) + 3);
+        message = `Great week with the park crew! Guests and dogs are loving the clean grounds.`;
+      }
+
+      st.lastFeedbackDay = completedDay;
+      park.staffFeedbackLog.unshift({
+        id: uid('sfb'),
+        staffId: st.id,
+        staffName: st.name,
+        role: st.role,
+        day: completedDay,
+        sentiment,
+        category,
+        message
+      });
+    }
+    park.staffFeedbackLog = park.staffFeedbackLog.slice(0, 24);
+  }
+
+  function generateMonthlyGuestSummary(park, completedDay) {
+    const monthNumber = Math.max(1, Math.floor(completedDay / ENFORCEMENT.DAYS_PER_MONTH));
+    const startDay = completedDay - ENFORCEMENT.DAYS_PER_MONTH + 1;
+    const windowHist = (park.history || []).filter((h) => h.day >= startDay && h.day <= completedDay);
+    const totalRev = windowHist.reduce((acc, h) => acc + (h.revenue || 0), 0);
+    const totalExp = windowHist.reduce((acc, h) => acc + (h.expense || 0), 0);
+    const netProfit = totalRev - totalExp;
+    const totalGuests = windowHist.reduce((acc, h) => acc + (h.guests || 0), 0);
+    const avgRating = windowHist.length > 0
+      ? Number((windowHist.reduce((acc, h) => acc + (h.rating || park.rating), 0) / windowHist.length).toFixed(1))
+      : Number((park.rating || 1).toFixed(1));
+
+    const praise = [];
+    const complaints = [];
+    const paidRides = (park.structures || []).filter((s) => CATALOG.STRUCTURES[s.type]?.isPaidRide);
+    const broken = (park.structures || []).filter((s) => s.isBroken).length;
+    const litter = (park.litter || []).length;
+    const unstaffed = (park.structures || []).filter((s) => CATALOG.STRUCTURES[s.type]?.requiresAttendant && !s.assignedAttendantId).length;
+
+    if (park.structures.length >= 2) {
+      praise.push({ label: 'Attractions & Play Variety', count: Math.max(4, park.structures.length * 2), detail: 'Dogs are loving the rides and play zones.' });
+    }
+    if (litter <= 3) {
+      praise.push({ label: 'Spotless Park Grounds', count: Math.max(3, 8 - litter), detail: 'Guests appreciate the tidy walkways and lawns.' });
+    }
+    if (park.admissionFee <= Math.max(10, Math.round(park.rating * 5))) {
+      praise.push({ label: 'Fair Gate Value', count: 5, detail: `$${park.admissionFee} admission feels welcoming for families.` });
+    }
+    if (paidRides.length > 0) {
+      praise.push({ label: 'Thrilling Dog Rides', count: paidRides.length * 3, detail: 'Owners are snapping photos at the big rides.' });
+    }
+
+    if (broken > 0) {
+      complaints.push({ label: 'Broken Equipment', count: broken * 3, detail: `${broken} ride(s) need immediate Park Ranger repairs.` });
+    }
+    if (unstaffed > 0) {
+      complaints.push({ label: 'Closed Stands / Rides', count: unstaffed * 3, detail: `${unstaffed} structure(s) are waiting for a Ride Attendant.` });
+    }
+    if (litter >= 5) {
+      complaints.push({ label: 'Unscooped Waste', count: litter, detail: 'Add Waste Stations or Scoop Crew to keep paths fresh.' });
+    }
+    if (park.admissionFee > Math.max(14, Math.round(park.rating * 6))) {
+      complaints.push({ label: 'High Admission Price', count: 4, detail: `$${park.admissionFee} feels steep for a ${park.rating.toFixed(1)}★ park.` });
+    }
+    if (park.structures.length === 0) {
+      complaints.push({ label: 'Needs Attractions', count: 6, detail: 'Build a Water Bowl and agility play zones to boost fun!' });
+    }
+
+    const sentimentScore = Math.max(15, Math.min(98, Math.round(52 + avgRating * 8 - complaints.length * 9 + praise.length * 4)));
+    const sentimentLabel = sentimentScore >= 78 ? 'Thriving' : sentimentScore >= 58 ? 'Positive' : sentimentScore >= 42 ? 'Mixed' : 'Needs Care';
+    const focusRecommendation = complaints.length > 0
+      ? `Focus next month on: ${complaints[0].label} — ${complaints[0].detail}`
+      : 'Momentum is strong! Consider upgrading a top attraction or expanding into an adjacent parcel.';
+
+    return {
+      monthNumber,
+      startDay,
+      endDay: completedDay,
+      overallSentiment: sentimentLabel,
+      sentimentScore,
+      averageRating: avgRating,
+      totalGuestsServed: Math.max(totalGuests, park.visitors.length),
+      totalRevenue: totalRev,
+      netProfit,
+      topPraise: praise.slice(0, 3),
+      recurringComplaints: complaints.slice(0, 3),
+      focusRecommendation
+    };
+  }
+
   function onNewDay(park) {
+    const completedDay = state.dayNumber;
     state.dayNumber++;
     // Staff payroll & structure upkeep
     let wages = 0;
     const empBreakdown = [];
     for (const st of park.staff) {
-      const wage = Math.round(CATALOG.STAFF_ROLES[st.role].wage * (1 + (st.level - 1) * 0.25));
+      const wage = staffEffectiveWage(st);
       wages += wage;
       empBreakdown.push(`${st.name} ($${wage})`);
     }
@@ -1346,32 +1571,47 @@
     park.todayExpense.upkeep = upkeep;
 
     park.payrollLog.unshift({
-      day: state.dayNumber - 1,
+      day: completedDay,
       wages,
       upkeep,
       revenue: totalRev,
       net: totalRev - (wages + upkeep),
       note: empBreakdown.join(', ') || 'No staff'
     });
-    park.payrollLog = park.payrollLog.slice(0, 14);
-    park.history.push({ day: state.dayNumber - 1, revenue: totalRev, expense: totalExp, guests: park.visitors.length, rating: Number(park.rating.toFixed(1)) });
-    park.history = park.history.slice(-7);
+    park.payrollLog = park.payrollLog.slice(0, 30);
+    park.history.push({ day: completedDay, revenue: totalRev, expense: totalExp, guests: park.visitors.length, rating: Number(park.rating.toFixed(1)) });
+    park.history = park.history.slice(-30);
 
     park.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
     park.todayExpense = { wages: 0, upkeep: 0, builds: 0 };
     for (const s of park.structures) { s.usesToday = 0; s.revToday = 0; }
 
-    // Advance banned guest appeal cooldowns on day rollover
+    // Weekly staff feedback evaluation (strictly once per 7 in-game days per employee)
+    evaluateWeeklyStaffFeedback(park, completedDay);
+
+    // Advance banned guest appeal cooldowns & 1-Year expiry on day rollover
     const rolloverAppeals = tickBannedAppeals(park, 0, true, state.dayNumber);
     if (rolloverAppeals.length > 0) {
       updateBannedBadges(park);
       if (state.activeModal === 'banned') openModal('banned');
     }
 
-    // Advance 3-day weather forecast
+    // Advance 3-day weather forecast (all 5 weather states matching Android)
     park.weather = park.forecast.shift() || 'SUNNY';
-    const wPool = ['SUNNY', 'SUNNY', 'CLOUDY', 'RAINY'];
+    const wPool = ['SUNNY', 'SUNNY', 'CLOUDY', 'BREEZY', 'RAINY', 'HEATWAVE'];
     park.forecast.push(wPool[Math.floor(Math.random() * wPool.length)]);
+
+    // Consolidated Monthly Guest Feedback Summary at the end of every 30-day month
+    if (completedDay >= ENFORCEMENT.DAYS_PER_MONTH && completedDay % ENFORCEMENT.DAYS_PER_MONTH === 0) {
+      const summary = generateMonthlyGuestSummary(park, completedDay);
+      park.pendingMonthlySummary = summary;
+      if (!Array.isArray(park.monthlySummaryHistory)) park.monthlySummaryHistory = [];
+      park.monthlySummaryHistory.unshift(summary);
+      park.monthlySummaryHistory = park.monthlySummaryHistory.slice(0, ENFORCEMENT.MAX_MONTHLY_SUMMARIES);
+      if (!park.pendingBanEscalationProfileId) {
+        pauseForDecisionModal('monthlySummary');
+      }
+    }
 
     showToast(`Day ${state.dayNumber} • Payroll -$${wages} • Upkeep -$${upkeep}`);
     saveState(true);
@@ -1700,17 +1940,7 @@
     }
 
     // Compass & 3D Tilt Indicator
-    const normDeg = Math.round(((park.camera.rotationDegrees % 360) + 360) % 360);
-    const pitch = IsoMath.clampPitch(park.camera.pitchDegrees);
-    const isEye = pitch <= 24;
-    document.getElementById('compass-deg').textContent = `${normDeg}°`;
-    document.getElementById('compass-needle').style.transform = `rotate(${-normDeg}deg)`;
-    document.getElementById('cam-zoom-lbl').textContent = `${park.camera.zoom.toFixed(1)}x`;
-    const eyeBtn = document.getElementById('cam-eye-toggle');
-    if (eyeBtn) {
-      eyeBtn.textContent = isEye ? 'Eye' : '3D';
-      eyeBtn.classList.toggle('active', isEye);
-    }
+    updateCameraHud();
 
     // Dock expand/collapse visibility
     const isNarrow = window.innerWidth < 600;
@@ -1732,6 +1962,25 @@
 
     renderDockStrip();
     updateTutorialUI();
+  }
+
+  // Lightweight zero-reflow camera HUD updater for 60fps drag, pinch & wheel gestures
+  function updateCameraHud() {
+    const park = activePark();
+    const normDeg = Math.round(((park.camera.rotationDegrees % 360) + 360) % 360);
+    const pitch = IsoMath.clampPitch(park.camera.pitchDegrees);
+    const isEye = pitch <= 24;
+    const degEl = document.getElementById('compass-deg');
+    const needleEl = document.getElementById('compass-needle');
+    const zoomEl = document.getElementById('cam-zoom-lbl');
+    if (degEl) degEl.textContent = `${normDeg}°`;
+    if (needleEl) needleEl.style.transform = `rotate(${-normDeg}deg)`;
+    if (zoomEl) zoomEl.textContent = `${park.camera.zoom.toFixed(1)}x`;
+    const eyeBtn = document.getElementById('cam-eye-toggle');
+    if (eyeBtn) {
+      eyeBtn.textContent = isEye ? 'Eye' : '3D';
+      eyeBtn.classList.toggle('active', isEye);
+    }
   }
 
   const TUTORIAL_STEPS = [
@@ -2117,9 +2366,20 @@
       if (!st) { state.inspector = null; card.classList.add('hidden'); return; }
       const def = CATALOG.STAFF_ROLES[st.role];
       const trainCost = 140 * st.level;
+      const effWage = staffEffectiveWage(st);
+      const mktWage = staffMarketWage(st);
+      const morale = Math.round(st.morale ?? 76);
       title.textContent = `${st.name} • Lv.${st.level}`;
-      sub.textContent = `${def.name} • $${Math.round(def.wage * (1 + (st.level - 1) * 0.25))}/day`;
+      sub.textContent = `${def.name} • $${effWage}/day (Market $${mktWage})`;
       body.innerHTML = `
+        <div class="ui-card">
+          <div class="ui-row"><span>Daily Wage</span><strong>$${effWage}/day</strong></div>
+          <div class="ui-row">
+            <button class="ui-btn" id="insp-wage-dn">−$5</button>
+            <button class="ui-btn" id="insp-wage-up">+$5</button>
+            <span class="pill-badge ${morale >= 70 ? 'green' : morale >= 45 ? 'gold' : 'coral'}">Morale ${morale}%</span>
+          </div>
+        </div>
         ${st.role === 'CLEANER' ? `<div class="ui-card"><strong>Ranger Duty</strong>
           <div class="ui-row">
             <button class="ui-btn ${st.duty === 'FLOATING' ? 'primary' : ''}" data-duty="FLOATING">Floating</button>
@@ -2130,6 +2390,14 @@
           ${st.level < 5 ? `<button class="ui-btn gold" id="insp-train">⬆ Train ($${trainCost})</button>` : '<span class="pill-badge gold">MAX LVL</span>'}
           <button class="ui-btn coral" id="insp-fire">Dismiss</button>
         </div>`;
+      document.getElementById('insp-wage-dn').onclick = () => {
+        st.customWage = Math.max(15, effWage - 5);
+        renderInspector();
+      };
+      document.getElementById('insp-wage-up').onclick = () => {
+        st.customWage = Math.min(250, effWage + 5);
+        renderInspector();
+      };
       body.querySelectorAll('[data-duty]').forEach((b) => {
         b.onclick = () => { st.duty = b.dataset.duty; renderInspector(); };
       });
@@ -2205,23 +2473,53 @@
         };
       });
     } else if (kind === 'staffRoster') {
-      const dailyWages = park.staff.reduce((sum, e) => sum + Math.round(CATALOG.STAFF_ROLES[e.role].wage * (1 + (e.level - 1) * 0.25)), 0);
-      title.textContent = `Staff Roster (${park.staff.length} • $${dailyWages}/day)`;
+      const dailyWages = park.staff.reduce((sum, e) => sum + staffEffectiveWage(e), 0);
+      title.textContent = `Staff Roster & Weekly Feedback (${park.staff.length} • $${dailyWages}/day)`;
+      const fbLog = (park.staffFeedbackLog || []).slice(0, 8);
       body.innerHTML = `
         <div class="ui-row">
           ${Object.values(CATALOG.STAFF_ROLES).map((r) => `<button class="ui-btn primary" data-hire-r="${r.role}">+ ${r.name} ($${r.hire})</button>`).join('')}
         </div>
         ${park.staff.map((st) => {
           const r = CATALOG.STAFF_ROLES[st.role];
+          const wage = staffEffectiveWage(st);
+          const mkt = staffMarketWage(st);
+          const morale = Math.round(st.morale ?? 76);
           return `<div class="ui-card">
-            <div class="ui-row"><strong>${st.name} — ${r.name} (Lv.${st.level})</strong><span class="pill-badge sky">$${Math.round(r.wage * (1 + (st.level - 1) * 0.25))}/day</span></div>
+            <div class="ui-row"><strong>${st.name} — ${r.name} (Lv.${st.level})</strong><span class="pill-badge ${morale >= 70 ? 'green' : morale >= 45 ? 'gold' : 'coral'}">Morale ${morale}%</span></div>
+            <div class="ui-row">
+              <span style="font-size:12px">Wage: <strong>$${wage}/day</strong> <span style="color:#a7c4b5">(Mkt $${mkt})</span></span>
+              <div style="display:flex;gap:4px">
+                <button class="ui-btn" data-wage-dn="${st.id}">−$5</button>
+                <button class="ui-btn" data-wage-up="${st.id}">+$5</button>
+              </div>
+            </div>
             <div class="ui-row">
               ${st.role === 'CLEANER' ? `<button class="ui-btn" data-cycle-duty="${st.id}">Duty: ${st.duty}</button>` : ''}
               <button class="ui-btn" data-jump-e="${st.id}">🎯 Inspect</button>
             </div>
           </div>`;
-        }).join('')}`;
+        }).join('')}
+        <strong>Weekly Staff Feedback (1 update/week per employee)</strong>
+        ${fbLog.length === 0
+          ? '<div class="ui-card" style="color:#a7c4b5">Staff members submit feedback once per in-game week after shifts.</div>'
+          : fbLog.map((f) => `<div class="ui-card ${f.sentiment === 'NEGATIVE' ? 'warn' : ''}">
+              <div class="ui-row"><strong>${f.staffName} (${(CATALOG.STAFF_ROLES[f.role] || {}).name || f.role})</strong><span class="pill-badge ${f.sentiment === 'POSITIVE' ? 'green' : f.sentiment === 'NEGATIVE' ? 'coral' : 'sky'}">Day ${f.day}</span></div>
+              <div style="font-size:12px">${f.message}</div>
+            </div>`).join('')}`;
       body.querySelectorAll('[data-hire-r]').forEach((b) => { b.onclick = () => hireStaff(b.dataset.hireR); });
+      body.querySelectorAll('[data-wage-dn]').forEach((b) => {
+        b.onclick = () => {
+          const e = park.staff.find((x) => x.id === b.dataset.wageDn);
+          if (e) { e.customWage = Math.max(15, staffEffectiveWage(e) - 5); openModal('staffRoster'); }
+        };
+      });
+      body.querySelectorAll('[data-wage-up]').forEach((b) => {
+        b.onclick = () => {
+          const e = park.staff.find((x) => x.id === b.dataset.wageUp);
+          if (e) { e.customWage = Math.min(250, staffEffectiveWage(e) + 5); openModal('staffRoster'); }
+        };
+      });
       body.querySelectorAll('[data-cycle-duty]').forEach((b) => {
         b.onclick = () => {
           const e = park.staff.find((x) => x.id === b.dataset.cycleDuty);
@@ -2406,19 +2704,38 @@
             const lifetime = Math.max(rec.lifetimeOffensesCount || rec.offensesCount || 4, prof ? (prof.totalFinesCount || 0) : 0);
             const days = (rec.offenseDays && rec.offenseDays.length > 0) ? rec.offenseDays : (prof ? prof.offenseDays : []);
             const bans = Math.max(rec.timesBanned || 1, prof ? (prof.timesBanned || 0) : 1);
+            const waitDays = daysUntilAppealEligible(rec, state.dayNumber);
+            let badgeText = 'BANNED';
+            let statusLine = 'Eligible for appeal — waiting for guest submission...';
+            if (rec.needsEscalationDecision) {
+              badgeText = '4TH BAN • ACTION';
+              statusLine = 'Awaiting your sentencing choice (1-Year vs Lifetime Ban).';
+            } else if (rec.sentenceType === 'LIFETIME') {
+              badgeText = 'LIFETIME BAN';
+              statusLine = 'Permanent Lifetime Ban — ineligible for appeals.';
+            } else if (rec.sentenceType === 'ONE_YEAR') {
+              const remYear = Math.max(1, (rec.banExpiresDay || (rec.bannedDay + 365)) - state.dayNumber);
+              badgeText = `1-YEAR (${remYear}d left)`;
+              statusLine = `1-Year Ban active — no appeals allowed (${remYear} days left).`;
+            } else if (waitDays > 0) {
+              badgeText = `LOCKED ${waitDays}d`;
+              statusLine = `1-week minimum ban — appeal eligible in ${waitDays} day${waitDays === 1 ? '' : 's'}.`;
+            }
             html += `
-              <div class="ui-card">
+              <div class="ui-card ${rec.needsEscalationDecision ? 'warn' : ''}">
                 <div class="ui-row">
                   <div>
                     <strong>${rec.ownerName} &amp; ${rec.dogName}</strong>
                     <div style="font-size:11px;color:#a7c4b5">${rec.breed} • ${pInfo.label} • Banned Day ${rec.bannedDay} • $${rec.totalFinesPaid} paid</div>
                   </div>
-                  <span class="pill-badge coral">BANNED</span>
+                  <span class="pill-badge coral">${badgeText}</span>
                 </div>
                 ${renderOffenseStrip(rec.offensesCount || 4, lifetime, bans, days, false)}
                 <div class="ui-row">
-                  <span style="font-size:11px;color:#a7c4b5">Waiting before submitting next re-entry appeal...</span>
-                  <button type="button" class="ui-btn" data-pardon="${rec.profileId}">Lift Ban ($0)</button>
+                  <span style="font-size:11px;color:#a7c4b5">${statusLine}</span>
+                  ${rec.needsEscalationDecision
+                    ? `<button type="button" class="ui-btn gold" data-sentence-open="${rec.profileId}">Choose Sentence</button>`
+                    : `<button type="button" class="ui-btn" data-pardon="${rec.profileId}">Lift Ban ($0)</button>`}
                 </div>
               </div>`;
           }
@@ -2525,6 +2842,12 @@
           saveState(true);
           updateHud();
           openModal('banned');
+        };
+      });
+      body.querySelectorAll('[data-sentence-open]').forEach((btn) => {
+        btn.onclick = () => {
+          park.pendingBanEscalationProfileId = btn.dataset.sentenceOpen;
+          pauseForDecisionModal('fourthBanEscalation');
         };
       });
     } else if (kind === 'gallery') {
@@ -2668,12 +2991,116 @@
         state = createInitialState();
         rebuildNav(); closeModal(); updateHud(); showToast('Started fresh empty park at $0!');
       };
+    } else if (kind === 'fourthBanEscalation') {
+      const rec = (park.bannedGuests || []).find((r) => r.profileId === park.pendingBanEscalationProfileId);
+      if (!rec) {
+        park.pendingBanEscalationProfileId = null;
+        resumeFromDecisionModal();
+        closeModal();
+        return;
+      }
+      title.textContent = 'Repeat Offender — 4th Ban Escalation';
+      body.innerHTML = `
+        <div class="ui-card warn">
+          <div class="ui-row">
+            <strong>${rec.ownerName} &amp; ${rec.dogName} (${rec.breed})</strong>
+            <span class="pill-badge coral">${rec.timesBanned}× Banned</span>
+          </div>
+          <div style="font-size:12px;margin-top:4px;line-height:1.45">
+            This guest has reached their <strong>${rec.timesBanned}th park ban</strong> (${rec.lifetimeOffensesCount || rec.offensesCount} lifetime litter offenses). Choose a mandatory sentencing option:
+          </div>
+        </div>
+        <div class="ui-card">
+          <div class="ui-row"><strong>Option 1: 1-Year Ban</strong><span class="pill-badge gold">365 In-Game Days</span></div>
+          <div style="font-size:12px;color:#a7c4b5">Blocks entry and re-entry appeals for 365 days, then automatically lifts on Day ${state.dayNumber + ENFORCEMENT.ONE_YEAR_BAN_DAYS}.</div>
+          <button type="button" class="ui-btn gold" id="btn-sentence-year" style="margin-top:6px;width:100%">Impose 1-Year Ban (365 Days)</button>
+        </div>
+        <div class="ui-card">
+          <div class="ui-row"><strong>Option 2: Lifetime Ban</strong><span class="pill-badge coral">Permanent</span></div>
+          <div style="font-size:12px;color:#a7c4b5">Permanently bans ${rec.ownerName} from this park with zero future re-entry appeals.</div>
+          <button type="button" class="ui-btn coral" id="btn-sentence-life" style="margin-top:6px;width:100%">Impose Lifetime Ban (Permanent)</button>
+        </div>`;
+      document.getElementById('btn-sentence-year').onclick = () => {
+        applyFourthBanSentence(park, rec.profileId, 'ONE_YEAR', state.dayNumber);
+        showToast(`1-Year Ban imposed on ${rec.ownerName} (365 days).`);
+        saveState(true);
+        if (park.pendingMonthlySummary) {
+          openModal('monthlySummary');
+        } else {
+          resumeFromDecisionModal();
+          closeModal();
+          updateHud();
+        }
+      };
+      document.getElementById('btn-sentence-life').onclick = () => {
+        applyFourthBanSentence(park, rec.profileId, 'LIFETIME', state.dayNumber);
+        showToast(`Lifetime Ban imposed on ${rec.ownerName}.`);
+        saveState(true);
+        if (park.pendingMonthlySummary) {
+          openModal('monthlySummary');
+        } else {
+          resumeFromDecisionModal();
+          closeModal();
+          updateHud();
+        }
+      };
+    } else if (kind === 'monthlySummary') {
+      const sum = park.pendingMonthlySummary || (park.monthlySummaryHistory && park.monthlySummaryHistory[0]);
+      if (!sum) {
+        resumeFromDecisionModal();
+        closeModal();
+        return;
+      }
+      title.textContent = `Month ${sum.monthNumber} Guest Feedback Summary`;
+      const sentCls = sum.sentimentScore >= 78 ? 'green' : sum.sentimentScore >= 58 ? 'sky' : sum.sentimentScore >= 42 ? 'gold' : 'coral';
+      body.innerHTML = `
+        <div class="ui-card">
+          <div class="ui-row">
+            <strong>Days ${sum.startDay}–${sum.endDay} Consolidated Report</strong>
+            <span class="pill-badge ${sentCls}">${sum.overallSentiment} (${sum.sentimentScore}/100)</span>
+          </div>
+          <div class="banned-summary-grid" style="margin-top:8px">
+            <div class="banned-stat-card"><span class="banned-stat-label">Avg Rating</span><span class="banned-stat-value gold">★ ${sum.averageRating}</span></div>
+            <div class="banned-stat-card"><span class="banned-stat-label">Guests</span><span class="banned-stat-value sky">${sum.totalGuestsServed}</span></div>
+            <div class="banned-stat-card"><span class="banned-stat-label">Revenue</span><span class="banned-stat-value green">$${sum.totalRevenue}</span></div>
+            <div class="banned-stat-card"><span class="banned-stat-label">Net Profit</span><span class="banned-stat-value ${sum.netProfit >= 0 ? 'green' : 'coral'}">${sum.netProfit >= 0 ? '+' : ''}$${sum.netProfit}</span></div>
+          </div>
+        </div>
+        <div class="ui-card">
+          <strong>Top Guest Praise</strong>
+          ${sum.topPraise.length === 0 ? '<div style="font-size:12px;color:#a7c4b5">Build attractions and amenities to earn rave reviews!</div>' : sum.topPraise.map((p) => `<div style="font-size:12px;margin-top:4px">• <strong>${p.label}</strong> (${p.count}×): ${p.detail}</div>`).join('')}
+        </div>
+        <div class="ui-card ${sum.recurringComplaints.length > 0 ? 'warn' : ''}">
+          <strong>Recurring Complaints</strong>
+          ${sum.recurringComplaints.length === 0 ? '<div style="font-size:12px;color:#86efac">Zero recurring guest complaints this month!</div>' : sum.recurringComplaints.map((c) => `<div style="font-size:12px;margin-top:4px">• <strong>${c.label}</strong> (${c.count}×): ${c.detail}</div>`).join('')}
+        </div>
+        <div class="ui-card">
+          <strong>Manager Next-Month Focus</strong>
+          <div style="font-size:12px;color:#fde68a;margin-top:3px">${sum.focusRecommendation}</div>
+        </div>
+        <button type="button" class="ui-btn primary" id="btn-dismiss-monthly" style="width:100%">Continue to Month ${sum.monthNumber + 1}</button>`;
+      document.getElementById('btn-dismiss-monthly').onclick = () => {
+        park.pendingMonthlySummary = null;
+        resumeFromDecisionModal();
+        saveState(true);
+        closeModal();
+        updateHud();
+      };
     }
   }
 
   function closeModal() {
+    if (state.activeModal === 'fourthBanEscalation' && activePark().pendingBanEscalationProfileId) {
+      showToast('Please select a 1-Year Ban or Lifetime Ban to continue.');
+      return;
+    }
+    if (state.activeModal === 'monthlySummary') {
+      activePark().pendingMonthlySummary = null;
+      resumeFromDecisionModal();
+    }
     state.activeModal = null;
     document.getElementById('modal-backdrop').classList.add('hidden');
+    updateHud();
   }
 
   function focusWorld(wx, wy) {
@@ -2808,12 +3235,12 @@
           let da = ((ang - pinchAng) * 180) / Math.PI;
           if (da > 180) da -= 360;
           if (da < -180) da += 360;
-          IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + da * (state.invertRotation ? -1 : 1));
+          IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + da * ENFORCEMENT.CAMERA_TWIST_SENSITIVITY * (state.invertRotation ? -1 : 1));
         }
         pinchDist = d;
         pinchAng = ang;
         moved = 999;
-        updateHud();
+        updateCameraHud();
         return;
       }
 
@@ -2824,15 +3251,18 @@
         if (moved > 8) {
           if (state.isPhotoMode || state.tool.kind === 'inspect') {
             if (state.oneFingerMode === 'ROTATE') {
-              IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + dx * 0.35 * (state.invertRotation ? -1 : 1));
-              cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + dy * 0.20);
-              if (state.tutorialStep === 1 && moved > 24) state.tutorialStep = 2;
+              IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + dx * ENFORCEMENT.CAMERA_ORBIT_SENSITIVITY * (state.invertRotation ? -1 : 1));
+              cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + dy * 0.16);
+              if (state.tutorialStep === 1 && moved > 24) {
+                state.tutorialStep = 2;
+                updateTutorialUI();
+              }
             } else {
               const sinP = Math.max(0.32, Math.sin((IsoMath.clampPitch(cam.pitchDegrees) * Math.PI) / 180));
               cam.centerIsoX -= dx / cam.zoom;
               cam.centerIsoY -= dy / (cam.zoom * sinP);
             }
-            updateHud();
+            updateCameraHud();
           } else if (state.tool.kind === 'path') {
             handleCanvasTap(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
           }
@@ -2855,7 +3285,7 @@
       e.preventDefault();
       const cam = activePark().camera;
       cam.zoom = Math.max(0.5, Math.min(3.5, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
-      updateHud();
+      updateCameraHud();
     }, { passive: false });
   }
 
@@ -2929,15 +3359,15 @@
     };
     document.getElementById('cam-rot-ccw').onclick = () => {
       const cam = activePark().camera;
-      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 45);
+      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 24);
       if (state.tutorialStep === 1) state.tutorialStep = 2;
-      updateHud();
+      updateCameraHud();
     };
     document.getElementById('cam-rot-cw').onclick = () => {
       const cam = activePark().camera;
-      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 45);
+      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 24);
       if (state.tutorialStep === 1) state.tutorialStep = 2;
-      updateHud();
+      updateCameraHud();
     };
     document.getElementById('cam-tilt-up').onclick = () => {
       const cam = activePark().camera;
@@ -2993,11 +3423,11 @@
     document.getElementById('photo-stamp-btn').onclick = () => { state.photoStamp = !state.photoStamp; updatePhotoOverlay(); };
     document.getElementById('photo-rot-l').onclick = () => {
       const cam = activePark().camera;
-      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 30);
+      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 18);
     };
     document.getElementById('photo-rot-r').onclick = () => {
       const cam = activePark().camera;
-      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 30);
+      IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 18);
     };
 
     // Keyboard shortcuts (WASD pan, Q/E rotate, R rotate item, Space pause)
@@ -3008,8 +3438,8 @@
       else if (e.key === 's' || e.key === 'ArrowDown') cam.centerIsoY += 32 / cam.zoom;
       else if (e.key === 'a' || e.key === 'ArrowLeft') cam.centerIsoX -= 32 / cam.zoom;
       else if (e.key === 'd' || e.key === 'ArrowRight') cam.centerIsoX += 32 / cam.zoom;
-      else if (e.key === 'q') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 30); updateHud(); }
-      else if (e.key === 'e') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 30); updateHud(); }
+      else if (e.key === 'q') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 18); updateCameraHud(); }
+      else if (e.key === 'e') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 18); updateCameraHud(); }
       else if (e.key === 'r') { state.itemRotation = (state.itemRotation + 1) % 4; updateHud(); }
       else if (e.key === ' ') { state.simSpeed = state.simSpeed === 0 ? 1 : 0; updateHud(); }
       else if (e.key === 'Escape') { closeModal(); setTool({ kind: 'inspect' }); }
@@ -3042,6 +3472,8 @@
         window.scrollTo(0, 0);
       }
       const { w, h } = getTrueViewportSize();
+      state._vpW = w;
+      state._vpH = h;
       if (w !== lastVpW || h !== lastVpH) {
         lastVpW = w;
         lastVpH = h;
@@ -3091,10 +3523,24 @@
     const glRenderer = (glCanvas && B.ParkWebGLRenderer) ? new B.ParkWebGLRenderer(glCanvas) : null;
     const canvas = document.getElementById('park-canvas');
     const ctx = canvas.getContext('2d');
+    const hudCashEl = document.getElementById('hud-cash');
+    const hudRatingEl = document.getElementById('hud-rating');
+    const hudRatingFillEl = document.getElementById('hud-rating-fill');
+    const badgeGuestsEl = document.getElementById('badge-guests');
+
     rebuildNav();
     initCanvasInput(canvas);
     wireControls();
     updateHud();
+
+    // Restore any pending decision modal cleanly across reloads
+    if (state.pendingBanEscalationProfileId) {
+      pauseForDecisionModal();
+      openModal('fourthBanEscalation');
+    } else if (state.pendingMonthlySummary) {
+      pauseForDecisionModal();
+      openModal('monthlySummary');
+    }
 
     // Register Service Worker for offline + installable PWA on GitHub Pages
     if ('serviceWorker' in navigator) {
@@ -3103,25 +3549,18 @@
 
     let lastTs = performance.now();
     let hudAccum = 0;
+    let lastSkyKey = '';
+    let lastSkyDrawTs = -1000;
     function frame(ts) {
       const dt = Math.min(0.05, (ts - lastTs) / 1000);
       lastTs = ts;
 
-      const vv = window.visualViewport;
-      const cw = Math.max(
-        1,
-        Math.round(canvas.clientWidth || 0),
-        Math.round(window.innerWidth || 0),
-        vv ? Math.round(vv.width) : 0
-      );
-      const ch = Math.max(
-        1,
-        Math.round(canvas.clientHeight || 0),
-        Math.round(window.innerHeight || 0),
-        vv ? Math.round(vv.height) : 0
-      );
+      // Use cached viewport dimensions from ResizeObserver/resize events (zero per-frame DOM reflow)
+      const cw = Math.max(1, state._vpW || Math.round(window.innerWidth || 1));
+      const ch = Math.max(1, state._vpH || Math.round(window.innerHeight || 1));
       const rawDpr = window.devicePixelRatio || 1;
-      const dpr = Math.min(rawDpr, 3, 4096 / Math.max(1, cw, ch));
+      // Cap DPR at 2x to keep high-DPI mobile/Retina screens locked at 60fps with crisp visuals
+      const dpr = Math.min(rawDpr, 2, 4096 / Math.max(1, cw, ch));
       const pw = Math.max(1, Math.round(cw * dpr));
       const ph = Math.max(1, Math.round(ch * dpr));
       if (canvas.width !== pw || canvas.height !== ph) {
@@ -3129,15 +3568,24 @@
         canvas.height = ph;
         if (skyCanvas) { skyCanvas.width = pw; skyCanvas.height = ph; }
         if (glCanvas) { glCanvas.width = pw; glCanvas.height = ph; }
+        lastSkyKey = '';
       }
 
       simulateTick(dt);
 
       if (glRenderer && glRenderer.ready && skyCtx) {
-        skyCtx.save();
-        skyCtx.scale(dpr, dpr);
-        ParkRenderer.renderHorizonSky(skyCtx, cw, ch, state, CATALOG);
-        skyCtx.restore();
+        const pk = activePark();
+        const cam = pk.camera;
+        const skyKey = `${pk.parkId}|${pk.weather}|${state.goldenHour ? 1 : 0}|${Math.round((cam.rotationDegrees || 0) * 2)}|${Math.round((cam.pitchDegrees || 38) * 2)}|${cw}x${ch}`;
+        // Redraw horizon sky immediately on camera/weather/golden-hour change, else ~12fps for drifting clouds/glints
+        if (skyKey !== lastSkyKey || (ts - lastSkyDrawTs) >= 83) {
+          lastSkyKey = skyKey;
+          lastSkyDrawTs = ts;
+          skyCtx.save();
+          skyCtx.scale(dpr, dpr);
+          ParkRenderer.renderHorizonSky(skyCtx, cw, ch, state, CATALOG);
+          skyCtx.restore();
+        }
 
         glRenderer.render(cw, ch, state, CATALOG);
 
@@ -3156,11 +3604,10 @@
       if (hudAccum > 0.35) {
         hudAccum = 0;
         const pk = activePark();
-        document.getElementById('hud-cash').textContent = `$ ${state.cash.toLocaleString()}`;
-        document.getElementById('hud-rating').textContent = `★ ${pk.rating.toFixed(1)}`;
-        const ratingFill = document.getElementById('hud-rating-fill');
-        if (ratingFill) ratingFill.style.width = `${Math.min(100, Math.max(4, (pk.rating / 5) * 100)).toFixed(1)}%`;
-        document.getElementById('badge-guests').textContent = String(pk.visitors.length);
+        if (hudCashEl) hudCashEl.textContent = `$ ${state.cash.toLocaleString()}`;
+        if (hudRatingEl) hudRatingEl.textContent = `★ ${pk.rating.toFixed(1)}`;
+        if (hudRatingFillEl) hudRatingFillEl.style.width = `${Math.min(100, Math.max(4, (pk.rating / 5) * 100)).toFixed(1)}%`;
+        if (badgeGuestsEl) badgeGuestsEl.textContent = String(pk.visitors.length);
         updateBannedBadges(pk);
         updateTutorialUI();
       }

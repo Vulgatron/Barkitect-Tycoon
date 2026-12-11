@@ -289,6 +289,39 @@ data class ReentryAppeal(
     val submittedDay: Int
 )
 
+enum class BanSentenceType(val id: String, val label: String) {
+    STANDARD("standard", "Standard Ban"),
+    ONE_YEAR("one_year", "1-Year Ban"),
+    LIFETIME("lifetime", "Lifetime Ban");
+
+    companion object {
+        fun fromId(id: String): BanSentenceType = entries.find { it.id == id } ?: STANDARD
+    }
+}
+
+data class FeedbackTrendItem(
+    val topic: SocialPostTopic,
+    val label: String,
+    val count: Int,
+    val sampleQuote: String,
+    val actionableTip: String
+)
+
+data class MonthlyGuestSummary(
+    val monthNumber: Int,
+    val startDay: Int,
+    val endDay: Int,
+    val overallSentiment: SocialSentiment,
+    val avgRating: Float,
+    val avgSatisfaction: Float,
+    val totalVisitors: Int,
+    val totalRevenue: Int,
+    val topPraises: List<FeedbackTrendItem>,
+    val topComplaints: List<FeedbackTrendItem>,
+    val headline: String,
+    val managerRecommendation: String
+)
+
 data class BannedGuestRecord(
     val profileId: String,
     val ownerName: String,
@@ -305,7 +338,11 @@ data class BannedGuestRecord(
     val timesBanned: Int = 1,
     val totalFinesPaid: Int,
     val appealCooldownSec: Float = 65f,
-    val activeAppeal: ReentryAppeal? = null
+    val activeAppeal: ReentryAppeal? = null,
+    val minAppealEligibleDay: Int = bannedDay + 7,
+    val sentenceType: BanSentenceType = BanSentenceType.STANDARD,
+    val banExpiresDay: Int? = null,
+    val needsEscalationDecision: Boolean = false
 )
 
 data class VisitorPair(
@@ -762,7 +799,10 @@ data class ParkState(
     val concessionPricePolicies: Map<StructureType, RidePricePolicy> = emptyMap(),
     val payrollQuartersPaidToday: Int = 0,
     val staffFeedback: List<StaffFeedbackEntry> = emptyList(),
-    val unreadStaffFeedbackCount: Int = 0
+    val unreadStaffFeedbackCount: Int = 0,
+    val pendingMonthlySummary: MonthlyGuestSummary? = null,
+    val monthlySummaryHistory: List<MonthlyGuestSummary> = emptyList(),
+    val pendingBanEscalationProfileId: String? = null
 ) {
     val pendingAppealsCount: Int
         get() = bannedGuests.count { it.activeAppeal != null }

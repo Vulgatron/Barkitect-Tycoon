@@ -46,6 +46,30 @@ object LowPoly3D {
 
     private val SUN_DAY = Vec3(-0.48f, -0.36f, 0.80f).normalized()
     private val SUN_GOLDEN = Vec3(-0.74f, -0.42f, 0.52f).normalized()
+    private val DEFAULT_FACE_STROKE = Stroke(width = 0.8f)
+    private val SIDE_SIGNS = floatArrayOf(-1f, 1f)
+    private val DOG_EYE_SIDES = floatArrayOf(-0.052f, 0.052f)
+    private val PERSON_SHOULDER_SIDES = floatArrayOf(-0.125f, 0.125f)
+    private val PERSON_EAR_SIDES = floatArrayOf(-0.086f, 0.086f)
+    private val PERSON_EYE_SIDES = floatArrayOf(-0.032f, 0.032f)
+    private val PERSON_HAIR_SIDES = floatArrayOf(-0.088f, 0.088f)
+    private val DOG_COLLAR_PALETTE = arrayOf(
+        Color(0xFFEC4899), Color(0xFF0EA5E9), Color(0xFF84CC16), Color(0xFFEF4444), Color(0xFFF59E0B)
+    )
+    private val DOG_BANDANA_PALETTE = arrayOf(
+        Color(0xFFEF4444), Color(0xFF0EA5E9), Color(0xFFF59E0B), Color(0xFF10B981), Color(0xFFA855F7)
+    )
+    private val PERSON_SCARF_PALETTE = arrayOf(
+        Color(0xFF9F1239), Color(0xFFB45309), Color(0xFF0F766E), Color(0xFFE7E5E4), Color(0xFF4338CA)
+    )
+    private val PERSON_BAG_PALETTE = arrayOf(
+        Color(0xFF78350F), Color(0xFF1E3A5F), Color(0xFF3F6212), Color(0xFF7F1D1D), Color(0xFF334155)
+    )
+    private val PINK_INNER_EAR = Color(0xFFF5A7B8)
+    private val WARM_BROW_PIP = Color(0xFFE8C89E)
+    private val SUNGLASSES_LENS = Color(0xFF0F172A)
+    private val SUNGLASSES_FRAME = Color(0xFF334155)
+    private val WATCH_GOLD = Color(0xFFFBBF24)
 
     class Face3D(
         val screenPts: List<Offset>,
@@ -151,13 +175,26 @@ object LowPoly3D {
             val halfW = canvasWidth * 0.5f
             val halfH = canvasHeight * 0.5f
 
+            var minSx = Float.MAX_VALUE
+            var maxSx = -Float.MAX_VALUE
+            var minSy = Float.MAX_VALUE
+            var maxSy = -Float.MAX_VALUE
             for (v in verts) {
                 val (ex, ey, ed) = IsoMath.worldToEye(v.x, v.y, v.z, camera)
                 if (ed < 2.2f) return // Behind or too close to 3D near plane
                 depthSum += ed
                 val persp = focal / ed
-                screenPts.add(Offset(halfW + ex * persp, halfH - ey * persp))
+                val sx = halfW + ex * persp
+                val sy = halfH - ey * persp
+                if (sx < minSx) minSx = sx
+                if (sx > maxSx) maxSx = sx
+                if (sy < minSy) minSy = sy
+                if (sy > maxSy) maxSy = sy
+                screenPts.add(Offset(sx, sy))
             }
+
+            // Fast screen-space frustum cull — skip shading & sorting completely off-screen faces
+            if (maxSx < -48f || minSx > canvasWidth + 48f || maxSy < -48f || minSy > canvasHeight + 48f) return
 
             if (cullBackFace) {
                 val ax = screenPts[1].x - screenPts[0].x
@@ -892,7 +929,7 @@ object LowPoly3D {
                 chestZ = zBase + 0.240f * s + seatBob
 
                 // Folded tucked hind legs (thigh forward + hock resting squarely on seat cushion/chute)
-                for (side in listOf(-1f, 1f)) {
+                for (side in SIDE_SIGNS) {
                     val ly = side * legY * 1.24f
                     val (hpX, hpY) = localPos(-0.085f * s * bodyLenMul, ly * 0.92f)
                     val (knX, knY) = localPos(0.018f * s * bodyLenMul, ly * 1.26f)
@@ -906,7 +943,7 @@ object LowPoly3D {
                 }
 
                 // Braced vertical front legs supporting the upright seated chest
-                for (side in listOf(-1f, 1f)) {
+                for (side in SIDE_SIGNS) {
                     val ly = side * legY * 0.95f
                     val (shX, shY) = localPos(0.095f * s * bodyLenMul, ly)
                     val (elX, elY) = localPos(0.118f * s * bodyLenMul, ly * 0.98f)
@@ -936,34 +973,37 @@ object LowPoly3D {
                 tailBaseX = tb.first; tailBaseY = tb.second
                 tailZ0 = rumpZ - 0.015f * s
             } else {
-                // === STANDING / ACTIVE RUNNING & BOUNDING 4-LEGGED POSE ===
+                // === STANDING / ACTIVE RUNNING & BOUNDING 4-LEGGED POSE (zero list allocations!) ===
                 val piF = PI.toFloat()
-                data class LegSpec(val lx: Float, val ly: Float, val phase: Float, val isFront: Boolean)
-                val legs = listOf(
-                    LegSpec( legX, -legY, trotPhase,                 true),
-                    LegSpec( legX,  legY, trotPhase + piF,           true),
-                    LegSpec(-legX, -legY, trotPhase + piF + 0.34f,   false),
-                    LegSpec(-legX,  legY, trotPhase + 0.34f,         false)
-                )
-                for (lg in legs) {
-                    val dStep = if (activeTrot) sin(lg.phase) * 0.078f * s else 0f
-                    val lift = if (activeTrot) cos(lg.phase).coerceAtLeast(0f) else 0f
-                    val topZ = hipZ + (if (lg.isFront) pitchShift else -pitchShift)
-                    val (topX, topY) = localPos(lg.lx, lg.ly + (if (lg.isFront) hipSway * 0.4f else -hipSway * 0.6f))
-                    val kneeOff = if (lg.isFront) (0.016f * s + lift * 0.022f * s) else (-0.028f * s + lift * 0.018f * s)
-                    val (knX, knY) = localPos(lg.lx + dStep * 0.48f + kneeOff, lg.ly)
-                    val (pawX, pawY) = localPos(lg.lx + dStep, lg.ly)
+                val pawColor = if (isSpitz || bUp.contains("CORGI") || bUp.contains("BEAGLE")) accentColor else coatDark
+                for (li in 0 until 4) {
+                    val isFront = li < 2
+                    val lx = if (isFront) legX else -legX
+                    val ly = if (li == 0 || li == 2) -legY else legY
+                    val phase = when (li) {
+                        0 -> trotPhase
+                        1 -> trotPhase + piF
+                        2 -> trotPhase + piF + 0.34f
+                        else -> trotPhase + 0.34f
+                    }
+                    val dStep = if (activeTrot) sin(phase) * 0.078f * s else 0f
+                    val lift = if (activeTrot) cos(phase).coerceAtLeast(0f) else 0f
+                    val topZ = hipZ + (if (isFront) pitchShift else -pitchShift)
+                    val (topX, topY) = localPos(lx, ly + (if (isFront) hipSway * 0.4f else -hipSway * 0.6f))
+                    val kneeOff = if (isFront) (0.016f * s + lift * 0.022f * s) else (-0.028f * s + lift * 0.018f * s)
+                    val (knX, knY) = localPos(lx + dStep * 0.48f + kneeOff, ly)
+                    val (pawX, pawY) = localPos(lx + dStep, ly)
                     val kneeZ = z + legH * 0.46f + lift * 0.036f * s
                     val pawZ = zBase + 0.022f * s + lift * 0.056f * s
-                    val upperR = (if (lg.isFront) 0.044f else 0.052f) * s * (if (isPoodle) 1.15f else 1f)
+                    val upperR = (if (isFront) 0.044f else 0.052f) * s * (if (isPoodle) 1.15f else 1f)
                     val midR = 0.031f * s * (if (isPoodle) 1.18f else 1f)
                     val ankR = 0.024f * s * (if (isPoodle) 1.15f else 1f)
                     addCapsule(topX, topY, topZ, knX, knY, kneeZ, upperR, midR, 5, coatColor, gloss = 0.08f)
                     addCapsule(knX, knY, kneeZ, pawX, pawY, pawZ, midR, ankR, 5, coatColor, gloss = 0.08f)
-                    addEllipsoid(pawX + c * 0.014f * s, pawY + si * 0.014f * s, pawZ, 0.038f * s, 0.030f * s, 0.022f * s, 3, 5, coatDark, yawRad = yawRad, gloss = 0.06f)
+                    addEllipsoid(pawX + c * 0.014f * s, pawY + si * 0.014f * s, pawZ, 0.038f * s, 0.030f * s, 0.022f * s, 3, 5, pawColor, yawRad = yawRad, gloss = 0.06f)
                 }
 
-                // Sculpted Anatomical Torso (deep muscular chest + breathing + tucked waist + rounded haunches)
+                // Sculpted Anatomical Torso + Breed-Authentic Saddle & Coat Patches
                 chestZ = hipZ + 0.045f * s + pitchShift
                 val (chX, chY) = localPos(0.11f * s * bodyLenMul, hipSway * 0.45f)
                 addEllipsoid(chX, chY, chestZ, 0.145f * s * bodyLenMul, (0.105f * bodyWidMul + breath * 0.5f) * s, (0.112f + breath * 0.8f) * s, 5, 8, coatColor, yawRad = yawRad, topColor = coatSun, gloss = 0.10f)
@@ -971,6 +1011,17 @@ object LowPoly3D {
                 addEllipsoid(midX, midY, chestZ + 0.012f * s - pitchShift * 0.5f, 0.135f * s * bodyLenMul, 0.088f * s * bodyWidMul, 0.092f * s, 4, 7, coatColor, yawRad = yawRad, topColor = coatSun, gloss = 0.10f)
                 val (rumpX, rumpY) = localPos(-0.14f * s * bodyLenMul, -hipSway * 0.7f)
                 addEllipsoid(rumpX, rumpY, chestZ + 0.005f * s - pitchShift, 0.115f * s * bodyLenMul, 0.096f * s * bodyWidMul, 0.098f * s, 4, 7, coatColor, yawRad = yawRad, topColor = coatSun, gloss = 0.10f)
+                // Breed-authentic coat saddle / flank patch highlights
+                val coatSeed = abs(breed.hashCode() + (coatColor.red * 31f).toInt())
+                if (isShepherd || isSpitz || bUp.contains("BEAGLE")) {
+                    val (sadX, sadY) = localPos(-0.035f * s * bodyLenMul, 0f)
+                    addEllipsoid(sadX, sadY, chestZ + 0.056f * s - pitchShift * 0.4f, 0.125f * s * bodyLenMul, 0.084f * s * bodyWidMul, 0.048f * s, 3, 6, coatDark, yawRad = yawRad, gloss = 0.09f)
+                } else if (coatSeed % 3 == 0 && !isPoodle) {
+                    val (sp1X, sp1Y) = localPos(-0.06f * s * bodyLenMul, 0.062f * s * bodyWidMul)
+                    val (sp2X, sp2Y) = localPos(0.05f * s * bodyLenMul, -0.066f * s * bodyWidMul)
+                    addEllipsoid(sp1X, sp1Y, chestZ + 0.022f * s, 0.060f * s, 0.036f * s, 0.052f * s, 3, 5, accentColor, yawRad = yawRad, gloss = 0.08f)
+                    addEllipsoid(sp2X, sp2Y, chestZ + 0.015f * s, 0.052f * s, 0.034f * s, 0.046f * s, 3, 5, accentColor, yawRad = yawRad, gloss = 0.08f)
+                }
                 val (ruffX, ruffY) = localPos(0.185f * s * bodyLenMul, hipSway * 0.35f)
                 addEllipsoid(ruffX, ruffY, chestZ + 0.01f * s, (if (isSpitz || isShepherd) 0.095f else 0.072f) * s, 0.088f * s * bodyWidMul, 0.092f * s, 4, 7, chestFur, yawRad = yawRad, gloss = 0.08f)
 
@@ -1003,8 +1054,8 @@ object LowPoly3D {
 
             addCapsule(neckBaseX, neckBaseY, chestZ + 0.03f * s, hdX, hdY, headZ - 0.02f * s, 0.072f * s, 0.058f * s, 6, coatColor, gloss = 0.08f)
 
-            val collarPalette = listOf(Color(0xFFEC4899), Color(0xFF0EA5E9), Color(0xFF84CC16), Color(0xFFEF4444), Color(0xFFF59E0B))
-            val collarCol = collarPalette[abs((coatColor.red * 17f + coatColor.green * 31f).toInt()) % collarPalette.size]
+            val collarIdx = abs((coatColor.red * 17f + coatColor.green * 31f).toInt())
+            val collarCol = DOG_COLLAR_PALETTE[collarIdx % DOG_COLLAR_PALETTE.size]
             val colBX = neckBaseX + (hdX - neckBaseX) * 0.38f
             val colBY = neckBaseY + (hdY - neckBaseY) * 0.38f
             val colBZ = (chestZ + 0.03f * s) + ((headZ - 0.02f * s) - (chestZ + 0.03f * s)) * 0.38f
@@ -1012,11 +1063,17 @@ object LowPoly3D {
             val colTY = neckBaseY + (hdY - neckBaseY) * 0.62f
             val colTZ = (chestZ + 0.03f * s) + ((headZ - 0.02f * s) - (chestZ + 0.03f * s)) * 0.62f
             addCapsule(colBX, colBY, colBZ, colTX, colTY, colTZ, 0.073f * s, 0.069f * s, 7, collarCol, gloss = 0.22f, capEnds = false)
+            // Charming park bandana on ~35% of visiting pups!
+            if (collarIdx % 3 == 0) {
+                val bandCol = DOG_BANDANA_PALETTE[(collarIdx + 1) % DOG_BANDANA_PALETTE.size]
+                val (bdX, bdY) = headPos(0.015f * s, 0f)
+                addEllipsoid(bdX, bdY, colBZ - 0.032f * s, 0.048f * s, 0.056f * s, 0.042f * s, 3, 5, bandCol, yawRad = headYaw, gloss = 0.10f)
+            }
             val (tgX, tgY) = headPos(0.028f * s, 0f)
             addEllipsoid(tgX, tgY, colBZ - 0.022f * s, 0.018f * s, 0.024f * s, 0.026f * s, 3, 5, Color(0xFFE2E8F0), yawRad = headYaw, topColor = Color.White, gloss = 0.42f)
             val collarAnchor = Vec3(colBX - c * 0.035f * s, colBY - si * 0.035f * s, colTZ + 0.038f * s)
 
-            // 4. Sculpted Canine Cranium, Tapered Snout, Wet Black Nose, Soulful Amber Eyes & Happy Panting Tongue
+            // 4. Sculpted Canine Cranium, Facial Blaze, Tapered Snout, Wet Black Nose, Expressive Eyebrows & Blinking Soulful Eyes
             val headWid = (if (isBulldog) 0.108f else 0.092f) * s
             val snoutTilt = when {
                 isDrinking -> 0.55f
@@ -1026,12 +1083,16 @@ object LowPoly3D {
             addEllipsoid(hdX, hdY, headZ, 0.105f * s, headWid, 0.094f * s, 5, 8, coatColor, yawRad = headYaw, topColor = coatSun, gloss = 0.10f)
             if (isPoodle) {
                 addEllipsoid(hdX, hdY, headZ + 0.075f * s, 0.088f * s, 0.088f * s, 0.062f * s, 4, 7, coatSun, gloss = 0.08f)
+            } else if (isSpitz || bUp.contains("CORGI") || bUp.contains("BEAGLE")) {
+                // Soft cream forehead blaze / facial mask highlight
+                val (bzX, bzY) = headPos(0.058f * s, 0f)
+                addEllipsoid(bzX, bzY, headZ + 0.030f * s, 0.046f * s, 0.032f * s, 0.044f * s, 3, 5, accentColor, yawRad = headYaw, gloss = 0.08f)
             }
 
             val snoutOff = (0.095f * snoutLenMul) * s
             val (snX, snY) = headPos(snoutOff, 0f)
             val snoutZ = headZ - (if (isDrinking) 0.044f else 0.018f) * s
-            val snoutCol = if (isPoodle) coatSun else if (isSpitz) accentColor else coatColor
+            val snoutCol = if (isPoodle) coatSun else if (isSpitz || bUp.contains("CORGI")) accentColor else coatColor
             addEllipsoid(snX, snY, snoutZ, 0.076f * s * snoutLenMul, (if (isBulldog) 0.072f else 0.052f) * s, 0.046f * s, 4, 7, snoutCol, yawRad = headYaw, tiltPitchRad = snoutTilt, gloss = 0.10f)
             val (nsX, nsY) = headPos(snoutOff + 0.066f * s * snoutLenMul, 0f)
             addEllipsoid(nsX, nsY, snoutZ + (if (isDrinking) -0.022f else 0.014f) * s, 0.026f * s, 0.032f * s, 0.024f * s, 3, 6, Color(0xFF14171C), yawRad = headYaw, topColor = Color(0xFF334155), gloss = 0.45f)
@@ -1039,28 +1100,41 @@ object LowPoly3D {
             val (tnX, tnY) = headPos(snoutOff + 0.045f * s * snoutLenMul, 0f)
             addEllipsoid(tnX, tnY, snoutZ - 0.046f * s + pantBob, (if (isSitting) 0.040f else 0.034f) * s, 0.025f * s, 0.016f * s, 3, 5, Color(0xFFF472B6), yawRad = headYaw, topColor = Color(0xFFFDA4AF), gloss = 0.25f)
 
-            for (side in listOf(-0.052f, 0.052f)) {
+            // Natural periodic blink (~120ms every ~3.8s) + warm expressive eyebrow pips!
+            val blinkCycle = ((elapsed + fx * 0.73f + fy * 0.41f) % 3.8f)
+            val isBlinking = blinkCycle > 3.68f
+            val eyeH = if (isBlinking) 0.006f * s else 0.023f * s
+            for (side in DOG_EYE_SIDES) {
                 val (ex, ey) = headPos(0.068f * s, side * s)
-                addEllipsoid(ex, ey, headZ + 0.024f * s, 0.022f * s, 0.021f * s, 0.023f * s, 3, 6, Color(0xFF3B1F0B), yawRad = headYaw, topColor = Color(0xFF111827), gloss = 0.42f)
-                val (gx, gy) = headPos(0.086f * s, side * 1.06f * s)
-                addEllipsoid(gx, gy, headZ + 0.034f * s, 0.008f * s, 0.008f * s, 0.008f * s, 2, 4, Color.White, gloss = 0.10f)
+                addEllipsoid(ex, ey, headZ + 0.024f * s, 0.022f * s, 0.021f * s, eyeH, 3, 6, Color(0xFF3B1F0B), yawRad = headYaw, topColor = Color(0xFF111827), gloss = 0.44f)
+                if (!isBlinking) {
+                    val (gx, gy) = headPos(0.086f * s, side * 1.06f * s)
+                    addEllipsoid(gx, gy, headZ + 0.034f * s, 0.008f * s, 0.008f * s, 0.008f * s, 2, 4, Color.White, gloss = 0.12f)
+                }
+                // Expressive warm canine eyebrow pips above each eye
+                val (brX, brY) = headPos(0.066f * s, side * 0.92f * s)
+                addEllipsoid(brX, brY, headZ + 0.052f * s, 0.015f * s, 0.018f * s, 0.009f * s, 2, 4, WARM_BROW_PIP, yawRad = headYaw, gloss = 0.06f)
             }
 
-            // 5. Organic Sculpted Breed-Matched Ears with wind-swept lift on rides & lively bounce
+            // 5. Organic Sculpted Breed-Matched Ears with soft pink inner-ear tint & lively bounce
             val twitchRaw = sin(elapsed * 2.1f + fx * 3.7f).coerceAtLeast(0f)
             val t2 = twitchRaw * twitchRaw
             val t4 = t2 * t2
             val t8 = t4 * t4
             val earTwitch = (t8 * t4 * t2) * 0.026f * s
             val earBob = (if (activeTrot) sin(trotPhase * 2.0f + 0.6f) * 0.018f * s else 0f) + earTwitch
-            for (side in listOf(-1f, 1f)) {
+            for (side in SIDE_SIGNS) {
                 val (ebX, ebY) = headPos(-0.022f * s, side * headWid * 0.78f)
                 if (usePerked) {
                     val earH = if (bUp.contains("CORGI") || bUp.contains("FRENCH")) 0.135f * s else 0.115f * s
                     val tiltOut = if (isShepherd && side < 0f) 0.075f * s else 0.032f * s
                     val tipZ = if (isShepherd && side < 0f) (headZ + 0.095f * s) else (headZ + 0.065f * s + earH)
                     val (etX, etY) = headPos((if (isSitting) -0.028f else -0.01f) * s, side * (headWid * 0.78f + tiltOut))
-                    addCapsule(ebX, ebY, headZ + 0.055f * s, etX, etY, tipZ + earBob * (if (side > 0f) 1f else 0.4f), 0.038f * s, 0.011f * s, 5, earColor, gloss = 0.08f)
+                    val tipZBob = tipZ + earBob * (if (side > 0f) 1f else 0.4f)
+                    addCapsule(ebX, ebY, headZ + 0.055f * s, etX, etY, tipZBob, 0.038f * s, 0.011f * s, 5, earColor, gloss = 0.08f)
+                    // Soft pink/warm inner-ear highlight facing forward
+                    val (inX, inY) = headPos(-0.004f * s, side * (headWid * 0.76f + tiltOut * 0.35f))
+                    addEllipsoid(inX, inY, headZ + 0.072f * s + earH * 0.28f + earBob * 0.5f, 0.012f * s, 0.019f * s, earH * 0.34f, 2, 4, PINK_INNER_EAR, yawRad = headYaw, gloss = 0.08f)
                 } else {
                     val earDrop = if (bUp.contains("DACHSHUND") || bUp.contains("BEAGLE") || isPoodle) 0.14f * s else 0.115f * s
                     val flapOut = if (isSitting) (0.026f + abs(sin(elapsed * 7f)) * 0.014f) * s else if (activeTrot) abs(sin(trotPhase)) * 0.024f * s else 0f
@@ -1162,14 +1236,17 @@ object LowPoly3D {
             val hasScarf = staffRole == null && (styleSeed % 3 == 1)
             val hasJacket = staffRole == null && (styleSeed % 2 == 0)
             val hasBeard = staffRole == null && (style == 6 || (style == 3 && (styleSeed % 2 == 0)))
+            val hasSunglasses = staffRole == null && (styleSeed % 4 == 2)
+            val hasDaypack = staffRole == null && (styleSeed % 3 == 2)
 
-            // 1. Sculpted Sneakers + Articulated Thighs & Calves with Elliptical Foot Lift
+            // 1. Sculpted Sneakers + Articulated Thighs & Calves with Elliptical Foot Lift (zero list allocations!)
             val hipZ = hop + 0.38f
-            val legLifts = listOf(
-                Triple(-0.068f,  swing, if (walking) cos(animPhase).coerceAtLeast(0f) else 0f),
-                Triple( 0.068f, -swing, if (walking) (-cos(animPhase)).coerceAtLeast(0f) else 0f)
-            )
-            for ((side, d, lift) in legLifts) {
+            for (li in 0 until 2) {
+                val side = if (li == 0) -0.068f else 0.068f
+                val d = if (li == 0) swing else -swing
+                val lift = if (walking) {
+                    (if (li == 0) cos(animPhase) else -cos(animPhase)).coerceAtLeast(0f)
+                } else 0f
                 val (hipX, hipY) = localPos(0f, side + hipSway)
                 val (knX, knY) = localPos(d * 0.55f + 0.020f + lift * 0.024f, side + hipSway * 0.5f)
                 val (ankX, ankY) = localPos(d, side)
@@ -1181,12 +1258,12 @@ object LowPoly3D {
                 addEllipsoid(ankX + c * 0.028f, ankY + si * 0.028f, footZ - 0.026f, 0.070f, 0.042f, 0.012f, 2, 5, Color(0xFFF8FAFC), yawRad = yawRad, tiltPitchRad = -lift * 0.22f, gloss = 0.10f)
             }
 
-            // 2. Contoured Pelvis, Waist, Chest (with breathing & counter-twist) & Layered Jacket / Scarf
+            // 2. Contoured Pelvis, Waist, Chest (with breathing & counter-twist), Layered Jacket, Scarf & Daypack
             val (pelX, pelY) = localPos(0f, hipSway)
             addEllipsoid(pelX, pelY, hipZ + 0.02f, 0.095f, 0.125f, 0.075f, 4, 7, pantsColor, yawRad = yawRad, gloss = 0.06f)
             val torsoCol = if (hasJacket) jacketColor else shirtColor
             addEllipsoid(pelX, pelY, hop + 0.53f + breath * 0.4f, 0.102f + breath * 0.3f, 0.145f + breath * 0.4f, 0.175f, 5, 8, torsoCol, yawRad = torsoYaw, gloss = 0.08f)
-            for (side in listOf(-0.125f, 0.125f)) {
+            for (side in PERSON_SHOULDER_SIDES) {
                 val (shX, shY) = torsoPos(0f, side)
                 addEllipsoid(shX, shY, hop + 0.645f + breath * 0.5f, 0.058f, 0.058f, 0.054f, 3, 6, torsoCol, gloss = 0.08f)
             }
@@ -1198,11 +1275,15 @@ object LowPoly3D {
                 addEllipsoid(inX, inY, hop + 0.54f, 0.058f, 0.068f, 0.155f, 4, 6, Color(0xFFF8FAFC), yawRad = torsoYaw, gloss = 0.06f)
             }
             if (hasScarf) {
-                val scarfCols = listOf(Color(0xFF9F1239), Color(0xFFB45309), Color(0xFF0F766E), Color(0xFFE7E5E4), Color(0xFF4338CA))
-                addEllipsoid(pelX, pelY, hop + 0.69f, 0.088f, 0.102f, 0.046f, 4, 7, scarfCols[styleSeed % scarfCols.size], yawRad = torsoYaw, gloss = 0.06f)
+                addEllipsoid(pelX, pelY, hop + 0.69f, 0.088f, 0.102f, 0.046f, 4, 7, PERSON_SCARF_PALETTE[styleSeed % PERSON_SCARF_PALETTE.size], yawRad = torsoYaw, gloss = 0.06f)
+            }
+            if (hasDaypack) {
+                val bagCol = PERSON_BAG_PALETTE[styleSeed % PERSON_BAG_PALETTE.size]
+                val (bkX, bkY) = torsoPos(-0.115f, 0f)
+                addEllipsoid(bkX, bkY, hop + 0.545f + breath * 0.3f, 0.052f, 0.092f, 0.118f, 3, 6, bagCol, yawRad = torsoYaw, gloss = 0.12f)
             }
 
-            // 3. Articulated Arms (natural walking counter-swing OR realistic leash-holding posture!)
+            // 3. Articulated Arms + Wristwatch Accent (natural walking counter-swing OR realistic leash-holding posture!)
             val shZ = hop + 0.64f + breath * 0.5f
             val (lShX, lShY) = torsoPos(0f, -0.145f)
             val (lElX, lElY) = torsoPos(-swing * 0.65f - 0.015f, -0.165f)
@@ -1210,6 +1291,9 @@ object LowPoly3D {
             addCapsule(lShX, lShY, shZ, lElX, lElY, hop + 0.50f, 0.042f, 0.035f, 5, torsoCol, gloss = 0.08f)
             addCapsule(lElX, lElY, hop + 0.50f, lHaX, lHaY, hop + 0.39f, 0.034f, 0.028f, 5, torsoCol, gloss = 0.08f)
             addEllipsoid(lHaX, lHaY, hop + 0.375f, 0.032f, 0.028f, 0.034f, 3, 5, skin, gloss = 0.08f)
+            if (staffRole == null && styleSeed % 2 == 1) {
+                addEllipsoid(lHaX, lHaY, hop + 0.402f, 0.030f, 0.030f, 0.012f, 2, 4, WATCH_GOLD, gloss = 0.42f)
+            }
 
             val (rShX, rShY) = torsoPos(0f, 0.145f)
             val rightHandAnchor = if (isCheering) {
@@ -1253,19 +1337,29 @@ object LowPoly3D {
             val headCz = hop + 0.815f + breath * 0.5f
             addCapsule(pelX, pelY, hop + 0.675f, pelX, pelY, hop + 0.755f, 0.044f, 0.040f, 6, skin, gloss = 0.08f, capEnds = false)
             addEllipsoid(pelX, pelY, headCz, 0.095f, 0.086f, 0.112f, 5, 8, skin, yawRad = headYaw, gloss = 0.10f)
-            for (side in listOf(-0.086f, 0.086f)) {
+            for (side in PERSON_EAR_SIDES) {
                 val (erX, erY) = headPos(-0.008f, side)
                 addEllipsoid(erX, erY, headCz - 0.004f, 0.016f, 0.014f, 0.026f, 2, 4, skinWarm, yawRad = headYaw, gloss = 0.08f)
             }
             val (nsX, nsY) = headPos(0.094f, 0f)
             addEllipsoid(nsX, nsY, headCz - 0.008f, 0.018f, 0.014f, 0.020f, 3, 5, skinWarm, yawRad = headYaw, gloss = 0.10f)
-            for (side in listOf(-0.032f, 0.032f)) {
-                val (ewX, ewY) = headPos(0.084f, side)
-                addEllipsoid(ewX, ewY, headCz + 0.018f, 0.011f, 0.016f, 0.012f, 2, 4, Color(0xFFF8FAFC), yawRad = headYaw, gloss = 0.25f)
-                val (epX, epY) = headPos(0.091f, side)
-                addEllipsoid(epX, epY, headCz + 0.018f, 0.009f, 0.009f, 0.010f, 2, 4, Color(0xFF14171C), yawRad = headYaw, gloss = 0.35f)
-                val (brX, brY) = headPos(0.084f, side)
-                addEllipsoid(brX, brY, headCz + 0.036f, 0.010f, 0.022f, 0.006f, 2, 4, hair, yawRad = headYaw, gloss = 0.06f)
+            if (hasSunglasses) {
+                // Stylish park sunglasses with sleek reflective lenses & bridge
+                for (side in PERSON_EYE_SIDES) {
+                    val (sgX, sgY) = headPos(0.091f, side)
+                    addEllipsoid(sgX, sgY, headCz + 0.018f, 0.012f, 0.025f, 0.018f, 2, 5, SUNGLASSES_LENS, yawRad = headYaw, gloss = 0.55f)
+                }
+                val (brgX, brgY) = headPos(0.095f, 0f)
+                addEllipsoid(brgX, brgY, headCz + 0.022f, 0.008f, 0.026f, 0.006f, 2, 4, SUNGLASSES_FRAME, yawRad = headYaw, gloss = 0.28f)
+            } else {
+                for (side in PERSON_EYE_SIDES) {
+                    val (ewX, ewY) = headPos(0.084f, side)
+                    addEllipsoid(ewX, ewY, headCz + 0.018f, 0.011f, 0.016f, 0.012f, 2, 4, Color(0xFFF8FAFC), yawRad = headYaw, gloss = 0.25f)
+                    val (epX, epY) = headPos(0.091f, side)
+                    addEllipsoid(epX, epY, headCz + 0.018f, 0.009f, 0.009f, 0.010f, 2, 4, Color(0xFF14171C), yawRad = headYaw, gloss = 0.35f)
+                    val (brX, brY) = headPos(0.084f, side)
+                    addEllipsoid(brX, brY, headCz + 0.036f, 0.010f, 0.022f, 0.006f, 2, 4, hair, yawRad = headYaw, gloss = 0.06f)
+                }
             }
             val (smX, smY) = headPos(0.083f, 0f)
             addEllipsoid(smX, smY, headCz - 0.044f, 0.012f, 0.026f, 0.009f, 2, 4, Color(0xFFBE4B5A), yawRad = headYaw, gloss = 0.12f)
@@ -1300,7 +1394,7 @@ object LowPoly3D {
                         addEllipsoid(pelX - hc * 0.015f, pelY - hs * 0.015f, headCz + 0.042f, 0.106f, 0.104f, 0.088f, 4, 7, hair, yawRad = headYaw, gloss = 0.12f)
                         val (bkX, bkY) = headPos(-0.058f, 0f)
                         addEllipsoid(bkX, bkY, headCz - 0.065f, 0.072f, 0.112f, 0.145f, 4, 7, hair, yawRad = headYaw, gloss = 0.12f)
-                        for (side in listOf(-0.088f, 0.088f)) {
+                        for (side in PERSON_HAIR_SIDES) {
                             val (sdX, sdY) = headPos(0.005f, side)
                             addCapsule(sdX, sdY, headCz + 0.04f, sdX, sdY, headCz - 0.14f, 0.036f, 0.028f, 5, hair, gloss = 0.12f)
                         }
@@ -1418,7 +1512,8 @@ object LowPoly3D {
                         path.moveTo(pts[0].x, pts[0].y)
                         for (i in 1 until pts.size) path.lineTo(pts[i].x, pts[i].y)
                         path.close()
-                        scope.drawPath(path = path, color = face.stroke, style = Stroke(width = face.strokeWidth))
+                        val st = if (face.strokeWidth == 0.8f) DEFAULT_FACE_STROKE else Stroke(width = face.strokeWidth)
+                        scope.drawPath(path = path, color = face.stroke, style = st)
                     }
                 } else {
                     path.reset()
@@ -1429,7 +1524,8 @@ object LowPoly3D {
                     path.close()
                     scope.drawPath(path = path, color = face.fill)
                     if (face.stroke != null) {
-                        scope.drawPath(path = path, color = face.stroke, style = Stroke(width = face.strokeWidth))
+                        val st = if (face.strokeWidth == 0.8f) DEFAULT_FACE_STROKE else Stroke(width = face.strokeWidth)
+                        scope.drawPath(path = path, color = face.stroke, style = st)
                     }
                 }
             }

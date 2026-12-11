@@ -11,6 +11,7 @@ import com.example.game.engine.IsoMath
 import com.example.game.engine.PaddockDetector
 import com.example.game.engine.ParkActionController
 import com.example.game.engine.ParkActionResult
+import com.example.game.engine.ParkBalance
 import com.example.game.engine.ParkEconomy
 import com.example.game.engine.ParkSimulator
 import com.example.game.engine.PhotoStorage
@@ -88,6 +89,7 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
 
     private var lastToastJobMs = 0L
     private var lastAutoSnapshotMs = 0L
+    private var preDecisionSimSpeed: Int? = null
 
     init {
         synth.muted = _uiState.value.franchise.muted
@@ -138,8 +140,18 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                         ) {
                             nextFranchise.copy(onboardingStep = 1)
                         } else nextFranchise
+
+                        val needsPauseForModal =
+                            autoStepFranchise.activePark.pendingBanEscalationProfileId != null ||
+                            autoStepFranchise.activePark.pendingMonthlySummary != null
+                        val finalFranchise = if (needsPauseForModal && autoStepFranchise.simSpeed > 0) {
+                            if (preDecisionSimSpeed == null) preDecisionSimSpeed = autoStepFranchise.simSpeed
+                            autoStepFranchise.copy(simSpeed = 0)
+                        } else {
+                            autoStepFranchise
+                        }
                         st.copy(
-                            franchise = autoStepFranchise,
+                            franchise = finalFranchise,
                             inspectorTarget = validInspector,
                             pendingAutoSnapshot = queuedMoment ?: st.pendingAutoSnapshot
                         )
@@ -511,6 +523,65 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
         }
         synth.playUpgrade()
         showToast("Lifted ban for ${record.ownerName} & ${record.dogName} (fresh 0/4 slate).")
+        saveNow(silent = true)
+    }
+
+    fun applyFourthBanSentence(profileId: String, sentenceType: BanSentenceType) {
+        val curDay = _uiState.value.franchise.dayNumber
+        val rec = _uiState.value.activePark.bannedGuests.firstOrNull { it.profileId == profileId }
+        _uiState.update { cur ->
+            val p = cur.activePark
+            val updatedBanned = GuestEnforcement.applyFourthBanSentence(
+                bannedGuests = p.bannedGuests,
+                profileId = profileId,
+                sentenceType = sentenceType,
+                currentDay = curDay
+            )
+            val nextPark = p.copy(
+                bannedGuests = updatedBanned,
+                pendingBanEscalationProfileId = null
+            )
+            val stillHasModal = nextPark.pendingMonthlySummary != null
+            val restoredSpeed = if (!stillHasModal) {
+                val prev = preDecisionSimSpeed
+                preDecisionSimSpeed = null
+                prev ?: cur.franchise.simSpeed.coerceAtLeast(1)
+            } else {
+                cur.franchise.simSpeed
+            }
+            cur.copy(
+                franchise = cur.franchise.copy(
+                    simSpeed = restoredSpeed,
+                    parks = cur.franchise.parks + (p.parkId to nextPark)
+                )
+            )
+        }
+        synth.playPlace()
+        val label = if (sentenceType == BanSentenceType.LIFETIME) "Lifetime Ban" else "1-Year Ban (${ParkBalance.ONE_YEAR_BAN_DAYS} days)"
+        showToast("Issued $label to ${rec?.ownerName ?: "repeat offender"}.")
+        saveNow(silent = true)
+    }
+
+    fun dismissMonthlySummary() {
+        _uiState.update { cur ->
+            val p = cur.activePark
+            val nextPark = p.copy(pendingMonthlySummary = null)
+            val stillHasModal = nextPark.pendingBanEscalationProfileId != null
+            val restoredSpeed = if (!stillHasModal) {
+                val prev = preDecisionSimSpeed
+                preDecisionSimSpeed = null
+                prev ?: cur.franchise.simSpeed.coerceAtLeast(1)
+            } else {
+                cur.franchise.simSpeed
+            }
+            cur.copy(
+                franchise = cur.franchise.copy(
+                    simSpeed = restoredSpeed,
+                    parks = cur.franchise.parks + (p.parkId to nextPark)
+                )
+            )
+        }
+        synth.playPlace()
         saveNow(silent = true)
     }
 

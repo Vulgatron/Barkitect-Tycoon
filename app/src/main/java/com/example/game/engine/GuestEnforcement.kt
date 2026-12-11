@@ -223,7 +223,9 @@ object GuestEnforcement {
         var banRecord: BannedGuestRecord? = null
 
         if (shouldBan && mutableBanned.none { it.profileId == updatedProfile.profileId }) {
-            val cooldown = 55f + rng.nextFloat() * 40f // ~0.6..1.1 in-game days before first appeal
+            val timesBannedNow = updatedProfile.timesBanned.coerceAtLeast(1)
+            val isFourthOrMore = timesBannedNow >= ParkBalance.FOURTH_BAN_THRESHOLD
+            val cooldown = 25f + rng.nextFloat() * 25f // After minimum 7-day lock passes, appeal arrives shortly
             banRecord = BannedGuestRecord(
                 profileId = updatedProfile.profileId,
                 ownerName = updatedProfile.ownerName,
@@ -237,10 +239,14 @@ object GuestEnforcement {
                 offensesCount = weeklyStrikes,
                 lifetimeOffensesCount = updatedProfile.totalFinesCount,
                 offenseDays = updatedProfile.offenseDays,
-                timesBanned = updatedProfile.timesBanned.coerceAtLeast(1),
+                timesBanned = timesBannedNow,
                 totalFinesPaid = updatedProfile.totalFinesPaid,
                 appealCooldownSec = cooldown,
-                activeAppeal = null
+                activeAppeal = null,
+                minAppealEligibleDay = currentDay + ParkBalance.MIN_BAN_DURATION_DAYS,
+                sentenceType = BanSentenceType.STANDARD,
+                banExpiresDay = null,
+                needsEscalationDecision = isFourthOrMore
             )
             mutableBanned.add(0, banRecord)
             newlyBanned = true
@@ -258,7 +264,59 @@ object GuestEnforcement {
     }
 
     /**
+     * Returns how many in-game days remain before this banned guest is eligible to submit an appeal,
+     * or Int.MAX_VALUE if they are serving a Lifetime Ban.
+     */
+    fun daysUntilAppealEligible(record: BannedGuestRecord, currentDay: Int): Int {
+        if (record.sentenceType == BanSentenceType.LIFETIME) return Int.MAX_VALUE
+        return (record.minAppealEligibleDay - currentDay).coerceAtLeast(0)
+    }
+
+    /**
+     * Applies the player's sentencing choice on a guest's 4th+ ban:
+     * - ONE_YEAR: locks the guest out for 365 in-game days with no appeals; auto-lifts on expiry.
+     * - LIFETIME: permanently bans the guest with zero future appeals.
+     */
+    fun applyFourthBanSentence(
+        bannedGuests: List<BannedGuestRecord>,
+        profileId: String,
+        sentenceType: BanSentenceType,
+        currentDay: Int
+    ): List<BannedGuestRecord> {
+        val chosen = if (sentenceType == BanSentenceType.LIFETIME) BanSentenceType.LIFETIME else BanSentenceType.ONE_YEAR
+        return bannedGuests.map { rec ->
+            if (rec.profileId != profileId) {
+                rec
+            } else if (chosen == BanSentenceType.LIFETIME) {
+                rec.copy(
+                    sentenceType = BanSentenceType.LIFETIME,
+                    minAppealEligibleDay = Int.MAX_VALUE,
+                    banExpiresDay = null,
+                    needsEscalationDecision = false,
+                    activeAppeal = null,
+                    appealCooldownSec = 999_999f
+                )
+            } else {
+                val expiryDay = currentDay + ParkBalance.ONE_YEAR_BAN_DAYS
+                rec.copy(
+                    sentenceType = BanSentenceType.ONE_YEAR,
+                    minAppealEligibleDay = expiryDay,
+                    banExpiresDay = expiryDay,
+                    needsEscalationDecision = false,
+                    activeAppeal = null,
+                    appealCooldownSec = 45f
+                )
+            }
+        }
+    }
+
+    /**
      * Ticks down appeal cooldowns for banned guests and periodically generates new re-entry appeals.
+     * Enforces:
+     * - Minimum 1-week (7-day) ban duration before standard appeals can arrive.
+     * - Pending 4th-ban sentencing records wait for player choice before ticking.
+     * - Lifetime bans never generate appeals.
+     * - 1-Year bans block appeals for 365 days and automatically lift once the 1-year term completes.
      */
     fun tickBannedAppeals(
         bannedGuests: List<BannedGuestRecord>,
@@ -270,9 +328,28 @@ object GuestEnforcement {
     ): Pair<List<BannedGuestRecord>, List<BannedGuestRecord>> {
         if (bannedGuests.isEmpty()) return bannedGuests to emptyList()
         val newlySubmitted = mutableListOf<BannedGuestRecord>()
-        val next = bannedGuests.map { rec ->
+        val next = ArrayList<BannedGuestRecord>(bannedGuests.size)
+        for (rec in bannedGuests) {
+            // Auto-lift completed 1-Year sentences once 365 in-game days have elapsed
+            if (rec.sentenceType == BanSentenceType.ONE_YEAR &&
+                rec.banExpiresDay != null &&
+                currentDay >= rec.banExpiresDay
+            ) {
+                continue
+            }
+            // Lifetime bans or pending 4th-ban decisions never submit appeals
+            if (rec.sentenceType == BanSentenceType.LIFETIME || rec.needsEscalationDecision) {
+                next.add(rec)
+                continue
+            }
+            // Enforce minimum ban duration (7 days for standard bans, 365 days for 1-Year bans)
+            val eligibleDay = maxOf(rec.minAppealEligibleDay, rec.bannedDay + ParkBalance.MIN_BAN_DURATION_DAYS)
+            if (currentDay < eligibleDay) {
+                next.add(rec)
+                continue
+            }
             if (rec.activeAppeal != null) {
-                rec
+                next.add(rec)
             } else {
                 val dayJump = if (dayRolledOver) 28f else 0f
                 val nextCooldown = rec.appealCooldownSec - dt - dayJump
@@ -280,9 +357,9 @@ object GuestEnforcement {
                     val appeal = createReentryAppeal(rec, currentDay, parkRating, rng)
                     val updated = rec.copy(appealCooldownSec = 0f, activeAppeal = appeal)
                     newlySubmitted.add(updated)
-                    updated
+                    next.add(updated)
                 } else {
-                    rec.copy(appealCooldownSec = nextCooldown)
+                    next.add(rec.copy(appealCooldownSec = nextCooldown))
                 }
             }
         }

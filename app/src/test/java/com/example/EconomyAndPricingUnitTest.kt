@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.game.engine.GuestEnforcement
+import com.example.game.engine.MonthlyFeedbackEngine
 import com.example.game.engine.ParkActionController
 import com.example.game.engine.ParkBalance
 import com.example.game.engine.ParkEconomy
@@ -283,10 +284,10 @@ class EconomyAndPricingUnitTest {
         assertEquals(58, ParkEconomy.staffDailyWage(StaffRole.CLEANER, 2))
         assertEquals(88, ParkEconomy.staffDailyWage(StaffRole.CLEANER, 5))
 
-        // Day pacing increased to 150s and camera rotation halved to 0.175f / 0.5f
+        // Day pacing is 150s and camera rotation is reduced an additional 20% to 0.14f / 0.40f
         assertEquals(150f, ParkBalance.DAY_DURATION_SECONDS, 0.001f)
-        assertEquals(0.175f, ParkBalance.CAMERA_ORBIT_DRAG_SENSITIVITY, 0.0001f)
-        assertEquals(0.5f, ParkBalance.CAMERA_TWIST_ROTATION_SENSITIVITY, 0.0001f)
+        assertEquals(0.14f, ParkBalance.CAMERA_ORBIT_DRAG_SENSITIVITY, 0.0001f)
+        assertEquals(0.40f, ParkBalance.CAMERA_TWIST_ROTATION_SENSITIVITY, 0.0001f)
 
         // Exact-sum 4-quarter shift payroll for odd & even payroll totals
         for (totalPayroll in listOf(26, 48, 73, 101, 215)) {
@@ -419,4 +420,97 @@ class EconomyAndPricingUnitTest {
         assertNull(resetStaff.customDailyWage)
         assertEquals(48, ParkEconomy.effectiveStaffDailyWage(resetStaff))
     }
+
+    @Test
+    fun `staff feedback enforces once-per-week cooldown per individual employee`() {
+        val fresh = ParkSimulator.createNewFranchise().copy(cash = 2_000)
+        val hired = ParkActionController.hireStaff(fresh, StaffRole.CLEANER).franchise
+        val staffId = hired.activePark.staff.first().id
+        val underpaid = ParkActionController.setStaffDailyWage(hired, staffId, 28).franchise
+        val staff0 = underpaid.activePark.staff.first().copy(morale = 35f, lastFeedbackDay = 0)
+        val park0 = underpaid.activePark.copy(staff = listOf(staff0))
+
+        // Day 2 -> first report succeeds and stamps lastFeedbackDay = 2
+        val (afterDay2, firstReport) = StaffFeedbackEngine.evaluateStaffFeedback(
+            park = park0,
+            staffList = listOf(staff0),
+            brokenCount = 0,
+            litterCount = 0,
+            unmannedCount = 0,
+            currentDay = 2,
+            minGapMs = 0L
+        )
+        assertNotNull(firstReport)
+        assertEquals(2, afterDay2.first().lastFeedbackDay)
+
+        // Days 3..8 (within 7-day cooldown) -> blocked for this same staff member
+        for (day in 3..8) {
+            val (_, blocked) = StaffFeedbackEngine.evaluateStaffFeedback(
+                park = park0.copy(staff = afterDay2),
+                staffList = afterDay2,
+                brokenCount = 2,
+                litterCount = 10,
+                unmannedCount = 0,
+                currentDay = day,
+                minGapMs = 0L
+            )
+            assertNull("Same staff member must NOT emit feedback on Day $day (within 7-day throttle)", blocked)
+        }
+
+        // Day 9 (2 + 7) -> eligible again!
+        val (afterDay9, nextReport) = StaffFeedbackEngine.evaluateStaffFeedback(
+            park = park0.copy(staff = afterDay2),
+            staffList = afterDay2,
+            brokenCount = 0,
+            litterCount = 0,
+            unmannedCount = 0,
+            currentDay = 9,
+            minGapMs = 0L
+        )
+        assertNotNull("Staff member should be eligible for feedback again on Day 9", nextReport)
+        assertEquals(9, afterDay9.first().lastFeedbackDay)
+    }
+
+    @Test
+    fun `monthly guest feedback summary consolidates praises complaints sentiment and KPIs`() {
+        val fresh = ParkSimulator.createNewFranchise()
+        val posts = listOf(
+            SocialReviewPost(id = "p1", authorName = "Alex & Scout", handle = "@alex", dogBreed = "Corgi", starRating = 5, topic = SocialPostTopic.ATTRACTIONS, sentiment = SocialSentiment.RAVE, body = "Best agility ramp!", dayNumber = 5, likes = 24),
+            SocialReviewPost(id = "p2", authorName = "Sam & Luna", handle = "@sam", dogBreed = "Poodle", starRating = 5, topic = SocialPostTopic.ATTRACTIONS, sentiment = SocialSentiment.RAVE, body = "Pups loved the splash pad!", dayNumber = 12, likes = 31),
+            SocialReviewPost(id = "p3", authorName = "Lee & Rex", handle = "@lee", dogBreed = "Beagle", starRating = 4, topic = SocialPostTopic.CLEANLINESS, sentiment = SocialSentiment.RAVE, body = "Super spotless grass!", dayNumber = 18, likes = 14),
+            SocialReviewPost(id = "p4", authorName = "Pat & Milo", handle = "@pat", dogBreed = "Pug", starRating = 2, topic = SocialPostTopic.PRICING, sentiment = SocialSentiment.COMPLAINT, body = "Treats felt a bit pricey.", actionableHint = "Lower Treat Stand price near Fair Value.", dayNumber = 22, likes = 5)
+        )
+        val finHist = listOf(
+            DailyFinanceSnapshot(day = 10, admission = 120, rideTickets = 90, concessions = 60, fines = 15, wages = 48, maintenance = 10),
+            DailyFinanceSnapshot(day = 25, admission = 150, rideTickets = 110, concessions = 80, fines = 0, wages = 48, maintenance = 12)
+        )
+        val analytics = listOf(
+            DailyAnalyticsPoint(day = 10, revenue = 285, visitors = 18, satisfaction = 84f),
+            DailyAnalyticsPoint(day = 25, revenue = 340, visitors = 24, satisfaction = 88f)
+        )
+        val park = fresh.activePark.copy(
+            rating = 3.6f,
+            socialFeed = posts
+        )
+
+        val summary = MonthlyFeedbackEngine.generateMonthlySummary(
+            park = park,
+            completedDay = 30,
+            monthHistory = finHist,
+            monthAnalytics = analytics
+        )
+
+        assertEquals(1, summary.monthNumber)
+        assertEquals(1, summary.startDay)
+        assertEquals(30, summary.endDay)
+        assertEquals(SocialSentiment.RAVE, summary.overallSentiment)
+        assertEquals(42, summary.totalVisitors)
+        assertEquals(625, summary.totalRevenue)
+        assertEquals(86f, summary.avgSatisfaction, 0.1f)
+        assertEquals(SocialPostTopic.ATTRACTIONS, summary.topPraises.first().topic)
+        assertEquals(2, summary.topPraises.first().count)
+        assertEquals(SocialPostTopic.PRICING, summary.topComplaints.first().topic)
+        assertTrue(summary.managerRecommendation.contains("Treat Stand"))
+    }
 }
+

@@ -14,6 +14,8 @@ internal class JsonObj(
 
     fun has(key: String): Boolean = map.containsKey(key)
 
+    fun isNull(key: String): Boolean = map[key] == null
+
     fun keys(): Iterator<String> = map.keys.iterator()
 
     fun getString(key: String): String =
@@ -98,6 +100,8 @@ internal class JsonArr(
 
     fun getJSONObject(index: Int): JsonObj =
         list[index] as? JsonObj ?: throw IllegalArgumentException("Element $index is not a JSON object")
+
+    fun optJSONObject(index: Int): JsonObj? = list.getOrNull(index) as? JsonObj
 
     fun optString(index: Int, fallback: String = ""): String =
         when (val v = list.getOrNull(index)) {

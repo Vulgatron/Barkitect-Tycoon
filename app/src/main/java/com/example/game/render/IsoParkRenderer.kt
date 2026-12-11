@@ -50,6 +50,83 @@ object IsoParkRenderer {
     }
 
     private var pooledSceneBuffer: LowPoly3D.SceneBuffer? = null
+    private val pooledTilePath by lazy(LazyThreadSafetyMode.NONE) { Path() }
+    private val pooledInsetPath by lazy(LazyThreadSafetyMode.NONE) { Path() }
+    private val pooledNativeTilePath by lazy(LazyThreadSafetyMode.NONE) { AndroidPath() }
+    private val pooledSelectionPath by lazy(LazyThreadSafetyMode.NONE) { Path() }
+    private val pooledArrowPath by lazy(LazyThreadSafetyMode.NONE) { Path() }
+    private val pooledDefaultPathStroke by lazy(LazyThreadSafetyMode.NONE) { Stroke(width = 1.25f) }
+    private val butterflyColors = arrayOf(
+        Color(0xFFFBBF24), Color(0xFFFB923C), Color(0xFF38BDF8), Color(0xFFF472B6), Color(0xFFFEF08A)
+    )
+    private val gateTextPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            color = android.graphics.Color.WHITE
+        }
+    }
+    private val gateBgPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.FILL
+        }
+    }
+    private val popupTextPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+    }
+    private val popupShadowPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            color = android.graphics.Color.argb(180, 10, 20, 14)
+        }
+    }
+    private val bubbleTextPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            color = android.graphics.Color.rgb(15, 23, 42)
+        }
+    }
+    private val bubbleShadowPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.argb(56, 11, 31, 22)
+        }
+    }
+    private val bubbleBgPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.argb(245, 255, 255, 255)
+        }
+    }
+    private val bubbleBorderPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            strokeWidth = 1.6f
+            color = android.graphics.Color.argb(38, 15, 23, 42)
+        }
+    }
+
+    private fun DrawScope.isWorldPointNearViewport(
+        fx: Float,
+        fy: Float,
+        camera: CameraState,
+        marginPx: Float = 220f
+    ): Boolean {
+        val pt = IsoMath.worldToScreen(fx, fy, 0.4f, camera, size.width, size.height)
+        return pt.x >= -marginPx && pt.x <= size.width + marginPx &&
+            pt.y >= -marginPx && pt.y <= size.height + marginPx
+    }
 
     private fun acquireSceneBuffer(
         camera: CameraState,
@@ -84,7 +161,7 @@ object IsoParkRenderer {
         with(LowPoly3D) {
             draw3DHorizonSky(theme, camera, franchise.goldenHour, elapsed, park.parkId)
         }
-        drawWeatherSkyTint(park.weatherState.current)
+        drawWeatherSkyTint(park.weatherState.current, franchise.goldenHour)
 
         // 1B. Park-Specific Real-Life 3D Surrounding World (visible even in default 38° isometric view!)
         drawParkSurroundingWorld(park, camera, franchise.goldenHour, elapsed)
@@ -195,14 +272,24 @@ object IsoParkRenderer {
                         )
                     }
                 }
-                is RenderItem.LitterRenderItem -> drawLitter(item.item, camera, elapsed)
+                is RenderItem.LitterRenderItem -> {
+                    if (isWorldPointNearViewport(item.item.fx, item.item.fy, camera, 100f)) {
+                        drawLitter(item.item, camera, elapsed)
+                    }
+                }
                 is RenderItem.VisitorRenderItem -> {
-                    val selected = selectedVisitorId == item.v.id
-                    drawVisitorPair(item.v, camera, selected, elapsed, franchise.goldenHour, ownerOnly = item.ownerOnly)
+                    val checkX = if (item.ownerOnly) item.v.ownerFx else item.v.fx
+                    val checkY = if (item.ownerOnly) item.v.ownerFy else item.v.fy
+                    if (isWorldPointNearViewport(checkX, checkY, camera, 180f)) {
+                        val selected = selectedVisitorId == item.v.id
+                        drawVisitorPair(item.v, camera, selected, elapsed, franchise.goldenHour, ownerOnly = item.ownerOnly)
+                    }
                 }
                 is RenderItem.StaffRenderItem -> {
-                    val selected = selectedTarget is InspectorTarget.Staff && selectedTarget.staffId == item.st.id
-                    drawStaff(item.st, camera, selected, elapsed, franchise.goldenHour)
+                    if (isWorldPointNearViewport(item.st.fx, item.st.fy, camera, 180f)) {
+                        val selected = selectedTarget is InspectorTarget.Staff && selectedTarget.staffId == item.st.id
+                        drawStaff(item.st, camera, selected, elapsed, franchise.goldenHour)
+                    }
                 }
             }
         }
@@ -214,7 +301,6 @@ object IsoParkRenderer {
         }
         if (park.weatherState.current == WeatherType.SUNNY) {
             val bBuf = acquireSceneBuffer(camera, size.width, size.height, franchise.goldenHour)
-            val bColors = listOf(Color(0xFFFBBF24), Color(0xFFFB923C), Color(0xFF38BDF8), Color(0xFFF472B6), Color(0xFFFEF08A))
             val firstPlot = park.ownedPlots.firstOrNull() ?: PlotCoord(1, 1)
             val baseX = (firstPlot.px + 0.5f) * GameCatalog.PLOT_SIZE
             val baseY = (firstPlot.py + 0.5f) * GameCatalog.PLOT_SIZE
@@ -227,7 +313,7 @@ object IsoParkRenderer {
                 val dir = kotlin.math.atan2(kotlin.math.cos(t * 0.85f).toDouble(), (-sin(t)).toDouble()).toFloat()
                 val bc = kotlin.math.cos(dir)
                 val bs = sin(dir)
-                val col = bColors[bi % bColors.size]
+                val col = butterflyColors[bi % butterflyColors.size]
                 bBuf.addEllipsoid(bx - bs * 0.055f, by + bc * 0.055f, bz + flap, 0.042f, 0.028f, 0.010f, 2, 4, col, yawRad = dir, gloss = 0.18f)
                 bBuf.addEllipsoid(bx + bs * 0.055f, by - bc * 0.055f, bz + flap, 0.042f, 0.028f, 0.010f, 2, 4, col, yawRad = dir, gloss = 0.18f)
             }
@@ -706,8 +792,12 @@ object IsoParkRenderer {
 
         val showMicroDetail = z >= 0.82f
         val showCloseDetail = z >= 1.45f
+        val isRainy = park.weatherState.current == WeatherType.RAINY
         val cullMargin = 140f * z.coerceAtLeast(1f)
-        val nativePath = AndroidPath()
+        val nativePath = pooledNativeTilePath
+        val diamond = pooledTilePath
+        val marbleStroke = Stroke(width = 2.2f * z.coerceAtMost(1.8f))
+        val marbleInsetStroke = Stroke(width = 1.35f * z.coerceAtMost(2.1f))
 
         for (plot in park.ownedPlots) {
             val baseX = plot.px * ps
@@ -728,9 +818,12 @@ object IsoParkRenderer {
                     val maxY = maxOf(c0.y, c1.y, c2.y, c3.y)
                     if (maxX < -cullMargin || minX > size.width + cullMargin || maxY < -cullMargin || minY > size.height + cullMargin) continue
 
-                    val diamond = Path().apply {
-                        moveTo(c0.x, c0.y); lineTo(c1.x, c1.y); lineTo(c2.x, c2.y); lineTo(c3.x, c3.y); close()
-                    }
+                    diamond.reset()
+                    diamond.moveTo(c0.x, c0.y)
+                    diamond.lineTo(c1.x, c1.y)
+                    diamond.lineTo(c2.x, c2.y)
+                    diamond.lineTo(c3.x, c3.y)
+                    diamond.close()
 
                     val tileHash = (coord.x * 73856093) xor (coord.y * 19349663)
                     val pathTier = park.pathTiles[coord]
@@ -825,7 +918,11 @@ object IsoParkRenderer {
 
                     if (pathTier != null) {
                         val accent = GameCatalog.pathTiers[pathTier - 1].accentColor
-                        drawPath(diamond, accent.copy(alpha = 0.78f), style = Stroke(width = if (pathTier == 5) 2.2f * z.coerceAtMost(1.8f) else 1.25f))
+                        drawPath(diamond, accent.copy(alpha = 0.78f), style = if (pathTier == 5) marbleStroke else pooledDefaultPathStroke)
+                        if (isRainy) {
+                            // Subtle wet-stone sky reflection sheen during rainy weather
+                            drawPath(diamond, Color(0x1EBAE6FD))
+                        }
                         val center = Offset((c0.x + c2.x) * 0.5f, (c0.y + c2.y) * 0.5f)
                         when (pathTier) {
                             1 -> { // Dirt Trail sandy pebbles & earth flecks
@@ -871,15 +968,14 @@ object IsoParkRenderer {
                                 }
                             }
                             else -> { // Heated Marble Plaza with warm stone veining & inlaid double gold frame
-                                val inset = Path().apply {
-                                    fun lerp(a: Offset, b: Offset) = Offset(a.x + (b.x - a.x) * 0.16f, a.y + (b.y - a.y) * 0.16f)
-                                    val i0 = lerp(c0, center); val i1 = lerp(c1, center)
-                                    val i2 = lerp(c2, center); val i3 = lerp(c3, center)
-                                    moveTo(i0.x, i0.y); lineTo(i1.x, i1.y); lineTo(i2.x, i2.y); lineTo(i3.x, i3.y); close()
-                                }
-                                drawPath(inset, Color(0xAAD4AF37), style = Stroke(width = 1.35f * z.coerceAtMost(2.1f)))
+                                pooledInsetPath.reset()
+                                pooledInsetPath.moveTo(c0.x + (center.x - c0.x) * 0.16f, c0.y + (center.y - c0.y) * 0.16f)
+                                pooledInsetPath.lineTo(c1.x + (center.x - c1.x) * 0.16f, c1.y + (center.y - c1.y) * 0.16f)
+                                pooledInsetPath.lineTo(c2.x + (center.x - c2.x) * 0.16f, c2.y + (center.y - c2.y) * 0.16f)
+                                pooledInsetPath.lineTo(c3.x + (center.x - c3.x) * 0.16f, c3.y + (center.y - c3.y) * 0.16f)
+                                pooledInsetPath.close()
+                                drawPath(pooledInsetPath, Color(0xAAD4AF37), style = marbleInsetStroke)
                                 if (showMicroDetail) {
-                                    // Subtle warm marble veining diagonal
                                     drawLine(
                                         Color(0x30B4A58C),
                                         Offset(c0.x + (center.x - c0.x) * 0.45f, c0.y + (center.y - c0.y) * 0.45f),
@@ -1290,85 +1386,51 @@ object IsoParkRenderer {
     }
 
     private fun DrawScope.drawPaddockGateSigns(park: ParkState, camera: CameraState) {
-        val textPaint = Paint().apply {
-            isAntiAlias = true
-            textAlign = Paint.Align.CENTER
-            textSize = 22f * camera.zoom.coerceIn(0.65f, 1.35f)
-            typeface = Typeface.DEFAULT_BOLD
-            color = android.graphics.Color.WHITE
-        }
-        val bgPaint = Paint().apply {
-            isAntiAlias = true
-            style = Paint.Style.FILL
-        }
+        if (park.paddocks.isEmpty()) return
+        gateTextPaint.textSize = 22f * camera.zoom.coerceIn(0.65f, 1.35f)
         for (p in park.paddocks) {
             val edge = p.gateEdges.firstOrNull() ?: continue
             val (ptA, ptB) = IsoMath.edgeEndpoints(edge)
             val (ax, ay) = ptA
             val (bx, by) = ptB
             val pos = IsoMath.worldToScreen((ax + bx) * 0.5f, (ay + by) * 0.5f, 1.35f, camera, size.width, size.height)
-            bgPaint.color = when (p.rule) {
+            gateBgPaint.color = when (p.rule) {
                 PaddockRule.ALL_DOGS -> Color(0xDD15803D).toArgb()
                 PaddockRule.SMALL_ONLY -> Color(0xDD0284C7).toArgb()
                 PaddockRule.LARGE_ONLY -> Color(0xDDD97706).toArgb()
             }
             val label = p.rule.badge
-            val w = textPaint.measureText(label) + 18f
-            val h = textPaint.textSize + 10f
+            val w = gateTextPaint.measureText(label) + 18f
+            val h = gateTextPaint.textSize + 10f
             drawContext.canvas.nativeCanvas.drawRoundRect(
-                pos.x - w * 0.5f, pos.y - h, pos.x + w * 0.5f, pos.y, 10f, 10f, bgPaint
+                pos.x - w * 0.5f, pos.y - h, pos.x + w * 0.5f, pos.y, 10f, 10f, gateBgPaint
             )
-            drawContext.canvas.nativeCanvas.drawText(label, pos.x, pos.y - 7f, textPaint)
+            drawContext.canvas.nativeCanvas.drawText(label, pos.x, pos.y - 7f, gateTextPaint)
         }
     }
 
     private fun DrawScope.drawPopupsAndBubbles(park: ParkState, camera: CameraState) {
-        val popupPaint = Paint().apply {
-            isAntiAlias = true
-            textAlign = Paint.Align.CENTER
-            textSize = 26f * camera.zoom.coerceIn(0.75f, 1.3f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        val shadowPaint = Paint(popupPaint).apply {
-            color = android.graphics.Color.argb(180, 10, 20, 14)
-        }
-
-        for (p in park.popups) {
-            val progress = (p.age / p.maxAge).coerceIn(0f, 1f)
-            val alpha = ((1f - progress) * 255).toInt().coerceIn(0, 255)
-            val pos = IsoMath.worldToScreen(p.fx, p.fy, 1.1f + progress * 1.4f, camera, size.width, size.height)
-            popupPaint.color = when (p.kind) {
-                PopupKind.CASH -> android.graphics.Color.argb(alpha, 74, 222, 128)
-                PopupKind.ALERT -> android.graphics.Color.argb(alpha, 248, 113, 113)
-                PopupKind.RATING -> android.graphics.Color.argb(alpha, 250, 204, 21)
-                PopupKind.THOUGHT -> android.graphics.Color.argb(alpha, 255, 251, 235)
+        if (park.popups.isNotEmpty()) {
+            val pSize = 26f * camera.zoom.coerceIn(0.75f, 1.3f)
+            popupTextPaint.textSize = pSize
+            popupShadowPaint.textSize = pSize
+            for (p in park.popups) {
+                val progress = (p.age / p.maxAge).coerceIn(0f, 1f)
+                val alpha = ((1f - progress) * 255).toInt().coerceIn(0, 255)
+                val pos = IsoMath.worldToScreen(p.fx, p.fy, 1.1f + progress * 1.4f, camera, size.width, size.height)
+                popupTextPaint.color = when (p.kind) {
+                    PopupKind.CASH -> android.graphics.Color.argb(alpha, 74, 222, 128)
+                    PopupKind.ALERT -> android.graphics.Color.argb(alpha, 248, 113, 113)
+                    PopupKind.RATING -> android.graphics.Color.argb(alpha, 250, 204, 21)
+                    PopupKind.THOUGHT -> android.graphics.Color.argb(alpha, 255, 251, 235)
+                }
+                popupShadowPaint.alpha = (alpha * 0.75f).toInt()
+                drawContext.canvas.nativeCanvas.drawText(p.text, pos.x + 2f, pos.y + 2f, popupShadowPaint)
+                drawContext.canvas.nativeCanvas.drawText(p.text, pos.x, pos.y, popupTextPaint)
             }
-            shadowPaint.alpha = (alpha * 0.75f).toInt()
-            drawContext.canvas.nativeCanvas.drawText(p.text, pos.x + 2f, pos.y + 2f, shadowPaint)
-            drawContext.canvas.nativeCanvas.drawText(p.text, pos.x, pos.y, popupPaint)
         }
 
-        val bubbleTextPaint = Paint().apply {
-            isAntiAlias = true
-            textAlign = Paint.Align.CENTER
-            textSize = 21f * camera.zoom.coerceIn(0.7f, 1.2f)
-            typeface = Typeface.DEFAULT_BOLD
-            color = android.graphics.Color.rgb(15, 23, 42)
-        }
-        val bubbleShadow = Paint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.argb(56, 11, 31, 22)
-        }
-        val bubbleBg = Paint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.argb(245, 255, 255, 255)
-        }
-        val bubbleBorder = Paint().apply {
-            isAntiAlias = true
-            style = Paint.Style.STROKE
-            strokeWidth = 1.6f
-            color = android.graphics.Color.argb(38, 15, 23, 42)
-        }
+        bubbleTextPaint.textSize = 21f * camera.zoom.coerceIn(0.7f, 1.2f)
         var shown = 0
         for (v in park.visitors) {
             val msg = v.activeBubble ?: continue
@@ -1378,13 +1440,13 @@ object IsoParkRenderer {
             val textW = bubbleTextPaint.measureText(msg) + 24f
             val h = bubbleTextPaint.textSize + 14f
             drawContext.canvas.nativeCanvas.drawRoundRect(
-                pos.x - textW * 0.5f, pos.y - h + 3f, pos.x + textW * 0.5f, pos.y + 3f, 12f, 12f, bubbleShadow
+                pos.x - textW * 0.5f, pos.y - h + 3f, pos.x + textW * 0.5f, pos.y + 3f, 12f, 12f, bubbleShadowPaint
             )
             drawContext.canvas.nativeCanvas.drawRoundRect(
-                pos.x - textW * 0.5f, pos.y - h, pos.x + textW * 0.5f, pos.y, 12f, 12f, bubbleBg
+                pos.x - textW * 0.5f, pos.y - h, pos.x + textW * 0.5f, pos.y, 12f, 12f, bubbleBgPaint
             )
             drawContext.canvas.nativeCanvas.drawRoundRect(
-                pos.x - textW * 0.5f, pos.y - h, pos.x + textW * 0.5f, pos.y, 12f, 12f, bubbleBorder
+                pos.x - textW * 0.5f, pos.y - h, pos.x + textW * 0.5f, pos.y, 12f, 12f, bubbleBorderPaint
             )
             drawContext.canvas.nativeCanvas.drawText(msg, pos.x, pos.y - 9f, bubbleTextPaint)
         }
