@@ -43,6 +43,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.game.engine.IsoMath
@@ -67,6 +70,18 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
     val captureLayer = rememberGraphicsLayer()
     val coroutineScope = rememberCoroutineScope()
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.flushSaveForBackground()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     BackHandler(
         enabled = state.isPhotoMode ||
             state.showPhotoGallery ||
@@ -74,6 +89,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
             state.showStaffRosterModal ||
             state.showFinanceLedgerModal ||
             state.showBannedGuestsModal ||
+            state.showPricesModal ||
             state.showParkHubDrawer ||
             state.showVisitorDirectory ||
             state.showSocialFeed ||
@@ -88,6 +104,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
             state.showStaffRosterModal -> viewModel.openStaffRosterModal(false)
             state.showFinanceLedgerModal -> viewModel.openFinanceLedgerModal(false)
             state.showBannedGuestsModal -> viewModel.openBannedGuestsModal(false)
+            state.showPricesModal -> viewModel.openPricesModal(false)
             state.showParkHubDrawer -> viewModel.openParkHubDrawer(false)
             state.isPhotoMode -> viewModel.exitPhotoMode()
             state.showSocialFeed -> viewModel.openSocialFeed(false)
@@ -134,6 +151,8 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                             viewModel.openFinanceLedgerModal(false)
                         } else if (state.showBannedGuestsModal) {
                             viewModel.openBannedGuestsModal(false)
+                        } else if (state.showPricesModal) {
+                            viewModel.openPricesModal(false)
                         } else if (state.showParkHubDrawer) {
                             viewModel.openParkHubDrawer(false)
                         } else if (state.isPhotoMode) {
@@ -237,7 +256,9 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                                     if (zoomChange != 1f) viewModel.zoomCamera(zoomChange)
                                     if (panChange != Offset.Zero) viewModel.panCamera(panChange.x, panChange.y)
                                     if (abs(rotChange) > 0.2f) {
-                                        viewModel.rotateCameraDegrees(rotChange * invertSign)
+                                        viewModel.rotateCameraDegrees(
+                                            rotChange * com.example.game.engine.ParkBalance.CAMERA_TWIST_ROTATION_SENSITIVITY * invertSign
+                                        )
                                     }
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 } else if (!isMultiTouch) {
@@ -251,8 +272,10 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                                             val invertSign = if (currentInvertRot) -1f else 1f
                                             when (currentOneFingerMode) {
                                                 OneFingerCameraMode.ROTATE -> {
-                                                    // Smooth 360° 3D orbit + vertical pitch tilt down to dog eye-level!
-                                                    viewModel.rotateCameraDegrees(delta.x * 0.35f * invertSign)
+                                                    // Smooth 360° 3D orbit (50% slower & more deliberate) + vertical pitch tilt
+                                                    viewModel.rotateCameraDegrees(
+                                                        delta.x * com.example.game.engine.ParkBalance.CAMERA_ORBIT_DRAG_SENSITIVITY * invertSign
+                                                    )
                                                     viewModel.tiltCameraDegrees(delta.y * 0.18f)
                                                 }
                                                 OneFingerCameraMode.PAN -> {
@@ -496,6 +519,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                     onOpenInventory = { viewModel.openInventoryModal(true) },
                     onOpenStaffRoster = { viewModel.openStaffRosterModal(true) },
                     onOpenFinanceLedger = { viewModel.openFinanceLedgerModal(true) },
+                    onOpenPrices = { viewModel.openPricesModal(true) },
                     onOpenBannedGuests = { viewModel.openBannedGuestsModal(true) },
                     onOpenSocialFeed = { viewModel.openSocialFeed(true) },
                     onOpenVisitorDirectory = { viewModel.openVisitorDirectory(true) },
@@ -556,6 +580,8 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                     onSetPaddockRule = viewModel::setPaddockRule,
                     onUpgradeStaff = viewModel::upgradeStaff,
                     onSetRangerDuty = viewModel::setRangerDuty,
+                    onSetStaffWage = viewModel::setStaffDailyWage,
+                    onResetStaffWage = viewModel::resetStaffWageToFair,
                     onFireStaff = viewModel::fireStaff,
                     onSetAdmissionFee = viewModel::setAdmissionFee,
                     onRelocateEntranceGate = viewModel::startRelocateEntranceGate,
@@ -600,6 +626,7 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                 onOpenInventory = { viewModel.openInventoryModal(true) },
                 onOpenStaffRoster = { viewModel.openStaffRosterModal(true) },
                 onOpenFinanceLedger = { viewModel.openFinanceLedgerModal(true) },
+                onOpenPrices = { viewModel.openPricesModal(true) },
                 onOpenBannedGuests = { viewModel.openBannedGuestsModal(true) },
                 onOpenVisitorDirectory = { viewModel.openVisitorDirectory(true) },
                 onOpenEntranceFee = { viewModel.inspectTargetDirect(InspectorTarget.EntranceGate) },
@@ -613,6 +640,18 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                 onSetOneFingerMode = viewModel::setOneFingerMode,
                 onOpenSaveMenu = { viewModel.openSaveDialog(true) }
             )
+
+            // Park Prices Management Modal (Gate Admission $0-$100, Tiered Rides & Synced Concessions)
+            if (state.showPricesModal) {
+                PricesModal(
+                    parkName = activeParkName,
+                    park = state.activePark,
+                    onSetAdmissionFee = viewModel::setAdmissionFee,
+                    onSetRideReferencePrice = viewModel::setRideReferencePrice,
+                    onSetConcessionPrice = viewModel::setConcessionPrice,
+                    onDismiss = { viewModel.openPricesModal(false) }
+                )
+            }
 
             // Installed Park Inventory Modal
             if (state.showInventoryModal) {
@@ -636,6 +675,9 @@ fun BarkitectScreen(viewModel: BarkitectViewModel) {
                     onHireStaff = viewModel::hireStaff,
                     onSetRangerDuty = viewModel::setRangerDuty,
                     onUpgradeStaff = viewModel::upgradeStaff,
+                    onSetStaffWage = viewModel::setStaffDailyWage,
+                    onResetStaffWage = viewModel::resetStaffWageToFair,
+                    onMarkStaffFeedbackRead = viewModel::markStaffFeedbackRead,
                     onFireStaff = viewModel::fireStaff,
                     onJumpToStaff = viewModel::focusOnStaff,
                     onDismiss = { viewModel.openStaffRosterModal(false) }

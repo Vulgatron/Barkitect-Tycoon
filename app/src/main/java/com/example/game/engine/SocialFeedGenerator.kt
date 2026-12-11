@@ -80,6 +80,23 @@ object SocialFeedGenerator {
     }
 
     /**
+     * Generates a BarkFeed social post, enforcing strict threshold guards (such as disallowing
+     * negative cleanliness reviews whenever park cleanliness is >= 78%).
+     */
+    fun generatePostOrNull(
+        visitor: VisitorPair,
+        park: ParkState,
+        dayNumber: Int,
+        trigger: ReviewTrigger,
+        structure: PlacedStructure? = null
+    ): SocialReviewPost? {
+        if (trigger == ReviewTrigger.DIRTY_PARK && !ParkEconomy.canTriggerNegativeCleanlinessReview(park.cleanliness)) {
+            return null
+        }
+        return generatePost(visitor, park, dayNumber, trigger, structure)
+    }
+
+    /**
      * Generates a single procedural, dog-pun-filled visitor review tied directly to a specific
      * gameplay event or departure summary.
      */
@@ -135,26 +152,33 @@ object SocialFeedGenerator {
                 stars = 2
                 topic = SocialPostTopic.PRICING
                 val price = structure?.customPrice ?: 10
+                val eval = structure?.let {
+                    if (it.type.isPaidRide) ParkEconomy.evaluateRideValue(park, it.type, it.tier, price)
+                    else ParkEconomy.evaluateConcessionValue(park, it.type, it.tier, price)
+                }
+                val fairNote = eval?.let { " (fair ~\$${it.fairPrice} for Tier $sTier)" } ?: ""
                 val lines = listOf(
-                    "\$$price at the $sName?! That's highway paw-bery! Even $dog tilted their head in disbelief.",
-                    "Bone-appetit? More like bone-dry wallet! \$$price for $sName is a little too steep for this ${visitor.ownerPersona.title}.",
-                    "Love the vibe, hated the \$$price tag at $sName. Don't make us beg for fair prices!"
+                    "\$$price for a Tier $sTier $sName$fairNote?! That's highway paw-bery! Even $dog tilted their head in disbelief.",
+                    "Bone-appetit? More like bone-dry wallet! \$$price for Tier $sTier $sName feels steep for a ${visitor.ownerPersona.title}$fairNote.",
+                    "Love the vibe, hated the \$$price tag at the Tier $sTier $sName$fairNote. Don't make us beg for fair value!"
                 )
                 body = lines.random()
-                hint = "Tap the $sName to lower its price, or upgrade its tier to justify higher pricing."
+                hint = eval?.reason ?: "Tap the $sName to lower its price, or upgrade its tier to justify higher pricing."
                 tags += listOf("#HighwayPawbery", "#PriceCheck", "#WalletHowling")
             }
 
             ReviewTrigger.HIGH_ADMISSION -> {
                 stars = 2
                 topic = SocialPostTopic.PRICING
+                val admEval = ParkEconomy.evaluateAdmissionFeedback(park)
+                val attrNoun = if (admEval.workingAttractions == 1) "1 attraction" else "${admEval.workingAttractions} attractions"
                 val lines = listOf(
-                    "\$${park.admissionFee} at the gate?! That admission price gave me serious paws before walking in.",
-                    "Whoa, \$${park.admissionFee} entry is pretty ruff for a ${String.format(Locale.US, "%.1f", park.rating)}★ park. $dog still had fun, though!",
-                    "Paying \$${park.admissionFee} to enter had me barking mad, even if $dog couldn't wait to sniff the grass."
+                    "\$${park.admissionFee} at the gate for $attrNoun?! That admission price gave me serious paws (fair ~\$${admEval.fairPrice}).",
+                    "Whoa, \$${park.admissionFee} entry is pretty ruff for a ${String.format(Locale.US, "%.1f", park.rating)}★ park with $attrNoun. $dog still wanted in, though!",
+                    "Paying \$${park.admissionFee} to enter felt steep compared to $attrNoun inside (fair ~\$${admEval.fairPrice})."
                 )
                 body = lines.random()
-                hint = "Lower Gate Admission or add higher-tier attractions to boost your Star Rating."
+                hint = admEval.message
                 tags += listOf("#GateFeeBlues", "#GiveMePaws", "#ValueWatch")
             }
 
@@ -276,7 +300,7 @@ object SocialFeedGenerator {
                             park.structures.firstOrNull { it.isBroken }
                         )
                     }
-                    park.cleanliness < 60f -> {
+                    ParkEconomy.canTriggerNegativeCleanlinessReview(park.cleanliness) -> {
                         return generatePost(visitor, park, dayNumber, ReviewTrigger.DIRTY_PARK)
                     }
                     visitor.dogThirst > 84f &&

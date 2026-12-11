@@ -2,36 +2,144 @@ package com.example.game.engine
 
 import android.content.Context
 import com.example.game.model.*
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+
+data class SaveLoadResult(
+    val state: FranchiseState?,
+    val recoveredFromBackup: Boolean = false,
+    val sourceVersion: Int = SaveManager.CURRENT_SCHEMA_VERSION
+)
 
 /**
- * Persists the entire multi-park franchise state to local JSON storage every 15s
- * and supports full JSON Export / Import backup strings.
+ * Commercial-grade multi-park franchise persistence engine:
+ * - Explicit schema versioning (v1 -> v2 automatic zero-loss migration)
+ * - Atomic crash-safe writes (.tmp -> fsync -> rotate verified .bak -> replace primary)
+ * - Automatic backup recovery if primary save file is corrupted
+ * - Validated JSON Export / Import backup strings
  */
 object SaveManager {
+    const val CURRENT_SCHEMA_VERSION = 2
     private const val SAVE_FILE = "barkitect_franchise_save.json"
+    private const val BACKUP_FILE = "barkitect_franchise_save.json.bak"
+    private const val TEMP_FILE = "barkitect_franchise_save.json.tmp"
+    private const val BACKUP_TEMP_FILE = "barkitect_franchise_save.json.bak.tmp"
 
-    fun saveToDisk(context: Context, state: FranchiseState): Boolean = runCatching {
+    fun saveToDisk(context: Context, state: FranchiseState): Boolean =
+        saveToDirectory(context.filesDir, state)
+
+    fun saveToDirectory(dir: File, state: FranchiseState): Boolean = runCatching {
+        if (!dir.exists()) dir.mkdirs()
         val json = toJsonString(state)
-        File(context.filesDir, SAVE_FILE).writeText(json)
+        if (json.isBlank()) return false
+
+        val primary = File(dir, SAVE_FILE)
+        val temp = File(dir, TEMP_FILE)
+        val backup = File(dir, BACKUP_FILE)
+        val backupTemp = File(dir, BACKUP_TEMP_FILE)
+
+        // 1. Write new payload to temp file and fsync to durable storage
+        writeAtomicFile(temp, json)
+
+        // 2. Rotate last verified primary save into atomic backup before replacing primary
+        if (primary.exists() && primary.length() > 0L) {
+            val existingRaw = runCatching { primary.readText() }.getOrNull()
+            if (existingRaw != null && fromJsonString(existingRaw) != null) {
+                writeAtomicFile(backupTemp, existingRaw)
+                replaceFile(backupTemp, backup)
+            }
+        }
+
+        // 3. Atomically replace primary save with freshly synced temp file
+        replaceFile(temp, primary)
         true
     }.getOrDefault(false)
 
-    fun loadFromDisk(context: Context): FranchiseState? = runCatching {
-        val file = File(context.filesDir, SAVE_FILE)
-        if (!file.exists()) return null
-        fromJsonString(file.readText())
-    }.getOrNull()
+    fun loadFromDisk(context: Context): FranchiseState? =
+        loadFromDirectory(context.filesDir).state
+
+    fun loadFromDiskDetailed(context: Context): SaveLoadResult =
+        loadFromDirectory(context.filesDir)
+
+    fun loadFromDirectory(dir: File): SaveLoadResult {
+        val primary = File(dir, SAVE_FILE)
+        if (primary.exists()) {
+            val raw = runCatching { primary.readText() }.getOrNull()
+            if (raw != null) {
+                val version = readSchemaVersion(raw)
+                val parsed = fromJsonString(raw)
+                if (parsed != null) {
+                    return SaveLoadResult(parsed, recoveredFromBackup = false, sourceVersion = version)
+                }
+            }
+        }
+        val backup = File(dir, BACKUP_FILE)
+        if (backup.exists()) {
+            val rawBak = runCatching { backup.readText() }.getOrNull()
+            if (rawBak != null) {
+                val version = readSchemaVersion(rawBak)
+                val parsed = fromJsonString(rawBak)
+                if (parsed != null) {
+                    return SaveLoadResult(parsed, recoveredFromBackup = true, sourceVersion = version)
+                }
+            }
+        }
+        return SaveLoadResult(state = null, recoveredFromBackup = false, sourceVersion = CURRENT_SCHEMA_VERSION)
+    }
 
     fun deleteSave(context: Context) {
-        runCatching { File(context.filesDir, SAVE_FILE).delete() }
+        deleteSaveInDirectory(context.filesDir)
+    }
+
+    fun deleteSaveInDirectory(dir: File) {
+        runCatching { File(dir, SAVE_FILE).delete() }
+        runCatching { File(dir, BACKUP_FILE).delete() }
+        runCatching { File(dir, TEMP_FILE).delete() }
+        runCatching { File(dir, BACKUP_TEMP_FILE).delete() }
+    }
+
+    fun validateImportJson(raw: String): Pair<FranchiseState?, String?> {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return null to "Backup text is empty."
+        val root = runCatching { SaveJson.parseObject(trimmed) }.getOrNull()
+            ?: return null to "Invalid JSON format — make sure the entire backup was copied."
+        val version = root.optInt("version", 1)
+        if (version > CURRENT_SCHEMA_VERSION) {
+            return null to "This backup requires a newer version of Barkitect Tycoon (save v$version)."
+        }
+        if (!root.has("parks") || root.optJSONArray("parks")?.length() == 0) {
+            return null to "Backup is missing franchise park data."
+        }
+        val parsed = fromJsonString(trimmed)
+            ?: return null to "Could not read franchise backup — file may be corrupted."
+        return parsed to null
+    }
+
+    private fun readSchemaVersion(raw: String): Int =
+        runCatching { SaveJson.parseObject(raw).optInt("version", 1) }.getOrDefault(1)
+
+    private fun writeAtomicFile(target: File, content: String) {
+        FileOutputStream(target).use { fos ->
+            fos.write(content.toByteArray(Charsets.UTF_8))
+            fos.flush()
+            runCatching { fos.fd.sync() }
+        }
+    }
+
+    private fun replaceFile(source: File, destination: File) {
+        if (source.renameTo(destination)) return
+        if (destination.exists()) {
+            destination.delete()
+        }
+        if (!source.renameTo(destination)) {
+            source.copyTo(destination, overwrite = true)
+            source.delete()
+        }
     }
 
     fun toJsonString(state: FranchiseState): String {
-        val root = JSONObject().apply {
-            put("version", 1)
+        val root = JsonObj().apply {
+            put("version", CURRENT_SCHEMA_VERSION)
             put("cash", state.cash)
             put("activeParkId", state.activeParkId.id)
             put("simSpeed", state.simSpeed)
@@ -45,7 +153,7 @@ object SaveManager {
             put("onboardingStep", state.onboardingStep)
             put("lastSavedEpochMs", System.currentTimeMillis())
 
-            val parksArr = JSONArray()
+            val parksArr = JsonArr()
             for (park in state.parks.values) {
                 parksArr.put(encodePark(park))
             }
@@ -55,12 +163,14 @@ object SaveManager {
     }
 
     fun fromJsonString(raw: String): FranchiseState? = runCatching {
-        val root = JSONObject(raw)
+        val root = SaveJson.parseObject(raw)
+        val sourceVersion = root.optInt("version", 1)
+        if (sourceVersion > CURRENT_SCHEMA_VERSION) return null
         val parksArr = root.getJSONArray("parks")
         val parksMap = LinkedHashMap<ParkId, ParkState>()
         for (i in 0 until parksArr.length()) {
-            val park = decodePark(parksArr.getJSONObject(i))
-            parksMap[park.parkId] = park
+            val decoded = decodePark(parksArr.getJSONObject(i))
+            parksMap[decoded.parkId] = migratePark(decoded, sourceVersion)
         }
         // Ensure all 3 franchise parks exist
         for (id in ParkId.entries) {
@@ -85,7 +195,7 @@ object SaveManager {
         )
     }.getOrNull()
 
-    private fun encodePark(park: ParkState): JSONObject = JSONObject().apply {
+    private fun encodePark(park: ParkState): JsonObj = JsonObj().apply {
         put("parkId", park.parkId.id)
         put("unlocked", park.unlocked)
         put("admissionFee", park.admissionFee)
@@ -96,7 +206,7 @@ object SaveManager {
         put("entranceX", park.entranceTile.x)
         put("entranceY", park.entranceTile.y)
 
-        put("camera", JSONObject().apply {
+        put("camera", JsonObj().apply {
             put("panX", park.camera.panX.toDouble())
             put("panY", park.camera.panY.toDouble())
             put("zoom", park.camera.zoom.toDouble())
@@ -105,20 +215,20 @@ object SaveManager {
             put("rotation", ((Math.round(park.camera.normalizedDegrees / 90f) % 4) + 4) % 4)
         })
 
-        put("ownedPlots", JSONArray().apply {
-            park.ownedPlots.forEach { put(JSONObject().put("px", it.px).put("py", it.py)) }
+        put("ownedPlots", JsonArr().apply {
+            park.ownedPlots.forEach { put(JsonObj().put("px", it.px).put("py", it.py)) }
         })
 
-        put("paths", JSONArray().apply {
+        put("paths", JsonArr().apply {
             park.pathTiles.forEach { (coord, tier) ->
-                put(JSONObject().put("x", coord.x).put("y", coord.y).put("t", tier))
+                put(JsonObj().put("x", coord.x).put("y", coord.y).put("t", tier))
             }
         })
 
-        put("fences", JSONArray().apply {
+        put("fences", JsonArr().apply {
             park.fences.values.forEach { seg ->
                 put(
-                    JSONObject()
+                    JsonObj()
                         .put("x", seg.edge.x)
                         .put("y", seg.edge.y)
                         .put("a", seg.edge.axis.code)
@@ -128,10 +238,10 @@ object SaveManager {
             }
         })
 
-        put("paddockRules", JSONArray().apply {
+        put("paddockRules", JsonArr().apply {
             park.paddocks.forEach { p ->
                 put(
-                    JSONObject()
+                    JsonObj()
                         .put("id", p.id)
                         .put("cx", p.center.x)
                         .put("cy", p.center.y)
@@ -140,10 +250,10 @@ object SaveManager {
             }
         })
 
-        put("structures", JSONArray().apply {
+        put("structures", JsonArr().apply {
             park.structures.forEach { s ->
                 put(
-                    JSONObject()
+                    JsonObj()
                         .put("id", s.id)
                         .put("type", s.type.id)
                         .put("x", s.x)
@@ -159,27 +269,29 @@ object SaveManager {
             }
         })
 
-        put("staff", JSONArray().apply {
+        put("staff", JsonArr().apply {
             park.staff.forEach { st ->
-                put(
-                    JSONObject()
-                        .put("id", st.id)
-                        .put("name", st.name)
-                        .put("role", st.role.id)
-                        .put("level", st.level)
-                        .put("duty", st.duty.id)
-                        .put("fx", st.fx.toDouble())
-                        .put("fy", st.fy.toDouble())
-                        .put("skin", st.skinToneIndex)
-                        .put("hair", st.hairStyleIndex)
-                )
+                val obj = JsonObj()
+                    .put("id", st.id)
+                    .put("name", st.name)
+                    .put("role", st.role.id)
+                    .put("level", st.level)
+                    .put("duty", st.duty.id)
+                    .put("morale", st.morale.toDouble())
+                    .put("lastFbDay", st.lastFeedbackDay)
+                    .put("fx", st.fx.toDouble())
+                    .put("fy", st.fy.toDouble())
+                    .put("skin", st.skinToneIndex)
+                    .put("hair", st.hairStyleIndex)
+                st.customDailyWage?.let { obj.put("customWage", it) }
+                put(obj)
             }
         })
 
-        put("litter", JSONArray().apply {
+        put("litter", JsonArr().apply {
             park.litter.forEach { l ->
                 put(
-                    JSONObject()
+                    JsonObj()
                         .put("id", l.id)
                         .put("fx", l.fx.toDouble())
                         .put("fy", l.fy.toDouble())
@@ -188,7 +300,7 @@ object SaveManager {
             }
         })
 
-        put("finances", JSONObject().apply {
+        put("finances", JsonObj().apply {
             val f = park.finances
             put("tAdm", f.todayAdmission)
             put("tRide", f.todayRideTickets)
@@ -204,10 +316,10 @@ object SaveManager {
             put("mFin", f.monthlyFines)
             put("mWag", f.monthlyWages)
             put("mMnt", f.monthlyMaintenance)
-            put("hist", JSONArray().apply {
+            put("hist", JsonArr().apply {
                 f.history.takeLast(14).forEach { h ->
                     put(
-                        JSONObject()
+                        JsonObj()
                             .put("d", h.day)
                             .put("a", h.admission)
                             .put("rt", h.rideTickets)
@@ -218,10 +330,10 @@ object SaveManager {
                     )
                 }
             })
-            put("expLog", JSONArray().apply {
+            put("expLog", JsonArr().apply {
                 f.expenseLog.take(60).forEach { e ->
                     put(
-                        JSONObject()
+                        JsonObj()
                             .put("id", e.id)
                             .put("d", e.day)
                             .put("cat", e.category.id)
@@ -233,13 +345,13 @@ object SaveManager {
             })
         })
 
-        put("weather", JSONObject().apply {
+        put("weather", JsonObj().apply {
             put("current", park.weatherState.current.id)
             put("event", park.weatherState.activeEvent.id)
-            put("forecast", JSONArray().apply {
+            put("forecast", JsonArr().apply {
                 park.weatherState.forecast.forEach { fd ->
                     put(
-                        JSONObject()
+                        JsonObj()
                             .put("d", fd.day)
                             .put("w", fd.weather.id)
                             .put("e", fd.event.id)
@@ -251,10 +363,10 @@ object SaveManager {
         put("todayVisitors", park.todayVisitorsCount)
         put("todaySatSum", park.todaySatisfactionSum.toDouble())
         put("todaySatSamples", park.todaySatisfactionSamples)
-        put("analyticsHistory", JSONArray().apply {
+        put("analyticsHistory", JsonArr().apply {
             park.analyticsHistory.takeLast(7).forEach { pt ->
                 put(
-                    JSONObject()
+                    JsonObj()
                         .put("d", pt.day)
                         .put("r", pt.revenue)
                         .put("v", pt.visitors)
@@ -266,12 +378,12 @@ object SaveManager {
         })
 
         put("unreadSocial", park.unreadSocialCount)
-        put("socialFeed", JSONArray().apply {
+        put("socialFeed", JsonArr().apply {
             park.socialFeed.take(SocialFeedGenerator.MAX_FEED_SIZE).forEach { post ->
-                val cArr = JSONArray()
+                val cArr = JsonArr()
                 post.comments.forEach { c ->
                     cArr.put(
-                        JSONObject()
+                        JsonObj()
                             .put("id", c.id)
                             .put("author", c.authorName)
                             .put("handle", c.handle)
@@ -280,7 +392,7 @@ object SaveManager {
                     )
                 }
                 put(
-                    JSONObject()
+                    JsonObj()
                         .put("id", post.id)
                         .put("author", post.authorName)
                         .put("handle", post.handle)
@@ -293,7 +405,7 @@ object SaveManager {
                         .put("topic", post.topic.id)
                         .put("sent", post.sentiment.id)
                         .put("body", post.body)
-                        .put("tags", JSONArray(post.hashtags))
+                        .put("tags", JsonArr(post.hashtags))
                         .put("hint", post.actionableHint ?: "")
                         .put("day", post.dayNumber)
                         .put("likes", post.likes)
@@ -309,33 +421,82 @@ object SaveManager {
 
         put("totalFinesCollected", park.totalFinesCollected)
         put("totalBanFeesCollected", park.totalBanFeesCollected)
-        put("guestProfiles", JSONArray().apply {
+        put("guestProfiles", JsonArr().apply {
             park.guestProfiles.forEach { gp ->
                 put(
-                    JSONObject()
+                    JsonObj()
                         .put("id", gp.profileId)
                         .put("owner", gp.ownerName)
                         .put("dog", gp.dogName)
                         .put("breed", gp.dogBreed)
                         .put("small", gp.dogSize == DogSize.SMALL)
-                        .put("traits", JSONArray(gp.dogTraits.map { it.id }))
+                        .put("traits", JsonArr(gp.dogTraits.map { it.id }))
                         .put("persona", gp.ownerPersona.id)
                         .put("coat", gp.coatColorIndex)
                         .put("shirt", gp.shirtColorIndex)
                         .put("skin", gp.skinToneIndex)
                         .put("hair", gp.hairStyleIndex)
                         .put("diligence", gp.scoopDiligence.toDouble())
-                        .put("fineDays", JSONArray(gp.fineDays))
-                        .put("offenseDays", JSONArray(gp.offenseDays))
+                        .put("fineDays", JsonArr(gp.fineDays))
+                        .put("offenseDays", JsonArr(gp.offenseDays))
                         .put("finesCount", gp.totalFinesCount)
                         .put("finesPaid", gp.totalFinesPaid)
                         .put("timesBanned", gp.timesBanned)
+                        .put("dailyOffenseDay", gp.dailyOffenseDay)
+                        .put("dailyOffenseCount", gp.dailyOffenseCount)
                 )
             }
         })
-        put("bannedGuests", JSONArray().apply {
+        put("ridePricePolicies", JsonObj().apply {
+            park.ridePricePolicies.forEach { (type, policy) ->
+                put(
+                    type.id,
+                    JsonObj()
+                        .put("ref", policy.referencePrice)
+                        .put("anchor", policy.anchorTier)
+                        .put("t5", policy.explicitTier5)
+                )
+            }
+        })
+        put("concessionPrices", JsonObj().apply {
+            park.concessionPrices.forEach { (type, price) ->
+                put(type.id, price)
+            }
+        })
+        put("concessionPricePolicies", JsonObj().apply {
+            park.concessionPricePolicies.forEach { (type, policy) ->
+                put(
+                    type.id,
+                    JsonObj()
+                        .put("ref", policy.referencePrice)
+                        .put("anchor", policy.anchorTier)
+                        .put("t5", policy.explicitTier5)
+                )
+            }
+        })
+        put("payrollQuartersPaidToday", park.payrollQuartersPaidToday)
+        put("unreadStaffFeedback", park.unreadStaffFeedbackCount)
+        put("staffFeedback", JsonArr().apply {
+            park.staffFeedback.take(ParkBalance.MAX_STAFF_FEEDBACK_ENTRIES).forEach { fb ->
+                put(
+                    JsonObj()
+                        .put("id", fb.id)
+                        .put("staffId", fb.staffId)
+                        .put("staffName", fb.staffName)
+                        .put("role", fb.role.id)
+                        .put("level", fb.staffLevel)
+                        .put("cat", fb.category.id)
+                        .put("sent", fb.sentiment.id)
+                        .put("msg", fb.message)
+                        .put("tip", fb.actionableTip)
+                        .put("day", fb.dayNumber)
+                        .put("ts", fb.timestampMs)
+                )
+            }
+        })
+        put("bannedGuests", JsonArr().apply {
             park.bannedGuests.forEach { bg ->
-                val obj = JSONObject()
+                val obj = JsonObj()
                     .put("id", bg.profileId)
                     .put("owner", bg.ownerName)
                     .put("dog", bg.dogName)
@@ -347,14 +508,14 @@ object SaveManager {
                     .put("bannedDay", bg.bannedDay)
                     .put("offenses", bg.offensesCount)
                     .put("lifetimeOffenses", bg.lifetimeOffensesCount)
-                    .put("offenseDays", JSONArray(bg.offenseDays))
+                    .put("offenseDays", JsonArr(bg.offenseDays))
                     .put("timesBanned", bg.timesBanned)
                     .put("finesPaid", bg.totalFinesPaid)
                     .put("cooldown", bg.appealCooldownSec.toDouble())
                 bg.activeAppeal?.let { app ->
                     obj.put(
                         "appeal",
-                        JSONObject()
+                        JsonObj()
                             .put("id", app.appealId)
                             .put("offer", app.baseOffer)
                             .put("msg", app.message)
@@ -366,7 +527,7 @@ object SaveManager {
         })
     }
 
-    private fun decodePark(obj: JSONObject): ParkState {
+    private fun decodePark(obj: JsonObj): ParkState {
         val parkId = ParkId.fromId(obj.getString("parkId"))
         val unlocked = obj.optBoolean("unlocked", parkId == ParkId.NEIGHBORHOOD_MEADOW)
 
@@ -451,13 +612,21 @@ object SaveManager {
                 val fy = st.optDouble("fy", 20.5).toFloat()
                 val stId = st.getString("id")
                 val fallbackHash = kotlin.math.abs(stId.hashCode() + i * 31)
+                val role = StaffRole.fromId(st.getString("role"))
+                val level = st.optInt("level", 1).coerceIn(1, 5)
+                val customWage = if (st.has("customWage")) {
+                    ParkEconomy.clampStaffDailyWage(role, level, st.optInt("customWage", ParkEconomy.fairStaffDailyWage(role, level)))
+                } else null
                 staff.add(
                     StaffEntity(
                         id = stId,
                         name = st.getString("name"),
-                        role = StaffRole.fromId(st.getString("role")),
-                        level = st.optInt("level", 1).coerceIn(1, 5),
+                        role = role,
+                        level = level,
                         duty = RangerDuty.fromId(st.optString("duty", RangerDuty.FLOATING.id)),
+                        customDailyWage = customWage,
+                        morale = st.optDouble("morale", 80.0).toFloat().coerceIn(10f, 100f),
+                        lastFeedbackDay = st.optInt("lastFbDay", 0).coerceAtLeast(0),
                         fx = fx,
                         fy = fy,
                         targetFx = fx,
@@ -561,10 +730,10 @@ object SaveManager {
         } else ParkFinances()
 
         val brokenCount = structures.count { it.isBroken }
-        val cleanliness = (100f - litter.size * 6f).coerceIn(0f, 100f)
+        val cleanliness = ParkEconomy.computeCleanliness(litter.size)
         val alert = when {
             brokenCount > 0 -> "$brokenCount Broken"
-            cleanliness < 55f -> "Messy"
+            cleanliness < ParkBalance.CLEANLINESS_ALERT_THRESHOLD -> "Messy"
             else -> null
         }
 
@@ -712,7 +881,9 @@ object SaveManager {
                         offenseDays = offenseDays,
                         totalFinesCount = g.optInt("finesCount", offenseDays.size),
                         totalFinesPaid = g.optInt("finesPaid", 0),
-                        timesBanned = g.optInt("timesBanned", 0)
+                        timesBanned = g.optInt("timesBanned", 0),
+                        dailyOffenseDay = g.optInt("dailyOffenseDay", 0),
+                        dailyOffenseCount = g.optInt("dailyOffenseCount", 0).coerceAtLeast(0)
                     )
                 )
             }
@@ -764,6 +935,78 @@ object SaveManager {
             }
         }
 
+        val ridePolicies = LinkedHashMap<StructureType, RidePricePolicy>()
+        val rpObj = obj.optJSONObject("ridePricePolicies")
+        if (rpObj != null) {
+            val keys = rpObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val type = StructureType.fromId(key) ?: continue
+                if (!type.isPaidRide) continue
+                val pObj = rpObj.optJSONObject(key) ?: continue
+                ridePolicies[type] = RidePricePolicy(
+                    referencePrice = pObj.optInt("ref", type.defaultPrice)
+                        .coerceIn(RidePricingEngine.minReferencePrice(type), RidePricingEngine.maxReferencePrice(type)),
+                    anchorTier = pObj.optInt("anchor", 1).coerceIn(1, ParkBalance.MAX_STRUCTURE_TIER),
+                    explicitTier5 = pObj.optBoolean("t5", false)
+                )
+            }
+        }
+
+        val concessionPrices = LinkedHashMap<StructureType, Int>()
+        val cpObj = obj.optJSONObject("concessionPrices")
+        if (cpObj != null) {
+            val keys = cpObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val type = StructureType.fromId(key) ?: continue
+                if (type.category != StructureCategory.CONCESSION) continue
+                concessionPrices[type] = cpObj.optInt(key, type.defaultPrice)
+                    .coerceIn(RidePricingEngine.minReferencePrice(type), RidePricingEngine.maxReferencePrice(type))
+            }
+        }
+
+        val concessionPolicies = LinkedHashMap<StructureType, RidePricePolicy>()
+        val cpolObj = obj.optJSONObject("concessionPricePolicies")
+        if (cpolObj != null) {
+            val keys = cpolObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val type = StructureType.fromId(key) ?: continue
+                if (type.category != StructureCategory.CONCESSION) continue
+                val pObj = cpolObj.optJSONObject(key) ?: continue
+                concessionPolicies[type] = RidePricePolicy(
+                    referencePrice = pObj.optInt("ref", type.defaultPrice)
+                        .coerceIn(RidePricingEngine.minReferencePrice(type), RidePricingEngine.maxReferencePrice(type)),
+                    anchorTier = pObj.optInt("anchor", 1).coerceIn(1, ParkBalance.MAX_STRUCTURE_TIER),
+                    explicitTier5 = pObj.optBoolean("t5", false)
+                )
+            }
+        }
+
+        val staffFeedbackList = mutableListOf<StaffFeedbackEntry>()
+        val sfArr = obj.optJSONArray("staffFeedback")
+        if (sfArr != null) {
+            for (i in 0 until sfArr.length()) {
+                val fb = sfArr.getJSONObject(i)
+                staffFeedbackList.add(
+                    StaffFeedbackEntry(
+                        id = fb.optString("id", "stfb_$i"),
+                        staffId = fb.optString("staffId", ""),
+                        staffName = fb.optString("staffName", "Team Member"),
+                        role = StaffRole.fromId(fb.optString("role", StaffRole.CLEANER.id)),
+                        staffLevel = fb.optInt("level", 1).coerceIn(1, 5),
+                        category = StaffFeedbackCategory.fromId(fb.optString("cat", StaffFeedbackCategory.MORALE.id)),
+                        sentiment = StaffFeedbackSentiment.fromId(fb.optString("sent", StaffFeedbackSentiment.NOTICE.id)),
+                        message = fb.optString("msg", ""),
+                        actionableTip = fb.optString("tip", ""),
+                        dayNumber = fb.optInt("day", 1).coerceAtLeast(1),
+                        timestampMs = fb.optLong("ts", System.currentTimeMillis())
+                    )
+                )
+            }
+        }
+
         return ParkState(
             parkId = parkId,
             unlocked = unlocked,
@@ -778,7 +1021,7 @@ object SaveManager {
             litter = litter,
             popups = emptyList(),
             particles = emptyList(),
-            admissionFee = obj.optInt("admissionFee", 8),
+            admissionFee = ParkEconomy.clampAdmissionFee(obj.optInt("admissionFee", ParkBalance.DEFAULT_ADMISSION_FEE)),
             rating = obj.optDouble("rating", 1.2).toFloat().coerceIn(0f, 5f),
             cleanliness = cleanliness,
             beauty = obj.optDouble("beauty", 25.0).toFloat(),
@@ -797,7 +1040,31 @@ object SaveManager {
             guestProfiles = finalProfiles,
             bannedGuests = bannedGuests,
             totalFinesCollected = obj.optInt("totalFinesCollected", 0),
-            totalBanFeesCollected = obj.optInt("totalBanFeesCollected", 0)
+            totalBanFeesCollected = obj.optInt("totalBanFeesCollected", 0),
+            ridePricePolicies = ridePolicies,
+            concessionPrices = concessionPrices,
+            concessionPricePolicies = concessionPolicies,
+            payrollQuartersPaidToday = obj.optInt("payrollQuartersPaidToday", 0).coerceIn(0, ParkBalance.PAYROLL_INSTALLMENTS_PER_DAY),
+            staffFeedback = staffFeedbackList,
+            unreadStaffFeedbackCount = obj.optInt("unreadStaffFeedback", 0).coerceIn(0, 99)
         )
+    }
+
+    /**
+     * Explicit versioned save migration pipeline:
+     * - v1 -> v2: hydrates ridePricePolicies & concessionPrices from existing structures,
+     *   enforces tier-based pricing consistency, and normalizes admission fee bounds.
+     */
+    private fun migratePark(park: ParkState, sourceVersion: Int): ParkState {
+        var current = park.copy(
+            admissionFee = ParkEconomy.clampAdmissionFee(park.admissionFee),
+            cleanliness = ParkEconomy.computeCleanliness(park.litter.size)
+        )
+        if (sourceVersion < 2) {
+            current = RidePricingEngine.syncAllPrices(current)
+        } else {
+            current = RidePricingEngine.syncAllPrices(current)
+        }
+        return current
     }
 }

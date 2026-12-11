@@ -58,19 +58,39 @@ object LowPoly3D {
     )
 
     class SceneBuffer(
-        val camera: CameraState,
-        val canvasWidth: Float,
-        val canvasHeight: Float,
-        val goldenHour: Boolean
+        var camera: CameraState,
+        var canvasWidth: Float,
+        var canvasHeight: Float,
+        var goldenHour: Boolean
     ) {
         val faces = ArrayList<Face3D>(128)
-        private val sunDir = if (goldenHour) SUN_GOLDEN else SUN_DAY
-        private val viewDir: Vec3 = run {
-            val yawR = (camera.rotationDegrees * PI / 180.0).toFloat()
-            val pitchR = (camera.clampedPitch * PI / 180.0).toFloat()
-            Vec3(cos(pitchR) * sin(yawR), cos(pitchR) * cos(yawR), sin(pitchR)).normalized()
+        private val composePath = Path()
+        private val nativePath = AndroidPath()
+        private var sunDir = if (goldenHour) SUN_GOLDEN else SUN_DAY
+        private var viewDir: Vec3 = computeViewDir(camera)
+        private var fogColor = if (goldenHour) Color(0xFFF5C799) else Color(0xFFC9E6DB)
+
+        private fun computeViewDir(cam: CameraState): Vec3 {
+            val yawR = (cam.rotationDegrees * PI / 180.0).toFloat()
+            val pitchR = (cam.clampedPitch * PI / 180.0).toFloat()
+            return Vec3(cos(pitchR) * sin(yawR), cos(pitchR) * cos(yawR), sin(pitchR)).normalized()
         }
-        private val fogColor = if (goldenHour) Color(0xFFF5C799) else Color(0xFFC9E6DB)
+
+        fun reset(
+            camera: CameraState,
+            canvasWidth: Float,
+            canvasHeight: Float,
+            goldenHour: Boolean
+        ) {
+            this.camera = camera
+            this.canvasWidth = canvasWidth
+            this.canvasHeight = canvasHeight
+            this.goldenHour = goldenHour
+            this.sunDir = if (goldenHour) SUN_GOLDEN else SUN_DAY
+            this.viewDir = computeViewDir(camera)
+            this.fogColor = if (goldenHour) Color(0xFFF5C799) else Color(0xFFC9E6DB)
+            faces.clear()
+        }
 
         fun clear() {
             faces.clear()
@@ -1367,9 +1387,11 @@ object LowPoly3D {
          * Sorts all accumulated 3D faces back-to-front (largest eyeDepth first) and draws them.
          */
         fun flush(scope: DrawScope) {
+            if (faces.isEmpty()) return
+            FrameProfiler.recordFlushedFaces(faces.size)
             faces.sortByDescending { it.depth }
-            val path = Path()
-            val androidPath = AndroidPath()
+            val path = composePath
+            val androidPath = nativePath
             val nativeCanvas = scope.drawContext.canvas.nativeCanvas
             for (face in faces) {
                 val pts = face.screenPts

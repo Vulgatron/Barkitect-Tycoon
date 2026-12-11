@@ -5,18 +5,23 @@ import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.game.engine.ActionSound
 import com.example.game.engine.GuestEnforcement
 import com.example.game.engine.IsoMath
 import com.example.game.engine.PaddockDetector
-import com.example.game.engine.ParkNavigation
+import com.example.game.engine.ParkActionController
+import com.example.game.engine.ParkActionResult
+import com.example.game.engine.ParkEconomy
 import com.example.game.engine.ParkSimulator
 import com.example.game.engine.PhotoStorage
 import com.example.game.engine.SaveManager
 import com.example.game.engine.SocialFeedGenerator
 import com.example.game.engine.SoundSynth
 import com.example.game.model.*
+import com.example.game.render.FrameProfiler
 import com.example.game.render.GhostPreviewState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +29,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -46,6 +53,7 @@ data class GameUiState(
     val showStaffRosterModal: Boolean = false,
     val showFinanceLedgerModal: Boolean = false,
     val showBannedGuestsModal: Boolean = false,
+    val showPricesModal: Boolean = false,
     val showParkHubDrawer: Boolean = false,
     val preMoveSimSpeed: Int? = null,
     val isPhotoMode: Boolean = false,
@@ -65,11 +73,15 @@ data class GameUiState(
 
 class BarkitectViewModel(application: Application) : AndroidViewModel(application) {
     private val synth = SoundSynth()
+    private val saveMutex = Mutex()
+
+    private val initialLoad = SaveManager.loadFromDiskDetailed(application)
 
     private val _uiState = MutableStateFlow(
         GameUiState(
-            franchise = SaveManager.loadFromDisk(application) ?: ParkSimulator.createNewFranchise(),
-            savedPhotos = PhotoStorage.loadGallery(application)
+            franchise = initialLoad.state ?: ParkSimulator.createNewFranchise(),
+            savedPhotos = PhotoStorage.loadGallery(application),
+            statusToast = if (initialLoad.recoveredFromBackup) "Recovered franchise from verified backup." else null
         )
     )
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
@@ -91,7 +103,9 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
 
                 val current = _uiState.value
                 if (current.franchise.simSpeed > 0) {
+                    val simStartNs = System.nanoTime()
                     val (nextFranchise, events) = ParkSimulator.stepFranchise(current.franchise, dt)
+                    FrameProfiler.recordSimTickNs(System.nanoTime() - simStartNs)
                     if (events.cashEarned) synth.playCash()
                     if (events.dogBarkedSmall != null) synth.playBark(events.dogBarkedSmall)
                     if (events.equipmentBroke) synth.playAlert()
@@ -144,7 +158,7 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     override fun onCleared() {
-        saveNow(silent = true)
+        SaveManager.saveToDisk(getApplication(), _uiState.value.franchise)
         synth.release()
         super.onCleared()
     }
@@ -265,7 +279,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showInventoryModal = false,
                 showStaffRosterModal = false,
                 showFinanceLedgerModal = false,
-                showBannedGuestsModal = false
+                showBannedGuestsModal = false,
+                showPricesModal = false
             )
         }
     }
@@ -281,7 +296,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showInventoryModal = false,
                 showStaffRosterModal = false,
                 showFinanceLedgerModal = false,
-                showBannedGuestsModal = false
+                showBannedGuestsModal = false,
+                showPricesModal = false
             )
         }
     }
@@ -296,7 +312,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showInventoryModal = false,
                 showStaffRosterModal = false,
                 showFinanceLedgerModal = false,
-                showBannedGuestsModal = false
+                showBannedGuestsModal = false,
+                showPricesModal = false
             )
         }
     }
@@ -312,7 +329,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showAnalyticsModal = false,
                 showStaffRosterModal = false,
                 showFinanceLedgerModal = false,
-                showBannedGuestsModal = false
+                showBannedGuestsModal = false,
+                showPricesModal = false
             )
         }
     }
@@ -328,7 +346,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showAnalyticsModal = false,
                 showInventoryModal = false,
                 showFinanceLedgerModal = false,
-                showBannedGuestsModal = false
+                showBannedGuestsModal = false,
+                showPricesModal = false
             )
         }
     }
@@ -344,7 +363,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showAnalyticsModal = false,
                 showInventoryModal = false,
                 showStaffRosterModal = false,
-                showBannedGuestsModal = false
+                showBannedGuestsModal = false,
+                showPricesModal = false
             )
         }
     }
@@ -360,7 +380,26 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showAnalyticsModal = false,
                 showInventoryModal = false,
                 showStaffRosterModal = false,
-                showFinanceLedgerModal = false
+                showFinanceLedgerModal = false,
+                showPricesModal = false
+            )
+        }
+    }
+
+    fun openPricesModal(show: Boolean) {
+        _uiState.update {
+            it.copy(
+                showPricesModal = show,
+                showParkHubDrawer = false,
+                showWeatherForecast = false,
+                showVisitorDirectory = false,
+                showSocialFeed = false,
+                showAnalyticsModal = false,
+                showInventoryModal = false,
+                showStaffRosterModal = false,
+                showFinanceLedgerModal = false,
+                showBannedGuestsModal = false,
+                showSaveDialog = false
             )
         }
     }
@@ -388,7 +427,8 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showInventoryModal = false,
                 showStaffRosterModal = false,
                 showFinanceLedgerModal = false,
-                showBannedGuestsModal = false
+                showBannedGuestsModal = false,
+                showPricesModal = false
             )
         }
     }
@@ -547,6 +587,7 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 showStaffRosterModal = false,
                 showFinanceLedgerModal = false,
                 showBannedGuestsModal = false,
+                showPricesModal = false,
                 showPhotoGallery = false,
                 showVisitorDirectory = false,
                 showSocialFeed = false,
@@ -1190,75 +1231,10 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
         anchor: GridCoord,
         rotation: Int,
         ignoreStructureId: String?
-    ): Boolean {
-        val probe = PlacedStructure("probe", type, anchor.x, anchor.y, rotation, 1)
-        val tiles = probe.occupiedTiles()
-        for (t in tiles) {
-            if (!park.isTileOwned(t)) return false
-            if (t == park.entranceTile) return false
-            val clash = park.structures.any { it.id != ignoreStructureId && t in it.occupiedTiles() }
-            if (clash) return false
-        }
-        return true
-    }
+    ): Boolean = ParkActionController.canPlaceStructure(park, type, anchor, rotation, ignoreStructureId)
 
     private fun placeStructureAt(tile: GridCoord, type: StructureType, tier: Int, rotation: Int) {
-        val st = _uiState.value
-        val park = st.activePark
-        val minStars = GameCatalog.structureTierMinStars(tier)
-        if (park.rating < minStars) {
-            showToast("Requires ${minStars}★ rating for Tier $tier.")
-            return
-        }
-        if (!canPlaceStructure(park, type, tile, rotation, ignoreStructureId = null)) {
-            showToast("Blocked! Place on clear owned tiles away from the entrance gate.")
-            return
-        }
-        val cost = GameCatalog.structureTierCost(type, tier)
-        if (st.franchise.cash < cost) {
-            showToast("Insufficient funds! Need \$$cost.")
-            return
-        }
-
-        val newStruct = PlacedStructure(
-            id = "str_${System.nanoTime()}",
-            type = type,
-            x = tile.x,
-            y = tile.y,
-            rotation = rotation,
-            tier = tier,
-            customPrice = type.defaultPrice
-        )
-        _uiState.update { cur ->
-            val p = cur.activePark
-            val updatedFinances = p.finances
-                .copy(todayConstruction = p.finances.todayConstruction + cost)
-                .appendLog(
-                    FinanceLogEntry(
-                        id = "fin_${System.nanoTime()}",
-                        day = cur.franchise.dayNumber,
-                        category = FinanceLogCategory.CONSTRUCTION,
-                        title = "Built ${type.shortName}",
-                        detail = "Tier $tier ${GameCatalog.structureTierName(type, tier)}",
-                        amount = -cost
-                    )
-                )
-            val nextPark = p.copy(
-                structures = p.structures + newStruct,
-                finances = updatedFinances
-            )
-            var nextOnb = cur.franchise.onboardingStep
-            if (nextOnb <= 3 && type == StructureType.WATER_BOWL) nextOnb = 4
-            else if (nextOnb <= 5 && type.category == StructureCategory.DOG_ATTRACTION && type != StructureType.WATER_BOWL) nextOnb = 6
-            cur.copy(
-                franchise = cur.franchise.copy(
-                    cash = cur.franchise.cash - cost,
-                    parks = cur.franchise.parks + (p.parkId to nextPark),
-                    onboardingStep = nextOnb
-                )
-            )
-        }
-        synth.playPlace()
+        applyActionResult(ParkActionController.placeStructure(_uiState.value.franchise, tile, type, tier, rotation))
     }
 
     private fun completeRelocate(structureId: String, newTile: GridCoord, newRotation: Int) {
@@ -1331,8 +1307,7 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
         // 2. Fence on nearest edge
         val fence = park.fences[edge]
         if (fence != null) {
-            val spec = GameCatalog.fenceTiers[fence.tier - 1]
-            val refund = ((if (fence.isGate) spec.gateCost else spec.fenceCost) * GameCatalog.REFUND_RATE).toInt()
+            val refund = ParkEconomy.fenceSellRefund(fence.tier, fence.isGate)
             _uiState.update { cur ->
                 val p = cur.activePark
                 val nextFences = p.fences - edge
@@ -1351,7 +1326,7 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
         // 3. Path tile
         val pathTier = park.pathTiles[tile]
         if (pathTier != null) {
-            val refund = (GameCatalog.pathTiers[pathTier - 1].cost * GameCatalog.REFUND_RATE).toInt()
+            val refund = ParkEconomy.pathSellRefund(pathTier)
             _uiState.update { cur ->
                 val p = cur.activePark
                 val nextPark = p.copy(pathTiles = p.pathTiles - tile)
@@ -1371,125 +1346,15 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
     // --- Inspector & Management Actions ---
 
     fun upgradeStructure(structureId: String) {
-        val st = _uiState.value
-        val park = st.activePark
-        val s = park.structures.firstOrNull { it.id == structureId } ?: return
-        if (s.tier >= 5) return
-        val nextTier = s.tier + 1
-        val minStars = GameCatalog.structureTierMinStars(nextTier)
-        if (park.rating < minStars) {
-            showToast("Unlock Tier $nextTier at ${minStars}★ rating!")
-            return
-        }
-        val cost = GameCatalog.structureUpgradeCost(s.type, s.tier)
-        if (st.franchise.cash < cost) {
-            showToast("Need \$$cost to upgrade to Tier $nextTier.")
-            return
-        }
-        _uiState.update { cur ->
-            val p = cur.activePark
-            val updatedFinances = p.finances
-                .copy(todayConstruction = p.finances.todayConstruction + cost)
-                .appendLog(
-                    FinanceLogEntry(
-                        id = "fin_${System.nanoTime()}",
-                        day = cur.franchise.dayNumber,
-                        category = FinanceLogCategory.CONSTRUCTION,
-                        title = "Upgraded ${s.type.shortName}",
-                        detail = "Tier ${s.tier} → Tier $nextTier",
-                        amount = -cost
-                    )
-                )
-            val nextPark = p.copy(
-                structures = p.structures.map { item ->
-                    if (item.id == structureId) item.copy(tier = nextTier, condition = 100f, isBroken = false) else item
-                },
-                finances = updatedFinances
-            )
-            cur.copy(
-                franchise = cur.franchise.copy(
-                    cash = cur.franchise.cash - cost,
-                    parks = cur.franchise.parks + (p.parkId to nextPark)
-                )
-            )
-        }
-        synth.playUpgrade()
-        showToast("Upgraded to Tier $nextTier ${GameCatalog.structureTierName(s.type, nextTier)}!")
+        applyActionResult(ParkActionController.upgradeStructure(_uiState.value.franchise, structureId))
     }
 
     fun repairStructureManual(structureId: String) {
-        val st = _uiState.value
-        val park = st.activePark
-        val s = park.structures.firstOrNull { it.id == structureId } ?: return
-        val repairCost = (15 + s.tier * 12)
-        if (st.franchise.cash < repairCost) {
-            showToast("Need \$$repairCost for emergency repair.")
-            return
-        }
-        _uiState.update { cur ->
-            val p = cur.activePark
-            val updatedFinances = p.finances
-                .copy(
-                    todayMaintenance = p.finances.todayMaintenance + repairCost,
-                    monthlyMaintenance = p.finances.monthlyMaintenance + repairCost
-                )
-                .appendLog(
-                    FinanceLogEntry(
-                        id = "fin_${System.nanoTime()}",
-                        day = cur.franchise.dayNumber,
-                        category = FinanceLogCategory.MAINTENANCE,
-                        title = "Emergency Repair",
-                        detail = "${s.type.shortName} (Tier ${s.tier})",
-                        amount = -repairCost
-                    )
-                )
-            val nextPark = p.copy(
-                structures = p.structures.map { item ->
-                    if (item.id == structureId) item.copy(condition = 100f, isBroken = false) else item
-                },
-                finances = updatedFinances
-            )
-            cur.copy(
-                franchise = cur.franchise.copy(
-                    cash = cur.franchise.cash - repairCost,
-                    parks = cur.franchise.parks + (p.parkId to nextPark)
-                )
-            )
-        }
-        synth.playUpgrade()
-        showToast("Repaired ${s.type.shortName}!")
+        applyActionResult(ParkActionController.repairStructureManual(_uiState.value.franchise, structureId))
     }
 
     fun sellStructure(structureId: String) {
-        val st = _uiState.value
-        val park = st.activePark
-        val s = park.structures.firstOrNull { it.id == structureId } ?: return
-        val refund = (GameCatalog.structureTierCost(s.type, s.tier) * GameCatalog.REFUND_RATE).toInt()
-        _uiState.update { cur ->
-            val p = cur.activePark
-            val nextPark = p.copy(
-                structures = p.structures.filterNot { it.id == structureId },
-                finances = p.finances.appendLog(
-                    FinanceLogEntry(
-                        id = "fin_${System.nanoTime()}",
-                        day = cur.franchise.dayNumber,
-                        category = FinanceLogCategory.CONSTRUCTION,
-                        title = "Sold ${s.type.shortName}",
-                        detail = "60% Tier ${s.tier} refund",
-                        amount = refund
-                    )
-                )
-            )
-            cur.copy(
-                franchise = cur.franchise.copy(
-                    cash = cur.franchise.cash + refund,
-                    parks = cur.franchise.parks + (p.parkId to nextPark)
-                ),
-                inspectorTarget = if ((cur.inspectorTarget as? InspectorTarget.Structure)?.structureId == structureId) null else cur.inspectorTarget
-            )
-        }
-        synth.playBulldoze()
-        showToast("Sold ${s.type.shortName} for +\$$refund (60% refund).")
+        applyActionResult(ParkActionController.sellStructure(_uiState.value.franchise, structureId))
     }
 
     fun startRelocateFromInspector(structureId: String) {
@@ -1525,13 +1390,19 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setStructurePrice(structureId: String, price: Int) {
-        updateActivePark { p ->
-            p.copy(
-                structures = p.structures.map { s ->
-                    if (s.id == structureId) s.copy(customPrice = price.coerceIn(s.type.minPrice, s.type.maxPrice)) else s
-                }
-            )
-        }
+        applyActionResult(ParkActionController.setStructurePriceFromInspector(_uiState.value.franchise, structureId, price))
+    }
+
+    fun setRideReferencePrice(type: StructureType, referencePrice: Int) {
+        applyActionResult(ParkActionController.setRideReferencePrice(_uiState.value.franchise, type, referencePrice))
+    }
+
+    fun setConcessionReferencePrice(type: StructureType, referencePrice: Int) {
+        applyActionResult(ParkActionController.setConcessionReferencePrice(_uiState.value.franchise, type, referencePrice))
+    }
+
+    fun setConcessionPrice(type: StructureType, price: Int) {
+        applyActionResult(ParkActionController.setConcessionReferencePrice(_uiState.value.franchise, type, price))
     }
 
     fun setPaddockRule(paddockId: String, rule: PaddockRule) {
@@ -1547,82 +1418,15 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setAdmissionFee(fee: Int) {
-        updateActivePark { p -> p.copy(admissionFee = fee.coerceIn(0, 50)) }
+        applyActionResult(ParkActionController.setAdmissionFee(_uiState.value.franchise, fee))
     }
 
     fun hireStaff(role: StaffRole) {
-        val st = _uiState.value
-        if (st.franchise.cash < role.hireCost) {
-            showToast("Need \$${role.hireCost} to hire ${role.title}.")
-            return
-        }
-        val park = st.activePark
-        val existingNames = park.staff.map { it.name }.toSet()
-        val availableNames = GameCatalog.staffNames.filterNot { it in existingNames }
-        val chosenName = (availableNames.ifEmpty { GameCatalog.staffNames }).random()
-        val nav = ParkNavigation.getGrid(park)
-        val spawnTile = nav.entranceTile
-        val stageTile = nav.entranceStagingTile()
-        val initialWaypoints = if (stageTile != spawnTile) listOf(stageTile) else emptyList()
-        val staff = StaffEntity(
-            id = "stf_${System.nanoTime()}",
-            name = chosenName,
-            role = role,
-            level = 1,
-            duty = RangerDuty.FLOATING,
-            fx = spawnTile.x + 0.5f,
-            fy = spawnTile.y + 0.5f,
-            targetFx = stageTile.x + 0.5f,
-            targetFy = stageTile.y + 0.5f,
-            pathWaypoints = initialWaypoints,
-            skinToneIndex = kotlin.random.Random.nextInt(GameCatalog.humanSkinTones.size),
-            hairStyleIndex = kotlin.random.Random.nextInt(5)
-        )
-        _uiState.update { cur ->
-            val p = cur.activePark
-            val nextPark = p.copy(
-                staff = p.staff + staff,
-                finances = p.finances.appendLog(
-                    FinanceLogEntry(
-                        id = "fin_${System.nanoTime()}",
-                        day = cur.franchise.dayNumber,
-                        category = FinanceLogCategory.STAFF_HIRE,
-                        title = "Hired ${staff.name}",
-                        detail = "${role.title} (\$${role.dailyWage}/day)",
-                        amount = -role.hireCost
-                    )
-                )
-            )
-            val completedTutorial = cur.franchise.onboardingStep <= 6
-            val nextOnb = if (completedTutorial) 7 else cur.franchise.onboardingStep
-            cur.copy(
-                franchise = cur.franchise.copy(
-                    cash = cur.franchise.cash - role.hireCost,
-                    parks = cur.franchise.parks + (p.parkId to nextPark),
-                    onboardingStep = nextOnb
-                )
-            )
-        }
-        synth.playUpgrade()
-        showToast("Hired ${staff.name} (${role.title})!")
+        applyActionResult(ParkActionController.hireStaff(_uiState.value.franchise, role))
     }
 
     fun setRangerDuty(staffId: String, duty: RangerDuty) {
-        var staffName: String? = null
-        updateActivePark { p ->
-            p.copy(
-                staff = p.staff.map { s ->
-                    if (s.id == staffId && s.role == StaffRole.CLEANER) {
-                        staffName = s.name
-                        s.copy(duty = duty, targetId = null)
-                    } else s
-                }
-            )
-        }
-        staffName?.let {
-            synth.playPlace()
-            showToast("$it assigned to ${duty.label}.")
-        }
+        applyActionResult(ParkActionController.setRangerDuty(_uiState.value.franchise, staffId, duty))
     }
 
     fun cycleRangerDuty(staffId: String) {
@@ -1631,155 +1435,102 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun upgradeStaff(staffId: String) {
-        val st = _uiState.value
-        val staff = st.activePark.staff.firstOrNull { it.id == staffId } ?: return
-        if (staff.level >= 5) return
-        val cost = GameCatalog.staffUpgradeCost(staff.role, staff.level)
-        if (st.franchise.cash < cost) {
-            showToast("Need \$$cost to train ${staff.name} to Level ${staff.level + 1}.")
-            return
-        }
-        _uiState.update { cur ->
-            val p = cur.activePark
-            val newWage = staff.role.dailyWage + staff.level * 18
-            val nextPark = p.copy(
-                staff = p.staff.map { s -> if (s.id == staffId) s.copy(level = s.level + 1) else s },
-                finances = p.finances.appendLog(
-                    FinanceLogEntry(
-                        id = "fin_${System.nanoTime()}",
-                        day = cur.franchise.dayNumber,
-                        category = FinanceLogCategory.STAFF_HIRE,
-                        title = "Trained ${staff.name}",
-                        detail = "${staff.role.title} → Lvl ${staff.level + 1} (\$$newWage/day)",
-                        amount = -cost
-                    )
-                )
-            )
-            cur.copy(
-                franchise = cur.franchise.copy(
-                    cash = cur.franchise.cash - cost,
-                    parks = cur.franchise.parks + (p.parkId to nextPark)
-                )
-            )
-        }
-        synth.playUpgrade()
-        showToast("${staff.name} trained to Level ${staff.level + 1}!")
+        applyActionResult(ParkActionController.upgradeStaff(_uiState.value.franchise, staffId))
+    }
+
+    fun setStaffDailyWage(staffId: String, dailyWage: Int) {
+        applyActionResult(ParkActionController.setStaffDailyWage(_uiState.value.franchise, staffId, dailyWage))
+    }
+
+    fun resetStaffWageToFair(staffId: String) {
+        applyActionResult(ParkActionController.resetStaffWageToFair(_uiState.value.franchise, staffId))
+    }
+
+    fun markStaffFeedbackRead() {
+        applyActionResult(ParkActionController.markStaffFeedbackRead(_uiState.value.franchise))
     }
 
     fun fireStaff(staffId: String) {
-        updateActivePark { p -> p.copy(staff = p.staff.filterNot { it.id == staffId }) }
-        _uiState.update {
-            it.copy(
-                inspectorTarget = if ((it.inspectorTarget as? InspectorTarget.Staff)?.staffId == staffId) null else it.inspectorTarget
-            )
-        }
-        synth.playBulldoze()
+        applyActionResult(ParkActionController.fireStaff(_uiState.value.franchise, staffId))
     }
 
     // --- Land Expansion & Multi-Park Franchise ---
 
     fun isPlotAdjacent(park: ParkState, target: PlotCoord): Boolean =
-        target !in park.ownedPlots && park.ownedPlots.any { abs(it.px - target.px) + abs(it.py - target.py) == 1 }
+        ParkActionController.isPlotAdjacent(park, target)
 
     fun buyAdjacentPlot(plot: PlotCoord) {
-        val st = _uiState.value
-        val park = st.activePark
-        if (!isPlotAdjacent(park, plot)) return
-        val theme = GameCatalog.parkThemes[park.parkId]!!
-        val (cost, minStars) = GameCatalog.plotUnlockRequirement(park.ownedPlots.size, theme)
-        if (park.rating < minStars) {
-            showToast("Need ${minStars}★ Park Rating to expand land!")
-            return
-        }
-        if (st.franchise.cash < cost) {
-            showToast("Need \$$cost to purchase this 12×12 expansion plot.")
-            return
-        }
-        _uiState.update { cur ->
-            val p = cur.activePark
-            val nextPlots = p.ownedPlots + plot
-            val nextPaddocks = PaddockDetector.detectPaddocks(nextPlots, p.fences, p.paddocks)
-            val nextPark = p.copy(
-                ownedPlots = nextPlots,
-                paddocks = nextPaddocks,
-                finances = p.finances.appendLog(
-                    FinanceLogEntry(
-                        id = "fin_${System.nanoTime()}",
-                        day = cur.franchise.dayNumber,
-                        category = FinanceLogCategory.LAND,
-                        title = "Land Expansion",
-                        detail = "Plot (${plot.px},${plot.py}) • 12×12 tiles",
-                        amount = -cost
-                    )
-                )
-            )
-            cur.copy(
-                franchise = cur.franchise.copy(
-                    cash = cur.franchise.cash - cost,
-                    parks = cur.franchise.parks + (p.parkId to nextPark)
-                )
-            )
-        }
-        synth.playUpgrade()
-        showToast("Expanded park land by 12×12 tiles!")
+        applyActionResult(ParkActionController.buyAdjacentPlot(_uiState.value.franchise, plot))
     }
 
     fun selectOrUnlockPark(parkId: ParkId) {
-        val st = _uiState.value
-        val target = st.franchise.parks[parkId] ?: return
-        if (target.unlocked) {
-            _uiState.update {
-                it.copy(
-                    franchise = it.franchise.copy(activeParkId = parkId),
-                    inspectorTarget = null,
-                    activeTool = BuildTool.Inspect
+        applyActionResult(ParkActionController.selectOrUnlockPark(_uiState.value.franchise, parkId))
+    }
+
+    private fun applyActionResult(result: ParkActionResult) {
+        if (result.succeeded) {
+            _uiState.update { cur ->
+                val nextInspector = when {
+                    result.clearInspectorAll -> null
+                    result.clearInspectorStructureId != null &&
+                        (cur.inspectorTarget as? InspectorTarget.Structure)?.structureId == result.clearInspectorStructureId -> null
+                    result.clearInspectorStaffId != null &&
+                        (cur.inspectorTarget as? InspectorTarget.Staff)?.staffId == result.clearInspectorStaffId -> null
+                    else -> cur.inspectorTarget
+                }
+                val nextTool = if (result.clearInspectorAll) BuildTool.Inspect else cur.activeTool
+                cur.copy(
+                    franchise = result.franchise,
+                    inspectorTarget = nextInspector,
+                    activeTool = nextTool
                 )
             }
-            synth.playPlace()
-            return
         }
-        val spec = GameCatalog.parkThemes[parkId]!!
-        if (st.franchise.highestRating < spec.unlockStars) {
-            showToast("Reach ${spec.unlockStars}★ in an existing park to unlock ${spec.name}.")
-            return
+        when (result.sound) {
+            ActionSound.PLACE -> synth.playPlace()
+            ActionSound.UPGRADE -> synth.playUpgrade()
+            ActionSound.BULLDOZE -> synth.playBulldoze()
+            null -> Unit
         }
-        if (st.franchise.cash < spec.unlockCost) {
-            showToast("Need \$${spec.unlockCost} franchise cash to open ${spec.name}.")
-            return
-        }
-        _uiState.update { cur ->
-            val unlockedPark = target.copy(unlocked = true)
-            cur.copy(
-                franchise = cur.franchise.copy(
-                    cash = cur.franchise.cash - spec.unlockCost,
-                    activeParkId = parkId,
-                    parks = cur.franchise.parks + (parkId to unlockedPark)
-                ),
-                inspectorTarget = null,
-                activeTool = BuildTool.Inspect
-            )
-        }
-        synth.playUpgrade()
-        showToast("Opened ${spec.name}! Your previous park continues earning in the background.")
+        result.toast?.let { showToast(it) }
     }
 
     // --- Save / Export / Import / Reset ---
 
     fun saveNow(silent: Boolean = false) {
-        val ok = SaveManager.saveToDisk(getApplication(), _uiState.value.franchise)
-        if (ok) {
-            _uiState.update {
-                it.copy(franchise = it.franchise.copy(lastSavedEpochMs = System.currentTimeMillis()))
+        val snapshot = _uiState.value.franchise
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                saveMutex.withLock {
+                    SaveManager.saveToDisk(getApplication(), snapshot)
+                }
             }
-            if (!silent) showToast("Franchise saved!")
+            if (ok) {
+                _uiState.update {
+                    it.copy(franchise = it.franchise.copy(lastSavedEpochMs = System.currentTimeMillis()))
+                }
+                if (!silent) showToast("Franchise saved!")
+            } else if (!silent) {
+                showToast("Could not save franchise to storage.")
+            }
+        }
+    }
+
+    fun flushSaveForBackground() {
+        val snapshot = _uiState.value.franchise
+        viewModelScope.launch(Dispatchers.IO + NonCancellable) {
+            saveMutex.withLock {
+                SaveManager.saveToDisk(getApplication(), snapshot)
+            }
         }
     }
 
     fun exportSaveJson(): String = SaveManager.toJsonString(_uiState.value.franchise)
 
     fun importSaveJson(raw: String): Boolean {
-        val parsed = SaveManager.fromJsonString(raw) ?: run {
-            showToast("Invalid save JSON format.")
+        val (parsed, error) = SaveManager.validateImportJson(raw)
+        if (parsed == null) {
+            showToast(error ?: "Invalid save JSON format.")
             return false
         }
         _uiState.update {
@@ -1798,7 +1549,6 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun resetNewGame() {
-        SaveManager.deleteSave(getApplication())
         val fresh = ParkSimulator.createNewFranchise()
         synth.muted = false
         val existingPhotos = _uiState.value.savedPhotos
@@ -1809,7 +1559,12 @@ class BarkitectViewModel(application: Application) : AndroidViewModel(applicatio
                 statusToast = "Started a fresh Barkitect franchise!"
             )
         }
-        saveNow(silent = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            saveMutex.withLock {
+                SaveManager.deleteSave(getApplication())
+                SaveManager.saveToDisk(getApplication(), fresh)
+            }
+        }
     }
 
     private fun updateActivePark(transform: (ParkState) -> ParkState) {

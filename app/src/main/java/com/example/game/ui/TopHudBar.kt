@@ -465,6 +465,7 @@ fun ParkHubDrawer(
     unreadAutoPhotos: Int,
     onDismiss: () -> Unit,
     onOpenInventory: () -> Unit,
+    onOpenPrices: () -> Unit,
     onOpenStaffRoster: () -> Unit,
     onOpenFinanceLedger: () -> Unit,
     onOpenBannedGuests: () -> Unit,
@@ -590,13 +591,29 @@ fun ParkHubDrawer(
                     )
 
                     HubMenuItem(
+                        icon = Icons.Filled.Sell,
+                        iconTint = WarmGold,
+                        title = "Park Prices",
+                        subtitle = "Gate (\$0–\$100), Tiered Rides & Concessions",
+                        badgeText = "\$${park.admissionFee}",
+                        badgeColor = WarmAmberContainer,
+                        badgeTextColor = WarmGold,
+                        testTag = "hub_prices_btn",
+                        onClick = {
+                            onDismiss()
+                            onOpenPrices()
+                        }
+                    )
+
+                    val staffFeedbackUnread = park.unreadStaffFeedbackCount
+                    HubMenuItem(
                         icon = Icons.Filled.Badge,
-                        iconTint = SkyWater,
-                        title = "Staff Roster",
-                        subtitle = "Manage Rangers, Scoop Crew, Attendants & wages",
-                        badgeText = "${park.staff.size} • -\$${park.projectedDailyPayroll()}/d",
-                        badgeColor = ForestPrimary,
-                        badgeTextColor = SkyWater,
+                        iconTint = if (staffFeedbackUnread > 0) WarmGold else SkyWater,
+                        title = "Staff & Team Feedback",
+                        subtitle = "Manage team, per-employee wages & staff reports",
+                        badgeText = if (staffFeedbackUnread > 0) "$staffFeedbackUnread new" else "${park.staff.size} • -\$${park.projectedDailyPayroll()}/d",
+                        badgeColor = if (staffFeedbackUnread > 0) CoralAlert else ForestPrimary,
+                        badgeTextColor = if (staffFeedbackUnread > 0) Color.White else SkyWater,
                         testTag = "hub_staff_roster_btn",
                         onClick = {
                             onDismiss()

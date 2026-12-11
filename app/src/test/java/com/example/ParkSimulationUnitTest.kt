@@ -282,7 +282,7 @@ class ParkSimulationUnitTest {
             finances = fresh.activePark.finances.copy(todayAdmission = 120)
         )
 
-        val expectedPayroll = rangers.sumOf { it.role.dailyWage + (it.level - 1) * 18 }
+        val expectedPayroll = rangers.sumOf { com.example.game.engine.ParkEconomy.effectiveStaffDailyWage(it) }
         assertEquals("Projected daily payroll should match sum of staff daily wages", expectedPayroll, park.projectedDailyPayroll())
 
         // Step across a day rollover (dayProgress 0.995 -> >1.0)

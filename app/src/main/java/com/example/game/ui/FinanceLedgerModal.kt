@@ -231,9 +231,9 @@ fun FinanceLedgerModal(
                                     )
                                     FinanceExplainerRow(
                                         label = "Staff Payroll",
-                                        todayVal = "-\$$projectedPayroll est.",
+                                        todayVal = "-\$${fin.todayWages} / -\$$projectedPayroll",
                                         monthlyVal = "-\$${fin.monthlyWages}/mo",
-                                        desc = "Deducted automatically once at the end of each park day. Last paid: -\$${fin.lastDayWagesPaid}.",
+                                        desc = "Deducted smoothly in 4 shift installments per day (customized per employee). Yesterday: -\$${fin.lastDayWagesPaid}.",
                                         accent = CoralAlert
                                     )
                                     FinanceExplainerRow(
@@ -285,7 +285,8 @@ fun FinanceLedgerModal(
                                         )
                                     } else {
                                         for (st in sortedStaff) {
-                                            val wage = st.role.dailyWage + (st.level - 1) * 18
+                                            val wage = com.example.game.engine.ParkEconomy.effectiveStaffDailyWage(st)
+                                            val fair = com.example.game.engine.ParkEconomy.fairStaffDailyWage(st.role, st.level)
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -312,7 +313,7 @@ fun FinanceLedgerModal(
                                                     )
                                                 }
                                                 Text(
-                                                    text = "-\$$wage/day",
+                                                    text = if (wage != fair) "-\$$wage/day (fair \$$fair)" else "-\$$wage/day",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = CoralAlert,
                                                     fontWeight = FontWeight.Bold

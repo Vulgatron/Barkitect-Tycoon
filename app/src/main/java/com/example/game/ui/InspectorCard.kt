@@ -21,10 +21,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.game.engine.ParkNavigation
+import com.example.game.engine.ParkBalance
+import com.example.game.engine.ParkEconomy
+import com.example.game.engine.RidePricingEngine
+import com.example.game.engine.StaffPayTier
+import com.example.game.engine.ValueRating
 import com.example.game.model.*
 import com.example.ui.theme.*
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun InspectorCard(
@@ -40,6 +45,8 @@ fun InspectorCard(
     onSetPaddockRule: (String, PaddockRule) -> Unit,
     onUpgradeStaff: (String) -> Unit,
     onSetRangerDuty: (String, RangerDuty) -> Unit,
+    onSetStaffWage: (String, Int) -> Unit,
+    onResetStaffWage: (String) -> Unit,
     onFireStaff: (String) -> Unit,
     onSetAdmissionFee: (Int) -> Unit,
     onRelocateEntranceGate: () -> Unit,
@@ -98,6 +105,8 @@ fun InspectorCard(
                         onClose = onClose,
                         onUpgrade = { onUpgradeStaff(st.id) },
                         onSetDuty = { duty -> onSetRangerDuty(st.id, duty) },
+                        onSetWage = { wage -> onSetStaffWage(st.id, wage) },
+                        onResetWage = { onResetStaffWage(st.id) },
                         onFire = { onFireStaff(st.id) }
                     )
                 }
@@ -167,7 +176,7 @@ private fun StructureInspectorContent(
         }
     )
 
-    val isBlocked = s.id in park.blockedStructureIds || !ParkNavigation.getGrid(park).isStructureReachable(s.id)
+    val isBlocked = s.id in park.blockedStructureIds
     if (isBlocked) {
         Row(
             modifier = Modifier
@@ -218,29 +227,84 @@ private fun StructureInspectorContent(
         }
     }
 
-    // Customizable Ride Ticket / Concession Price Slider
+    // Tier-Synced Ride Ticket & Concession Reference Price Slider + Actionable Value Feedback
     if (s.type.requiresAttendant) {
-        Column {
+        val policy = RidePricingEngine.effectivePolicy(park, s.type)
+        val refTier = RidePricingEngine.effectiveReferenceTier(park, s.type)
+        val minRef = RidePricingEngine.minReferencePrice(s.type)
+        val maxRef = RidePricingEngine.maxReferencePrice(s.type)
+        val valueFeedback = if (s.type.isPaidRide) {
+            ParkEconomy.evaluateRideValue(park, s.type, s.tier, s.customPrice)
+        } else {
+            ParkEconomy.evaluateConcessionValue(park, s.type, s.tier, s.customPrice)
+        }
+        val ratingColor = inspectorValueColor(valueFeedback.rating)
+        val itemNoun = if (s.type.isPaidRide) "Ticket" else "Price"
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
-                    text = if (s.type.isPaidRide) "Ride Ticket Price" else "Item Price",
+                    text = "Tier ${s.tier} $itemNoun (Synced)",
                     style = MaterialTheme.typography.labelSmall,
                     color = HudTextSecondary
                 )
-                Text("\$${s.customPrice}", style = MaterialTheme.typography.labelMedium, color = WarmGold)
+                Text("\$${s.customPrice}", style = MaterialTheme.typography.labelMedium, color = CashGreen, fontWeight = FontWeight.Bold)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    text = "T$refTier Ref Price (All ${s.type.shortName}s)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = WarmGold
+                )
+                Text("\$${policy.referencePrice}", style = MaterialTheme.typography.labelMedium, color = WarmGold)
             }
             Slider(
-                value = s.customPrice.toFloat(),
-                onValueChange = { onSetPrice(it.toInt()) },
-                valueRange = s.type.minPrice.toFloat()..s.type.maxPrice.toFloat(),
-                modifier = Modifier.height(26.dp)
+                value = policy.referencePrice.toFloat().coerceIn(minRef.toFloat(), maxRef.toFloat()),
+                onValueChange = { onSetPrice(it.roundToInt()) },
+                valueRange = minRef.toFloat()..maxRef.toFloat(),
+                modifier = Modifier
+                    .height(26.dp)
+                    .testTag(if (s.type.isPaidRide) "inspector_ride_ref_price_slider" else "inspector_concession_price_slider")
             )
+            // Actionable Guest Value Feedback Pill & Reason
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ratingColor.copy(alpha = 0.12f))
+                    .border(1.dp, ratingColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = valueFeedback.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ratingColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Fair ~\$${valueFeedback.fairPrice}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HudTextSecondary
+                    )
+                }
+                Text(
+                    text = valueFeedback.reason,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HudTextPrimary
+                )
+            }
         }
     }
 
     // Emergency Repair Button
     if (s.isBroken || s.condition < 75f) {
-        val repairCost = 15 + s.tier * 12
+        val repairCost = ParkEconomy.emergencyRepairCost(s.tier)
         Button(
             onClick = onRepair,
             colors = ButtonDefaults.buttonColors(containerColor = CoralAlert),
@@ -282,7 +346,7 @@ private fun StructureInspectorContent(
     }
 
     // Relocate & Sell Row
-    val refund = (GameCatalog.structureTierCost(s.type, s.tier) * GameCatalog.REFUND_RATE).toInt()
+    val refund = ParkEconomy.structureSellRefund(s.type, s.tier)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(
             onClick = onRelocate,
@@ -459,16 +523,142 @@ private fun StaffInspectorContent(
     onClose: () -> Unit,
     onUpgrade: () -> Unit,
     onSetDuty: (RangerDuty) -> Unit,
+    onSetWage: (Int) -> Unit,
+    onResetWage: () -> Unit,
     onFire: () -> Unit
 ) {
+    val payEval = ParkEconomy.evaluateStaffPay(st)
+    val effMult = ParkEconomy.staffEfficiencyMultiplier(st)
+    val minWage = ParkEconomy.minStaffDailyWage(st.role, st.level)
+    val maxWage = ParkEconomy.maxStaffDailyWage(st.role, st.level)
+    val payDeltaPct = ((effMult - 1f) * 100f).roundToInt()
+    val payDeltaText = if (payDeltaPct >= 0) "+$payDeltaPct%" else "$payDeltaPct%"
+    val payColor = when (payEval.tier) {
+        StaffPayTier.GENEROUS -> CashGreen
+        StaffPayTier.FAIR -> MeadowAccent
+        StaffPayTier.TIGHT -> WarmGold
+        StaffPayTier.UNDERPAID -> CoralAlert
+    }
+    val moraleColor = when {
+        st.morale >= 75f -> MeadowAccent
+        st.morale >= 50f -> WarmGold
+        else -> CoralAlert
+    }
+
     InspectorHeader(
         title = "${st.name} • Lvl ${st.level}",
         subtitle = "${st.role.title} • ${st.activity.label}",
         onClose = onClose
     )
-    val dailyWage = st.role.dailyWage + (st.level - 1) * 18
-    Text("Daily Wage: \$$dailyWage/day", style = MaterialTheme.typography.bodySmall, color = HudTextSecondary)
-    Text("Speed & Efficiency: +${(st.level - 1) * 25}%", style = MaterialTheme.typography.bodySmall, color = MeadowAccent)
+
+    StatMeter("Morale", st.morale / 100f, moraleColor)
+
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Training Bonus: +${(st.level - 1) * 25}%", style = MaterialTheme.typography.labelSmall, color = MeadowAccent)
+        Text("Pay/Morale: $payDeltaText", style = MaterialTheme.typography.labelSmall, color = payColor, fontWeight = FontWeight.Bold)
+    }
+
+    // Per-Employee Daily Wage Adjustment Controls
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(ForestSurface)
+            .border(1.dp, payColor.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Daily Wage", style = MaterialTheme.typography.labelSmall, color = HudTextSecondary)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(payColor.copy(alpha = 0.16f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(payEval.tier.label, style = MaterialTheme.typography.labelSmall, color = payColor, fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(ForestDeep)
+                        .border(1.dp, HudBorder, CircleShape)
+                        .clickable(enabled = payEval.actualWage > minWage) {
+                            onSetWage((payEval.actualWage - 2).coerceAtLeast(minWage))
+                        }
+                        .testTag("inspector_staff_wage_minus_btn"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("−", style = MaterialTheme.typography.labelLarge, color = HudTextPrimary, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = "\$${payEval.actualWage}/d",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = WarmGold,
+                    fontWeight = FontWeight.Bold
+                )
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(ForestDeep)
+                        .border(1.dp, HudBorder, CircleShape)
+                        .clickable(enabled = payEval.actualWage < maxWage) {
+                            onSetWage((payEval.actualWage + 2).coerceAtMost(maxWage))
+                        }
+                        .testTag("inspector_staff_wage_plus_btn"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("+", style = MaterialTheme.typography.labelLarge, color = HudTextPrimary, fontWeight = FontWeight.Bold)
+                }
+            }
+            val needsReset = payEval.actualWage != payEval.fairWage || st.customDailyWage != null
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (needsReset) MeadowAccent.copy(alpha = 0.18f) else ForestDeep)
+                    .border(1.dp, if (needsReset) MeadowAccent else HudBorder, RoundedCornerShape(8.dp))
+                    .clickable(enabled = needsReset) { onResetWage() }
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
+                    .testTag("inspector_staff_wage_fair_btn")
+            ) {
+                Text(
+                    text = "Fair \$${payEval.fairWage}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (needsReset) MeadowLight else HudTextSecondary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        Slider(
+            value = payEval.actualWage.toFloat().coerceIn(minWage.toFloat(), maxWage.toFloat()),
+            onValueChange = { onSetWage(it.roundToInt()) },
+            valueRange = minWage.toFloat()..maxWage.toFloat(),
+            modifier = Modifier
+                .height(26.dp)
+                .testTag("inspector_staff_wage_slider")
+        )
+        Text(
+            text = payEval.summary,
+            style = MaterialTheme.typography.labelSmall,
+            color = HudTextSecondary
+        )
+    }
 
     if (st.role == StaffRole.CLEANER) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -607,9 +797,8 @@ private fun EntranceInspectorContent(
     onSetAdmissionFee: (Int) -> Unit,
     onRelocateEntranceGate: () -> Unit
 ) {
-    val theme = GameCatalog.parkThemes[park.parkId]!!
-    val attrCount = park.structures.count { it.type.category == StructureCategory.DOG_ATTRACTION && !it.isBroken }
-    val fairPrice = ((4f + park.rating * 4.2f + attrCount * 1.4f) * theme.admissionToleranceMultiplier).toInt()
+    val feedbackInfo = ParkEconomy.evaluateAdmissionFeedback(park)
+    val ratingColor = inspectorValueColor(feedbackInfo.rating)
 
     InspectorHeader(
         title = "Park Entrance Gate",
@@ -623,22 +812,43 @@ private fun EntranceInspectorContent(
     Slider(
         value = park.admissionFee.toFloat(),
         onValueChange = { onSetAdmissionFee(it.toInt()) },
-        valueRange = 0f..50f,
+        valueRange = ParkBalance.MIN_ADMISSION_FEE.toFloat()..ParkBalance.MAX_ADMISSION_FEE.toFloat(),
         modifier = Modifier.testTag("entrance_fee_slider")
     )
-    val feedback = when {
-        park.admissionFee == 0 -> "Free entry — maximum visitor flow!"
-        park.admissionFee <= fairPrice -> "Great value! Visitors are happy to pay (Fair ~ \$$fairPrice)."
-        park.admissionFee <= (fairPrice * 1.35f).toInt() -> "Slightly pricey — add more attractions or tiers!"
-        else -> "Too expensive! Visitors will turn away at the gate."
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(ratingColor.copy(alpha = 0.12f))
+            .border(1.dp, ratingColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = feedbackInfo.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = ratingColor,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Fair ~\$${feedbackInfo.fairPrice}",
+                style = MaterialTheme.typography.labelSmall,
+                color = HudTextSecondary
+            )
+        }
+        Text(
+            text = feedbackInfo.message,
+            style = MaterialTheme.typography.bodySmall,
+            color = HudTextPrimary
+        )
     }
     Text(
-        text = feedback,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (park.admissionFee > fairPrice * 1.35f) CoralAlert else MeadowLight
-    )
-    Text(
-        text = "Park Rating: ${String.format(Locale.US, "%.1f", park.rating)}★ • $attrCount working attractions",
+        text = "Park Rating: ${String.format(Locale.US, "%.1f", park.rating)}★ • ${feedbackInfo.workingAttractions} working attractions",
         style = MaterialTheme.typography.labelSmall,
         color = HudTextSecondary
     )
@@ -655,6 +865,13 @@ private fun EntranceInspectorContent(
         Spacer(Modifier.width(6.dp))
         Text("Move Gate (Outer Edge)", style = MaterialTheme.typography.labelLarge, color = ForestDeep)
     }
+}
+
+private fun inspectorValueColor(rating: ValueRating): Color = when (rating) {
+    ValueRating.GREAT_VALUE -> CashGreen
+    ValueRating.FAIR -> MeadowAccent
+    ValueRating.SLIGHTLY_PRICEY -> WarmGold
+    ValueRating.OVERPRICED -> CoralAlert
 }
 
 @Composable

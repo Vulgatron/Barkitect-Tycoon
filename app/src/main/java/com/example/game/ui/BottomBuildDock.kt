@@ -715,7 +715,7 @@ private fun FinancesRow(
                 Slider(
                     value = park.admissionFee.toFloat(),
                     onValueChange = { onSetAdmissionFee(it.toInt()) },
-                    valueRange = 0f..50f,
+                    valueRange = com.example.game.engine.ParkBalance.MIN_ADMISSION_FEE.toFloat()..com.example.game.engine.ParkBalance.MAX_ADMISSION_FEE.toFloat(),
                     modifier = Modifier.height(26.dp)
                 )
             }

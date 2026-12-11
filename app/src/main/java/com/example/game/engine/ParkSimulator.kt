@@ -21,7 +21,7 @@ data class SimStepEvents(
  * Core autonomous simulation engine for both the active 2.5D park and background franchise parks.
  */
 object ParkSimulator {
-    private const val DAY_DURATION_SECONDS = 90f
+    val DAY_DURATION_SECONDS: Float get() = ParkBalance.DAY_DURATION_SECONDS
 
     fun createNewFranchise(): FranchiseState {
         val parks = mapOf(
@@ -77,7 +77,8 @@ object ParkSimulator {
             socialFeed = SocialFeedGenerator.createWelcomePosts(parkId, dayNumber = 1),
             unreadSocialCount = 2,
             spawnAccumulator = if (unlocked) 2.25f else 0f,
-            guestProfiles = GuestEnforcement.createInitialGuestRoster(parkId)
+            guestProfiles = GuestEnforcement.createInitialGuestRoster(parkId),
+            payrollQuartersPaidToday = 1
         )
     }
 
@@ -186,9 +187,9 @@ object ParkSimulator {
                 continue
             }
             val (nextPark, cashDelta, ev) = if (id == state.activeParkId) {
-                stepActivePark(park, dt, dayRolledOver, dayNum)
+                stepActivePark(park, dt, dayRolledOver, dayNum, dayProg)
             } else {
-                stepBackgroundPark(park, dt, dayRolledOver, dayNum)
+                stepBackgroundPark(park, dt, dayRolledOver, dayNum, dayProg)
             }
             newCash += cashDelta
             updatedParks[id] = nextPark
@@ -214,7 +215,8 @@ object ParkSimulator {
         park: ParkState,
         dt: Float,
         dayRolledOver: Boolean,
-        dayNum: Int
+        dayNum: Int,
+        dayProgress: Float
     ): Triple<ParkState, Int, SimStepEvents> {
         val theme = GameCatalog.parkThemes[park.parkId]!!
         var cashDelta = 0
@@ -335,7 +337,8 @@ object ParkSimulator {
         ) {
             if (newSocialPosts.isNotEmpty()) return
             if (nowMs - lastSocialMs < minGapMs) return
-            newSocialPosts.add(SocialFeedGenerator.generatePost(v, park, dayNum, trigger, struct))
+            val post = SocialFeedGenerator.generatePostOrNull(v, park, dayNum, trigger, struct) ?: return
+            newSocialPosts.add(post)
         }
         fun emitSnapshotMoment(v: VisitorPair, title: String, caption: String, category: String, fx: Float, fy: Float) {
             if (autoSnapshot != null) return
@@ -357,13 +360,16 @@ object ParkSimulator {
         }
 
         val earlyMeadowBoost = if (attractionCount == 0 && visitors.size < 6) 0.24f else 0f
+        val earlyMidPacing = if (park.rating < ParkBalance.EARLY_PARK_SPAWN_BOOST_MAX_STARS) {
+            ParkBalance.EARLY_PARK_SPAWN_MULTIPLIER
+        } else 1.0f
         var spawnAcc = park.spawnAccumulator +
             dt * (0.30f + earlyMeadowBoost + park.rating * 0.14f + attractionCount * 0.06f) *
-            weather.visitorSpawnMult * activeEvent.visitorSpawnMult
+            earlyMidPacing * weather.visitorSpawnMult * activeEvent.visitorSpawnMult
         if (spawnAcc >= 2.6f && visitors.size < maxVisitors) {
             spawnAcc = 0f
-            val fairAdmission = ((4.5f + park.rating * 4.2f + attractionCount * 1.4f) * theme.admissionToleranceMultiplier)
-            val isTooExpensive = park.admissionFee > fairAdmission * 1.35f && park.admissionFee > 2
+            val fairAdmission = ParkEconomy.fairAdmissionFee(park.rating, attractionCount, theme)
+            val isTooExpensive = ParkEconomy.isAdmissionTooExpensive(park.admissionFee, fairAdmission)
             val (chosenProfile, updatedRoster) = GuestEnforcement.selectEligibleProfile(
                 park.copy(visitors = visitors, guestProfiles = guestProfiles, bannedGuests = bannedGuests),
                 activeEvent
@@ -376,9 +382,9 @@ object ParkSimulator {
                         id = "exp_${System.nanoTime()}",
                         fx = park.entranceTile.x + 0.5f,
                         fy = park.entranceTile.y + 0.5f,
-                        text = "Too expensive!",
+                        text = "Gate \$${park.admissionFee} too steep (fair ~\$$fairAdmission)!",
                         kind = PopupKind.THOUGHT,
-                        maxAge = 2.4f
+                        maxAge = 2.6f
                     )
                 )
                 if (Random.nextFloat() < 0.45f) {
@@ -515,20 +521,22 @@ object ParkSimulator {
                     )
                     guestProfiles = fineRes.updatedProfiles
                     bannedGuests = fineRes.updatedBannedGuests
-                    cashDelta += GuestEnforcement.LITTER_FINE_AMOUNT
+                    val fineAmt = fineRes.fineAmount
+                    val repeatTag = if (fineRes.dailyOffenseCount > 1) " • #${fineRes.dailyOffenseCount} today" else ""
+                    cashDelta += fineAmt
                     cashEarned = true
-                    totalFinesCollected += GuestEnforcement.LITTER_FINE_AMOUNT
+                    totalFinesCollected += fineAmt
                     finances = finances.copy(
-                        todayFines = finances.todayFines + GuestEnforcement.LITTER_FINE_AMOUNT,
-                        monthlyFines = finances.monthlyFines + GuestEnforcement.LITTER_FINE_AMOUNT
+                        todayFines = finances.todayFines + fineAmt,
+                        monthlyFines = finances.monthlyFines + fineAmt
                     ).appendLog(
                         FinanceLogEntry(
                             id = "fine_${System.nanoTime()}",
                             day = dayNum,
                             category = FinanceLogCategory.FINES_AND_FEES,
                             title = "Litter Fine (${v.ownerName})",
-                            detail = "${v.ownerName} & ${v.dogName} walked away • Strike ${fineRes.weeklyStrikes}/${GuestEnforcement.BAN_STRIKE_THRESHOLD} this week",
-                            amount = GuestEnforcement.LITTER_FINE_AMOUNT
+                            detail = "${v.ownerName} & ${v.dogName} walked away • Strike ${fineRes.weeklyStrikes}/${GuestEnforcement.BAN_STRIKE_THRESHOLD} this week$repeatTag",
+                            amount = fineAmt
                         )
                     )
                     popups.add(
@@ -536,7 +544,7 @@ object ParkSimulator {
                             id = "fine_${System.nanoTime()}",
                             fx = v.ownerFx,
                             fy = v.ownerFy,
-                            text = "+\$${GuestEnforcement.LITTER_FINE_AMOUNT} Fine (${fineRes.weeklyStrikes}/4)",
+                            text = "+\$$fineAmt Fine (${fineRes.weeklyStrikes}/4)",
                             kind = PopupKind.CASH,
                             maxAge = 2.4f
                         )
@@ -545,8 +553,8 @@ object ParkSimulator {
                         unscoopedWasteFx = null,
                         unscoopedWasteFy = null,
                         weeklyFineCount = fineRes.weeklyStrikes,
-                        ownerCash = (v.ownerCash - GuestEnforcement.LITTER_FINE_AMOUNT).coerceAtLeast(0),
-                        moneySpent = v.moneySpent + GuestEnforcement.LITTER_FINE_AMOUNT,
+                        ownerCash = (v.ownerCash - fineAmt).coerceAtLeast(0),
+                        moneySpent = v.moneySpent + fineAmt,
                         ownerHappiness = (v.ownerHappiness - 10f).coerceIn(0f, 100f)
                     )
                     if (fineRes.newlyBanned) {
@@ -579,20 +587,20 @@ object ParkSimulator {
                     } else {
                         v = addThought(
                             v,
-                            "Fined \$${GuestEnforcement.LITTER_FINE_AMOUNT} for not scooping! (${fineRes.weeklyStrikes}/4 this week)",
+                            "Fined \$$fineAmt for not scooping! (${fineRes.weeklyStrikes}/4 this week$repeatTag)",
                             showBubble = true
                         )
                     }
                 }
             }
 
-            // Litter disgust check
+            // Litter disgust check (negative cleanliness reviews strictly guarded by < 78% cleanliness)
             val nearPoop = litter.any { hypot(it.fx - v.fx, it.fy - v.fy) < 2.2f }
             if (nearPoop) {
                 v = v.copy(ownerHappiness = (v.ownerHappiness - dt * 3.5f).coerceIn(0f, 100f))
                 if (v.activeBubble == null && Random.nextFloat() < dt * 0.45f) {
                     v = addThought(v, "Watch your step—poop everywhere!", showBubble = true)
-                    if (Random.nextFloat() < 0.5f) {
+                    if (ParkEconomy.canTriggerNegativeCleanlinessReview(park.cleanliness) && Random.nextFloat() < 0.5f) {
                         tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.DIRTY_PARK)
                     }
                 }
@@ -1004,10 +1012,16 @@ object ParkSimulator {
                                     StructureType.SPLASH_FLUME -> weather.splashFunMult * (if (activeEvent == ParkEventType.SPLASH_GROOM_BASH) 1.35f else 1f)
                                     else -> if (activeEvent != ParkEventType.NONE) 1.25f else 1.0f
                                 }
-                                val fairPrice = (s.type.defaultPrice * (1f + (s.tier - 1) * 0.42f) *
-                                    theme.admissionToleranceMultiplier * demandBoost * v.ownerPersona.priceTolerance)
-                                if (s.customPrice > fairPrice * 1.48f) {
-                                    v = addThought(v, "${s.type.shortName} tickets are too steep!", showBubble = true)
+                                val fairPrice = ParkEconomy.fairRidePrice(
+                                    s.type, s.tier, theme, demandBoost, v.ownerPersona.priceTolerance
+                                )
+                                if (ParkEconomy.isRideOverpriced(s.customPrice, fairPrice)) {
+                                    val fairInt = fairPrice.toInt().coerceAtLeast(1)
+                                    v = addThought(
+                                        v,
+                                        "\$${s.customPrice} is too high for Tier ${s.tier} ${s.type.shortName} (fair ~\$$fairInt)!",
+                                        showBubble = true
+                                    )
                                     v = v.copy(ownerHappiness = (v.ownerHappiness - 5f).coerceIn(0f, 100f))
                                     if (Random.nextFloat() < 0.45f) {
                                         tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.OVERPRICED_STALL, s)
@@ -1052,9 +1066,14 @@ object ParkSimulator {
                                         activity = VisitorActivity.PLAYING,
                                         activityTimer = 3.2f
                                     )
+                                    val rideThought = if (s.customPrice <= (fairPrice * 0.85f).toInt().coerceAtLeast(1)) {
+                                        "Great value ticket (\$${s.customPrice}) for ${s.type.shortName} thrills!"
+                                    } else {
+                                        "${v.dogName} had a blast on Tier ${s.tier} ${s.type.shortName}!"
+                                    }
                                     v = addThought(
                                         v,
-                                        "${v.dogName} had a blast on ${s.type.shortName}!",
+                                        rideThought,
                                         showBubble = Random.nextFloat() < 0.50f
                                     )
                                     barkSmall = v.dogSize == DogSize.SMALL
@@ -1203,12 +1222,17 @@ object ParkSimulator {
                                     StructureType.DOG_WASH -> weather.dogWashDemandBonus * (if (activeEvent == ParkEventType.SPLASH_GROOM_BASH) 1.35f else 1f)
                                     StructureType.COFFEE_CART -> weather.coffeeDemandBonus
                                     StructureType.TREAT_STAND -> if (activeEvent == ParkEventType.PUPPY_FESTIVAL) 1.35f else 1f
-                                    else -> 1f
                                 }
-                                val fairPrice = (s.type.defaultPrice * (1f + (s.tier - 1) * 0.45f) *
-                                    theme.admissionToleranceMultiplier * demandBoost * v.ownerPersona.priceTolerance)
-                                if (s.customPrice > fairPrice * 1.45f) {
-                                    v = addThought(v, "${s.type.shortName} is overpriced!", showBubble = true)
+                                val fairPrice = ParkEconomy.fairConcessionPrice(
+                                    s.type, s.tier, theme, demandBoost, v.ownerPersona.priceTolerance
+                                )
+                                if (ParkEconomy.isConcessionOverpriced(s.customPrice, fairPrice)) {
+                                    val fairInt = fairPrice.toInt().coerceAtLeast(1)
+                                    v = addThought(
+                                        v,
+                                        "\$${s.customPrice} feels high for Tier ${s.tier} ${s.type.shortName} (fair ~\$$fairInt)!",
+                                        showBubble = true
+                                    )
                                     v = v.copy(ownerHappiness = (v.ownerHappiness - 6f).coerceIn(0f, 100f))
                                     if (Random.nextFloat() < 0.55f) {
                                         tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.OVERPRICED_STALL, s)
@@ -1265,10 +1289,20 @@ object ParkSimulator {
                                         activity = if (s.type == StructureType.DOG_WASH) VisitorActivity.WASHING else VisitorActivity.SHOPPING,
                                         activityTimer = 2.2f
                                     )
-                                    val saleThought = if (s.type == StructureType.DOG_WASH && weather == WeatherType.RAINY) {
-                                        "So glad we washed those muddy paws!"
-                                    } else "Worth every penny at ${s.type.shortName}!"
-                                    v = addThought(v, saleThought, showBubble = s.type == StructureType.DOG_WASH && weather == WeatherType.RAINY)
+                                    val saleThought = when {
+                                        s.type == StructureType.DOG_WASH && weather == WeatherType.RAINY ->
+                                            "So glad we washed those muddy paws!"
+                                        s.customPrice <= (fairPrice * 0.85f).toInt().coerceAtLeast(1) ->
+                                            "Great value ${s.type.shortName} at \$${s.customPrice}!"
+                                        else ->
+                                            "Worth every penny at Tier ${s.tier} ${s.type.shortName}!"
+                                    }
+                                    v = addThought(
+                                        v,
+                                        saleThought,
+                                        showBubble = (s.type == StructureType.DOG_WASH && weather == WeatherType.RAINY) ||
+                                            (s.customPrice <= (fairPrice * 0.85f).toInt().coerceAtLeast(1) && Random.nextFloat() < 0.35f)
+                                    )
                                     if (s.type == StructureType.DOG_WASH && weather == WeatherType.RAINY && Random.nextFloat() < 0.7f) {
                                         tryAddSocialPost(v, SocialFeedGenerator.ReviewTrigger.DOG_WASH_RAINY_RESCUE, s)
                                         emitSnapshotMoment(
@@ -1334,11 +1368,21 @@ object ParkSimulator {
             updatedVisitors.add(v)
         }
 
-        // 5. Update Autonomous Staff AI (strictly obstacle-aware via ParkNavigation)
+        // 5. Update Autonomous Staff AI (strictly obstacle-aware via ParkNavigation + per-employee pay efficiency & morale)
+        val brokenNowCount = structures.count { it.isBroken }
+        val unmannedNowCount = structures.count { it.type.requiresAttendant && !it.isBroken && it.assignedAttendantId == null }
         val updatedStaff = ArrayList<StaffEntity>(staffList.size)
         for (st0 in staffList) {
-            var st = st0.copy(animPhase = st0.animPhase + dt * 5.8f)
-            val speed = 1.9f + (st.level - 1) * 0.35f
+            var st = StaffFeedbackEngine.updateStaffMorale(
+                staff = st0.copy(animPhase = st0.animPhase + dt * 5.8f),
+                park = park,
+                brokenCount = brokenNowCount,
+                litterCount = litter.size,
+                unmannedCount = unmannedNowCount,
+                dt = dt
+            )
+            val efficiencyMult = ParkEconomy.staffEfficiencyMultiplier(st)
+            val speed = (1.9f + (st.level - 1) * 0.35f) * efficiencyMult
 
             // Trapped-staff recovery: ensure staff never stand on locked land, structures, or inside gateless boxes
             var stTile = GridCoord(floor(st.fx).toInt(), floor(st.fy).toInt())
@@ -1421,7 +1465,7 @@ object ParkSimulator {
                             )
                         } else {
                             val dutyBonus = if (st.duty == RangerDuty.REPAIRS) 1.25f else 1.0f
-                            val repairRate = (32f + st.level * 12f) * dutyBonus
+                            val repairRate = (32f + st.level * 12f) * dutyBonus * efficiencyMult
                             val idx = structures.indexOfFirst { it.id == repairJob.id }
                             if (idx >= 0) {
                                 val wasBroken = structures[idx].isBroken
@@ -1555,7 +1599,23 @@ object ParkSimulator {
             updatedStaff.add(st)
         }
 
-        // 6. Sample live satisfaction & Daily Rollup (Wages + 7-Day Analytics + Automatic Weather Cycle)
+        // 5.8 Dedicated Staff Feedback Channel (strictly separate from Guest BarkFeed)
+        val (feedbackUpdatedStaff, newStaffNote) = StaffFeedbackEngine.evaluateStaffFeedback(
+            park = park,
+            staffList = updatedStaff,
+            brokenCount = brokenNowCount,
+            litterCount = litter.size,
+            unmannedCount = unmannedNowCount,
+            currentDay = dayNum,
+            nowMs = nowMs
+        )
+        val finalStaffList = feedbackUpdatedStaff
+        val nextStaffFeedback = if (newStaffNote != null) {
+            (listOf(newStaffNote) + park.staffFeedback).take(ParkBalance.MAX_STAFF_FEEDBACK_ENTRIES)
+        } else park.staffFeedback
+        val nextUnreadStaffFeedback = (park.unreadStaffFeedbackCount + if (newStaffNote != null) 1 else 0).coerceAtMost(99)
+
+        // 6. Sample live satisfaction, Smooth Quarterly Shift Payroll & Daily Rollup
         if (updatedVisitors.isNotEmpty() && Random.nextFloat() < dt * 2.0f) {
             val avgNow = updatedVisitors.map { it.ownerHappiness }.average().toFloat()
             satSum += avgNow
@@ -1564,15 +1624,47 @@ object ParkSimulator {
 
         var nextWeatherState = park.weatherState
         var nextAnalytics = park.analyticsHistory
+        var quartersPaidToday = park.payrollQuartersPaidToday.coerceIn(0, ParkBalance.PAYROLL_INSTALLMENTS_PER_DAY)
+
+        // Smooth quarter-day shift payroll installments (25% at 25%, 50%, 75%, and 100% day rollover)
+        val dailyPayrollNow = ParkEconomy.projectedDailyPayroll(finalStaffList)
+        if (!dayRolledOver) {
+            val completedQuarters = (dayProgress * ParkBalance.PAYROLL_INSTALLMENTS_PER_DAY)
+                .toInt()
+                .coerceIn(0, ParkBalance.PAYROLL_INSTALLMENTS_PER_DAY - 1)
+            if (dailyPayrollNow <= 0) {
+                quartersPaidToday = max(quartersPaidToday, completedQuarters)
+            } else {
+                while (quartersPaidToday < completedQuarters && quartersPaidToday < ParkBalance.PAYROLL_INSTALLMENTS_PER_DAY) {
+                    val installment = ParkEconomy.payrollInstallmentAmount(
+                        dailyPayroll = dailyPayrollNow,
+                        quarterIndex = quartersPaidToday,
+                        alreadyPaidToday = finances.todayWages
+                    )
+                    if (installment > 0) {
+                        cashDelta -= installment
+                        finances = finances.copy(
+                            todayWages = finances.todayWages + installment,
+                            monthlyWages = finances.monthlyWages + installment
+                        )
+                    }
+                    quartersPaidToday += 1
+                }
+            }
+        }
 
         if (dayRolledOver) {
             val completedDay = (dayNum - 1).coerceAtLeast(1)
-            val dailyWages = updatedStaff.sumOf { it.role.dailyWage + (it.level - 1) * 18 }
-            cashDelta -= dailyWages
+            // Pay any remaining shift installment balance for the completed day without double-charging
+            val remainingWages = (dailyPayrollNow - finances.todayWages).coerceAtLeast(0)
+            if (remainingWages > 0) {
+                cashDelta -= remainingWages
+            }
+            val totalDayWages = finances.todayWages + remainingWages
             var updatedFin = finances.copy(
-                todayWages = finances.todayWages + dailyWages,
-                lastDayWagesPaid = dailyWages,
-                monthlyWages = finances.monthlyWages + dailyWages
+                todayWages = totalDayWages,
+                lastDayWagesPaid = totalDayWages,
+                monthlyWages = finances.monthlyWages + remainingWages
             )
             val dayTotalRev = updatedFin.todayAdmission + updatedFin.todayRideTickets + updatedFin.todayConcessions + updatedFin.todayFines
             if (dayTotalRev > 0) {
@@ -1587,8 +1679,8 @@ object ParkSimulator {
                     )
                 )
             }
-            if (dailyWages > 0) {
-                val roleSummary = updatedStaff.groupBy { it.role }.entries.joinToString(", ") { (r, list) ->
+            if (totalDayWages > 0) {
+                val roleSummary = finalStaffList.groupBy { it.role }.entries.joinToString(", ") { (r, list) ->
                     "${list.size} ${r.title.substringBefore(" ")}"
                 }
                 updatedFin = updatedFin.appendLog(
@@ -1596,9 +1688,9 @@ object ParkSimulator {
                         id = "pay_${completedDay}_${System.nanoTime()}",
                         day = completedDay,
                         category = FinanceLogCategory.PAYROLL,
-                        title = "Day $completedDay Staff Payroll (${updatedStaff.size} staff)",
-                        detail = roleSummary.ifBlank { "Daily staff wages" },
-                        amount = -dailyWages
+                        title = "Day $completedDay Staff Payroll (${finalStaffList.size} staff)",
+                        detail = "${roleSummary.ifBlank { "Daily staff wages" }} (paid across 4 shifts)",
+                        amount = -totalDayWages
                     )
                 )
             }
@@ -1625,6 +1717,7 @@ object ParkSimulator {
             todayVisitors = 0
             satSum = 0f
             satSamples = 0
+            quartersPaidToday = 0
 
             finances = updatedFin.copy(
                 todayAdmission = 0,
@@ -1672,10 +1765,10 @@ object ParkSimulator {
         }
 
         // 5.5 Continuous Personal-Space Crowd Separation & Owner-Dog Heel Pass (prevents clipping!)
-        val separatedVisitors = applyCrowdSeparation(updatedVisitors, updatedStaff, nav, dt)
+        val separatedVisitors = applyCrowdSeparation(updatedVisitors, finalStaffList, nav, dt)
 
         // 7. Recompute Park Rating, Cleanliness, Beauty & Alerts
-        val metrics = computeParkMetrics(park, structures, separatedVisitors, updatedStaff, litter, nav.blockedStructureIds.size)
+        val metrics = computeParkMetrics(park, structures, separatedVisitors, finalStaffList, litter, nav.blockedStructureIds.size)
         val nextSocialFeed = if (newSocialPosts.isNotEmpty()) {
             (newSocialPosts + park.socialFeed).take(SocialFeedGenerator.MAX_FEED_SIZE)
         } else park.socialFeed
@@ -1684,7 +1777,7 @@ object ParkSimulator {
         val nextPark = park.copy(
             structures = structures,
             visitors = separatedVisitors,
-            staff = updatedStaff,
+            staff = finalStaffList,
             litter = litter,
             popups = popups,
             particles = particles,
@@ -1706,7 +1799,10 @@ object ParkSimulator {
             blockedStructureIds = nav.blockedStructureIds,
             guestProfiles = guestProfiles,
             bannedGuests = bannedGuests,
-            totalFinesCollected = totalFinesCollected
+            totalFinesCollected = totalFinesCollected,
+            payrollQuartersPaidToday = quartersPaidToday,
+            staffFeedback = nextStaffFeedback,
+            unreadStaffFeedbackCount = nextUnreadStaffFeedback
         )
         return Triple(nextPark, cashDelta, SimStepEvents(cashEarned, barkSmall, brokeNow, autoSnapshot, alertToast))
     }
@@ -1720,7 +1816,8 @@ object ParkSimulator {
         park: ParkState,
         dt: Float,
         dayRolledOver: Boolean,
-        dayNum: Int
+        dayNum: Int,
+        dayProgress: Float
     ): Triple<ParkState, Int, SimStepEvents> {
         val theme = GameCatalog.parkThemes[park.parkId]!!
         val structures = park.structures.toMutableList()
@@ -1783,14 +1880,40 @@ object ParkSimulator {
             todayBgVisitors += max(1, (park.rating * 1.5f).toInt())
         }
 
+        var bgQuartersPaid = park.payrollQuartersPaidToday.coerceIn(0, ParkBalance.PAYROLL_INSTALLMENTS_PER_DAY)
+        val bgDailyPayroll = ParkEconomy.projectedDailyPayroll(park.staff)
+        if (!dayRolledOver) {
+            val completedQuarters = (dayProgress * ParkBalance.PAYROLL_INSTALLMENTS_PER_DAY)
+                .toInt()
+                .coerceIn(0, ParkBalance.PAYROLL_INSTALLMENTS_PER_DAY - 1)
+            if (bgDailyPayroll <= 0) {
+                bgQuartersPaid = max(bgQuartersPaid, completedQuarters)
+            } else {
+                while (bgQuartersPaid < completedQuarters && bgQuartersPaid < ParkBalance.PAYROLL_INSTALLMENTS_PER_DAY) {
+                    val inst = ParkEconomy.payrollInstallmentAmount(bgDailyPayroll, bgQuartersPaid, finances.todayWages)
+                    if (inst > 0) {
+                        cashDelta -= inst
+                        finances = finances.copy(
+                            todayWages = finances.todayWages + inst,
+                            monthlyWages = finances.monthlyWages + inst
+                        )
+                    }
+                    bgQuartersPaid += 1
+                }
+            }
+        }
+
         if (dayRolledOver) {
-            val wages = park.staff.sumOf { it.role.dailyWage + (it.level - 1) * 18 }
-            cashDelta -= wages
+            val remainingBgWages = (bgDailyPayroll - finances.todayWages).coerceAtLeast(0)
+            if (remainingBgWages > 0) {
+                cashDelta -= remainingBgWages
+            }
+            val totalBgWages = finances.todayWages + remainingBgWages
             val snap = DailyFinanceSnapshot(
                 day = dayNum - 1,
                 admission = finances.todayAdmission,
                 concessions = finances.todayConcessions,
-                wages = finances.todayWages + wages,
+                wages = totalBgWages,
                 maintenance = finances.todayMaintenance
             )
             val bgSat = (park.rating / 5f * 92f + 8f).coerceIn(25f, 100f)
@@ -1805,13 +1928,15 @@ object ParkSimulator {
             nextAnalytics = (park.analyticsHistory + aSnap).takeLast(7)
             nextWeather = advanceWeatherForecast(park.parkId, park.weatherState, dayNum)
             todayBgVisitors = 0
+            bgQuartersPaid = 0
             finances = finances.copy(
                 todayAdmission = 0,
                 todayConcessions = 0,
                 todayWages = 0,
+                lastDayWagesPaid = totalBgWages,
                 todayMaintenance = 0,
                 todayConstruction = 0,
-                monthlyWages = finances.monthlyWages + wages,
+                monthlyWages = finances.monthlyWages + remainingBgWages,
                 history = (finances.history + snap).takeLast(14)
             )
         }
@@ -1837,7 +1962,8 @@ object ParkSimulator {
             weatherState = nextWeather,
             todayVisitorsCount = todayBgVisitors,
             analyticsHistory = nextAnalytics,
-            bannedGuests = tickedBgBanned
+            bannedGuests = tickedBgBanned,
+            payrollQuartersPaidToday = bgQuartersPaid
         )
         return Triple(nextPark, cashDelta, SimStepEvents(cashEarned = false, dogBarkedSmall = null, equipmentBroke = brokeNow))
     }
@@ -2161,11 +2287,11 @@ object ParkSimulator {
         blockedCount: Int = 0
     ): ParkMetrics {
         val brokenCount = structures.count { it.isBroken }
-        val cleanliness = (100f - litter.size * 6.5f).coerceIn(0f, 100f)
+        val cleanliness = ParkEconomy.computeCleanliness(litter.size)
 
         val pathBeauty = park.pathTiles.values.sumOf { GameCatalog.pathTiers[it - 1].beautyScore.toDouble() }.toFloat()
         val fencePrestige = park.fences.values.sumOf { GameCatalog.fenceTiers[it.tier - 1].prestige.toDouble() }.toFloat()
-        val amenityBeauty = structures.filter { !it.isBroken }.sumOf { (it.tier * 3.5).toDouble() }.toFloat()
+        val amenityBeauty = structures.filter { !it.isBroken }.sumOf { it.tier * 3.5 }.toFloat()
         val beauty = (10f + pathBeauty * 0.6f + fencePrestige * 0.45f + amenityBeauty).coerceIn(0f, 100f)
 
         val workingAttractions = structures.filter { it.type.category == StructureCategory.DOG_ATTRACTION && !it.isBroken }
@@ -2196,7 +2322,7 @@ object ParkSimulator {
         val alert = when {
             brokenCount > 0 -> "$brokenCount Broken"
             blockedCount > 0 -> "$blockedCount Blocked"
-            cleanliness < 55f -> "Low Cleanliness"
+            cleanliness < ParkBalance.CLEANLINESS_ALERT_THRESHOLD -> "Low Cleanliness"
             structures.any { it.type.requiresAttendant && it.assignedAttendantId == null } -> "Needs Staff"
             else -> null
         }

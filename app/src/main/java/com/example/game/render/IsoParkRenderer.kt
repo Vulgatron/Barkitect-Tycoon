@@ -49,6 +49,22 @@ object IsoParkRenderer {
         class StaffRenderItem(val st: StaffEntity, depth: Float) : RenderItem(depth)
     }
 
+    private var pooledSceneBuffer: LowPoly3D.SceneBuffer? = null
+
+    private fun acquireSceneBuffer(
+        camera: CameraState,
+        width: Float,
+        height: Float,
+        goldenHour: Boolean
+    ): LowPoly3D.SceneBuffer {
+        val existing = pooledSceneBuffer
+        if (existing != null) {
+            existing.reset(camera, width, height, goldenHour)
+            return existing
+        }
+        return LowPoly3D.SceneBuffer(camera, width, height, goldenHour).also { pooledSceneBuffer = it }
+    }
+
     fun DrawScope.renderPark(
         franchise: FranchiseState,
         park: ParkState,
@@ -57,6 +73,8 @@ object IsoParkRenderer {
         selectedTarget: InspectorTarget?,
         showExpansionOverlay: Boolean
     ) {
+        val renderStartNs = System.nanoTime()
+        FrameProfiler.beginRenderFrame()
         val theme = GameCatalog.parkThemes[park.parkId]!!
         val camera = park.camera
         val elapsed = franchise.totalElapsedSec
@@ -195,7 +213,7 @@ object IsoParkRenderer {
             drawCircle(p.color.copy(alpha = (1f - p.age / 0.75f).coerceIn(0f, 1f)), radius = 2.6f * camera.zoom, center = pos)
         }
         if (park.weatherState.current == WeatherType.SUNNY) {
-            val bBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, franchise.goldenHour)
+            val bBuf = acquireSceneBuffer(camera, size.width, size.height, franchise.goldenHour)
             val bColors = listOf(Color(0xFFFBBF24), Color(0xFFFB923C), Color(0xFF38BDF8), Color(0xFFF472B6), Color(0xFFFEF08A))
             val firstPlot = park.ownedPlots.firstOrNull() ?: PlotCoord(1, 1)
             val baseX = (firstPlot.px + 0.5f) * GameCatalog.PLOT_SIZE
@@ -252,7 +270,33 @@ object IsoParkRenderer {
         // 9. Paddock Gate Signs, Floating Cash Popups, and Visitor Thought Bubbles
         drawPaddockGateSigns(park, camera)
         drawPopupsAndBubbles(park, camera)
+        FrameProfiler.recordRenderFrameNs(System.nanoTime() - renderStartNs)
     }
+
+    internal data class GroundQuadSpec(
+        val id: String,
+        val x0: Float,
+        val y0: Float,
+        val x1: Float,
+        val y1: Float,
+        val z: Float,
+        val depthBias: Float,
+        val material: SurfaceMaterial
+    )
+
+    /**
+     * Authoritative non-overlapping surrounding ground geometry for Park 1 (Neighborhood Meadow).
+     * Grass regions are strictly clipped outside the sidewalk/street corridor (y = 38.2..45.2)
+     * and layered with monotonic depthBias (larger = further back) to prevent angle-dependent bleed.
+     */
+    internal fun neighborhoodGroundLayout(): List<GroundQuadSpec> = listOf(
+        GroundQuadSpec("meadow_outer_north", -24f, -24f, 60f, 38.2f, -0.22f, 1.95f, SurfaceMaterial.GRASS),
+        GroundQuadSpec("meadow_outer_south", -24f, 45.2f, 60f, 58f, -0.22f, 1.95f, SurfaceMaterial.GRASS),
+        GroundQuadSpec("meadow_border", -6f, -6f, 42f, 38.2f, -0.18f, 1.78f, SurfaceMaterial.GRASS),
+        GroundQuadSpec("asphalt_street", -24f, 40.0f, 60f, 44.6f, -0.14f, 1.50f, SurfaceMaterial.NONE),
+        GroundQuadSpec("south_curb", -24f, 44.6f, 60f, 45.2f, -0.13f, 1.44f, SurfaceMaterial.NONE),
+        GroundQuadSpec("concrete_sidewalk", -24f, 38.2f, 60f, 40.0f, -0.12f, 1.42f, SurfaceMaterial.NONE)
+    )
 
     private fun DrawScope.drawParkSurroundingWorld(
         park: ParkState,
@@ -260,7 +304,7 @@ object IsoParkRenderer {
         goldenHour: Boolean,
         elapsed: Float
     ) {
-        val envBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+        val envBuf = acquireSceneBuffer(camera, size.width, size.height, goldenHour)
 
         fun addGroundQuad(
             x0: Float,
@@ -269,12 +313,15 @@ object IsoParkRenderer {
             y1: Float,
             z: Float,
             col: Color,
-            material: SurfaceMaterial = SurfaceMaterial.NONE
+            material: SurfaceMaterial = SurfaceMaterial.NONE,
+            depthBias: Float = 1.6f
         ) {
             val spanX = x1 - x0
             val spanY = y1 - y0
             val step = 6f
-            if (material != SurfaceMaterial.NONE && (spanX > step + 0.5f || spanY > step + 0.5f)) {
+            // Subdivide ALL wide ground planes (including asphalt roads & sidewalks) into ~6-tile quads
+            // so Painter's Algorithm sorting and near-plane clipping remain rock-solid at every angle & zoom.
+            if (spanX > step + 0.5f || spanY > step + 0.5f) {
                 val nx = kotlin.math.ceil((spanX / step).toDouble()).toInt().coerceAtLeast(1)
                 val ny = kotlin.math.ceil((spanY / step).toDouble()).toInt().coerceAtLeast(1)
                 val dx = spanX / nx
@@ -296,7 +343,7 @@ object IsoParkRenderer {
                             cullBackFace = false,
                             flatColor = false,
                             strokeAlpha = 0f,
-                            depthBias = 1.6f,
+                            depthBias = depthBias,
                             material = material
                         )
                     }
@@ -313,7 +360,7 @@ object IsoParkRenderer {
                     cullBackFace = false,
                     flatColor = false,
                     strokeAlpha = 0f,
-                    depthBias = 1.6f,
+                    depthBias = depthBias,
                     material = material
                 )
             }
@@ -488,17 +535,34 @@ object IsoParkRenderer {
             }
 
             ParkId.NEIGHBORHOOD_MEADOW -> {
-                // Extended sunlit suburban meadow lawn surrounding the park with real turf texture
+                // Non-overlapping sunlit suburban meadow lawn, concrete sidewalks, and asphalt street
                 val meadowOuter = if (goldenHour) Color(0xFF7D9C66) else Color(0xFF8EC27A)
                 val meadowBorder = if (goldenHour) Color(0xFF8CAD72) else Color(0xFF9BCE86)
-                addGroundQuad(-24f, -24f, 60f, 58f, -0.22f, meadowOuter, SurfaceMaterial.GRASS)
-                addGroundQuad(-6f, -6f, 42f, 42f, -0.18f, meadowBorder, SurfaceMaterial.GRASS)
+                val sidewalkCol = if (goldenHour) Color(0xFFD8D4C8) else Color(0xFFCBD5E1)
+                val curbCol = if (goldenHour) Color(0xFFC2BFB4) else Color(0xFF94A3B8)
+                val asphaltCol = if (goldenHour) Color(0xFF474E59) else Color(0xFF475569)
 
-                // Quiet suburban neighborhood street & concrete sidewalk along the south approach
-                addGroundQuad(-22f, 38.2f, 58f, 40.0f, -0.15f, Color(0xFFCBD5E1)) // Concrete sidewalk
-                addGroundQuad(-22f, 40.0f, 58f, 44.6f, -0.16f, Color(0xFF475569)) // Asphalt street
-                for (dx in -18..54 step 5) {
-                    addGroundQuad(dx.toFloat(), 42.1f, dx + 2.4f, 42.45f, -0.14f, Color(0xFFFDE68A))
+                for (quad in neighborhoodGroundLayout()) {
+                    val col = when (quad.id) {
+                        "meadow_outer_north", "meadow_outer_south" -> meadowOuter
+                        "meadow_border" -> meadowBorder
+                        "asphalt_street" -> asphaltCol
+                        "south_curb" -> curbCol
+                        else -> sidewalkCol
+                    }
+                    addGroundQuad(quad.x0, quad.y0, quad.x1, quad.y1, quad.z, col, quad.material, quad.depthBias)
+                }
+                for (dx in -20..56 step 5) {
+                    addGroundQuad(
+                        x0 = dx.toFloat(),
+                        y0 = 42.1f,
+                        x1 = dx + 2.4f,
+                        y1 = 42.45f,
+                        z = -0.10f,
+                        col = Color(0xFFFDE68A),
+                        material = SurfaceMaterial.NONE,
+                        depthBias = 1.25f
+                    )
                 }
 
                 // Charming 3D Suburban Neighborhood Cottages with pitched roofs, windows & chimneys
@@ -581,7 +645,7 @@ object IsoParkRenderer {
 
                 // Lifelike 3D perimeter trees & flowering shrubs framing the park on adjacent locked plots
                 if (adjacent && park.parkId != ParkId.DOWNTOWN_ROOFTOP) {
-                    val treeBuf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour = false)
+                    val treeBuf = acquireSceneBuffer(camera, size.width, size.height, goldenHour = false)
                     val sway = sin(elapsed * 1.3f + px * 1.7f + py * 2.3f)
                     val isPine = park.parkId == ParkId.LAKESIDE_RETREAT
                     val treeCol = if (isPine) Color(0xFF1A6F46) else Color(0xFF2F8046)
@@ -914,7 +978,7 @@ object IsoParkRenderer {
             )
         }
 
-        val buf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+        val buf = acquireSceneBuffer(camera, size.width, size.height, goldenHour)
         val isDrinking = v.activity == VisitorActivity.DRINKING
         val isLeashed = !ownerOnly && v.activity != VisitorActivity.PLAYING
         val distToTarget = if (v.activity == VisitorActivity.QUEUING) {
@@ -1049,7 +1113,7 @@ object IsoParkRenderer {
             drawCircle(Color(0xFF38BDF8), radius = 16f * zPersp, center = pos, style = Stroke(2.4f * zPersp))
         }
 
-        val buf = LowPoly3D.SceneBuffer(camera, size.width, size.height, goldenHour)
+        val buf = acquireSceneBuffer(camera, size.width, size.height, goldenHour)
         val yaw = if (st.headingRad != 0f) {
             st.headingRad
         } else {

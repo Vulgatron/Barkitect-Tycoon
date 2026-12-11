@@ -10,7 +10,9 @@ data class LitterFineResult(
     val updatedBannedGuests: List<BannedGuestRecord>,
     val weeklyStrikes: Int,
     val newlyBanned: Boolean,
-    val bannedRecord: BannedGuestRecord?
+    val bannedRecord: BannedGuestRecord?,
+    val fineAmount: Int = ParkBalance.BASE_POOP_FINE,
+    val dailyOffenseCount: Int = 1
 )
 
 data class AppealResolutionResult(
@@ -29,14 +31,25 @@ data class AppealResolutionResult(
  * - Periodic re-entry appeals and counter-offer probability negotiation
  */
 object GuestEnforcement {
-    const val LITTER_FINE_AMOUNT = 15
-    const val BAN_STRIKE_THRESHOLD = 4
-    const val BAN_WINDOW_DAYS = 7
+    const val LITTER_FINE_AMOUNT = ParkBalance.BASE_POOP_FINE
+    const val MAX_POOP_FINE_AMOUNT = ParkBalance.MAX_POOP_FINE
+    const val BAN_STRIKE_THRESHOLD = ParkBalance.BAN_STRIKE_THRESHOLD
+    const val BAN_WINDOW_DAYS = ParkBalance.BAN_WINDOW_DAYS
     const val COUNTER_OFFER_STEP = 5
     const val MAX_EXTRA_REQUEST = 150
     const val MIN_ACCEPTANCE_ODDS = 0.05f
     const val DEFAULT_ROSTER_SIZE = 24
     const val MAX_ROSTER_SIZE = 44
+
+    /**
+     * Same-day escalating poop-offense fine:
+     * 1st offense today (previousCountToday = 0) -> $15
+     * 2nd -> $30, 3rd -> $60, 4th -> $120, ..., capped at $1,920.
+     */
+    fun calculateEscalatingPoopFine(previousOffensesToday: Int): Int {
+        val doublings = previousOffensesToday.coerceIn(0, ParkBalance.MAX_POOP_FINE_DOUBLINGS)
+        return (ParkBalance.BASE_POOP_FINE * (1 shl doublings)).coerceAtMost(ParkBalance.MAX_POOP_FINE)
+    }
 
     private val appealMessages = listOf(
         "I bought a 500-pack of poop bags—please let %s back into the park!",
@@ -181,6 +194,10 @@ object GuestEnforcement {
             )
         }
 
+        val prevToday = existing.offensesOnDay(currentDay)
+        val fineAmount = calculateEscalatingPoopFine(prevToday)
+        val nextTodayCount = prevToday + 1
+
         val prunedDays = existing.fineDays.filter { it >= windowStart } + currentDay
         val weeklyStrikes = prunedDays.size
         val shouldBan = weeklyStrikes >= BAN_STRIKE_THRESHOLD
@@ -189,8 +206,10 @@ object GuestEnforcement {
             fineDays = prunedDays,
             offenseDays = allOffenseDays,
             totalFinesCount = existing.totalFinesCount + 1,
-            totalFinesPaid = existing.totalFinesPaid + LITTER_FINE_AMOUNT,
-            timesBanned = existing.timesBanned + if (shouldBan) 1 else 0
+            totalFinesPaid = existing.totalFinesPaid + fineAmount,
+            timesBanned = existing.timesBanned + if (shouldBan) 1 else 0,
+            dailyOffenseDay = currentDay,
+            dailyOffenseCount = nextTodayCount
         )
 
         if (idx >= 0) {
@@ -232,7 +251,9 @@ object GuestEnforcement {
             updatedBannedGuests = mutableBanned,
             weeklyStrikes = weeklyStrikes,
             newlyBanned = newlyBanned,
-            bannedRecord = banRecord
+            bannedRecord = banRecord,
+            fineAmount = fineAmount,
+            dailyOffenseCount = nextTodayCount
         )
     }
 

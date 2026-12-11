@@ -265,11 +265,22 @@ data class GuestProfile(
     val offenseDays: List<Int> = emptyList(), // full lifetime offense day log
     val totalFinesCount: Int = 0,
     val totalFinesPaid: Int = 0,
-    val timesBanned: Int = 0
+    val timesBanned: Int = 0,
+    val dailyOffenseDay: Int = 0,
+    val dailyOffenseCount: Int = 0
 ) {
     fun recentFinesCount(currentDay: Int): Int =
         fineDays.count { it >= currentDay - 6 }
+
+    fun offensesOnDay(currentDay: Int): Int =
+        if (dailyOffenseDay == currentDay) dailyOffenseCount else 0
 }
+
+data class RidePricePolicy(
+    val referencePrice: Int,
+    val anchorTier: Int = 1,
+    val explicitTier5: Boolean = false
+)
 
 data class ReentryAppeal(
     val appealId: String,
@@ -380,12 +391,51 @@ enum class RangerDuty(
     }
 }
 
+enum class StaffFeedbackCategory(val id: String, val label: String) {
+    PAY("pay", "Pay & Wages"),
+    WORKLOAD("workload", "Workload"),
+    EQUIPMENT("equipment", "Equipment"),
+    CLEANLINESS("cleanliness", "Cleanliness"),
+    MORALE("morale", "Team Morale");
+
+    companion object {
+        fun fromId(id: String): StaffFeedbackCategory = entries.find { it.id == id } ?: MORALE
+    }
+}
+
+enum class StaffFeedbackSentiment(val id: String, val label: String) {
+    POSITIVE("positive", "Positive"),
+    NOTICE("notice", "Notice"),
+    URGENT("urgent", "Urgent");
+
+    companion object {
+        fun fromId(id: String): StaffFeedbackSentiment = entries.find { it.id == id } ?: NOTICE
+    }
+}
+
+data class StaffFeedbackEntry(
+    val id: String,
+    val staffId: String,
+    val staffName: String,
+    val role: StaffRole,
+    val staffLevel: Int = 1,
+    val category: StaffFeedbackCategory,
+    val sentiment: StaffFeedbackSentiment,
+    val message: String,
+    val actionableTip: String,
+    val dayNumber: Int = 1,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
 data class StaffEntity(
     val id: String,
     val name: String,
     val role: StaffRole,
     val level: Int = 1,
     val duty: RangerDuty = RangerDuty.FLOATING,
+    val customDailyWage: Int? = null,
+    val morale: Float = 80f,
+    val lastFeedbackDay: Int = 0,
     val fx: Float,
     val fy: Float,
     val targetFx: Float,
@@ -706,7 +756,13 @@ data class ParkState(
     val guestProfiles: List<GuestProfile> = emptyList(),
     val bannedGuests: List<BannedGuestRecord> = emptyList(),
     val totalFinesCollected: Int = 0,
-    val totalBanFeesCollected: Int = 0
+    val totalBanFeesCollected: Int = 0,
+    val ridePricePolicies: Map<StructureType, RidePricePolicy> = emptyMap(),
+    val concessionPrices: Map<StructureType, Int> = emptyMap(),
+    val concessionPricePolicies: Map<StructureType, RidePricePolicy> = emptyMap(),
+    val payrollQuartersPaidToday: Int = 0,
+    val staffFeedback: List<StaffFeedbackEntry> = emptyList(),
+    val unreadStaffFeedbackCount: Int = 0
 ) {
     val pendingAppealsCount: Int
         get() = bannedGuests.count { it.activeAppeal != null }
@@ -761,7 +817,7 @@ data class ParkState(
     }
 
     fun projectedDailyPayroll(): Int =
-        staff.sumOf { it.role.dailyWage + (it.level - 1) * 18 }
+        com.example.game.engine.ParkEconomy.projectedDailyPayroll(staff)
 
     fun buildLast7DaysSeries(currentDay: Int): List<DailyAnalyticsPoint> {
         val liveToday = DailyAnalyticsPoint(

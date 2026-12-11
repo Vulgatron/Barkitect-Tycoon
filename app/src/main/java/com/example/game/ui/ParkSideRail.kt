@@ -42,6 +42,7 @@ fun ParkSideRail(
     onSelectTool: (BuildTool) -> Unit,
     onSelectBuildTab: (BuildTab) -> Unit,
     onOpenInventory: () -> Unit,
+    onOpenPrices: () -> Unit,
     onOpenStaffRoster: () -> Unit,
     onOpenFinanceLedger: () -> Unit,
     onOpenBannedGuests: () -> Unit,
@@ -56,7 +57,8 @@ fun ParkSideRail(
     val park = state.activePark
     val inventoryAlertCount = park.brokenCount + park.blockedStructureIds.size
     val pendingAppeals = park.pendingAppealsCount
-    val totalAlerts = inventoryAlertCount + park.unreadSocialCount + state.unreadAutoPhotos + pendingAppeals
+    val staffUnread = park.unreadStaffFeedbackCount
+    val totalAlerts = inventoryAlertCount + park.unreadSocialCount + state.unreadAutoPhotos + pendingAppeals + staffUnread
 
     Box(
         modifier = modifier
@@ -236,11 +238,21 @@ fun ParkSideRail(
                         onClick = onOpenInventory
                     )
                     RailItemButton(
+                        icon = Icons.Filled.Sell,
+                        label = "Prices",
+                        active = state.showPricesModal,
+                        accent = WarmGold,
+                        badge = "\$${park.admissionFee}",
+                        testTag = "rail_hub_prices",
+                        onClick = onOpenPrices
+                    )
+                    RailItemButton(
                         icon = Icons.Filled.Badge,
                         label = "Staff",
                         active = state.showStaffRosterModal,
-                        accent = SkyWater,
-                        badge = "${park.staff.size}",
+                        accent = if (staffUnread > 0) WarmGold else SkyWater,
+                        badge = if (staffUnread > 0) "$staffUnread!" else "${park.staff.size}",
+                        badgeAlert = staffUnread > 0,
                         testTag = "rail_hub_staff",
                         onClick = onOpenStaffRoster
                     )
