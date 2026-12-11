@@ -1749,11 +1749,23 @@
     }
   `;
 
+  // Fast 256-entry sRGB -> Linear LUT for Three.js vertex colors under sRGBEncoding + ACESFilmic
+  const SRGB_TO_LIN = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const c = i / 255;
+    SRGB_TO_LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+  function srgbToLin(c) {
+    const idx = c <= 0 ? 0 : c >= 1 ? 255 : (c * 255 + 0.5) | 0;
+    return SRGB_TO_LIN[idx];
+  }
+
   class ParkWebGLRenderer {
     constructor(canvas) {
       this.canvas = canvas;
       this.gl = null;
       this.ready = false;
+      this.useThree = false;
       // Split geometry into cached static VBOs (rebuilt only on park layout/weather change) and fast dynamic VBOs
       this.staticOpaque = new MeshBatch(75000);
       this.staticTrans = new MeshBatch(10000);
@@ -1767,6 +1779,238 @@
     }
 
     initGL() {
+      if (typeof window !== 'undefined' && window.THREE && B.ThreeCharacterSystem) {
+        if (this.initThree(window.THREE)) return;
+      }
+      this.initRawGL();
+    }
+
+    initThree(THREE) {
+      try {
+        const renderer = new THREE.WebGLRenderer({
+          canvas: this.canvas,
+          alpha: true,
+          antialias: true,
+          powerPreference: 'high-performance',
+          preserveDrawingBuffer: true
+        });
+        renderer.setPixelRatio(1);
+        renderer.setClearColor(0x000000, 0);
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.04;
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(35, 1, 1.0, 140.0);
+        camera.up.set(0, 1, 0);
+
+        // Realistic Daylight PBR Lighting Rig (soft sky/earth hemisphere + shadow-casting sun + cool fill)
+        const hemiLight = new THREE.HemisphereLight(0xdcedff, 0x6f6650, 0.78);
+        scene.add(hemiLight);
+
+        const sunLight = new THREE.DirectionalLight(0xfff5e4, 1.32);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.near = 2.0;
+        sunLight.shadow.camera.far = 68.0;
+        const sc = 17.5;
+        sunLight.shadow.camera.left = -sc;
+        sunLight.shadow.camera.right = sc;
+        sunLight.shadow.camera.top = sc;
+        sunLight.shadow.camera.bottom = -sc;
+        sunLight.shadow.bias = -0.0005;
+        sunLight.shadow.normalBias = 0.025;
+        scene.add(sunLight);
+        scene.add(sunLight.target);
+
+        const fillLight = new THREE.DirectionalLight(0xbcd8f5, 0.28);
+        fillLight.position.set(16, 14, 18);
+        scene.add(fillLight);
+
+        const fog = new THREE.Fog(0xc9e5db, 28, 78);
+        scene.fog = fog;
+
+        // Upload high-res park material atlas into a Three.js CanvasTexture (flipY=false matches our UVs 1:1)
+        const maxTex = renderer.capabilities.maxTextureSize || 2048;
+        const atlasCanvas = createMaterialAtlasCanvas(maxTex >= 4096 ? 4096 : 2048);
+        this.atlasCanvas = atlasCanvas;
+        const atlasTex = new THREE.CanvasTexture(atlasCanvas);
+        atlasTex.flipY = false;
+        atlasTex.encoding = THREE.sRGBEncoding;
+        atlasTex.minFilter = THREE.LinearMipmapLinearFilter;
+        atlasTex.magFilter = THREE.LinearFilter;
+        atlasTex.wrapS = THREE.ClampToEdgeWrapping;
+        atlasTex.wrapT = THREE.ClampToEdgeWrapping;
+        atlasTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4);
+        loadPhotorealisticTextures(atlasCanvas, () => {
+          atlasTex.needsUpdate = true;
+        });
+
+        // Matte PBR World Material (strips plastic vinyl shine from grass, dirt, wood, brick, trees & cottages!)
+        const worldOpaqueMat = new THREE.MeshStandardMaterial({
+          map: atlasTex,
+          vertexColors: true,
+          roughness: 0.88,
+          metalness: 0.02,
+          side: THREE.DoubleSide
+        });
+
+        // Translucent Water / Smart Glass / Spray Material
+        const worldTransMat = new THREE.MeshStandardMaterial({
+          map: atlasTex,
+          vertexColors: true,
+          transparent: true,
+          depthWrite: false,
+          roughness: 0.18,
+          metalness: 0.06,
+          side: THREE.DoubleSide
+        });
+
+        const makeBatchMesh = (initialCap, mat, isOpaque, hasAlpha) => {
+          const geo = new THREE.BufferGeometry();
+          const pos = new Float32Array(initialCap * 3);
+          const nrm = new Float32Array(initialCap * 3);
+          const uv = new Float32Array(initialCap * 2);
+          const col = new Float32Array(initialCap * (hasAlpha ? 4 : 3));
+          geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+          geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+          geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+          geo.setAttribute('color', new THREE.BufferAttribute(col, hasAlpha ? 4 : 3));
+          geo.setDrawRange(0, 0);
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.frustumCulled = false;
+          mesh.castShadow = isOpaque;
+          mesh.receiveShadow = isOpaque;
+          scene.add(mesh);
+          return { mesh, geo, cap: initialCap, hasAlpha };
+        };
+
+        this.THREE = THREE;
+        this.threeRenderer = renderer;
+        this.scene = scene;
+        this.camera = camera;
+        this.hemiLight = hemiLight;
+        this.sunLight = sunLight;
+        this.fillLight = fillLight;
+        this.fog = fog;
+        this.atlasTex = atlasTex;
+        this.staticOpaqueSlot = makeBatchMesh(75000, worldOpaqueMat, true, false);
+        this.staticTransSlot = makeBatchMesh(10000, worldTransMat, false, true);
+        this.dynOpaqueSlot = makeBatchMesh(32000, worldOpaqueMat, true, false);
+        this.dynTransSlot = makeBatchMesh(10000, worldTransMat, false, true);
+        this.charSys = new B.ThreeCharacterSystem(THREE, scene);
+        this._lastPw = 0;
+        this._lastPh = 0;
+        this.useThree = true;
+        this.ready = true;
+        return true;
+      } catch (err) {
+        console.warn('Three.js init fallback:', err);
+        this.useThree = false;
+        return false;
+      }
+    }
+
+    syncBatchToThreeSlot(batch, slot) {
+      const n = batch.vertCount;
+      const geo = slot.geo;
+      if (n === 0) {
+        geo.setDrawRange(0, 0);
+        slot.mesh.visible = false;
+        return;
+      }
+      slot.mesh.visible = true;
+      const THREE = this.THREE;
+      const colStride = slot.hasAlpha ? 4 : 3;
+      if (n > slot.cap) {
+        let nextCap = slot.cap * 2;
+        while (nextCap < n) nextCap *= 2;
+        slot.cap = nextCap;
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nextCap * 3), 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nextCap * 3), 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nextCap * 2), 2));
+        geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nextCap * colStride), colStride));
+      }
+      const src = batch.data;
+      const posAttr = geo.attributes.position;
+      const nrmAttr = geo.attributes.normal;
+      const uvAttr = geo.attributes.uv;
+      const colAttr = geo.attributes.color;
+      const pos = posAttr.array;
+      const nrm = nrmAttr.array;
+      const uv = uvAttr.array;
+      const col = colAttr.array;
+
+      // Convert Barkitect Z-up (wx, wy, wz) -> Three.js Y-up (X=wx, Y=wz, Z=wy) + sRGB->Linear vertex colors.
+      // Swapping Y and Z is a reflection (det = -1), so swap vertices 1 & 2 of every triangle (v0, v2, v1)
+      // to restore outward CCW front-facing winding for PBR normals and shadow bias!
+      const triVerts = Math.floor(n / 3) * 3;
+      const copyVert = (srcIdx, dstIdx) => {
+        const s = srcIdx * FLOATS_PER_VERT;
+        const p3 = dstIdx * 3;
+        const p2 = dstIdx * 2;
+        pos[p3]     = src[s];     pos[p3 + 1] = src[s + 2]; pos[p3 + 2] = src[s + 1];
+        nrm[p3]     = src[s + 3]; nrm[p3 + 1] = src[s + 5]; nrm[p3 + 2] = src[s + 4];
+        uv[p2]      = src[s + 6]; uv[p2 + 1]  = src[s + 7];
+        if (slot.hasAlpha) {
+          const pc = dstIdx * 4;
+          col[pc]     = srgbToLin(src[s + 8]);
+          col[pc + 1] = srgbToLin(src[s + 9]);
+          col[pc + 2] = srgbToLin(src[s + 10]);
+          col[pc + 3] = src[s + 11];
+        } else {
+          const pc = dstIdx * 3;
+          col[pc]     = srgbToLin(src[s + 8]);
+          col[pc + 1] = srgbToLin(src[s + 9]);
+          col[pc + 2] = srgbToLin(src[s + 10]);
+        }
+      };
+      for (let i = 0; i < triVerts; i += 3) {
+        copyVert(i, i);
+        copyVert(i + 2, i + 1);
+        copyVert(i + 1, i + 2);
+      }
+      posAttr.needsUpdate = true;
+      nrmAttr.needsUpdate = true;
+      uvAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+      geo.setDrawRange(0, triVerts);
+    }
+
+    syncThreeCamera(cam, W, H) {
+      const yawRad = ((cam.rotationDegrees || 0) * Math.PI) / 180;
+      const cy = Math.cos(yawRad);
+      const sy = Math.sin(yawRad);
+      const pitchRad = (IsoMath.clampPitch(cam.pitchDegrees) * Math.PI) / 180;
+      const sinP = Math.sin(pitchRad);
+      const cosP = Math.cos(pitchRad);
+      const SQRT1_2 = 0.70710678;
+      const vx = (cy + sy) * SQRT1_2;
+      const vy = (cy - sy) * SQRT1_2;
+
+      const [focusX, focusY] = IsoMath.cameraFocusWorld(cam);
+      const dist = IsoMath.CAMERA_DIST;
+      const focal = dist * IsoMath.BASE_3D_SCALE * (cam.zoom || 1);
+
+      const camera = this.camera;
+      camera.fov = (2 * Math.atan((H * 0.5) / focal) * 180) / Math.PI;
+      camera.aspect = W / Math.max(1, H);
+      camera.near = 1.0;
+      camera.far = 140.0;
+      camera.position.set(
+        focusX + dist * cosP * vx,
+        dist * sinP,
+        focusY + dist * cosP * vy
+      );
+      camera.lookAt(focusX, 0, focusY);
+      camera.updateProjectionMatrix();
+      return [focusX, focusY];
+    }
+
+    initRawGL() {
       try {
         const gl = this.canvas.getContext('webgl', {
           alpha: true,
@@ -1805,7 +2049,6 @@
         this.uFogColor = gl.getUniformLocation(prog, 'uFogColor');
         this.uAtlas = gl.getUniformLocation(prog, 'uAtlas');
 
-        // Upload crisp high-res material atlas (4096x4096 = 1024px/cell when GPU supports it, else 2048x2048)
         const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
         const atlasCanvas = createMaterialAtlasCanvas(maxTex >= 4096 ? 4096 : 2048);
         this.atlasCanvas = atlasCanvas;
@@ -1865,15 +2108,29 @@
       const tAcc = TIER_ACCENTS[(tier - 1) % TIER_ACCENTS.length];
       const prim = def.swatch || '#4ade80';
 
-      // Soft ambient occlusion & directional cast shadow under every structure
+      // Soft ambient occlusion under every structure (lighter when Three.js real shadow map is active)
       if (alpha > 0.9) {
-        trans.addCastShadow(cx + 0.08, cy + 0.08, w * 0.52, h * 0.52, 0.20, 0.034);
+        trans.addCastShadow(cx + 0.06, cy + 0.06, w * 0.50, h * 0.50, this.useThree ? 0.10 : 0.20, 0.034);
       }
 
       const addRider = (rider, fx, fy, zBase, yaw, scaleMul = 1.14, isSitting = true, isMoving = false) => {
+        const sc = (rider.dogSize === 'SMALL' ? 0.84 : 1.14) * scaleMul;
+        if (this.useThree && this.charSys) {
+          this.charSys.syncDog(
+            `dog_${rider.id}`,
+            {
+              seed: hashStr(rider.id),
+              coatIdx: rider.coatIdx || 0,
+              breed: rider.breed || rider.dogBreed || '',
+              perkedEars: !!rider.perkedEars
+            },
+            fx, fy, zBase, yaw, sc,
+            rider.animPhase || 0, elapsed, isMoving, true, false, isSitting
+          );
+          return;
+        }
         const coat = DOG_COATS[rider.coatIdx % DOG_COATS.length];
         const accent = DOG_ACCENTS[rider.coatIdx % DOG_ACCENTS.length];
-        const sc = (rider.dogSize === 'SMALL' ? 0.84 : 1.14) * scaleMul;
         batch.addDog(
           fx, fy, zBase, yaw, coat, accent, sc,
           rider.animPhase || 0, elapsed, isMoving, true,
@@ -2815,13 +3072,18 @@
         this.addStructure3D(sBatch, sTrans, s, def, 0, [], 1);
       }
 
-      // Upload static VBOs once to GPU memory (gl.STATIC_DRAW)
+      // Upload static geometry once to GPU memory (Three.js BufferGeometry or raw GL VBO)
       this.staticOpaqueCount = sBatch.vertCount;
       this.staticTransCount = sTrans.vertCount;
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.staticOpaqueVbo);
-      gl.bufferData(gl.ARRAY_BUFFER, sBatch.data.subarray(0, sBatch.vertCount * FLOATS_PER_VERT), gl.STATIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.staticTransVbo);
-      gl.bufferData(gl.ARRAY_BUFFER, sTrans.data.subarray(0, sTrans.vertCount * FLOATS_PER_VERT), gl.STATIC_DRAW);
+      if (this.useThree) {
+        this.syncBatchToThreeSlot(sBatch, this.staticOpaqueSlot);
+        this.syncBatchToThreeSlot(sTrans, this.staticTransSlot);
+      } else {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.staticOpaqueVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, sBatch.data.subarray(0, sBatch.vertCount * FLOATS_PER_VERT), gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.staticTransVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, sTrans.data.subarray(0, sTrans.vertCount * FLOATS_PER_VERT), gl.STATIC_DRAW);
+      }
     }
 
     render(W, H, state, catalog) {
@@ -2835,9 +3097,20 @@
       const showExpand = state.activeTab === 'land' && state.dockExpanded && !state.isPhotoMode;
       const isRoof = park.parkId === 'DOWNTOWN_ROOFTOP';
 
-      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      if (this.useThree) {
+        const pw = this.canvas.width;
+        const ph = this.canvas.height;
+        if (pw !== this._lastPw || ph !== this._lastPh) {
+          this._lastPw = pw;
+          this._lastPh = ph;
+          this.threeRenderer.setSize(pw, ph, false);
+        }
+        this.charSys.beginFrame();
+      } else {
+        gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      }
 
       // Rebuild GPU-cached static terrain/fences/cottages/towers/amenities ONLY when layout or lighting changes
       const staticKey = this.computeStaticKey(park, state, goldenHour, showExpand);
@@ -2909,7 +3182,8 @@
         batch.addCylinder(l.fx, l.fy, 0.035, 0.11, 0.05, 0.12, 6, '#6b4423', '#78350f');
       }
 
-      // 6. Lifelike Articulated 3D Visitors (Upgraded Dogs + Guests + 3D Catenary Leashes)
+      // 6. Lifelike Articulated 3D Visitors (Three.js PBR Rigs + Breed-Accurate Dogs + 3D Catenary Leashes)
+      const leashCols = ['#5a3a22', '#3f2e21', '#7c2d12', '#263a4d'];
       for (const v of park.visitors) {
         const isRiding = v.activity === 'PLAYING' && v.activeRideStructureId && structIds.has(v.activeRideStructureId);
         const isDrinking = v.activity === 'DRINKING';
@@ -2927,29 +3201,52 @@
           : (v.activity !== 'DRINKING' && v.activity !== 'RESTING' && !!wp);
         const ownerMoving = typeof v.ownerMovingNow === 'boolean' ? v.ownerMovingNow : dogMoving;
 
-        const handPt = batch.addPerson(
-          v.ownerFx, v.ownerFy, ownerYaw,
-          shirtHex, pantsHex, skinIdx, hairColorIdx, hairStyleIdx,
-          v.animPhase || 0, elapsed, isRiding, null, trans,
-          ownerMoving, isLeashed, park.weather || 'SUNNY'
-        );
-
-        if (!isRiding) {
-          const coat = DOG_COATS[(v.coatIdx || 0) % DOG_COATS.length];
-          const accent = DOG_ACCENTS[(v.coatIdx || 0) % DOG_ACCENTS.length];
-          const dogScale = v.dogSize === 'SMALL' ? 0.84 : 1.16;
-          const dogYaw = typeof v.yaw === 'number'
-            ? v.yaw
-            : (wp ? Math.atan2(wp.y + 0.5 - v.fy, wp.x + 0.5 - v.fx) : ownerYaw);
-          const leapZ = v.activity === 'PLAYING' ? Math.abs(Math.sin((v.animPhase || 0) * 1.4)) * 0.22 : 0;
-          const collarPt = batch.addDog(
-            v.fx, v.fy, leapZ, dogYaw, coat, accent, dogScale,
-            v.animPhase || 0, elapsed, dogMoving, false, !!v.perkedEars,
-            trans, v.breed || v.dogBreed || '', isDrinking, false, h
+        if (this.useThree && this.charSys) {
+          const handPt = this.charSys.syncHuman(
+            `vis_${v.id}`,
+            { seed: h, skinIdx, hairColIdx: hairColorIdx, hairStyleIdx, shirtIdx: v.shirtIdx || 0, staffRole: null },
+            v.ownerFx, v.ownerFy, ownerYaw,
+            v.animPhase || 0, elapsed, ownerMoving, isRiding, isLeashed, park.weather || 'SUNNY'
           );
-          if (isLeashed) {
-            const leashCols = ['#5a3a22', '#3f2e21', '#7c2d12', '#1e3a5f'];
-            batch.addLeash(handPt, collarPt, elapsed, h * 0.13, leashCols[h % leashCols.length]);
+          if (!isRiding) {
+            const dogScale = v.dogSize === 'SMALL' ? 0.84 : 1.14;
+            const dogYaw = typeof v.yaw === 'number'
+              ? v.yaw
+              : (wp ? Math.atan2(wp.y + 0.5 - v.fy, wp.x + 0.5 - v.fx) : ownerYaw);
+            const leapZ = v.activity === 'PLAYING' ? Math.abs(Math.sin((v.animPhase || 0) * 1.4)) * 0.22 : 0;
+            const collarPt = this.charSys.syncDog(
+              `dog_${v.id}`,
+              { seed: h, coatIdx: v.coatIdx || 0, breed: v.breed || v.dogBreed || '', perkedEars: !!v.perkedEars },
+              v.fx, v.fy, leapZ, dogYaw, dogScale,
+              v.animPhase || 0, elapsed, dogMoving, false, isDrinking, false
+            );
+            if (isLeashed) {
+              this.charSys.syncLeash(`leash_${v.id}`, leashCols[h % leashCols.length], handPt, collarPt, elapsed, h * 0.13);
+            }
+          }
+        } else {
+          const handPt = batch.addPerson(
+            v.ownerFx, v.ownerFy, ownerYaw,
+            shirtHex, pantsHex, skinIdx, hairColorIdx, hairStyleIdx,
+            v.animPhase || 0, elapsed, isRiding, null, trans,
+            ownerMoving, isLeashed, park.weather || 'SUNNY'
+          );
+          if (!isRiding) {
+            const coat = DOG_COATS[(v.coatIdx || 0) % DOG_COATS.length];
+            const accent = DOG_ACCENTS[(v.coatIdx || 0) % DOG_ACCENTS.length];
+            const dogScale = v.dogSize === 'SMALL' ? 0.84 : 1.16;
+            const dogYaw = typeof v.yaw === 'number'
+              ? v.yaw
+              : (wp ? Math.atan2(wp.y + 0.5 - v.fy, wp.x + 0.5 - v.fx) : ownerYaw);
+            const leapZ = v.activity === 'PLAYING' ? Math.abs(Math.sin((v.animPhase || 0) * 1.4)) * 0.22 : 0;
+            const collarPt = batch.addDog(
+              v.fx, v.fy, leapZ, dogYaw, coat, accent, dogScale,
+              v.animPhase || 0, elapsed, dogMoving, false, !!v.perkedEars,
+              trans, v.breed || v.dogBreed || '', isDrinking, false, h
+            );
+            if (isLeashed) {
+              batch.addLeash(handPt, collarPt, elapsed, h * 0.13, leashCols[h % leashCols.length]);
+            }
           }
         }
       }
@@ -2964,13 +3261,22 @@
         const wp = st.path && st.path.length > 0 ? st.path[0] : null;
         const yaw = typeof st.yaw === 'number' ? st.yaw : (wp ? Math.atan2(wp.y + 0.5 - st.fy, wp.x + 0.5 - st.fx) : 0.4);
         const staffMoving = typeof st.isMovingNow === 'boolean' ? st.isMovingNow : !!wp;
-        batch.addPerson(
-          st.fx, st.fy, yaw,
-          roleDef ? roleDef.color : '#22c55e', '#1e293b',
-          skinIdx, hairColorIdx, hairStyleIdx,
-          st.animPhase || 0, elapsed, false, st.role, trans,
-          staffMoving, false, park.weather || 'SUNNY'
-        );
+        if (this.useThree && this.charSys) {
+          this.charSys.syncHuman(
+            `staff_${st.id}`,
+            { seed: h, skinIdx, hairColIdx: hairColorIdx, hairStyleIdx, staffRole: st.role, staffColor: roleDef ? roleDef.color : '#22c55e' },
+            st.fx, st.fy, yaw,
+            st.animPhase || 0, elapsed, staffMoving, false, false, park.weather || 'SUNNY'
+          );
+        } else {
+          batch.addPerson(
+            st.fx, st.fy, yaw,
+            roleDef ? roleDef.color : '#22c55e', '#1e293b',
+            skinIdx, hairColorIdx, hairStyleIdx,
+            st.animPhase || 0, elapsed, false, st.role, trans,
+            staffMoving, false, park.weather || 'SUNNY'
+          );
+        }
       }
 
       // 8. Animated Sunlit Butterflies & Golden Pollen Motes (fixed string weather check!)
@@ -2996,7 +3302,57 @@
         }
       }
 
-      // Upload uniforms and draw cached Static VBOs + fast Dynamic VBOs
+      if (this.useThree) {
+        this.charSys.endFrame();
+        this.syncBatchToThreeSlot(batch, this.dynOpaqueSlot);
+        this.syncBatchToThreeSlot(trans, this.dynTransSlot);
+
+        const [focusX, focusY] = this.syncThreeCamera(cam, W, H);
+
+        // Update PBR sun lighting, shadow frustum center & atmospheric fog for weather / Golden Hour
+        if (goldenHour) {
+          this.fog.color.setRGB(0.96, 0.78, 0.60);
+          this.sunLight.color.setHex(0xffc98b);
+          this.sunLight.intensity = 1.48;
+          this.hemiLight.color.setHex(0xffdec2);
+          this.hemiLight.groundColor.setHex(0x69503d);
+          this.hemiLight.intensity = 0.72;
+          this.sunLight.position.set(focusX - 18, 13, focusY - 11);
+        } else if (park.weather === 'RAINY') {
+          this.fog.color.setRGB(0.66, 0.75, 0.80);
+          this.sunLight.color.setHex(0xd6e6f5);
+          this.sunLight.intensity = 0.88;
+          this.hemiLight.color.setHex(0xbfd3e6);
+          this.hemiLight.groundColor.setHex(0x4b574f);
+          this.hemiLight.intensity = 0.85;
+          this.sunLight.position.set(focusX - 12, 22, focusY - 10);
+        } else if (park.weather === 'HEATWAVE') {
+          this.fog.color.setRGB(0.92, 0.88, 0.76);
+          this.sunLight.color.setHex(0xfff1cf);
+          this.sunLight.intensity = 1.45;
+          this.hemiLight.color.setHex(0xfff3d9);
+          this.hemiLight.groundColor.setHex(0x7d6c52);
+          this.hemiLight.intensity = 0.76;
+          this.sunLight.position.set(focusX - 12, 24, focusY - 10);
+        } else {
+          if (park.parkId === 'LAKESIDE_RETREAT') this.fog.color.setRGB(0.76, 0.89, 0.96);
+          else if (park.parkId === 'DOWNTOWN_ROOFTOP') this.fog.color.setRGB(0.80, 0.87, 0.94);
+          else this.fog.color.setRGB(0.79, 0.90, 0.86);
+          this.sunLight.color.setHex(0xfff7ea);
+          this.sunLight.intensity = 1.32;
+          this.hemiLight.color.setHex(0xdcedff);
+          this.hemiLight.groundColor.setHex(0x6f6650);
+          this.hemiLight.intensity = 0.78;
+          this.sunLight.position.set(focusX - 13, 22, focusY - 10);
+        }
+        this.sunLight.target.position.set(focusX, 0, focusY);
+        this.sunLight.target.updateMatrixWorld();
+
+        this.threeRenderer.render(this.scene, this.camera);
+        return true;
+      }
+
+      // Raw WebGL fallback path (when THREE is unavailable)
       gl.useProgram(this.prog);
       const vpMat = IsoMath.getGLViewProjMatrix(cam, W, H);
       gl.uniformMatrix4fv(this.uViewProj, false, vpMat);
@@ -3056,7 +3412,7 @@
         gl.vertexAttribPointer(this.locCol, 4, gl.FLOAT, false, stride, 32);
       };
 
-      // Pass 1A: Cached Static Opaque VBO (zero CPU rebuild, zero GPU upload!)
+      // Pass 1A: Cached Static Opaque VBO
       gl.depthMask(true);
       if (this.staticOpaqueCount > 0) {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.staticOpaqueVbo);
@@ -3064,7 +3420,7 @@
         gl.drawArrays(gl.TRIANGLES, 0, this.staticOpaqueCount);
       }
 
-      // Pass 1B: Dynamic Opaque VBO (animated rides, dogs, visitors, staff, litter, butterflies)
+      // Pass 1B: Dynamic Opaque VBO
       if (batch.vertCount > 0) {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.dynOpaqueVbo);
         gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.vertCount * FLOATS_PER_VERT), gl.DYNAMIC_DRAW);

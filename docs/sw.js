@@ -1,9 +1,11 @@
-const CACHE_NAME = 'barkitect-pwa-v15';
+const CACHE_NAME = 'barkitect-pwa-v16';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './nav.js',
+  './vendor/three.min.js',
+  './three_characters.js',
   './render3d.js',
   './render.js',
   './game.js',
@@ -21,6 +23,7 @@ const PRECACHE_ASSETS = [
 function isCodeOrDocumentRequest(request, url) {
   if (request.mode === 'navigate') return true;
   const p = url.pathname.toLowerCase();
+  if (p.includes('/vendor/')) return false;
   return p.endsWith('/') ||
     p.endsWith('.html') ||
     p.endsWith('.js') ||
