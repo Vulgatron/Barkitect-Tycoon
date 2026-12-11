@@ -149,10 +149,17 @@
     return 850 + count * 450;
   }
 
-  function staffUpgradeCost(role, currentLevel) {
-    if (currentLevel >= 5) return 0;
+  function staffUpgradeCost(roleOrStaff, currentLevel) {
+    let role = roleOrStaff;
+    let lvl = currentLevel;
+    if (roleOrStaff && typeof roleOrStaff === 'object') {
+      role = roleOrStaff.role;
+      lvl = roleOrStaff.level;
+    }
+    const safeLevel = Math.max(1, Number(lvl) || 1);
+    if (safeLevel >= 5) return 0;
     const def = CATALOG.STAFF_ROLES[role] || CATALOG.STAFF_ROLES.CLEANER;
-    return Math.floor(def.hire * (0.9 + currentLevel * 0.85));
+    return Math.floor(def.hire * (0.9 + safeLevel * 0.85));
   }
 
   function migrateDogName(name, seedStr) {
@@ -282,7 +289,20 @@
       tone = 'coral';
       reason = `Park entry ($${fee}) feels too expensive for ${attrNoun} — guests turn away above $${maxSlightly} (Fair ~ $${fairPrice}).`;
     }
-    return { fairPrice, attrCount, label, tone, reason, isOverpriced: fee > maxSlightly && fee > 2 };
+    const isBargain = fee === 0 || fee <= Math.max(1, Math.round(fairPrice * 0.85));
+    return {
+      fairPrice,
+      fairFee: fairPrice,
+      attrCount,
+      rides: attrCount,
+      label,
+      badge: label,
+      tone,
+      badgeCls: tone,
+      reason,
+      isBargain,
+      isOverpriced: fee > maxSlightly && fee > 2
+    };
   }
 
   // ---------- TIER-PROPORTIONAL RIDE & CONCESSION PRICING ENGINE (1:1 WITH RidePricingEngine.kt) ----------
@@ -294,11 +314,17 @@
     return def.maxPrice || 40;
   }
 
-  function calculateTierPrice(refPrice, targetTier, refTier) {
-    const clampedRef = Math.max(0, Math.round(refPrice || 0));
+  function calculateTierPrice(refPriceOrPolicy, targetTier, refTier) {
+    let refPrice = refPriceOrPolicy;
+    let resolvedRefTier = refTier;
+    if (refPriceOrPolicy && typeof refPriceOrPolicy === 'object') {
+      refPrice = refPriceOrPolicy.referencePrice;
+      resolvedRefTier = refPriceOrPolicy.explicitTier5 ? 5 : (refPriceOrPolicy.anchorTier || 1);
+    }
+    const clampedRef = Math.max(0, Math.round(Number(refPrice) || 0));
     if (clampedRef === 0) return 0;
-    const t = Math.max(1, Math.min(5, targetTier || 1));
-    const r = Math.max(1, Math.min(5, refTier || 1));
+    const t = Math.max(1, Math.min(5, Number(targetTier) || 1));
+    const r = Math.max(1, Math.min(5, Number(resolvedRefTier) || 1));
     return Math.max(1, Math.round((clampedRef * t) / r));
   }
 
@@ -399,58 +425,81 @@
     syncAllParkPrices(park);
   }
 
-  function evaluateStructurePriceValue(park, type, tier, price) {
+  function evaluateStructurePriceValue(park, typeOrStruct, tier, price) {
+    let type = typeOrStruct;
+    let resolvedTier = tier;
+    let resolvedPrice = price;
+    if (typeOrStruct && typeof typeOrStruct === 'object') {
+      type = typeOrStruct.type;
+      resolvedTier = typeOrStruct.tier;
+      resolvedPrice = typeOrStruct.price;
+    }
     const def = CATALOG.STRUCTURES[type];
+    // Free play attractions and free amenities are never billed or price-evaluated
+    if (!def || (!def.isPaidRide && !def.isConcession)) return null;
+
     const theme = CATALOG.PARKS[park.parkId] || CATALOG.PARKS.NEIGHBORHOOD_MEADOW;
-    const clampedTier = Math.max(1, Math.min(5, tier || 1));
-    const isCon = !!(def && def.isConcession);
+    const clampedTier = Math.max(1, Math.min(5, Number(resolvedTier) || 1));
+    const isCon = !!def.isConcession;
     const step = isCon ? ENFORCEMENT.CONCESSION_FAIR_TIER_STEP : ENFORCEMENT.RIDE_FAIR_TIER_STEP;
     const overMult = isCon ? ENFORCEMENT.CONCESSION_OVERPRICED_MULTIPLIER : ENFORCEMENT.RIDE_OVERPRICED_MULTIPLIER;
-    const fairRaw = ((def && def.defaultPrice) || 8) * (1 + (clampedTier - 1) * step) * (theme.admissionToleranceMultiplier || 1.0);
+    const fairRaw = (def.defaultPrice || 8) * (1 + (clampedTier - 1) * step) * (theme.admissionToleranceMultiplier || 1.0);
     const fairInt = Math.max(1, Math.round(fairRaw));
     const maxSlightly = Math.max(fairInt + 1, Math.floor(fairRaw * overMult));
     const excLabels = ['basic Tier 1 excitement', 'Tier 2 excitement', 'strong Tier 3 thrills', 'high Tier 4 thrills', 'top Tier 5 excitement'];
     const excLabel = excLabels[clampedTier - 1];
     const itemNoun = type === 'TREAT_STAND' ? 'snack' : type === 'COFFEE_CART' ? 'brew' : type === 'DOG_WASH' ? 'spa wash' : 'item';
+    const safePrice = Number.isFinite(Number(resolvedPrice)) ? Math.max(0, Math.round(Number(resolvedPrice))) : (def.defaultPrice || 0);
 
-    if (price === 0) {
-      return {
-        label: 'Great Value', tone: 'green', fairPrice: fairInt, isOverpriced: false,
-        reason: isCon
+    const makeResult = (label, tone, isBargain, isOverpriced, reason) => ({
+      label,
+      badge: label,
+      tone,
+      badgeCls: tone,
+      fairPrice: fairInt,
+      isBargain,
+      isOverpriced,
+      reason
+    });
+
+    if (safePrice === 0) {
+      return makeResult(
+        'Great Value', 'green', true, false,
+        isCon
           ? `Free ${itemNoun}! Guests are thrilled, though Tier ${clampedTier} easily supports ~$${fairInt}.`
           : `Free ride! Huge fun boost, though guests will gladly pay ~$${fairInt} for ${excLabel}.`
-      };
+      );
     }
-    if (price <= Math.max(1, Math.round(fairRaw * 0.85))) {
-      return {
-        label: 'Great Value', tone: 'green', fairPrice: fairInt, isOverpriced: false,
-        reason: isCon
-          ? `Great value Tier ${clampedTier} ${itemNoun} ($${price}) — guests buy eagerly (Fair ~$${fairInt}).`
-          : `Great value ticket ($${price}) for ${excLabel} — fair ~$${fairInt}.`
-      };
+    if (safePrice <= Math.max(1, Math.round(fairRaw * 0.85))) {
+      return makeResult(
+        'Great Value', 'green', true, false,
+        isCon
+          ? `Great value Tier ${clampedTier} ${itemNoun} ($${safePrice}) — guests buy eagerly (Fair ~$${fairInt}).`
+          : `Great value ticket ($${safePrice}) for ${excLabel} — fair ~$${fairInt}.`
+      );
     }
-    if (price <= Math.max(fairInt, Math.round(fairRaw * 1.12))) {
-      return {
-        label: 'Fair Price', tone: 'green', fairPrice: fairInt, isOverpriced: false,
-        reason: isCon
-          ? `Fair Tier ${clampedTier} ${itemNoun} price ($${price}) (Fair ~$${fairInt}).`
-          : `Well-priced ($${price}) for ${excLabel} (Fair ~$${fairInt}).`
-      };
+    if (safePrice <= Math.max(fairInt, Math.round(fairRaw * 1.12))) {
+      return makeResult(
+        'Fair Price', 'green', false, false,
+        isCon
+          ? `Fair Tier ${clampedTier} ${itemNoun} price ($${safePrice}) (Fair ~$${fairInt}).`
+          : `Well-priced ($${safePrice}) for ${excLabel} (Fair ~$${fairInt}).`
+      );
     }
-    if (price <= maxSlightly) {
-      return {
-        label: 'Slightly Pricey', tone: 'gold', fairPrice: fairInt, isOverpriced: false,
-        reason: isCon
-          ? `A bit pricey ($${price}) for Tier ${clampedTier} quality — upgrade stall or aim near $${fairInt}.`
-          : `Slightly pricey ($${price}) for ${excLabel} — upgrade tier or trim near $${fairInt}.`
-      };
+    if (safePrice <= maxSlightly) {
+      return makeResult(
+        'Slightly Pricey', 'gold', false, false,
+        isCon
+          ? `A bit pricey ($${safePrice}) for Tier ${clampedTier} quality — upgrade stall or aim near $${fairInt}.`
+          : `Slightly pricey ($${safePrice}) for ${excLabel} — upgrade tier or trim near $${fairInt}.`
+      );
     }
-    return {
-      label: 'Overpriced', tone: 'coral', fairPrice: fairInt, isOverpriced: true,
-      reason: isCon
-        ? `Too expensive ($${price}) for a Tier ${clampedTier} ${itemNoun} — guests skip above $${maxSlightly} (Fair ~$${fairInt}).`
-        : `Ticket ($${price}) is too high for ${excLabel} — budget guests walk away above $${maxSlightly} (Fair ~$${fairInt}).`
-    };
+    return makeResult(
+      'Overpriced', 'coral', false, true,
+      isCon
+        ? `Too expensive ($${safePrice}) for a Tier ${clampedTier} ${itemNoun} — guests skip above $${maxSlightly} (Fair ~$${fairInt}).`
+        : `Ticket ($${safePrice}) is too high for ${excLabel} — budget guests walk away above $${maxSlightly} (Fair ~$${fairInt}).`
+    );
   }
 
   function calculateSameDayPoopFine(profile, currentDay) {
@@ -919,6 +968,13 @@
         if (typeof st.hairStyleIndex !== 'number') st.hairStyleIndex = Math.floor(Math.random() * 5);
         if (typeof st.lastFeedbackDay !== 'number') st.lastFeedbackDay = 0;
         if (typeof st.morale !== 'number') st.morale = 80;
+      }
+      if (Array.isArray(pk.socialFeed)) {
+        pk.socialFeed = pk.socialFeed.filter((post) => {
+          const txt = String(post?.text || '');
+          const hint = String(post?.hint || '');
+          return !/\$undefined|\$0 is steep|undefined attractions/i.test(`${txt} ${hint}`);
+        });
       }
       for (const post of pk.socialFeed || []) {
         if (post.author && post.author.includes('Biscuit')) {
@@ -2598,7 +2654,9 @@
       id: 'camera_3d',
       title: 'Explore in 3D',
       grant: 40,
-      body: () => 'Drag with 1 finger to orbit 360° around your park (inverted rotation is ON by default), pinch to zoom, or use the glowing 3D Compass controls.',
+      body: () => state.oneFingerMode === 'ROTATE'
+        ? 'Drag with 1 finger to orbit 360° (invert rotation ON), drag with 2 fingers to pan, pinch to zoom, or use the glowing 3D Compass controls.'
+        : 'Drag with 1 finger to pan, drag with 2 fingers to orbit 360°, pinch to zoom, or use the glowing 3D Compass controls.',
       progress: () => null,
       allowedTabs: [],
       allowedModals: [],
@@ -3436,7 +3494,7 @@
       const st = park.staff.find((x) => x.id === sel.id);
       if (!st) { state.inspector = null; card.classList.add('hidden'); return; }
       const def = CATALOG.STAFF_ROLES[st.role];
-      const trainCost = staffUpgradeCost(st.level);
+      const trainCost = staffUpgradeCost(st.role, st.level);
       const pay = evaluateStaffPay(st);
       const morale = Math.round(st.morale ?? 76);
       const speedPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
@@ -3558,7 +3616,7 @@
         const pct = Math.round(((refVal - 1) / Math.max(1, maxRef - 1)) * 100);
         const tierPills = [1, 2, 3, 4, 5]
           .filter((t) => owned.some((s) => s.tier === t))
-          .map((t) => `<span class="fg-tier-pill ${t === hiTier ? 'hi' : ''}">T${t}: $${calculateTierPrice(pol, t)}</span>`)
+          .map((t) => `<span class="fg-tier-pill ${t === hiTier ? 'hi' : ''}">T${t}: $${calculateTierPrice(pol.referencePrice, t, pol.explicitTier5 ? 5 : pol.anchorTier)}</span>`)
           .join('');
         return `
           <div class="fg-card" data-price-type="${def.type}">
@@ -3614,7 +3672,7 @@
           <span class="fg-count-pill">${rideTypes.length} owned</span>
         </div>
         ${rideTypes.length === 0
-          ? '<div class="fg-card"><div class="fg-meta">Build a paid dog ride (Puppy Slide, Splash Pad, Ball Pit, or Doggie Coaster) to customize ride tickets!</div></div>'
+          ? '<div class="fg-card"><div class="fg-meta">Build a paid dog ride (Puppy Slide, Bark Carousel, Splash Flume, or Paw-Coaster) to customize ride tickets!</div></div>'
           : rideTypes.map(renderPolicyCard).join('')}
 
         <div class="fg-section-head">
@@ -3625,7 +3683,7 @@
           <span class="fg-count-pill">${concTypes.length} owned</span>
         </div>
         ${concTypes.length === 0
-          ? '<div class="fg-card"><div class="fg-meta">Build a Puppuccino Stand, Treat Bakery, or Collar &amp; Toy Shop to customize concession prices!</div></div>'
+          ? '<div class="fg-card"><div class="fg-meta">Build a Treat Stand, Coffee Cart, or Dog Wash to customize concession prices!</div></div>'
           : concTypes.map(renderPolicyCard).join('')}`;
 
       const onTutorialPriceAdjusted = () => {
@@ -3823,7 +3881,7 @@
                 const wPct = Math.round(((pay.paid - minW) / Math.max(1, maxW - minW)) * 100);
                 const morale = Math.round(st.morale ?? 80);
                 const spdPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
-                const trainCost = staffUpgradeCost(st.level);
+                const trainCost = staffUpgradeCost(st.role, st.level);
                 const taskNote = st.role === 'ATTENDANT'
                   ? (st.assignedStructureId ? 'Operating assigned ride / concession stall' : 'Ready to operate a ride or stall')
                   : st.role === 'CLEANER'
@@ -3931,7 +3989,7 @@
         b.onclick = () => {
           const e = park.staff.find((x) => x.id === b.dataset.trainE);
           if (!e || e.level >= 5) return;
-          const cost = staffUpgradeCost(e.level);
+          const cost = staffUpgradeCost(e.role, e.level);
           if (state.cash < cost) return showToast(`Need $${cost}!`);
           state.cash -= cost; e.level++; triggerHaptic('medium'); saveState(true); updateHud(); openModal('staffRoster');
         };
@@ -4458,11 +4516,12 @@
         <div class="ui-card">
           <strong>Camera & Atmosphere</strong>
           <div class="ui-row">
-            <button class="ui-btn ${state.oneFingerMode === 'ROTATE' ? 'primary' : ''}" id="set-1f-rot">1-Finger: Rotate</button>
-            <button class="ui-btn ${state.oneFingerMode === 'PAN' ? 'primary' : ''}" id="set-1f-pan">1-Finger: Pan</button>
+            <button class="ui-btn ${state.oneFingerMode === 'ROTATE' ? 'primary' : ''}" id="set-1f-rot">1-Finger Rotate / 2-Finger Pan</button>
+            <button class="ui-btn ${state.oneFingerMode === 'PAN' ? 'primary' : ''}" id="set-1f-pan">1-Finger Pan / 2-Finger Rotate</button>
             <button class="ui-btn ${state.invertRotation ? 'gold' : ''}" id="set-inv-rot">Invert Rotation: ${state.invertRotation ? 'ON' : 'OFF'}</button>
             <button class="ui-btn ${state.goldenHour ? 'gold' : ''}" id="set-golden">Golden Hour: ${state.goldenHour ? 'ON' : 'OFF'}</button>
           </div>
+          <div style="font-size:11px;color:#a7c4b5">Pinch with 2 fingers to zoom in either mode.</div>
         </div>
         <div class="ui-card">
           <strong>Tutorial &amp; Save Backup (JSON)</strong>
@@ -4708,7 +4767,8 @@
     let downButton = 0;
     let moved = 0;
     let pinchDist = null;
-    let pinchAng = null;
+    let pinchMid = null;
+    let gestureWasMulti = false;
 
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -4719,10 +4779,15 @@
         downPt = { x: e.clientX, y: e.clientY };
         downButton = e.button;
         moved = 0;
-      } else if (pointers.size === 2) {
+        gestureWasMulti = false;
+        pinchDist = null;
+        pinchMid = null;
+      } else if (pointers.size >= 2) {
         const [a, b] = Array.from(pointers.values());
         pinchDist = Math.hypot(b.x - a.x, b.y - a.y);
-        pinchAng = Math.atan2(b.y - a.y, b.x - a.x);
+        pinchMid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+        gestureWasMulti = true;
+        moved = 999;
       }
     });
 
@@ -4752,24 +4817,34 @@
       if (pointers.size >= 2) {
         const [a, b] = Array.from(pointers.values());
         const d = Math.hypot(b.x - a.x, b.y - a.y);
-        const ang = Math.atan2(b.y - a.y, b.x - a.x);
-        if (pinchDist && d > 10) {
+        const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+        // Pinch-to-zoom works in both 1-finger Rotate and 1-finger Pan modes
+        if (pinchDist && pinchDist > 10 && d > 10) {
           cam.zoom = Math.max(0.5, Math.min(3.5, cam.zoom * (d / pinchDist)));
         }
-        if (pinchAng !== null) {
-          let da = ((ang - pinchAng) * 180) / Math.PI;
-          if (da > 180) da -= 360;
-          if (da < -180) da += 360;
-          IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + da * ENFORCEMENT.CAMERA_TWIST_SENSITIVITY * (state.invertRotation ? -1 : 1));
+        // Two-finger drag complements 1-finger mode: Pan when 1F=ROTATE, Orbit+Tilt when 1F=PAN
+        if (pinchMid) {
+          const mdx = mid.x - pinchMid.x;
+          const mdy = mid.y - pinchMid.y;
+          if (state.oneFingerMode === 'ROTATE') {
+            const sinP = Math.max(0.32, Math.sin((IsoMath.clampPitch(cam.pitchDegrees) * Math.PI) / 180));
+            cam.centerIsoX -= mdx / cam.zoom;
+            cam.centerIsoY -= mdy / (cam.zoom * sinP);
+          } else {
+            IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + mdx * ENFORCEMENT.CAMERA_ORBIT_SENSITIVITY * (state.invertRotation ? -1 : 1));
+            cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + mdy * 0.16);
+          }
         }
         pinchDist = d;
-        pinchAng = ang;
+        pinchMid = mid;
+        gestureWasMulti = true;
         moved = 999;
+        if (state.tutorialStep === 1) completeTutorialStep(1);
         updateCameraHud();
         return;
       }
 
-      if (prev) {
+      if (prev && !gestureWasMulti) {
         const dx = e.clientX - prev.x;
         const dy = e.clientY - prev.y;
         moved += Math.hypot(dx, dy);
@@ -4805,11 +4880,12 @@
 
     const release = (e) => {
       const rect = canvas.getBoundingClientRect();
-      if (pointers.size === 1 && downPt && moved < 12 && downButton !== 2) {
+      if (pointers.size === 1 && !gestureWasMulti && downPt && moved < 12 && downButton !== 2) {
         handleCanvasTap(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
       }
       pointers.delete(e.pointerId);
-      if (pointers.size < 2) { pinchDist = null; pinchAng = null; }
+      if (pointers.size < 2) { pinchDist = null; pinchMid = null; }
+      if (pointers.size === 0) { gestureWasMulti = false; }
     };
     canvas.addEventListener('pointerup', release);
     canvas.addEventListener('pointercancel', release);
