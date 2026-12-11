@@ -1,0 +1,384 @@
+package com.example
+
+import com.example.web.BarkitectAssetInterceptor
+import com.example.web.LegacyAndroidSaveMigrator
+import com.example.web.SaveJson
+import com.example.web.UnifiedSaveStore
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * Pure JVM tests verifying automatic legacy Android save migration, crash-safe atomic unified
+ * save rotation/recovery, and offline asset path sanitization & MIME mapping.
+ */
+class LegacySaveMigrationUnitTest {
+
+    private fun sampleDay288LegacySaveJson(): String = """
+        {
+          "version": 2,
+          "cash": 1422,
+          "activeParkId": "meadow",
+          "dayNumber": 288,
+          "dayProgress": 0.42,
+          "totalElapsedSec": 18240.5,
+          "simSpeed": 1,
+          "goldenHour": false,
+          "muted": false,
+          "invertRotation": true,
+          "oneFingerMode": "pan",
+          "onboardingStep": 7,
+          "parks": [
+            {
+              "parkId": "meadow",
+              "unlocked": true,
+              "admissionFee": 61,
+              "rating": 5.0,
+              "entranceX": 17,
+              "entranceY": 23,
+              "camera": { "panX": 14.5, "panY": -8.25, "zoom": 1.65, "rotationDeg": 45.0, "pitchDeg": 38.0 },
+              "ownedPlots": [{ "px": 1, "py": 1 }, { "px": 2, "py": 1 }],
+              "paths": [{ "x": 17, "y": 22, "t": 5 }, { "x": 17, "y": 21, "t": 4 }],
+              "fences": [
+                { "x": 14, "y": 15, "a": "H", "t": 5, "g": true },
+                { "x": 14, "y": 15, "a": "V", "t": 5, "g": false }
+              ],
+              "paddockRules": [{ "id": "pad_sm", "cx": 15, "cy": 16, "rule": "SMALL_ONLY" }],
+              "structures": [
+                {
+                  "id": "st_slide_1",
+                  "type": "puppy_slide",
+                  "x": 16,
+                  "y": 18,
+                  "rot": 2,
+                  "tier": 5,
+                  "cond": 94.5,
+                  "broken": false,
+                  "price": 21,
+                  "uses": 312,
+                  "rev": 6552
+                },
+                {
+                  "id": "st_pup_1",
+                  "type": "puppuccino_stand",
+                  "x": 18,
+                  "y": 19,
+                  "rot": 1,
+                  "tier": 4,
+                  "cond": 88.0,
+                  "broken": false,
+                  "price": 12,
+                  "uses": 205,
+                  "rev": 2460
+                }
+              ],
+              "ridePricePolicies": {
+                "puppy_slide": { "ref": 21, "anchor": 5, "t5": true }
+              },
+              "concessionPricePolicies": {
+                "puppuccino_stand": { "ref": 14, "anchor": 5, "t5": true }
+              },
+              "staff": [
+                {
+                  "id": "emp_ava",
+                  "name": "Ava",
+                  "role": "cleaner",
+                  "level": 4,
+                  "duty": "repairs",
+                  "morale": 92.0,
+                  "lastFbDay": 284,
+                  "customWage": 78,
+                  "fx": 16.5,
+                  "fy": 18.5,
+                  "skin": 2,
+                  "hair": 3
+                },
+                {
+                  "id": "emp_toby",
+                  "name": "Toby",
+                  "role": "scooper",
+                  "level": 3,
+                  "duty": "cleaning",
+                  "morale": 85.0,
+                  "lastFbDay": 282,
+                  "fx": 17.5,
+                  "fy": 20.5
+                }
+              ],
+              "litter": [{ "id": "lit_1", "fx": 17.2, "fy": 20.8 }],
+              "weather": {
+                "current": "rainy",
+                "forecast": [{ "w": "rainy" }, { "w": "sunny" }, { "w": "breezy" }]
+              },
+              "finances": {
+                "tAdm": 610,
+                "tRide": 420,
+                "tCon": 280,
+                "tFin": 45,
+                "tWag": 120,
+                "tMnt": 95,
+                "tCns": 0,
+                "hist": [
+                  { "d": 287, "a": 540, "rt": 390, "c": 240, "fn": 30, "w": 240, "m": 110 }
+                ]
+              },
+              "payrollQuartersPaidToday": 2,
+              "analyticsHistory": [{ "d": 287, "v": 28 }],
+              "unreadSocial": 2,
+              "socialFeed": [
+                {
+                  "id": "post_1",
+                  "author": "Maya & Cooper",
+                  "handle": "@cooperpaws",
+                  "breed": "Corgi",
+                  "stars": 5,
+                  "topic": "attractions",
+                  "sent": "rave",
+                  "body": "Best Puppy Slide in town!",
+                  "tags": ["#Barkitect", "#5Stars"],
+                  "hint": "Keep rides well maintained.",
+                  "day": 288,
+                  "likes": 19,
+                  "liked": true,
+                  "comments": [{ "id": "c1", "author": "Sam", "handle": "@sam", "text": "Agreed!", "likes": 3 }]
+                }
+              ],
+              "totalFinesCollected": 645,
+              "totalBanFeesCollected": 210,
+              "guestProfiles": [
+                {
+                  "id": "gp_repeat",
+                  "owner": "Derek",
+                  "dog": "Rocco",
+                  "breed": "Bulldog",
+                  "small": false,
+                  "persona": "rushed",
+                  "coat": 4,
+                  "shirt": 2,
+                  "diligence": 0.25,
+                  "fineDays": [280, 284, 288],
+                  "offenseDays": [280, 284, 288],
+                  "finesCount": 3,
+                  "finesPaid": 105,
+                  "timesBanned": 1,
+                  "dailyOffenseDay": 288,
+                  "dailyOffenseCount": 2
+                }
+              ],
+              "bannedGuests": [
+                {
+                  "id": "gp_banned_1",
+                  "owner": "Trent",
+                  "dog": "Tank",
+                  "breed": "Boxer",
+                  "small": false,
+                  "persona": "forgetful",
+                  "bannedDay": 275,
+                  "offenses": 4,
+                  "lifetimeOffenses": 12,
+                  "offenseDays": [270, 272, 274, 275],
+                  "timesBanned": 4,
+                  "finesPaid": 340,
+                  "cooldown": 15.0,
+                  "minEligibleDay": 282,
+                  "sentence": "one_year",
+                  "expiresDay": 640,
+                  "needsEscalation": false,
+                  "appeal": {
+                    "id": "app_1",
+                    "offer": 75,
+                    "msg": "I bought a whole crate of biodegradable bags!",
+                    "day": 283
+                  }
+                }
+              ],
+              "unreadStaffFeedback": 1,
+              "staffFeedback": [
+                {
+                  "id": "sfb_1",
+                  "staffId": "emp_ava",
+                  "staffName": "Ava",
+                  "role": "cleaner",
+                  "day": 284,
+                  "sent": "positive",
+                  "cat": "PAY",
+                  "msg": "Thanks for the raise! Keeping every attraction spotless."
+                }
+              ],
+              "monthlySummaryHistory": [
+                {
+                  "month": 9,
+                  "startDay": 241,
+                  "endDay": 270,
+                  "avgSat": 91.0,
+                  "avgRating": 4.9,
+                  "visitors": 680,
+                  "revenue": 31400,
+                  "praises": [{ "label": "Clean Park", "count": 42, "quote": "Spotless!" }],
+                  "complaints": [],
+                  "rec": "Expand to Lakeside Retreat!"
+                }
+              ]
+            }
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun `migrates rich Day-288 legacy Android save with full data parity`() {
+        val migratedRaw = LegacyAndroidSaveMigrator.migrateLegacyFranchiseJson(sampleDay288LegacySaveJson())
+        assertNotNull("Migration should return valid unified JSON", migratedRaw)
+
+        val root = SaveJson.parseObject(migratedRaw!!)
+        assertEquals(1422, root.optInt("cash"))
+        assertEquals(288, root.optInt("dayNumber"))
+        assertEquals("NEIGHBORHOOD_MEADOW", root.optString("activeParkId"))
+        assertEquals("PAN", root.optString("oneFingerMode"))
+        assertTrue(root.optBoolean("invertRotation"))
+        assertTrue(root.optBoolean("migratedFromLegacyAndroid"))
+        assertEquals(7, root.optInt("tutorialStep"))
+
+        val parks = root.optJSONObject("parks")
+        assertNotNull(parks)
+        assertTrue(parks!!.has("NEIGHBORHOOD_MEADOW"))
+        assertTrue(parks.has("LAKESIDE_RETREAT"))
+        assertTrue(parks.has("DOWNTOWN_ROOFTOP"))
+
+        val meadow = parks.optJSONObject("NEIGHBORHOOD_MEADOW")!!
+        assertEquals(61, meadow.optInt("admissionFee"))
+        assertEquals(5.0, meadow.optDouble("rating"), 0.01)
+        assertEquals(2, meadow.optInt("payrollQuartersPaidToday"))
+
+        // Paths, fences, paddocks
+        assertEquals(5, meadow.optJSONObject("pathTiles")!!.optInt("17,22"))
+        val gate = meadow.optJSONObject("fences")!!.optJSONObject("14,15,H")!!
+        assertEquals(5, gate.optInt("tier"))
+        assertTrue(gate.optBoolean("isGate"))
+        assertEquals("SMALL_ONLY", meadow.optJSONArray("paddocks")!!.optJSONObject(0)!!.optString("rule"))
+
+        // Structures & tier-proportional policies
+        val structs = meadow.optJSONArray("structures")!!
+        assertEquals(2, structs.length())
+        val slide = structs.optJSONObject(0)!!
+        assertEquals("PUPPY_SLIDE", slide.optString("type"))
+        assertEquals(5, slide.optInt("tier"))
+        assertEquals(21, slide.optInt("price"))
+        assertEquals(6552, slide.optInt("totalRevenue"))
+
+        val ridePol = meadow.optJSONObject("ridePricePolicies")!!.optJSONObject("PUPPY_SLIDE")!!
+        assertEquals(21, ridePol.optInt("referencePrice"))
+        assertEquals(5, ridePol.optInt("anchorTier"))
+        assertTrue(ridePol.optBoolean("explicitTier5"))
+
+        // Staff with custom wage, duty, morale, weekly feedback day
+        val staff = meadow.optJSONArray("staff")!!
+        assertEquals(2, staff.length())
+        val ava = staff.optJSONObject(0)!!
+        assertEquals("CLEANER", ava.optString("role"))
+        assertEquals("REPAIRS", ava.optString("duty"))
+        assertEquals(78, ava.optInt("customWage"))
+        assertEquals(284, ava.optInt("lastFeedbackDay"))
+
+        // Guest profiles with escalating same-day poop offense tracking
+        val gp = meadow.optJSONArray("guestProfiles")!!.optJSONObject(0)!!
+        assertEquals("RUSHED_COMMUTER", gp.optString("ownerPersona"))
+        assertEquals(288, gp.optInt("dailyOffenseDay"))
+        assertEquals(2, gp.optInt("dailyOffenseCount"))
+
+        // Banned guest with 4th-ban 1-year sentence and active appeal
+        val ban = meadow.optJSONArray("bannedGuests")!!.optJSONObject(0)!!
+        assertEquals("ONE_YEAR", ban.optString("sentenceType"))
+        assertEquals(640, ban.optInt("banExpiresDay"))
+        assertEquals(282, ban.optInt("minAppealEligibleDay"))
+        assertEquals(75, ban.optJSONObject("activeAppeal")!!.optInt("baseOffer"))
+
+        // Weekly staff feedback & monthly summary
+        val sfb = meadow.optJSONArray("staffFeedbackLog")!!.optJSONObject(0)!!
+        assertEquals("POSITIVE", sfb.optString("sentiment"))
+        val ms = meadow.optJSONArray("monthlySummaryHistory")!!.optJSONObject(0)!!
+        assertEquals("Thriving", ms.optString("overallSentiment"))
+        assertEquals(9, ms.optInt("monthNumber"))
+    }
+
+    @Test
+    fun `UnifiedSaveStore auto-migrates legacy file on first launch and preserves original`() {
+        val tempDir = Files.createTempDirectory("barkitect_migrate_test").toFile()
+        try {
+            val legacyFile = File(tempDir, UnifiedSaveStore.LEGACY_SAVE_FILE)
+            val legacyPayload = sampleDay288LegacySaveJson()
+            legacyFile.writeText(legacyPayload, Charsets.UTF_8)
+
+            // First launch: migrates automatically
+            val first = UnifiedSaveStore.loadOrMigrateFromDirectory(tempDir)
+            assertTrue("First launch should migrate from legacy file", first.migratedFromLegacy)
+            assertFalse(first.recoveredFromBackup)
+            assertNotNull(first.json)
+            assertTrue("Unified save file should now exist on disk", File(tempDir, UnifiedSaveStore.UNIFIED_SAVE_FILE).exists())
+            assertTrue("Legacy file must remain untouched on disk", legacyFile.exists())
+            assertEquals(legacyPayload, legacyFile.readText(Charsets.UTF_8))
+
+            // Second launch: loads directly from unified save without re-migrating
+            val second = UnifiedSaveStore.loadOrMigrateFromDirectory(tempDir)
+            assertFalse(second.migratedFromLegacy)
+            assertEquals(first.json, second.json)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `UnifiedSaveStore recovers from corrupted primary using backup file`() {
+        val tempDir = Files.createTempDirectory("barkitect_backup_test").toFile()
+        try {
+            val migrated = LegacyAndroidSaveMigrator.migrateLegacyFranchiseJson(sampleDay288LegacySaveJson())!!
+            assertTrue(UnifiedSaveStore.saveToDirectory(tempDir, migrated))
+            // Second save rotates first save into .bak
+            val updated = migrated.replace("\"cash\":1422", "\"cash\":1999")
+            assertTrue(UnifiedSaveStore.saveToDirectory(tempDir, updated))
+            assertTrue(File(tempDir, UnifiedSaveStore.UNIFIED_BACKUP_FILE).exists())
+
+            // Corrupt primary unified save
+            File(tempDir, UnifiedSaveStore.UNIFIED_SAVE_FILE).writeText("{corrupted-json", Charsets.UTF_8)
+
+            val recovered = UnifiedSaveStore.loadOrMigrateFromDirectory(tempDir)
+            assertTrue("Should recover from unified backup", recovered.recoveredFromBackup)
+            assertFalse(recovered.migratedFromLegacy)
+            assertEquals(1422, SaveJson.parseObject(recovered.json!!).optInt("cash"))
+
+            // Also test legacy backup fallback when no unified files exist
+            File(tempDir, UnifiedSaveStore.UNIFIED_SAVE_FILE).delete()
+            File(tempDir, UnifiedSaveStore.UNIFIED_BACKUP_FILE).delete()
+            File(tempDir, UnifiedSaveStore.LEGACY_SAVE_FILE).writeText("{broken", Charsets.UTF_8)
+            File(tempDir, UnifiedSaveStore.LEGACY_BACKUP_FILE).writeText(sampleDay288LegacySaveJson(), Charsets.UTF_8)
+
+            val fromLegacyBak = UnifiedSaveStore.loadOrMigrateFromDirectory(tempDir)
+            assertTrue(fromLegacyBak.migratedFromLegacy)
+            assertTrue(fromLegacyBak.recoveredFromBackup)
+            assertEquals(288, SaveJson.parseObject(fromLegacyBak.json!!).optInt("dayNumber"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `BarkitectAssetInterceptor sanitizes traversal paths and resolves exact MIME types`() {
+        assertEquals("index.html", BarkitectAssetInterceptor.normalizeAssetPath(""))
+        assertEquals("index.html", BarkitectAssetInterceptor.normalizeAssetPath("/"))
+        assertEquals("game.js", BarkitectAssetInterceptor.normalizeAssetPath("/game.js?v=13"))
+        assertEquals("icons/icon-512.png", BarkitectAssetInterceptor.normalizeAssetPath("./icons/icon-512.png#hash"))
+        assertNull(BarkitectAssetInterceptor.normalizeAssetPath("../secret.txt"))
+        assertNull(BarkitectAssetInterceptor.normalizeAssetPath("icons/../../etc/passwd"))
+
+        assertEquals("text/html", BarkitectAssetInterceptor.mimeTypeFor("index.html"))
+        assertEquals("application/javascript", BarkitectAssetInterceptor.mimeTypeFor("render3d.js"))
+        assertEquals("text/css", BarkitectAssetInterceptor.mimeTypeFor("styles.css"))
+        assertEquals("image/png", BarkitectAssetInterceptor.mimeTypeFor("icons/icon-512.png"))
+        assertEquals("image/jpeg", BarkitectAssetInterceptor.mimeTypeFor("photo.jpg"))
+        assertEquals("application/manifest+json", BarkitectAssetInterceptor.mimeTypeFor("manifest.webmanifest"))
+    }
+}

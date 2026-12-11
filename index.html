@@ -92,6 +92,10 @@
           <span class="rail-lbl">Items</span>
           <span id="badge-inventory" class="rail-badge">0</span>
         </button>
+        <button class="rail-btn" data-modal="prices" title="Park Prices">
+          <svg class="rail-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/></svg>
+          <span class="rail-lbl">Prices</span>
+        </button>
         <button class="rail-btn" data-modal="staffRoster" title="Staff Roster">
           <svg class="rail-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3h-4.18C14.4 1.84 13.3 1 12 1s-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm0 4c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm6 12H6v-1.4c0-2 4-3.1 6-3.1s6 1.1 6 3.1V19z"/></svg>
           <span class="rail-lbl">Staff</span>
@@ -236,11 +240,12 @@
           <button id="cam-tilt-up" class="mini-circle-btn" title="Tilt Higher (Overhead)">▲</button>
           <button id="cam-tilt-down" class="mini-circle-btn" title="Tilt Lower (Dog Level)">▼</button>
         </div>
-        <button id="cam-eye-toggle" class="compass-eye-btn" title="Toggle Dog Eye-Level / 3D Diorama View">3D</button>
+        <button id="cam-eye-toggle" class="compass-eye-btn" title="Toggle Dog Eye-Level / 3D Diorama View">38°</button>
         <div class="compass-sep"></div>
         <button id="cam-zoom-in" class="mini-circle-btn" title="Zoom In">+</button>
         <span id="cam-zoom-lbl" class="compass-zoom">1.0x</span>
         <button id="cam-zoom-out" class="mini-circle-btn" title="Zoom Out">−</button>
+        <button id="cam-recenter-btn" class="mini-circle-btn" title="Recenter Camera on Park">⌖</button>
       </div>
       <div id="tool-context-pill" class="tool-context-pill hidden">
         <button id="tool-rotate-item" class="ctx-btn gold hidden">⟳ 0°</button>
@@ -315,9 +320,15 @@
 
     <!-- Unified Modal Dialog Container -->
     <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-      <div class="modal-card">
+      <div id="modal-card" class="modal-card">
         <div class="modal-header">
-          <h2 id="modal-title">Park Hub</h2>
+          <div class="modal-head-left">
+            <div id="modal-icon" class="modal-icon-ring">🐾</div>
+            <div class="modal-head-text">
+              <h2 id="modal-title">Park Hub</h2>
+              <div id="modal-subtitle" class="modal-subtitle"></div>
+            </div>
+          </div>
           <button id="modal-close-btn" class="icon-close">✕</button>
         </div>
         <div id="modal-body" class="modal-body"></div>

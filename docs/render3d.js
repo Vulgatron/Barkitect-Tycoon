@@ -488,36 +488,36 @@
       {
         file: 'tex_park_grass.jpg',
         apply: (img) => {
-          blitToCell(MAT.GRASS_A, img, 'rgba(255,255,255,0.22)', 0.94);
-          blitToCell(MAT.GRASS_B, img, 'rgba(244,250,235,0.20)', 0.94);
+          blitToCell(MAT.GRASS_A, img, 'rgba(255,255,255,0.08)', 0.98);
+          blitToCell(MAT.GRASS_B, img, 'rgba(232,248,220,0.06)', 0.98);
         }
       },
       {
         file: 'tex_park_brick.jpg',
         apply: (img) => {
-          blitToCell(MAT.BRICK, img, 'rgba(255,255,255,0.26)', 0.95);
+          blitToCell(MAT.BRICK, img, 'rgba(255,255,255,0.09)', 0.98);
         }
       },
       {
         file: 'tex_park_wood.jpg',
         apply: (img) => {
-          blitToCell(MAT.WOOD, img, 'rgba(255,255,255,0.28)', 0.94);
-          blitToCell(MAT.ROOF, img, 'rgba(255,255,255,0.24)', 0.88);
+          blitToCell(MAT.WOOD, img, 'rgba(255,255,255,0.10)', 0.97);
+          blitToCell(MAT.ROOF, img, 'rgba(255,255,255,0.08)', 0.95);
         }
       },
       {
         file: 'tex_park_water.jpg',
         apply: (img) => {
-          blitToCell(MAT.WATER, img, 'rgba(255,255,255,0.24)', 0.95);
+          blitToCell(MAT.WATER, img, 'rgba(255,255,255,0.08)', 0.98);
         }
       },
       {
         file: 'tex_park_stone.jpg',
         apply: (img) => {
-          blitToCell(MAT.STONE, img, 'rgba(255,255,255,0.28)', 0.94);
-          blitToCell(MAT.COBBLE, img, 'rgba(235,240,248,0.18)', 0.96);
-          blitToCell(MAT.GRAVEL, img, 'rgba(245,248,252,0.34)', 0.86);
-          blitToCell(MAT.DIRT, img, 'rgba(180,128,74,0.32)', 0.85);
+          blitToCell(MAT.STONE, img, 'rgba(255,255,255,0.10)', 0.97);
+          blitToCell(MAT.COBBLE, img, 'rgba(225,234,244,0.08)', 0.98);
+          blitToCell(MAT.GRAVEL, img, 'rgba(238,242,248,0.16)', 0.93);
+          blitToCell(MAT.DIRT, img, 'rgba(176,122,68,0.20)', 0.92);
         }
       }
     ];
@@ -1913,19 +1913,23 @@
           }
           if (tier >= 2) {
             const rh = tier >= 4 ? 1.28 : 1.12;
+            const umbBase = tier >= 4 ? '#f9a8d4' : '#fde68a';
+            const umbTop = tier >= 4 ? '#fef08a' : '#fbf7ee';
             batch.addCylinder(cx, cy - 0.06, 0.22, 0.036, 0.030, rh - 0.20, 8, '#475569', '#64748b', 0, alpha);
-            batch.addCone(cx, cy, rh, 0.62, 0.26, 10, tAcc, '#fbf7ee', 0.2, alpha, MAT.AWNING_RED);
-            batch.addEllipsoid(cx, cy, rh + 0.27, 0.055, 0.055, 0.055, 4, 7, '#f4b942', { alpha });
+            batch.addCone(cx, cy, rh, 0.64, 0.27, 10, umbBase, umbTop, 0.2, alpha, MAT.AWNING_RED);
+            batch.addEllipsoid(cx, cy, rh + 0.28, 0.055, 0.055, 0.055, 4, 7, '#f4b942', { alpha });
           }
           break;
         }
         case 'WASTE_STATION':
         case 'POOP_STATION': {
-          // Cylindrical emerald steel park waste kiosk + domed rain cap + bag dispenser
+          // Cylindrical emerald steel park waste kiosk + tier-colored domed cap (lavender at T5) + bag dispenser
+          const capCol = tier >= 5 ? '#c084fc' : tier === 4 ? '#38bdf8' : tier === 3 ? '#f4b942' : '#cbd5e1';
+          const capTop = tier >= 5 ? '#e9d5ff' : '#fef08a';
           batch.addCylinder(cx, cy, 0, 0.32, 0.30, 0.08, 12, '#64748b', '#94a3b8', 0, alpha, MAT.STONE);
           batch.addCylinder(cx, cy, 0.08, 0.23, 0.23, 0.64, 12, '#166534', '#15803d', 0, alpha);
-          batch.addTorus(cx, cy, 0.72, 0.23, 0.035, 12, 6, tAcc, { alpha });
-          batch.addEllipsoid(cx, cy, 0.75, 0.24, 0.24, 0.12, 5, 10, tAcc, { topColor: '#fef08a', alpha });
+          batch.addTorus(cx, cy, 0.72, 0.23, 0.035, 12, 6, capCol, { alpha });
+          batch.addEllipsoid(cx, cy, 0.75, 0.24, 0.24, 0.13, 5, 10, capCol, { topColor: capTop, alpha });
           batch.addCapsule(cx + 0.23, cy - 0.08, 0.46, cx + 0.23, cy + 0.08, 0.46, 0.04, 0.04, 6, '#e2e8f0', { alpha });
           break;
         }
@@ -2737,40 +2741,42 @@
         }
       }
 
-      // 3. Sculpted Dressed-Stone Park Entrance Archway with Swept Timber Arch & Glowing Lanterns
+      // 3. Sculpted Red-Brick Park Entrance Archway with Swept Timber Arch & Glowing Golden Lanterns
       const ent = park.entranceTile;
-      sTrans.addCastShadow(ent.x + 0.55, ent.y + 0.68, 0.64, 0.36, 0.26);
-      sBatch.addCylinder(ent.x + 0.50, ent.y + 0.64, 0.02, 0.48, 0.46, 0.05, 16, '#9e8c76', '#b5a48e', 0, 1, MAT.STONE);
+      sTrans.addCastShadow(ent.x + 0.55, ent.y + 0.68, 0.68, 0.38, 0.28);
+      sBatch.addCylinder(ent.x + 0.50, ent.y + 0.64, 0.02, 0.50, 0.48, 0.05, 16, '#9e8c76', '#b5a48e', 0, 1, MAT.STONE);
       for (const lx of [ent.x + 0.14, ent.x + 0.86]) {
-        sBatch.addCylinder(lx, ent.y + 0.68, 0.04, 0.15, 0.13, 1.24, 12, '#d6c7b2', '#ede4d5', 0, 1, MAT.STONE);
-        sBatch.addTorus(lx, ent.y + 0.68, 1.26, 0.14, 0.036, 12, 6, '#ede4d5', { mat: MAT.STONE });
-        sBatch.addEllipsoid(lx, ent.y + 0.68, 1.38, 0.075, 0.075, 0.095, 5, 8, '#fef08a', { topColor: '#ffffff' });
+        sBatch.addBox(lx, ent.y + 0.68, 0.04, 0.26, 0.26, 1.24, '#b8543d', { topColor: '#d97757', mat: MAT.BRICK });
+        sBatch.addBox(lx, ent.y + 0.68, 1.26, 0.30, 0.30, 0.07, '#e2d5c3', { topColor: '#f5efe6', mat: MAT.STONE });
+        sBatch.addEllipsoid(lx, ent.y + 0.68, 1.41, 0.088, 0.088, 0.105, 6, 8, '#fef08a', { topColor: '#ffffff' });
+        sTrans.addEllipsoid(lx, ent.y + 0.68, 1.41, 0.17, 0.17, 0.17, 5, 8, '#facc15', { alpha: 0.28 });
       }
       sBatch.addSweptTube((f) => {
         const a = f * Math.PI;
-        return [ent.x + 0.50 - Math.cos(a) * 0.38, ent.y + 0.68, 1.24 + Math.sin(a) * 0.42];
-      }, 14, 0.085, 8, '#1d4c33', { mat: MAT.WOOD });
+        return [ent.x + 0.50 - Math.cos(a) * 0.38, ent.y + 0.68, 1.26 + Math.sin(a) * 0.42];
+      }, 14, 0.088, 8, '#1d4c33', { mat: MAT.WOOD });
       sBatch.addSweptTube((f) => {
         const a = f * Math.PI;
-        return [ent.x + 0.50 - Math.cos(a) * 0.38, ent.y + 0.68, 1.33 + Math.sin(a) * 0.42];
-      }, 14, 0.030, 6, '#f4b942');
+        return [ent.x + 0.50 - Math.cos(a) * 0.38, ent.y + 0.68, 1.35 + Math.sin(a) * 0.42];
+      }, 14, 0.032, 6, '#f4b942');
 
       // 4. Realistic Tier 1–5 Fences & Translucent Smart Glass Walls
-      const fenceCols = ['#94a3b8', '#f5efe6', '#8d5524', '#334155', '#38bdf8'];
+      const fenceCols = ['#94a3b8', '#f5efe6', '#8d5524', '#334155', '#0ea5e9'];
       for (const seg of Object.values(park.fences || {})) {
         const col = fenceCols[(seg.tier - 1) % fenceCols.length];
         const h = 0.54 + (seg.tier - 1) * 0.06;
         const isGlass = seg.tier === 5;
-        const postCol = isGlass ? '#94a3b8' : col;
+        const postCol = isGlass ? '#0ea5e9' : col;
+        const postTop = isGlass ? '#38bdf8' : undefined;
         const mat = seg.tier === 2 || seg.tier === 3 ? MAT.WOOD : MAT.PLAIN;
         if (seg.horizontal) {
-          sBatch.addBox(seg.x, seg.y, 0, 0.10, 0.10, h, postCol, { mat });
-          sBatch.addBox(seg.x + 1, seg.y, 0, 0.10, 0.10, h, postCol, { mat });
+          sBatch.addBox(seg.x, seg.y, 0, 0.10, 0.10, h, postCol, { topColor: postTop, mat });
+          sBatch.addBox(seg.x + 1, seg.y, 0, 0.10, 0.10, h, postCol, { topColor: postTop, mat });
           if (seg.isGate) {
             sBatch.addBox(seg.x + 0.5, seg.y, h * 0.88, 0.96, 0.09, 0.10, '#f4b942', { topColor: '#fde68a' });
           } else if (isGlass) {
-            sTrans.addBox(seg.x + 0.5, seg.y, 0.06, 0.92, 0.05, h - 0.10, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.54 });
-            sBatch.addBox(seg.x + 0.5, seg.y, h - 0.05, 0.96, 0.07, 0.05, '#67e8f9', { topColor: '#e0f2fe' });
+            sTrans.addBox(seg.x + 0.5, seg.y, 0.06, 0.92, 0.05, h - 0.10, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.56 });
+            sBatch.addBox(seg.x + 0.5, seg.y, h - 0.05, 0.96, 0.07, 0.055, '#38bdf8', { topColor: '#e0f2fe' });
           } else {
             sBatch.addBox(seg.x + 0.5, seg.y, h * 0.26, 0.94, 0.06, 0.075, col, { mat });
             sBatch.addBox(seg.x + 0.5, seg.y, h * 0.72, 0.94, 0.06, 0.075, col, { mat });
@@ -2781,13 +2787,13 @@
             }
           }
         } else {
-          sBatch.addBox(seg.x, seg.y, 0, 0.10, 0.10, h, postCol, { mat });
-          sBatch.addBox(seg.x, seg.y + 1, 0, 0.10, 0.10, h, postCol, { mat });
+          sBatch.addBox(seg.x, seg.y, 0, 0.10, 0.10, h, postCol, { topColor: postTop, mat });
+          sBatch.addBox(seg.x, seg.y + 1, 0, 0.10, 0.10, h, postCol, { topColor: postTop, mat });
           if (seg.isGate) {
             sBatch.addBox(seg.x, seg.y + 0.5, h * 0.88, 0.09, 0.96, 0.10, '#f4b942', { topColor: '#fde68a' });
           } else if (isGlass) {
-            sTrans.addBox(seg.x, seg.y + 0.5, 0.06, 0.05, 0.92, h - 0.10, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.54 });
-            sBatch.addBox(seg.x, seg.y + 0.5, h - 0.05, 0.07, 0.96, 0.05, '#67e8f9', { topColor: '#e0f2fe' });
+            sTrans.addBox(seg.x, seg.y + 0.5, 0.06, 0.05, 0.92, h - 0.10, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.56 });
+            sBatch.addBox(seg.x, seg.y + 0.5, h - 0.05, 0.07, 0.96, 0.055, '#38bdf8', { topColor: '#e0f2fe' });
           } else {
             sBatch.addBox(seg.x, seg.y + 0.5, h * 0.26, 0.06, 0.94, 0.075, col, { mat });
             sBatch.addBox(seg.x, seg.y + 0.5, h * 0.72, 0.06, 0.94, 0.075, col, { mat });

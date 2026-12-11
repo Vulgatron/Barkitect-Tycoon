@@ -16,10 +16,16 @@
   --text-primary: #f6f4ee;
   --text-secondary: #a7c4b5;
   --rail-width: 78px;
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-left: env(safe-area-inset-left, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--android-inset-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-inset-bottom, 0px));
+  --safe-left: max(env(safe-area-inset-left, 0px), var(--android-inset-left, 0px));
+  --safe-right: max(env(safe-area-inset-right, 0px), var(--android-inset-right, 0px));
+}
+
+body.android-native .install-accent,
+body.android-native #compact-install-btn,
+body.android-native [data-open-sub="install"] {
+  display: none !important;
 }
 
 * {
@@ -1028,29 +1034,537 @@ button.chip {
 }
 
 .modal-card {
-  width: min(560px, 94vw);
-  max-height: 86dvh;
-  background: var(--hud-card);
-  border: 1px solid var(--hud-border);
-  border-radius: 20px;
+  width: min(640px, 95vw);
+  max-height: 88dvh;
+  background: rgba(15, 42, 30, 0.97);
+  border: 1px solid rgba(134, 239, 172, 0.28);
+  border-radius: 22px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
+}
+
+.modal-card.wide-modal {
+  width: min(860px, 96vw);
+}
+
+.modal-header {
+  padding: 13px 16px;
+  background: linear-gradient(180deg, rgba(24, 62, 43, 0.98) 0%, rgba(18, 49, 34, 0.96) 100%);
+  border-bottom: 1px solid rgba(134, 239, 172, 0.22);
+}
+
+.modal-header-main {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.modal-icon-ring {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+  background: rgba(244, 185, 66, 0.16);
+  border: 1.5px solid rgba(244, 185, 66, 0.55);
+  color: var(--gold);
+}
+
+.modal-icon-ring.green {
+  background: rgba(74, 222, 128, 0.16);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: var(--meadow);
+}
+
+.modal-icon-ring.coral {
+  background: rgba(232, 93, 86, 0.16);
+  border-color: rgba(232, 93, 86, 0.55);
+  color: var(--coral);
+}
+
+.modal-icon-ring.sky {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: var(--sky);
+}
+
+.modal-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .modal-header h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.15;
+}
+
+.modal-subtitle {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .modal-body {
-  padding: 12px 14px;
+  padding: 14px 16px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
   font-size: 13px;
+}
+
+/* ---------- FLAGSHIP MATERIAL-3 FOREST-GLASS MODALS (1:1 ANDROID SCREENSHOT MATCH) ---------- */
+.recenter-btn {
+  color: var(--meadow-light);
+  border-color: rgba(74, 222, 128, 0.45);
+}
+
+.fg-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.fg-section-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.fg-section-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.fg-card {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(22, 56, 39, 0.92);
+  border: 1px solid rgba(134, 239, 172, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.fg-card.warn {
+  border-color: rgba(232, 93, 86, 0.58);
+  background: rgba(58, 25, 25, 0.45);
+}
+
+.fg-outline-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1px solid rgba(134, 239, 172, 0.45);
+  color: var(--meadow-light);
+  background: rgba(11, 31, 22, 0.45);
+}
+
+.fg-outline-chip.gold { border-color: rgba(244, 185, 66, 0.65); color: var(--gold); }
+.fg-outline-chip.coral { border-color: rgba(232, 93, 86, 0.65); color: #fca5a5; }
+.fg-outline-chip.sky { border-color: rgba(56, 189, 248, 0.6); color: #7dd3fc; }
+
+.fg-price-big {
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--gold);
+}
+
+.fg-ref-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(244, 185, 66, 0.14);
+  border: 1.5px solid rgba(244, 185, 66, 0.65);
+  color: var(--gold);
+}
+
+.fg-circle-step {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(134, 239, 172, 0.28);
+  background: rgba(34, 80, 56, 0.92);
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.fg-circle-step:active { transform: scale(0.94); }
+
+.fg-num-box {
+  min-width: 78px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid rgba(134, 239, 172, 0.35);
+  background: rgba(11, 31, 22, 0.72);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.fg-num-box .cur { color: var(--gold); }
+
+.fg-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fg-range {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #52b768 var(--pct, 50%), #5b4322 var(--pct, 50%));
+  outline: none;
+  cursor: pointer;
+}
+
+.fg-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 6px;
+  height: 26px;
+  border-radius: 4px;
+  background: #6ee787;
+  border: 1px solid #0b1f16;
+  cursor: pointer;
+}
+
+.fg-reason-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(11, 31, 22, 0.52);
+  border: 1px solid rgba(134, 239, 172, 0.14);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.fg-reason-bar strong { color: var(--meadow); font-weight: 800; white-space: nowrap; }
+
+.fg-tier-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.fg-tier-pill {
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(11, 31, 22, 0.65);
+  border: 1px solid rgba(134, 239, 172, 0.16);
+  color: var(--text-secondary);
+}
+
+.fg-tier-pill.owned {
+  border-color: rgba(244, 185, 66, 0.5);
+  color: var(--gold);
+}
+
+/* Segmented Tabs (Staff Roster / Staff Feedback) */
+.fg-seg-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.fg-seg-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid rgba(134, 239, 172, 0.22);
+  background: rgba(17, 43, 30, 0.86);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.fg-seg-tab.active {
+  background: rgba(24, 66, 44, 0.98);
+  border-color: var(--meadow);
+  color: var(--meadow-light);
+}
+
+/* Filter Pill Strip (Inventory & Staff) */
+.fg-filter-strip {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fg-filter-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(134, 239, 172, 0.22);
+  background: rgba(17, 43, 30, 0.84);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fg-filter-chip.active {
+  background: rgba(74, 222, 128, 0.22);
+  border-color: var(--meadow);
+  color: var(--meadow-light);
+}
+
+.fg-filter-chip.gold.active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--forest-deep);
+}
+
+/* 4-Column Quick Hire Grid (Staff Modal) */
+.fg-hire-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@media (max-width: 640px) {
+  .fg-hire-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.fg-hire-card {
+  padding: 9px 10px;
+  border-radius: 13px;
+  background: rgba(17, 43, 30, 0.88);
+  border: 1.5px solid var(--hire-col, rgba(74, 222, 128, 0.5));
+  color: var(--text-primary);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.fg-hire-card strong { font-size: 12px; color: var(--hire-col, var(--meadow)); }
+.fg-hire-card span { font-size: 10.5px; color: var(--text-secondary); }
+
+/* Avatar Circle with Paw Badge (Staff, BarkFeed, Banned) */
+.fg-avatar-wrap {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 900;
+  color: #fff;
+  flex-shrink: 0;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+}
+
+.fg-avatar-paw {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--gold);
+  color: var(--forest-deep);
+  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #0b1f16;
+}
+
+/* Duty Chips */
+.fg-duty-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fg-duty-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(134, 239, 172, 0.22);
+  background: rgba(11, 31, 22, 0.55);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fg-duty-chip.active {
+  background: rgba(74, 222, 128, 0.24);
+  border-color: var(--meadow);
+  color: var(--meadow-light);
+}
+
+/* BarkFeed 2-Column Layout */
+.barkfeed-layout {
+  display: grid;
+  grid-template-columns: 235px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (max-width: 680px) {
+  .barkfeed-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.barkfeed-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.barkfeed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.barkmeter-bar {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(11, 31, 22, 0.85);
+  overflow: hidden;
+  display: flex;
+}
+
+.barkmeter-seg.pos { background: var(--meadow); }
+.barkmeter-seg.mix { background: var(--gold); }
+.barkmeter-seg.neg { background: var(--coral); }
+
+.barkfeed-topic-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(134, 239, 172, 0.18);
+  background: rgba(17, 43, 30, 0.8);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.barkfeed-topic-btn.active {
+  background: rgba(74, 222, 128, 0.22);
+  border-color: var(--meadow);
+  color: var(--meadow-light);
+}
+
+.barkfeed-hint-bar {
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: rgba(244, 185, 66, 0.12);
+  border: 1px solid rgba(244, 185, 66, 0.3);
+  color: #fde68a;
+  font-size: 11.5px;
+}
+
+.barkfeed-stars {
+  color: var(--gold);
+  letter-spacing: 1px;
+  font-size: 13px;
+}
+
+.inv-item-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.inv-icon-tile {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.inv-cond-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 110px;
+}
+
+.inv-cond-track {
+  width: 68px;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(11, 31, 22, 0.82);
+  overflow: hidden;
+}
+
+.inv-cond-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--meadow);
+}
+
+.fg-max-pill {
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(244, 185, 66, 0.18);
+  border: 1px solid rgba(244, 185, 66, 0.55);
+  color: var(--gold);
+  font-size: 11px;
+  font-weight: 900;
 }
 
 /* Shared card/button utility styles inside modals & inspector */

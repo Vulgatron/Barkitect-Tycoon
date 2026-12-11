@@ -1,8 +1,8 @@
-package com.example.game.engine
+package com.example.web
 
 /**
- * Pure-Kotlin, zero-dependency RFC-8259 JSON DOM & serializer for SaveManager.
- * Runs identically on Android devices and pure JVM unit tests without android.jar stubs.
+ * Pure-Kotlin, zero-dependency RFC-8259 JSON DOM & serializer for UnifiedSaveStore
+ * and LegacyAndroidSaveMigrator. Runs identically on Android and pure JVM unit tests.
  */
 internal class JsonObj(
     private val map: LinkedHashMap<String, Any?> = LinkedHashMap()
@@ -217,7 +217,7 @@ internal object SaveJson {
         }
 
         private fun parseObj(): JsonObj {
-            pos++ // '{'
+            pos++
             val obj = JsonObj()
             skipWhitespace()
             if (!isEnd() && src[pos] == '}') {
@@ -247,7 +247,7 @@ internal object SaveJson {
         }
 
         private fun parseArr(): JsonArr {
-            pos++ // '['
+            pos++
             val arr = JsonArr()
             skipWhitespace()
             if (!isEnd() && src[pos] == ']') {
@@ -270,7 +270,7 @@ internal object SaveJson {
         }
 
         private fun parseStr(): String {
-            pos++ // opening '"'
+            pos++
             val sb = StringBuilder()
             while (pos < src.length) {
                 val ch = src[pos++]

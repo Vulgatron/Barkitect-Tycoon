@@ -9,60 +9,79 @@
       NEIGHBORHOOD_MEADOW: {
         id: 'NEIGHBORHOOD_MEADOW', name: 'Neighborhood Meadow', short: 'Meadow',
         unlockStars: 0, unlockCost: 0,
+        thirstRateMultiplier: 1.0, admissionToleranceMultiplier: 1.0, landCostMultiplier: 1.0, litterRateMultiplier: 1.0, drinkRevenueBonus: 1.0,
         grassLight: '#6db95b', grassDark: '#63ae52',
         skyDayTop: '#5ca9e6', skyDayBottom: '#cde9f9',
         skyGoldenTop: '#4a325c', skyGoldenBottom: '#f2994a'
       },
       LAKESIDE_RETREAT: {
         id: 'LAKESIDE_RETREAT', name: 'Lakeside Retreat', short: 'Lakeside',
-        unlockStars: 2.5, unlockCost: 2200,
+        unlockStars: 3.0, unlockCost: 18000,
+        thirstRateMultiplier: 1.35, admissionToleranceMultiplier: 1.25, landCostMultiplier: 1.35, litterRateMultiplier: 1.05, drinkRevenueBonus: 1.30,
         grassLight: '#58b37b', grassDark: '#4da36d',
         skyDayTop: '#3a91d6', skyDayBottom: '#bce7f5',
         skyGoldenTop: '#3e2c59', skyGoldenBottom: '#e88b52'
       },
       DOWNTOWN_ROOFTOP: {
-        id: 'DOWNTOWN_ROOFTOP', name: 'Downtown Rooftop', short: 'Rooftop',
-        unlockStars: 3.5, unlockCost: 4800,
+        id: 'DOWNTOWN_ROOFTOP', name: 'Downtown Rooftop Run', short: 'Rooftop',
+        unlockStars: 4.5, unlockCost: 65000,
+        thirstRateMultiplier: 1.15, admissionToleranceMultiplier: 2.0, landCostMultiplier: 2.0, litterRateMultiplier: 1.60, drinkRevenueBonus: 1.45,
         grassLight: '#4fa96e', grassDark: '#449962',
         skyDayTop: '#4f7fc4', skyDayBottom: '#dbeafe',
         skyGoldenTop: '#2b1e42', skyGoldenBottom: '#d97746'
       }
     },
     PATH_TIERS: [
-      { tier: 1, name: 'Dirt Trail', cost: 8, minStars: 0, speed: 1.12, top: '#b89468', accent: '#8c6d48' },
-      { tier: 2, name: 'Pea Gravel', cost: 18, minStars: 0, speed: 1.24, top: '#cbd5e1', accent: '#94a3b8' },
-      { tier: 3, name: 'Park Brick', cost: 34, minStars: 1.5, speed: 1.38, top: '#c2604c', accent: '#8f3f30' },
-      { tier: 4, name: 'Cobblestone', cost: 55, minStars: 2.5, speed: 1.50, top: '#9ca3af', accent: '#6b7280' },
-      { tier: 5, name: 'Marble Plaza', cost: 95, minStars: 3.5, speed: 1.65, top: '#f1ece1', accent: '#d4af37' }
+      { tier: 1, name: 'Dirt Trail', cost: 10, minStars: 0, speed: 1.08, top: '#b58e63', accent: '#98734b' },
+      { tier: 2, name: 'Crushed Gravel', cost: 25, minStars: 1.0, speed: 1.18, top: '#a8a29e', accent: '#78716c' },
+      { tier: 3, name: 'Red Brick', cost: 60, minStars: 2.0, speed: 1.28, top: '#c25e48', accent: '#9a3e2d' },
+      { tier: 4, name: 'Cobblestone', cost: 130, minStars: 3.2, speed: 1.40, top: '#8c96a0', accent: '#5e6873' },
+      { tier: 5, name: 'Heated Marble Plaza', cost: 280, minStars: 4.2, speed: 1.55, top: '#f1ece1', accent: '#d4af37' }
     ],
     FENCE_TIERS: [
-      { tier: 1, name: 'Chain-Link', cost: 12, gateCost: 26, minStars: 0, post: '#94a3b8', rail: '#cbd5e1' },
-      { tier: 2, name: 'Wood Picket', cost: 24, gateCost: 45, minStars: 0, post: '#e7e0d2', rail: '#d6cbb8' },
-      { tier: 3, name: 'Split-Rail', cost: 38, gateCost: 65, minStars: 1.5, post: '#92400e', rail: '#b45309' },
-      { tier: 4, name: 'Wrought Iron', cost: 62, gateCost: 95, minStars: 2.5, post: '#334155', rail: '#475569' },
-      { tier: 5, name: 'Smart Glass', cost: 98, gateCost: 145, minStars: 3.5, post: '#38bdf8', rail: '#67e8f9' }
+      { tier: 1, name: 'Chain-Link', cost: 12, gateCost: 30, minStars: 0, post: '#64748b', rail: '#94a3b8' },
+      { tier: 2, name: 'Wood Picket', cost: 30, gateCost: 65, minStars: 1.0, post: '#f3ece1', rail: '#d6c7b2' },
+      { tier: 3, name: 'Split-Rail Timber', cost: 65, gateCost: 120, minStars: 2.2, post: '#8d5b34', rail: '#6e4322' },
+      { tier: 4, name: 'Wrought Iron', cost: 140, gateCost: 240, minStars: 3.4, post: '#1f2937', rail: '#374151' },
+      { tier: 5, name: 'Smart Glass & LED', cost: 300, gateCost: 480, minStars: 4.4, post: '#0ea5e9', rail: '#67e8f9' }
     ],
     STRUCTURES: {
-      WATER_BOWL: { type: 'WATER_BOWL', name: 'Water Bowl', short: 'Water Bowl', cat: 'amenities', w: 1, h: 1, cost: 85, upkeep: 4, minStars: 0, cap: 4, swatch: '#38bdf8', isPlay: false, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
-      BENCH: { type: 'BENCH', name: 'Shaded Bench', short: 'Bench', cat: 'amenities', w: 1, h: 1, cost: 75, upkeep: 2, minStars: 0, cap: 3, swatch: '#b45309', isPlay: false, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
-      WASTE_STATION: { type: 'WASTE_STATION', name: 'Waste Station', short: 'Waste Bin', cat: 'amenities', w: 1, h: 1, cost: 90, upkeep: 5, minStars: 0, cap: 0, swatch: '#15803d', isPlay: false, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
-      TREAT_STAND: { type: 'TREAT_STAND', name: 'Barkery Stand', short: 'Treat Stand', cat: 'amenities', w: 1, h: 1, cost: 260, upkeep: 18, minStars: 0, cap: 4, swatch: '#ef4444', isPlay: false, isPaidRide: false, requiresAttendant: true, defaultPrice: 9 },
-      COFFEE_CART: { type: 'COFFEE_CART', name: 'Puppuccino Cart', short: 'Coffee Cart', cat: 'amenities', w: 2, h: 1, cost: 390, upkeep: 25, minStars: 1.2, cap: 5, swatch: '#1f6f4a', isPlay: false, isPaidRide: false, requiresAttendant: true, defaultPrice: 12 },
-      DOG_WASH: { type: 'DOG_WASH', name: 'Dog Wash Spa', short: 'Dog Wash', cat: 'amenities', w: 2, h: 1, cost: 480, upkeep: 30, minStars: 1.6, cap: 3, swatch: '#0284c7', isPlay: false, isPaidRide: false, requiresAttendant: true, defaultPrice: 18 },
-      AGILITY_RAMP: { type: 'AGILITY_RAMP', name: 'Agility Ramp', short: 'Agility Ramp', cat: 'attractions', w: 2, h: 1, cost: 180, upkeep: 9, minStars: 0, cap: 4, swatch: '#d97706', isPlay: true, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
-      WEAVE_POLES: { type: 'WEAVE_POLES', name: 'Weave Poles', short: 'Weave Poles', cat: 'attractions', w: 2, h: 1, cost: 160, upkeep: 7, minStars: 0, cap: 4, swatch: '#4ade80', isPlay: true, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
-      BALL_LAUNCHER: { type: 'BALL_LAUNCHER', name: 'Ball Launcher', short: 'Ball Launcher', cat: 'attractions', w: 1, h: 1, cost: 210, upkeep: 12, minStars: 0, cap: 3, swatch: '#bef264', isPlay: true, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
-      SPLASH_PAD: { type: 'SPLASH_PAD', name: 'Splash Pad', short: 'Splash Pad', cat: 'attractions', w: 2, h: 2, cost: 360, upkeep: 18, minStars: 1.0, cap: 6, swatch: '#0ea5e9', isPlay: true, isPaidRide: false, requiresAttendant: false, defaultPrice: 0 },
-      PUPPY_SLIDE: { type: 'PUPPY_SLIDE', name: 'Spiral Puppy Slide', short: 'Puppy Slide', cat: 'attractions', w: 3, h: 2, cost: 520, upkeep: 24, minStars: 0, cap: 6, swatch: '#f97316', isPlay: true, isPaidRide: true, requiresAttendant: true, defaultPrice: 11 },
-      BARK_CAROUSEL: { type: 'BARK_CAROUSEL', name: 'Bark Carousel', short: 'Bark Carousel', cat: 'attractions', w: 3, h: 3, cost: 740, upkeep: 32, minStars: 1.5, cap: 8, swatch: '#ef4444', isPlay: true, isPaidRide: true, requiresAttendant: true, defaultPrice: 14 },
-      SPLASH_FLUME: { type: 'SPLASH_FLUME', name: 'Splash Flume Ride', short: 'Splash Flume', cat: 'attractions', w: 3, h: 2, cost: 860, upkeep: 36, minStars: 2.0, cap: 6, swatch: '#0284c7', isPlay: true, isPaidRide: true, requiresAttendant: true, defaultPrice: 16 },
-      PAW_COASTER: { type: 'PAW_COASTER', name: 'Paw-Coaster Track', short: 'Paw-Coaster', cat: 'attractions', w: 4, h: 3, cost: 1180, upkeep: 46, minStars: 2.5, cap: 9, swatch: '#a855f7', isPlay: true, isPaidRide: true, requiresAttendant: true, defaultPrice: 20 }
+      WATER_BOWL: { type: 'WATER_BOWL', name: 'Water Bowl & Hydration', short: 'Water Bowl', cat: 'amenities', subcat: 'DOG_ATTRACTION', icon: '💧', w: 1, h: 1, cost: 90, upkeep: 4, minStars: 0, cap: 8, swatch: '#38bdf8', isPlay: false, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
+      BENCH: { type: 'BENCH', name: 'Bench & Shade Gazebo', short: 'Bench', cat: 'amenities', subcat: 'OWNER_AMENITY', icon: '🪑', w: 1, h: 1, cost: 85, upkeep: 2, minStars: 0, cap: 3, swatch: '#b45309', isPlay: false, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
+      WASTE_STATION: { type: 'WASTE_STATION', name: 'Waste Bag & Trash Station', short: 'Waste Bin', cat: 'amenities', subcat: 'OWNER_AMENITY', icon: '🗑', w: 1, h: 1, cost: 110, upkeep: 5, minStars: 0, cap: 8, swatch: '#15803d', isPlay: false, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
+      TREAT_STAND: { type: 'TREAT_STAND', name: 'Doggie Treat & Bakery', short: 'Treat Stand', cat: 'amenities', subcat: 'CONCESSION', icon: '🧁', w: 1, h: 1, cost: 340, upkeep: 14, minStars: 0, cap: 3, swatch: '#ef4444', isPlay: false, isPaidRide: false, isConcession: true, requiresAttendant: true, defaultPrice: 6, minPrice: 2, maxPrice: 30 },
+      COFFEE_CART: { type: 'COFFEE_CART', name: 'Barista Coffee & Snacks', short: 'Coffee Cart', cat: 'amenities', subcat: 'CONCESSION', icon: '☕', w: 2, h: 1, cost: 440, upkeep: 18, minStars: 1.2, cap: 4, swatch: '#1f6f4a', isPlay: false, isPaidRide: false, isConcession: true, requiresAttendant: true, defaultPrice: 7, minPrice: 2, maxPrice: 35 },
+      DOG_WASH: { type: 'DOG_WASH', name: 'Self-Serve Dog Wash Spa', short: 'Dog Wash', cat: 'amenities', subcat: 'CONCESSION', icon: '🛁', w: 2, h: 1, cost: 620, upkeep: 22, minStars: 1.6, cap: 3, swatch: '#0284c7', isPlay: false, isPaidRide: false, isConcession: true, requiresAttendant: true, defaultPrice: 14, minPrice: 5, maxPrice: 55 },
+      AGILITY_RAMP: { type: 'AGILITY_RAMP', name: 'Agility A-Frame Ramp', short: 'A-Frame', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '⛰', w: 2, h: 1, cost: 220, upkeep: 8, minStars: 0, cap: 3, swatch: '#d97706', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
+      WEAVE_POLES: { type: 'WEAVE_POLES', name: 'Agility Weave Poles', short: 'Weave Poles', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🚩', w: 2, h: 1, cost: 260, upkeep: 6, minStars: 0, cap: 3, swatch: '#4ade80', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
+      BALL_LAUNCHER: { type: 'BALL_LAUNCHER', name: 'Auto Fetch Ball Launcher', short: 'Ball Launcher', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🎾', w: 1, h: 1, cost: 380, upkeep: 10, minStars: 0, cap: 4, swatch: '#bef264', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
+      SPLASH_PAD: { type: 'SPLASH_PAD', name: 'Interactive Splash Pad', short: 'Splash Pad', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '💦', w: 2, h: 2, cost: 550, upkeep: 15, minStars: 1.0, cap: 8, swatch: '#0ea5e9', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
+      PUPPY_SLIDE: { type: 'PUPPY_SLIDE', name: 'Spiral Puppy Slide', short: 'Puppy Slide', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🎢', w: 3, h: 2, cost: 480, upkeep: 20, minStars: 0, cap: 6, swatch: '#f97316', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 7, minPrice: 2, maxPrice: 28 },
+      BARK_CAROUSEL: { type: 'BARK_CAROUSEL', name: 'Bark Carousel', short: 'Bark Carousel', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🎠', w: 3, h: 3, cost: 620, upkeep: 26, minStars: 1.5, cap: 8, swatch: '#ef4444', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 9, minPrice: 3, maxPrice: 32 },
+      SPLASH_FLUME: { type: 'SPLASH_FLUME', name: 'Splash Flume Water Slide', short: 'Splash Flume', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🌊', w: 3, h: 2, cost: 700, upkeep: 30, minStars: 2.0, cap: 6, swatch: '#0284c7', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 10, minPrice: 3, maxPrice: 36 },
+      PAW_COASTER: { type: 'PAW_COASTER', name: 'Paw-Coaster Mini Track', short: 'Paw-Coaster', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '⚡', w: 4, h: 3, cost: 780, upkeep: 38, minStars: 2.5, cap: 9, swatch: '#a855f7', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 12, minPrice: 4, maxPrice: 40 }
+    },
+    TIER_NAMES: {
+      WATER_BOWL: ['Steel Bowl', 'Twin Basin', 'Stone Fountain', 'Filtered Oasis', 'Smart Hydro Bar'],
+      AGILITY_RAMP: ['Pine Ramp', 'Painted A-Frame', 'Pro Grip Ramp', 'Championship Arch', 'Holo-Telemetry Ramp'],
+      WEAVE_POLES: ['PVC Poles', 'Striped Slalom', 'Spring-Flex Poles', 'Stadium Slalom', 'Laser-Timed Weave'],
+      BALL_LAUNCHER: ['Mini Tosser', 'Auto-Fetch MkII', 'Turbo Cannon', 'Smart Tracking Lobber', 'Quantum Ball Turret'],
+      SPLASH_PAD: ['Kiddie Pool', 'Sprinkler Pad', 'Lagoon Jets', 'Resort Waterpark', 'Thermal Hydro Dome'],
+      PUPPY_SLIDE: ['Meadow Slide', 'Corkscrew Chute', 'Rainbow Spiral', 'Turbo Paw Twister', 'Aurora Sky Slide'],
+      BARK_CAROUSEL: ['Garden Spinner', 'Canopy Carousel', 'Golden Wag-Go-Round', 'Grand Paw Pavilion', 'Celestial Star Carousel'],
+      SPLASH_FLUME: ['Puddle Chute', 'Rapids Slide', 'Lagoon Plunge', 'Tidal Wave Flume', 'Hydro-Jet Aquacoaster'],
+      PAW_COASTER: ['Puppy Express', 'Zoomie Loop', 'Tailspin Coaster', 'Bark-Force Racer', 'Hyper-Paws Grand Track'],
+      BENCH: ['Timber Bench', 'Umbrella Bench', 'Pergola Seat', 'Garden Gazebo', 'Heated VIP Pavilion'],
+      WASTE_STATION: ['Bag Post', 'Covered Bin', 'Odor-Lock Station', 'Solar Compactor', 'Bio-Clean Smart Hub'],
+      TREAT_STAND: ['Biscuit Cart', 'Pupcake Booth', 'Artisan Bakery', 'Gourmet Barkery', 'Michelin Paw Patisserie'],
+      COFFEE_CART: ['Drip Coffee Cart', 'Espresso Van', 'Craft Roastery', 'Terrace Cafe', 'Skyline Barista Lounge'],
+      DOG_WASH: ['Tub & Hose', 'Suds Booth', 'Blow-Dry Station', 'Boutique Groomer', 'Luxury Canine Spa']
     },
     STAFF_ROLES: {
-      SCOOPER: { role: 'SCOOPER', name: 'Scoop Crew', hire: 150, wage: 40, color: '#10b981', desc: 'Keeps paths & lawns spotless' },
-      CLEANER: { role: 'CLEANER', name: 'Park Ranger', hire: 200, wage: 55, color: '#2e7d32', desc: 'Repairs rides & tidies (3 duties)' },
-      ATTENDANT: { role: 'ATTENDANT', name: 'Ride Attendant', hire: 220, wage: 60, color: '#f59e0b', desc: 'Staffs paid dog rides & stands' },
-      TRAINER: { role: 'TRAINER', name: 'Dog Trainer', hire: 260, wage: 70, color: '#3b82f6', desc: 'Boosts dog fun & star rating' }
+      CLEANER: { role: 'CLEANER', name: 'Park Ranger', hire: 200, wage: 48, color: '#2e7d32', desc: 'Flexible park pro: Repairs, Cleaning, or Floating' },
+      SCOOPER: { role: 'SCOOPER', name: 'Scoop Crew', hire: 140, wage: 26, color: '#10b981', desc: 'Dedicated poop & waste specialist (1.7x faster)' },
+      ATTENDANT: { role: 'ATTENDANT', name: 'Ride & Stall Attendant', hire: 210, wage: 55, color: '#d97706', desc: 'Operates Paid Dog Rides & Concessions' },
+      TRAINER: { role: 'TRAINER', name: 'Dog Trainer', hire: 290, wage: 70, color: '#2563eb', desc: 'Boosts dog fun & star rating' }
     },
     DOG_NAMES: [
       'Astro', 'Juno', 'Clover', 'Pretzel', 'Sprout', 'Mango', 'Banjo', 'Kiwi',
@@ -76,15 +95,17 @@
       'Milo', 'Daisy', 'Cooper', 'Bella', 'Charlie', 'Max', 'Buddy', 'Rocky',
       'Teddy', 'Sadie', 'Bailey', 'Ruby', 'Rosie', 'Lola', 'Tucker', 'Murphy'
     ]),
-    BREEDS: ['Golden Retriever', 'Corgi', 'Australian Shepherd', 'Dachshund', 'Beagle', 'Poodle', 'Shiba Inu', 'Husky', 'French Bulldog', 'Labrador'],
+    BREEDS: ['Golden Retriever', 'Pembroke Corgi', 'Australian Shepherd', 'Mini Dachshund', 'Beagle', 'Pomeranian', 'Shiba Inu', 'Siberian Husky', 'French Bulldog', 'Labrador', 'Border Collie', 'Bernese Mountain'],
     OWNER_NAMES: [
       'Amara', 'Mateo', 'Priya', 'Kenji', 'Malik', 'Sofia', 'Mei', 'Tariq',
       'Nadia', 'Carlos', 'Zara', 'Devon', 'Imani', 'Hana', 'Kwame', 'Elena',
       'Arjun', 'Camila', 'Yusuf', 'Aisha', 'Rafael', 'Tessa', 'Samira', 'Diego'
     ],
     STAFF_NAMES: [
-      'Amara', 'Mateo', 'Priya', 'Kenji', 'Malik', 'Sofia', 'Mei', 'Tariq',
-      'Nadia', 'Carlos', 'Imani', 'Kwame', 'Arjun', 'Camila', 'Yusuf', 'Aisha'
+      'Amina', 'Malik', 'Yuki', 'Mateo', 'Priya', 'Kenji', 'Imani', 'Tariq',
+      'Zara', 'Rafael', 'Hana', 'Kwame', 'Camila', 'Arjun', 'Nadia', 'Diego',
+      'Samira', 'Caleb', 'Nora', 'Felix', 'Iris', 'Julian', 'Mila', 'Soren',
+      'Theo', 'Sienna', 'Jasper', 'Cora', 'Gideon', 'Wren', 'Micah', 'Clara'
     ],
     WEATHER_TYPES: [
       { id: 'SUNNY', ico: '☀', label: 'Sunny' },
@@ -94,6 +115,39 @@
       { id: 'HEATWAVE', ico: '🌡', label: 'Heatwave' }
     ]
   };
+
+  function structureTierName(type, tier) {
+    const arr = CATALOG.TIER_NAMES[type];
+    if (!arr) return (CATALOG.STRUCTURES[type] || {}).name || type;
+    const idx = Math.max(0, Math.min(arr.length - 1, (tier || 1) - 1));
+    return arr[idx];
+  }
+
+  function structureTierCost(type, tier) {
+    const def = CATALOG.STRUCTURES[type];
+    if (!def) return 100;
+    const mults = [1.0, 2.1, 4.2, 8.5, 16.5];
+    return Math.floor(def.cost * mults[Math.max(0, Math.min(4, (tier || 1) - 1))]);
+  }
+
+  function structureUpgradeCost(type, currentTier) {
+    if (currentTier >= 5) return 0;
+    return Math.floor(structureTierCost(type, currentTier + 1) * 0.78);
+  }
+
+  function structureSellRefund(type, tier) {
+    return Math.floor(structureTierCost(type, tier) * 0.60);
+  }
+
+  function emergencyRepairCost(tier) {
+    return 15 + Math.max(1, Math.min(5, tier || 1)) * 12;
+  }
+
+  function staffUpgradeCost(role, currentLevel) {
+    if (currentLevel >= 5) return 0;
+    const def = CATALOG.STAFF_ROLES[role] || CATALOG.STAFF_ROLES.CLEANER;
+    return Math.floor(def.hire * (0.9 + currentLevel * 0.85));
+  }
 
   function migrateDogName(name, seedStr) {
     if (!name || CATALOG.LEGACY_DOG_NAMES.has(name)) {
@@ -108,9 +162,30 @@
   let uidCounter = 1;
   const uid = (p) => `${p}_${Date.now().toString(36)}_${uidCounter++}`;
 
-  // ---------- PET WASTE ENFORCEMENT, BANS & RE-ENTRY APPEALS ----------
+  // ---------- CENTRALIZED BALANCE & ENFORCEMENT (1:1 WITH ParkBalance.kt) ----------
   const ENFORCEMENT = {
+    DAY_DURATION_SECONDS: 150,
+    PAYROLL_INSTALLMENTS_PER_DAY: 4,
+    MIN_ADMISSION_FEE: 0,
+    MAX_ADMISSION_FEE: 100,
+    ADMISSION_FAIR_BASE: 4,
+    ADMISSION_FAIR_RATING_WEIGHT: 4.2,
+    ADMISSION_FAIR_ATTRACTION_WEIGHT: 1.4,
+    ADMISSION_TURN_AWAY_MULTIPLIER: 1.35,
+    RIDE_FAIR_TIER_STEP: 0.42,
+    RIDE_OVERPRICED_MULTIPLIER: 1.48,
+    CONCESSION_FAIR_TIER_STEP: 0.45,
+    CONCESSION_OVERPRICED_MULTIPLIER: 1.45,
+    STAFF_WAGE_INCREMENT_PER_LEVEL: 10,
+    STAFF_WAGE_STEP: 2,
+    STAFF_MIN_WAGE_ABSOLUTE: 10,
+    STAFF_MIN_WAGE_RATIO: 0.50,
+    STAFF_MAX_WAGE_RATIO: 2.00,
+    CLEANLINESS_PENALTY_PER_LITTER: 6.5,
+    CLEANLINESS_NEGATIVE_REVIEW_THRESHOLD: 78,
     LITTER_FINE_AMOUNT: 15,
+    MAX_POOP_FINE: 1920,
+    MAX_POOP_FINE_DOUBLINGS: 7,
     BAN_STRIKE_THRESHOLD: 4,
     BAN_WINDOW_DAYS: 7,
     MIN_BAN_DURATION_DAYS: 7,
@@ -143,6 +218,240 @@
     ]
   };
 
+  function triggerHaptic(kind = 'tap') {
+    try {
+      if (window.BarkitectNative && typeof window.BarkitectNative.haptic === 'function') {
+        window.BarkitectNative.haptic(kind);
+      }
+    } catch (_) {}
+  }
+
+  function computeCleanliness(park) {
+    const count = (park.litter || []).length;
+    return Math.max(0, Math.min(100, 100 - count * ENFORCEMENT.CLEANLINESS_PENALTY_PER_LITTER));
+  }
+
+  function workingAttractionCount(park) {
+    return (park.structures || []).filter((s) => {
+      const def = CATALOG.STRUCTURES[s.type];
+      return def && def.subcat === 'DOG_ATTRACTION' && !s.isBroken;
+    }).length;
+  }
+
+  function fairAdmissionFee(park) {
+    const theme = CATALOG.PARKS[park.parkId] || CATALOG.PARKS.NEIGHBORHOOD_MEADOW;
+    const raw = (ENFORCEMENT.ADMISSION_FAIR_BASE +
+      (park.rating || 1.0) * ENFORCEMENT.ADMISSION_FAIR_RATING_WEIGHT +
+      workingAttractionCount(park) * ENFORCEMENT.ADMISSION_FAIR_ATTRACTION_WEIGHT) *
+      (theme.admissionToleranceMultiplier || 1.0);
+    return Math.max(1, Math.floor(raw));
+  }
+
+  function evaluateAdmissionFeedback(park) {
+    const attrCount = workingAttractionCount(park);
+    const fairPrice = fairAdmissionFee(park);
+    const maxSlightly = Math.floor(fairPrice * ENFORCEMENT.ADMISSION_TURN_AWAY_MULTIPLIER);
+    const attrNoun = attrCount === 1 ? '1 attraction' : `${attrCount} attractions`;
+    const ratingStr = `${(park.rating || 1.0).toFixed(1)}★`;
+    const fee = park.admissionFee || 0;
+    let label = 'Fair Price';
+    let tone = 'green';
+    let reason = '';
+    if (fee === 0) {
+      label = 'Great Value';
+      reason = `Free gate draws maximum foot traffic! Earn revenue via rides & snacks (Fair ~ $${fairPrice}).`;
+    } else if (fee <= Math.max(1, Math.round(fairPrice * 0.85))) {
+      label = 'Great Value';
+      reason = `Great value gate for ${attrNoun} & ${ratingStr} rating — guests love the deal (Fair ~ $${fairPrice}).`;
+    } else if (fee <= fairPrice) {
+      label = 'Fair Price';
+      reason = `Fair entry price for ${attrNoun} & ${ratingStr} park rating (Fair ~ $${fairPrice}).`;
+    } else if (fee <= maxSlightly) {
+      label = 'Slightly Pricey';
+      tone = 'gold';
+      reason = `Gate ($${fee}) feels steep for ${attrNoun} — add attractions or aim near $${fairPrice}.`;
+    } else {
+      label = 'Overpriced';
+      tone = 'coral';
+      reason = `Park entry ($${fee}) feels too expensive for ${attrNoun} — guests turn away above $${maxSlightly} (Fair ~ $${fairPrice}).`;
+    }
+    return { fairPrice, attrCount, label, tone, reason, isOverpriced: fee > maxSlightly && fee > 2 };
+  }
+
+  // ---------- TIER-PROPORTIONAL RIDE & CONCESSION PRICING ENGINE (1:1 WITH RidePricingEngine.kt) ----------
+  function maxRefPriceForType(type) {
+    const def = CATALOG.STRUCTURES[type];
+    if (!def) return 50;
+    if (def.isPaidRide) return Math.max(def.maxPrice || 40, 60);
+    if (def.isConcession) return Math.max(def.maxPrice || 35, 50);
+    return def.maxPrice || 40;
+  }
+
+  function calculateTierPrice(refPrice, targetTier, refTier) {
+    const clampedRef = Math.max(0, Math.round(refPrice || 0));
+    if (clampedRef === 0) return 0;
+    const t = Math.max(1, Math.min(5, targetTier || 1));
+    const r = Math.max(1, Math.min(5, refTier || 1));
+    return Math.max(1, Math.round((clampedRef * t) / r));
+  }
+
+  function highestOwnedTier(park, type) {
+    let best = 0;
+    for (const s of park.structures || []) {
+      if (s.type === type && (s.tier || 1) > best) best = s.tier || 1;
+    }
+    return best;
+  }
+
+  function defaultPolicyForType(park, type) {
+    const def = CATALOG.STRUCTURES[type];
+    const matching = (park.structures || []).filter((s) => s.type === type);
+    const maxTier = matching.reduce((m, s) => Math.max(m, s.tier || 1), 1);
+    const step = def && def.isConcession ? ENFORCEMENT.CONCESSION_FAIR_TIER_STEP : ENFORCEMENT.RIDE_FAIR_TIER_STEP;
+    const topMatches = matching.filter((s) => (s.tier || 1) === maxTier);
+    const existingTop = topMatches.length > 0 ? topMatches.reduce((m, s) => Math.max(m, s.price || 0), 0) : null;
+    const baseRef = existingTop !== null && existingTop > 0
+      ? existingTop
+      : Math.round(((def && def.defaultPrice) || 8) * (1 + (maxTier - 1) * step));
+    return {
+      referencePrice: Math.max(0, Math.min(maxRefPriceForType(type), baseRef)),
+      anchorTier: Math.max(1, Math.min(5, maxTier)),
+      explicitTier5: maxTier >= 5
+    };
+  }
+
+  function effectivePricePolicy(park, type) {
+    const def = CATALOG.STRUCTURES[type];
+    if (!def) return { referencePrice: 0, anchorTier: 1, explicitTier5: false };
+    const map = def.isPaidRide ? (park.ridePricePolicies || {}) : (park.concessionPricePolicies || {});
+    const existing = map[type];
+    if (existing) {
+      const maxOwned = highestOwnedTier(park, type);
+      const anchor = existing.explicitTier5 ? 5 : Math.max(1, Math.min(5, Math.max(existing.anchorTier || 1, maxOwned)));
+      return {
+        referencePrice: Math.max(0, Math.min(maxRefPriceForType(type), existing.referencePrice)),
+        anchorTier: anchor,
+        explicitTier5: !!existing.explicitTier5
+      };
+    }
+    return defaultPolicyForType(park, type);
+  }
+
+  function syncAllParkPrices(park) {
+    if (!park.ridePricePolicies) park.ridePricePolicies = {};
+    if (!park.concessionPricePolicies) park.concessionPricePolicies = {};
+    for (const s of park.structures || []) {
+      const def = CATALOG.STRUCTURES[s.type];
+      if (!def) continue;
+      if (def.isPaidRide) {
+        if (!park.ridePricePolicies[s.type]) park.ridePricePolicies[s.type] = defaultPolicyForType(park, s.type);
+        const pol = effectivePricePolicy(park, s.type);
+        park.ridePricePolicies[s.type] = pol;
+        s.price = calculateTierPrice(pol.referencePrice, s.tier || 1, pol.explicitTier5 ? 5 : pol.anchorTier);
+      } else if (def.isConcession) {
+        if (!park.concessionPricePolicies[s.type]) park.concessionPricePolicies[s.type] = defaultPolicyForType(park, s.type);
+        const pol = effectivePricePolicy(park, s.type);
+        park.concessionPricePolicies[s.type] = pol;
+        s.price = calculateTierPrice(pol.referencePrice, s.tier || 1, pol.explicitTier5 ? 5 : pol.anchorTier);
+      }
+    }
+  }
+
+  function setTypeReferencePrice(park, type, newRefPrice) {
+    const def = CATALOG.STRUCTURES[type];
+    if (!def || (!def.isPaidRide && !def.isConcession)) return;
+    const mapKey = def.isPaidRide ? 'ridePricePolicies' : 'concessionPricePolicies';
+    if (!park[mapKey]) park[mapKey] = {};
+    const prev = park[mapKey][type];
+    const maxOwned = highestOwnedTier(park, type);
+    const explicitT5 = (prev && prev.explicitTier5) || maxOwned >= 5;
+    const refTier = explicitT5 ? 5 : Math.max(1, maxOwned);
+    const clamped = Math.max(0, Math.min(maxRefPriceForType(type), Math.round(newRefPrice)));
+    park[mapKey][type] = { referencePrice: clamped, anchorTier: refTier, explicitTier5: explicitT5 };
+    syncAllParkPrices(park);
+  }
+
+  function onStructureAddedOrUpgraded(park, type, newTier) {
+    const def = CATALOG.STRUCTURES[type];
+    if (!def || (!def.isPaidRide && !def.isConcession)) return;
+    const mapKey = def.isPaidRide ? 'ridePricePolicies' : 'concessionPricePolicies';
+    if (!park[mapKey]) park[mapKey] = {};
+    const prev = park[mapKey][type];
+    if (!prev) {
+      park[mapKey][type] = defaultPolicyForType(park, type);
+    } else if (!prev.explicitTier5 && newTier > prev.anchorTier) {
+      const scaled = prev.referencePrice === 0
+        ? 0
+        : Math.max(1, Math.min(maxRefPriceForType(type), Math.round((prev.referencePrice * newTier) / Math.max(1, prev.anchorTier))));
+      park[mapKey][type] = {
+        referencePrice: scaled,
+        anchorTier: Math.max(1, Math.min(5, newTier)),
+        explicitTier5: newTier >= 5
+      };
+    }
+    syncAllParkPrices(park);
+  }
+
+  function evaluateStructurePriceValue(park, type, tier, price) {
+    const def = CATALOG.STRUCTURES[type];
+    const theme = CATALOG.PARKS[park.parkId] || CATALOG.PARKS.NEIGHBORHOOD_MEADOW;
+    const clampedTier = Math.max(1, Math.min(5, tier || 1));
+    const isCon = !!(def && def.isConcession);
+    const step = isCon ? ENFORCEMENT.CONCESSION_FAIR_TIER_STEP : ENFORCEMENT.RIDE_FAIR_TIER_STEP;
+    const overMult = isCon ? ENFORCEMENT.CONCESSION_OVERPRICED_MULTIPLIER : ENFORCEMENT.RIDE_OVERPRICED_MULTIPLIER;
+    const fairRaw = ((def && def.defaultPrice) || 8) * (1 + (clampedTier - 1) * step) * (theme.admissionToleranceMultiplier || 1.0);
+    const fairInt = Math.max(1, Math.round(fairRaw));
+    const maxSlightly = Math.max(fairInt + 1, Math.floor(fairRaw * overMult));
+    const excLabels = ['basic Tier 1 excitement', 'Tier 2 excitement', 'strong Tier 3 thrills', 'high Tier 4 thrills', 'top Tier 5 excitement'];
+    const excLabel = excLabels[clampedTier - 1];
+    const itemNoun = type === 'TREAT_STAND' ? 'snack' : type === 'COFFEE_CART' ? 'brew' : type === 'DOG_WASH' ? 'spa wash' : 'item';
+
+    if (price === 0) {
+      return {
+        label: 'Great Value', tone: 'green', fairPrice: fairInt, isOverpriced: false,
+        reason: isCon
+          ? `Free ${itemNoun}! Guests are thrilled, though Tier ${clampedTier} easily supports ~$${fairInt}.`
+          : `Free ride! Huge fun boost, though guests will gladly pay ~$${fairInt} for ${excLabel}.`
+      };
+    }
+    if (price <= Math.max(1, Math.round(fairRaw * 0.85))) {
+      return {
+        label: 'Great Value', tone: 'green', fairPrice: fairInt, isOverpriced: false,
+        reason: isCon
+          ? `Great value Tier ${clampedTier} ${itemNoun} ($${price}) — guests buy eagerly (Fair ~$${fairInt}).`
+          : `Great value ticket ($${price}) for ${excLabel} — fair ~$${fairInt}.`
+      };
+    }
+    if (price <= Math.max(fairInt, Math.round(fairRaw * 1.12))) {
+      return {
+        label: 'Fair Price', tone: 'green', fairPrice: fairInt, isOverpriced: false,
+        reason: isCon
+          ? `Fair Tier ${clampedTier} ${itemNoun} price ($${price}) (Fair ~$${fairInt}).`
+          : `Well-priced ($${price}) for ${excLabel} (Fair ~$${fairInt}).`
+      };
+    }
+    if (price <= maxSlightly) {
+      return {
+        label: 'Slightly Pricey', tone: 'gold', fairPrice: fairInt, isOverpriced: false,
+        reason: isCon
+          ? `A bit pricey ($${price}) for Tier ${clampedTier} quality — upgrade stall or aim near $${fairInt}.`
+          : `Slightly pricey ($${price}) for ${excLabel} — upgrade tier or trim near $${fairInt}.`
+      };
+    }
+    return {
+      label: 'Overpriced', tone: 'coral', fairPrice: fairInt, isOverpriced: true,
+      reason: isCon
+        ? `Too expensive ($${price}) for a Tier ${clampedTier} ${itemNoun} — guests skip above $${maxSlightly} (Fair ~$${fairInt}).`
+        : `Ticket ($${price}) is too high for ${excLabel} — budget guests walk away above $${maxSlightly} (Fair ~$${fairInt}).`
+    };
+  }
+
+  function calculateSameDayPoopFine(profile, currentDay) {
+    const prevToday = (profile && profile.dailyOffenseDay === currentDay) ? Math.max(0, profile.dailyOffenseCount || 0) : 0;
+    const doublings = Math.min(ENFORCEMENT.MAX_POOP_FINE_DOUBLINGS, prevToday);
+    return Math.min(ENFORCEMENT.MAX_POOP_FINE, ENFORCEMENT.LITTER_FINE_AMOUNT * (1 << doublings));
+  }
+
   function getPersonaInfo(id) {
     return ENFORCEMENT.PERSONAS.find((p) => p.id === id) || ENFORCEMENT.PERSONAS[3];
   }
@@ -174,7 +483,9 @@
       offenseDays: [],
       totalFinesCount: 0,
       totalFinesPaid: 0,
-      timesBanned: 0
+      timesBanned: 0,
+      dailyOffenseDay: 0,
+      dailyOffenseCount: 0
     };
   }
 
@@ -236,10 +547,19 @@
         offenseDays: [],
         totalFinesCount: 0,
         totalFinesPaid: 0,
-        timesBanned: 0
+        timesBanned: 0,
+        dailyOffenseDay: 0,
+        dailyOffenseCount: 0
       };
       visitor.profileId = profile.profileId;
       park.guestProfiles.push(profile);
+    }
+    const fineAmount = calculateSameDayPoopFine(profile, currentDay);
+    if (profile.dailyOffenseDay === currentDay) {
+      profile.dailyOffenseCount = (profile.dailyOffenseCount || 0) + 1;
+    } else {
+      profile.dailyOffenseDay = currentDay;
+      profile.dailyOffenseCount = 1;
     }
     profile.fineDays = (profile.fineDays || []).filter((d) => d >= windowStart);
     profile.fineDays.push(currentDay);
@@ -249,8 +569,8 @@
     const weeklyStrikes = profile.fineDays.length;
     const shouldBan = weeklyStrikes >= ENFORCEMENT.BAN_STRIKE_THRESHOLD;
     profile.totalFinesCount = (profile.totalFinesCount || 0) + 1;
-    profile.totalFinesPaid = (profile.totalFinesPaid || 0) + ENFORCEMENT.LITTER_FINE_AMOUNT;
-    park.totalFinesCollected = (park.totalFinesCollected || 0) + ENFORCEMENT.LITTER_FINE_AMOUNT;
+    profile.totalFinesPaid = (profile.totalFinesPaid || 0) + fineAmount;
+    park.totalFinesCollected = (park.totalFinesCollected || 0) + fineAmount;
 
     let newlyBanned = false;
     let bannedRecord = null;
@@ -265,6 +585,8 @@
           breed: profile.breed,
           dogSize: profile.dogSize,
           ownerPersona: profile.ownerPersona || 'WEEKEND_EXPLORER',
+          coatIdx: profile.coatIdx || 0,
+          shirtIdx: profile.shirtIdx || 0,
           bannedDay: currentDay,
           offensesCount: weeklyStrikes,
           lifetimeOffensesCount: profile.totalFinesCount,
@@ -285,7 +607,7 @@
         }
       }
     }
-    return { weeklyStrikes, newlyBanned, bannedRecord };
+    return { fineAmount, weeklyStrikes, newlyBanned, bannedRecord };
   }
 
   function daysUntilAppealEligible(rec, currentDay) {
@@ -329,14 +651,12 @@
     const newlySubmitted = [];
     for (let i = park.bannedGuests.length - 1; i >= 0; i--) {
       const rec = park.bannedGuests[i];
-      // Auto-lift expired 1-Year Ban sentences
       if (rec.sentenceType === 'ONE_YEAR' && typeof rec.banExpiresDay === 'number' && currentDay >= rec.banExpiresDay) {
         park.bannedGuests.splice(i, 1);
         const prof = (park.guestProfiles || []).find((gp) => gp.profileId === rec.profileId);
         if (prof) prof.fineDays = [];
         continue;
       }
-      // Block appeals for Lifetime bans, active 1-Year bans, pending 4th-ban sentencing, or 1-week minimum ban lock
       if (rec.sentenceType === 'LIFETIME' || rec.sentenceType === 'ONE_YEAR' || rec.needsEscalationDecision) continue;
       if (daysUntilAppealEligible(rec, currentDay) > 0) continue;
       if (rec.activeAppeal) continue;
@@ -424,6 +744,8 @@
       fences: {},
       paddocks: [],
       structures: [],
+      ridePricePolicies: {},
+      concessionPricePolicies: {},
       staff: [],
       visitors: [],
       guestProfiles: createInitialGuestRoster(parkId),
@@ -436,14 +758,24 @@
         {
           id: uid('post'),
           author: 'Amara & Astro',
+          handle: '@amara_astro',
+          breed: 'Golden Retriever',
+          stars: 5,
+          topic: 'attractions',
+          sentiment: 'rave',
+          hashtags: ['#BarkitectPark', '#GoodBoy'],
+          hint: 'Add a Water Bowl and agility play zones to keep dogs wagging!',
           text: 'Heard the brand-new dog park just opened its gates! Astro is already doing happy tippy-taps at the entrance.',
           likes: 12,
           liked: false,
           day: 1,
-          photoData: null
+          photoData: null,
+          comments: []
         }
       ],
       unreadSocial: 1,
+      unreadStaffFeedback: 0,
+      payrollQuartersPaidToday: 0,
       blockedStructureIds: [],
       todayIncome: { admission: 0, rides: 0, shops: 0, fines: 0 },
       todayExpense: { wages: 0, upkeep: 0, builds: 0 },
@@ -471,7 +803,7 @@
       activeParkId: 'NEIGHBORHOOD_MEADOW',
       goldenHour: false,
       invertRotation: false,
-      oneFingerMode: 'ROTATE',
+      oneFingerMode: 'PAN',
       muted: false,
       activeTab: 'paths',
       dockExpanded: false,
@@ -496,6 +828,15 @@
     };
   }
 
+  // Ephemeral UI filters for modals (not serialized)
+  const uiFilters = {
+    invCat: 'all',
+    staffTab: 'roster',
+    staffRole: 'ALL',
+    feedMood: 'all',
+    feedTopic: 'all'
+  };
+
   let state = loadState();
   let navCache = null;
   let deferredInstallPrompt = null;
@@ -507,9 +848,13 @@
       if (!pk.camera) pk.camera = { centerIsoX: 0, centerIsoY: 0, zoom: 1.05, rotationDegrees: 0, pitchDegrees: IsoMath.DEFAULT_PITCH };
       if (typeof pk.camera.pitchDegrees !== 'number') {
         pk.camera.pitchDegrees = IsoMath.DEFAULT_PITCH;
-        // Migrate legacy 2D iso offset (18 * 32 = 576) to 3D centered origin (0, 0)
         if (Math.abs(pk.camera.centerIsoY || 0) > 260) pk.camera.centerIsoY = 0;
       }
+      pk.admissionFee = Math.max(ENFORCEMENT.MIN_ADMISSION_FEE, Math.min(ENFORCEMENT.MAX_ADMISSION_FEE, Math.round(pk.admissionFee ?? 8)));
+      if (!pk.ridePricePolicies) pk.ridePricePolicies = {};
+      if (!pk.concessionPricePolicies) pk.concessionPricePolicies = {};
+      if (typeof pk.payrollQuartersPaidToday !== 'number') pk.payrollQuartersPaidToday = 0;
+      if (typeof pk.unreadStaffFeedback !== 'number') pk.unreadStaffFeedback = 0;
       if (!Array.isArray(pk.guestProfiles) || pk.guestProfiles.length === 0) {
         pk.guestProfiles = createInitialGuestRoster(pk.parkId);
       }
@@ -518,6 +863,8 @@
         if (!Array.isArray(gp.offenseDays)) gp.offenseDays = [...gp.fineDays];
         if (typeof gp.totalFinesCount !== 'number') gp.totalFinesCount = gp.offenseDays.length;
         if (typeof gp.timesBanned !== 'number') gp.timesBanned = 0;
+        if (typeof gp.dailyOffenseDay !== 'number') gp.dailyOffenseDay = 0;
+        if (typeof gp.dailyOffenseCount !== 'number') gp.dailyOffenseCount = 0;
       }
       if (!Array.isArray(pk.bannedGuests)) pk.bannedGuests = [];
       for (const b of pk.bannedGuests) {
@@ -537,6 +884,11 @@
       if (typeof pk.totalBanFeesCollected !== 'number') pk.totalBanFeesCollected = 0;
       if (!pk.todayIncome) pk.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
       if (typeof pk.todayIncome.fines !== 'number') pk.todayIncome.fines = 0;
+      for (const s of pk.structures || []) {
+        if (typeof s.totalUses !== 'number') s.totalUses = s.usesToday || 0;
+        if (typeof s.totalRevenue !== 'number') s.totalRevenue = s.revToday || 0;
+      }
+      syncAllParkPrices(pk);
       for (const v of pk.visitors || []) {
         v.dogName = migrateDogName(v.dogName, v.id);
         if (typeof v.skinToneIndex !== 'number') v.skinToneIndex = Math.floor(Math.random() * 8);
@@ -551,18 +903,23 @@
         if (typeof st.skinToneIndex !== 'number') st.skinToneIndex = Math.floor(Math.random() * 8);
         if (typeof st.hairStyleIndex !== 'number') st.hairStyleIndex = Math.floor(Math.random() * 5);
         if (typeof st.lastFeedbackDay !== 'number') st.lastFeedbackDay = 0;
-        if (typeof st.morale !== 'number') st.morale = 76;
+        if (typeof st.morale !== 'number') st.morale = 80;
       }
       for (const post of pk.socialFeed || []) {
         if (post.author && post.author.includes('Biscuit')) {
           post.author = 'Amara & Astro';
           post.text = (post.text || '').replace(/Biscuit/g, 'Astro');
         }
+        if (typeof post.stars !== 'number') post.stars = 5;
+        if (!post.sentiment) post.sentiment = post.stars >= 4 ? 'rave' : post.stars === 3 ? 'mixed' : 'complaint';
+        if (!post.topic) post.topic = 'attractions';
+        if (!post.handle) post.handle = '@' + String(post.author || 'pupfan').toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 16);
+        if (!Array.isArray(post.hashtags)) post.hashtags = ['#BarkitectPark'];
+        if (!Array.isArray(post.comments)) post.comments = [];
       }
       if (typeof pk.spawnAccumulator !== 'number') pk.spawnAccumulator = 0;
     }
     if (typeof loaded.tutorialStep !== 'number') loaded.tutorialStep = 7;
-    // If an untouched legacy starter save was auto-created before the empty-$0 update, start fresh cleanly
     const meadow = loaded.parks.NEIGHBORHOOD_MEADOW;
     if (
       loaded.dayNumber === 1 &&
@@ -581,7 +938,14 @@
 
   function loadState() {
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
+      let raw = null;
+      if (window.BarkitectNative && typeof window.BarkitectNative.loadInitialSaveJson === 'function') {
+        const nativeRaw = window.BarkitectNative.loadInitialSaveJson();
+        if (nativeRaw && nativeRaw.length > 2) raw = nativeRaw;
+      }
+      if (!raw) {
+        raw = localStorage.getItem(SAVE_KEY);
+      }
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && parsed.parks && parsed.parks.NEIGHBORHOOD_MEADOW) {
@@ -600,8 +964,12 @@
   function saveState(silent = true) {
     try {
       const copy = { ...state, ghost: null, activeModal: null, isPhotoMode: false };
-      localStorage.setItem(SAVE_KEY, JSON.stringify(copy));
-      if (!silent) showToast('Game saved to browser storage!');
+      const json = JSON.stringify(copy);
+      if (window.BarkitectNative && typeof window.BarkitectNative.saveUnifiedJson === 'function') {
+        window.BarkitectNative.saveUnifiedJson(json);
+      }
+      try { localStorage.setItem(SAVE_KEY, json); } catch (_) {}
+      if (!silent) showToast(window.BarkitectNative ? 'Park saved to device storage!' : 'Game saved to browser storage!');
     } catch (_) {}
   }
 
@@ -669,6 +1037,23 @@
     const breed = profile.breed;
     const ownerName = profile.ownerName;
     const fee = park.admissionFee;
+    const admEval = evaluateAdmissionFeedback(park);
+    if (admEval.isOverpriced && fee > admEval.fairFee + 18 && Math.random() < 0.45) {
+      addPopup(park, ex, ey, `Too pricey! ($${fee})`, '#e85d56');
+      if (Math.random() < 0.25) {
+        postRichSocialReview(park, {
+          author: `${ownerName} & ${dogName}`,
+          breed,
+          stars: 2,
+          topic: 'pricing',
+          sentiment: 'complaint',
+          text: `$${fee} at the gate is steep for ${admEval.rides} attractions (fair is around $${admEval.fairFee}).`,
+          hashtags: ['#ParkPrices', '#ValueCheck'],
+          hint: admEval.reason
+        });
+      }
+      return;
+    }
     state.cash += fee;
     park.todayIncome.admission += fee;
     addPopup(park, ex, ey, `+$${fee}`, '#86efac');
@@ -713,9 +1098,37 @@
       thoughtBubble: null
     });
     const spawned = park.visitors[park.visitors.length - 1];
-    if (park.visitors.length <= 2) {
+    if (admEval.isBargain && Math.random() < 0.28) {
+      setVisitorThought(park, spawned, `Awesome $${fee} gate value!`, 4.2);
+    } else if (admEval.isOverpriced && Math.random() < 0.45) {
+      setVisitorThought(park, spawned, `$${fee} entry feels steep (fair ~$${admEval.fairFee})`, 4.4);
+    } else if (park.visitors.length <= 2) {
       setVisitorThought(park, spawned, `${dogName} is excited to explore the park!`, 4.2);
     }
+  }
+
+  function postRichSocialReview(park, opts) {
+    const cleanHandle = '@' + String(opts.author || 'pupfan').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 18);
+    park.socialFeed.unshift({
+      id: uid('post'),
+      author: opts.author,
+      handle: opts.handle || cleanHandle,
+      breed: opts.breed || 'Mixed Breed',
+      stars: opts.stars ?? 5,
+      topic: opts.topic || 'attractions',
+      sentiment: opts.sentiment || ((opts.stars ?? 5) >= 4 ? 'rave' : (opts.stars ?? 5) === 3 ? 'mixed' : 'complaint'),
+      text: opts.text,
+      hashtags: opts.hashtags || ['#BarkitectPark'],
+      hint: opts.hint || '',
+      likes: opts.likes ?? Math.floor(6 + Math.random() * 28),
+      liked: false,
+      day: state.dayNumber,
+      photoData: opts.photoData || null,
+      visitorId: opts.visitorId || null,
+      comments: opts.comments || []
+    });
+    park.socialFeed = park.socialFeed.slice(0, 32);
+    park.unreadSocial++;
   }
 
   function pickVisitorGoal(v, park) {
@@ -865,8 +1278,19 @@
     if (state.simSpeed === 0) return;
     const simDt = dt * state.simSpeed;
 
-    // Advance Day
-    state.dayProgress += simDt / 55;
+    // Advance Day (150s full day with 4 quarter-day payroll installments matching native ParkEconomy)
+    state.dayProgress += simDt / ENFORCEMENT.DAY_DURATION_SECONDS;
+    const targetQuarters = Math.min(4, Math.floor(state.dayProgress * 4));
+    while ((park.payrollQuartersPaidToday || 0) < targetQuarters && targetQuarters < 4) {
+      const qIdx = park.payrollQuartersPaidToday || 0;
+      const totalDailyWages = (park.staff || []).reduce((acc, st) => acc + staffEffectiveWage(st), 0);
+      const installment = payrollInstallmentAmount(totalDailyWages, qIdx);
+      if (installment > 0) {
+        state.cash -= installment;
+        park.todayExpense.wages = (park.todayExpense.wages || 0) + installment;
+      }
+      park.payrollQuartersPaidToday = qIdx + 1;
+    }
     if (state.dayProgress >= 1) {
       state.dayProgress -= 1;
       onNewDay(park);
@@ -920,20 +1344,22 @@
         }
       }
 
-      // Automatic $15 fine as soon as a guest walks away from unscooped pet waste
+      // Automatic escalating same-day fine ($15, $30, $60... capped at $1,920) when walking away from unscooped waste
       if (v.unscoopedWaste) {
         const ownerDist = Math.hypot(v.ownerFx - v.unscoopedWaste.fx, v.ownerFy - v.unscoopedWaste.fy);
         const dogDist = Math.hypot(v.fx - v.unscoopedWaste.fx, v.fy - v.unscoopedWaste.fy);
         if (ownerDist >= 0.85 || dogDist >= 1.15 || v.activity === 'LEAVING') {
           v.unscoopedWaste = null;
-          state.cash += ENFORCEMENT.LITTER_FINE_AMOUNT;
-          park.todayIncome.fines = (park.todayIncome.fines || 0) + ENFORCEMENT.LITTER_FINE_AMOUNT;
           const res = recordLitterFine(park, v, state.dayNumber);
+          const fineAmt = res.fineAmount || ENFORCEMENT.LITTER_FINE_AMOUNT;
+          state.cash += fineAmt;
+          park.todayIncome.fines = (park.todayIncome.fines || 0) + fineAmt;
           v.weeklyFineCount = res.weeklyStrikes;
           if (res.newlyBanned) {
             addPopup(park, v.ownerFx, v.ownerFy, 'BANNED! (4/4 Fines)', '#e85d56');
             setVisitorThought(park, v, `${v.ownerName} banned after 4 litter fines this week!`, 4.8);
             showToast(`Banned! ${v.ownerName} & ${v.dogName} hit 4 litter fines this week.`);
+            triggerHaptic('warning');
             v.activity = 'LEAVING';
             v.stayTimer = 0;
             v.targetStructId = null;
@@ -948,8 +1374,8 @@
               openModal('banned');
             }
           } else {
-            addPopup(park, v.ownerFx, v.ownerFy, `+$${ENFORCEMENT.LITTER_FINE_AMOUNT} Fine (${res.weeklyStrikes}/4)`, '#f4b942');
-            setVisitorThought(park, v, `${v.ownerName} fined $${ENFORCEMENT.LITTER_FINE_AMOUNT} for not scooping! (${res.weeklyStrikes}/4)`, 4.2);
+            addPopup(park, v.ownerFx, v.ownerFy, `+$${fineAmt} Fine (${res.weeklyStrikes}/4)`, '#f4b942');
+            setVisitorThought(park, v, `${v.ownerName} fined $${fineAmt} for not scooping! (${res.weeklyStrikes}/4)`, 4.2);
           }
           updateBannedBadges(park);
         }
@@ -1025,7 +1451,8 @@
         }
       }
 
-      const arrived = stepEntityAlongPath(st, 1.8 + st.level * 0.15, simDt, park, false);
+      const effMult = staffEfficiencyMultiplier(st);
+      const arrived = stepEntityAlongPath(st, (1.8 + st.level * 0.15) * effMult, simDt, park, false);
       if (!arrived) continue;
 
       if (st.role === 'ATTENDANT') {
@@ -1123,17 +1550,21 @@
     v.queueSlotIndex = -1;
     v.path = [];
     s.usesToday = (s.usesToday || 0) + 1;
+    s.totalUses = (s.totalUses || 0) + 1;
     s.condition = Math.max(0, s.condition - (1.8 / s.tier));
     if (s.condition <= 0) s.isBroken = true;
 
+    const priceEval = evaluateStructurePriceValue(park, s);
     if (s.price > 0) {
       state.cash += s.price;
       s.revToday = (s.revToday || 0) + s.price;
+      s.totalRevenue = (s.totalRevenue || 0) + s.price;
       if (def.isPaidRide) park.todayIncome.rides += s.price;
       else park.todayIncome.shops += s.price;
       addPopup(park, v.fx, v.fy, `+$${s.price}`, '#f4b942');
     }
 
+    const tierTitle = structureTierName(s.type, s.tier);
     if (def.isPlay) {
       const { w, h } = ParkNav.structSize(s, CATALOG);
       v.returnTile = { x: Math.floor(v.fx), y: Math.floor(v.fy) };
@@ -1144,34 +1575,67 @@
       v.activeRideStructureId = s.id;
       v.activity = 'PLAYING';
       v.actionTimer = def.isPaidRide ? 8.5 : 5.5;
-      setVisitorThought(park, v, `${v.dogName} loves the Tier ${s.tier} ${def.short}!`, 4.6);
+      if (priceEval && priceEval.isOverpriced) {
+        setVisitorThought(park, v, `$${s.price} for ${def.short} feels steep (fair ~$${priceEval.fairPrice})`, 4.6);
+      } else {
+        setVisitorThought(park, v, `${v.dogName} loves the ${tierTitle}!`, 4.6);
+      }
       if (Math.random() < 0.08) {
-        park.socialFeed.unshift({
-          id: uid('post'),
-          author: `${v.ownerName} & ${v.dogName}`,
-          text: `${v.dogName} the ${v.breed} had a blast on the ${def.name}!`,
-          likes: Math.floor(4 + Math.random() * 18),
-          liked: false,
-          day: state.dayNumber,
-          photoData: null
-        });
-        park.socialFeed = park.socialFeed.slice(0, 25);
-        park.unreadSocial++;
+        const cleanScore = computeCleanliness(park);
+        if (priceEval && priceEval.isOverpriced) {
+          postRichSocialReview(park, {
+            author: `${v.ownerName} & ${v.dogName}`,
+            breed: v.breed,
+            stars: 2,
+            topic: 'pricing',
+            sentiment: 'complaint',
+            text: `${v.dogName} liked the ${tierTitle}, but $${s.price} is steep for Tier ${s.tier} (fair is ~$${priceEval.fairPrice}).`,
+            hashtags: ['#TicketPrices', '#BarkitectPark'],
+            hint: priceEval.reason,
+            visitorId: v.id
+          });
+        } else if (cleanScore < 78 && Math.random() < 0.35) {
+          postRichSocialReview(park, {
+            author: `${v.ownerName} & ${v.dogName}`,
+            breed: v.breed,
+            stars: 3,
+            topic: 'cleanliness',
+            sentiment: 'mixed',
+            text: `Great fun on the ${tierTitle}, though paths could use another Scoop Crew or Waste Station!`,
+            hashtags: ['#KeepItClean', '#DogPark'],
+            hint: `Cleanliness is ${cleanScore}%. Add a Waste Station or Scoop Crew.`,
+            visitorId: v.id
+          });
+        } else {
+          postRichSocialReview(park, {
+            author: `${v.ownerName} & ${v.dogName}`,
+            breed: v.breed,
+            stars: 5,
+            topic: 'attractions',
+            sentiment: 'rave',
+            text: `${v.dogName} the ${v.breed} had an absolute blast on the ${tierTitle}! ${priceEval && priceEval.isBargain ? 'Amazing ticket value too!' : 'Worth every paw step!'}`,
+            hashtags: ['#GoodBoy', `#${def.short.replace(/[^A-Za-z0-9]/g, '')}`, '#5StarPark'],
+            hint: priceEval ? priceEval.reason : `Tier ${s.tier} attraction keeping guests thrilled!`,
+            visitorId: v.id
+          });
+        }
       }
     } else if (s.type === 'WATER_BOWL') {
       v.activity = 'DRINKING';
       v.actionTimer = 3.2;
       v.isMovingNow = false;
       v.ownerMovingNow = false;
-      setVisitorThought(park, v, `${v.dogName} cooled off at the Water Bowl!`, 3.6);
+      setVisitorThought(park, v, `${v.dogName} cooled off at the ${tierTitle}!`, 3.6);
     } else {
       v.activity = 'RESTING';
       v.actionTimer = 3.0;
       v.isMovingNow = false;
       v.ownerMovingNow = false;
       const msg = s.type === 'BENCH'
-        ? `${v.ownerName} & ${v.dogName} are relaxing!`
-        : `${v.ownerName} loved the Tier ${s.tier} ${def.short}!`;
+        ? `${v.ownerName} & ${v.dogName} are relaxing at the ${tierTitle}!`
+        : priceEval && priceEval.isOverpriced
+          ? `$${s.price} at ${def.short} is pricey (fair ~$${priceEval.fairPrice})`
+          : `${v.ownerName} loved the ${tierTitle}!`;
       setVisitorThought(park, v, msg, 3.8);
     }
   }
@@ -1396,13 +1860,52 @@
     }
   }
 
+  // Exact ParkEconomy staff wage, morale & efficiency parity
   function staffMarketWage(st) {
     const def = CATALOG.STAFF_ROLES[st.role] || CATALOG.STAFF_ROLES.SCOOPER;
-    return Math.round(def.wage * (1 + ((st.level || 1) - 1) * 0.25));
+    const lvl = Math.max(1, Math.min(5, st.level || 1));
+    return def.wage + (lvl - 1) * 10;
+  }
+
+  function staffMinWage(st) {
+    return Math.max(10, Math.round(staffMarketWage(st) * 0.6));
+  }
+
+  function staffMaxWage(st) {
+    return Math.max(staffMinWage(st) + 10, Math.round(staffMarketWage(st) * 1.6));
   }
 
   function staffEffectiveWage(st) {
-    return typeof st.customWage === 'number' && st.customWage > 0 ? st.customWage : staffMarketWage(st);
+    if (typeof st.customWage === 'number' && st.customWage > 0) {
+      return Math.max(staffMinWage(st), Math.min(staffMaxWage(st), Math.round(st.customWage)));
+    }
+    return staffMarketWage(st);
+  }
+
+  function evaluateStaffPay(st) {
+    const fair = staffMarketWage(st);
+    const paid = staffEffectiveWage(st);
+    const ratio = paid / Math.max(1, fair);
+    if (ratio < 0.85) return { tier: 'UNDERPAID', label: 'Underpaid', cls: 'coral', ratio, fair, paid };
+    if (ratio <= 1.15) return { tier: 'FAIR', label: 'Fair Pay', cls: 'green', ratio, fair, paid };
+    return { tier: 'GENEROUS', label: 'Generous Pay', cls: 'gold', ratio, fair, paid };
+  }
+
+  function staffEfficiencyMultiplier(st) {
+    const morale = Math.max(10, Math.min(100, st.morale ?? 78));
+    const pay = evaluateStaffPay(st);
+    let m = 0.72 + (morale / 100) * 0.42;
+    if (pay.tier === 'GENEROUS') m += 0.08;
+    else if (pay.tier === 'UNDERPAID') m -= 0.08;
+    return Math.max(0.62, Math.min(1.30, m));
+  }
+
+  function payrollInstallmentAmount(totalDailyWages, quarterIndex) {
+    if (totalDailyWages <= 0) return 0;
+    const q = Math.max(0, Math.min(3, quarterIndex));
+    const base = Math.floor(totalDailyWages / 4);
+    const rem = totalDailyWages % 4;
+    return base + (q < rem ? 1 : 0);
   }
 
   function pauseForDecisionModal(modalKind) {
@@ -1475,8 +1978,9 @@
         category,
         message
       });
+      park.unreadStaffFeedback = (park.unreadStaffFeedback || 0) + 1;
     }
-    park.staffFeedbackLog = park.staffFeedbackLog.slice(0, 24);
+    park.staffFeedbackLog = park.staffFeedbackLog.slice(0, 32);
   }
 
   function generateMonthlyGuestSummary(park, completedDay) {
@@ -1497,6 +2001,7 @@
     const broken = (park.structures || []).filter((s) => s.isBroken).length;
     const litter = (park.litter || []).length;
     const unstaffed = (park.structures || []).filter((s) => CATALOG.STRUCTURES[s.type]?.requiresAttendant && !s.assignedAttendantId).length;
+    const admEval = evaluateAdmissionFeedback(park);
 
     if (park.structures.length >= 2) {
       praise.push({ label: 'Attractions & Play Variety', count: Math.max(4, park.structures.length * 2), detail: 'Dogs are loving the rides and play zones.' });
@@ -1504,8 +2009,8 @@
     if (litter <= 3) {
       praise.push({ label: 'Spotless Park Grounds', count: Math.max(3, 8 - litter), detail: 'Guests appreciate the tidy walkways and lawns.' });
     }
-    if (park.admissionFee <= Math.max(10, Math.round(park.rating * 5))) {
-      praise.push({ label: 'Fair Gate Value', count: 5, detail: `$${park.admissionFee} admission feels welcoming for families.` });
+    if (!admEval.isOverpriced) {
+      praise.push({ label: 'Fair Gate Value', count: 5, detail: admEval.reason });
     }
     if (paidRides.length > 0) {
       praise.push({ label: 'Thrilling Dog Rides', count: paidRides.length * 3, detail: 'Owners are snapping photos at the big rides.' });
@@ -1520,8 +2025,8 @@
     if (litter >= 5) {
       complaints.push({ label: 'Unscooped Waste', count: litter, detail: 'Add Waste Stations or Scoop Crew to keep paths fresh.' });
     }
-    if (park.admissionFee > Math.max(14, Math.round(park.rating * 6))) {
-      complaints.push({ label: 'High Admission Price', count: 4, detail: `$${park.admissionFee} feels steep for a ${park.rating.toFixed(1)}★ park.` });
+    if (admEval.isOverpriced) {
+      complaints.push({ label: 'High Admission Price', count: 4, detail: admEval.reason });
     }
     if (park.structures.length === 0) {
       complaints.push({ label: 'Needs Attractions', count: 6, detail: 'Build a Water Bowl and agility play zones to boost fun!' });
@@ -1552,30 +2057,36 @@
   function onNewDay(park) {
     const completedDay = state.dayNumber;
     state.dayNumber++;
-    // Staff payroll & structure upkeep
-    let wages = 0;
+    // Settle remaining unpaid quarter-day payroll installments (never double-charging!)
+    let totalDailyWages = 0;
     const empBreakdown = [];
     for (const st of park.staff) {
       const wage = staffEffectiveWage(st);
-      wages += wage;
+      totalDailyWages += wage;
       empBreakdown.push(`${st.name} ($${wage})`);
+    }
+    let remainingWages = 0;
+    for (let q = (park.payrollQuartersPaidToday || 0); q < 4; q++) {
+      remainingWages += payrollInstallmentAmount(totalDailyWages, q);
     }
     let upkeep = 0;
     for (const s of park.structures) {
-      upkeep += CATALOG.STRUCTURES[s.type].upkeep * s.tier;
+      const def = CATALOG.STRUCTURES[s.type];
+      upkeep += def ? def.upkeep : 3;
     }
     const totalRev = park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops + (park.todayIncome.fines || 0);
-    const totalExp = wages + upkeep + park.todayExpense.builds;
-    state.cash -= (wages + upkeep);
-    park.todayExpense.wages = wages;
+    const wagesPaidTotal = (park.todayExpense.wages || 0) + remainingWages;
+    const totalExp = wagesPaidTotal + upkeep + (park.todayExpense.builds || 0);
+    state.cash -= (remainingWages + upkeep);
+    park.todayExpense.wages = wagesPaidTotal;
     park.todayExpense.upkeep = upkeep;
 
     park.payrollLog.unshift({
       day: completedDay,
-      wages,
+      wages: wagesPaidTotal,
       upkeep,
       revenue: totalRev,
-      net: totalRev - (wages + upkeep),
+      net: totalRev - (wagesPaidTotal + upkeep),
       note: empBreakdown.join(', ') || 'No staff'
     });
     park.payrollLog = park.payrollLog.slice(0, 30);
@@ -1584,6 +2095,7 @@
 
     park.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
     park.todayExpense = { wages: 0, upkeep: 0, builds: 0 };
+    park.payrollQuartersPaidToday = 0;
     for (const s of park.structures) { s.usesToday = 0; s.revToday = 0; }
 
     // Weekly staff feedback evaluation (strictly once per 7 in-game days per employee)
@@ -1613,7 +2125,7 @@
       }
     }
 
-    showToast(`Day ${state.dayNumber} • Payroll -$${wages} • Upkeep -$${upkeep}`);
+    showToast(`Day ${state.dayNumber} • Payroll -$${wagesPaidTotal} • Upkeep -$${upkeep}`);
     saveState(true);
   }
 
@@ -1756,12 +2268,16 @@
         price: def.defaultPrice,
         assignedAttendantId: null,
         usesToday: 0,
-        revToday: 0
+        revToday: 0,
+        totalUses: 0,
+        totalRevenue: 0
       };
       park.structures.push(s);
+      onStructureAddedOrUpgraded(park, tool.type, 1);
       if (state.tutorialStep <= 3 && tool.type === 'WATER_BOWL') state.tutorialStep = 4;
       else if (state.tutorialStep <= 5 && def.isPlay) state.tutorialStep = 6;
       addPopup(park, tx + 0.5, ty + 0.5, `-$${def.cost}`, '#e85d56');
+      triggerHaptic('light');
       rebuildNav();
       showToast(`Built ${def.name}!`);
       updateHud();
@@ -1815,10 +2331,11 @@
     if (tool.kind === 'bulldoze') {
       const s = navCache.structByTile.get(IsoMath.tileKey(tx, ty));
       if (s) {
-        const refund = Math.round(CATALOG.STRUCTURES[s.type].cost * 0.5);
+        const refund = structureSellRefund(s.type, s.tier);
         park.structures = park.structures.filter((x) => x.id !== s.id);
         state.cash += refund;
         addPopup(park, tx + 0.5, ty + 0.5, `+$${refund}`, '#86efac');
+        triggerHaptic('medium');
         rebuildNav();
         updateHud();
         return;
@@ -1978,7 +2495,7 @@
     if (zoomEl) zoomEl.textContent = `${park.camera.zoom.toFixed(1)}x`;
     const eyeBtn = document.getElementById('cam-eye-toggle');
     if (eyeBtn) {
-      eyeBtn.textContent = isEye ? 'Eye' : '3D';
+      eyeBtn.textContent = `${Math.round(pitch)}°`;
       eyeBtn.classList.toggle('active', isEye);
     }
   }
@@ -2158,6 +2675,7 @@
           <div class="build-title">Park Gate Fee: $${park.admissionFee}</div>
           <div class="ui-row"><button class="ui-btn" data-act="fee" data-delta="-1">−$1</button><button class="ui-btn" data-act="fee" data-delta="1">+$1</button></div>
         </div>
+        <button class="build-card" data-act="openModal" data-modal="prices"><div class="build-title">🏷 Park Prices</div><div class="build-sub">Admission, rides &amp; shops</div><div class="build-price">Adjust</div></button>
         <button class="build-card" data-act="openModal" data-modal="ledger"><div class="build-title">Finance Ledger</div><div class="build-sub">Fines today: +$${park.todayIncome.fines || 0}</div><div class="build-price">Open</div></button>
         <button class="build-card" data-act="openModal" data-modal="banned"><div class="build-title">Banned &amp; Appeals</div><div class="build-sub">${pendingAppeals > 0 ? `${pendingAppeals} pending appeal(s)!` : `${bannedTotal} banned guests`}</div><div class="build-price">${pendingAppeals > 0 ? 'Review' : 'Open'}</div></button>
         <button class="build-card" data-act="openModal" data-modal="analytics"><div class="build-title">7-Day Analytics</div><div class="build-sub">Growth &amp; profit trend</div><div class="build-price">View</div></button>`;
@@ -2186,7 +2704,7 @@
         } else if (act === 'switchPark') {
           selectOrUnlockPark(btn.dataset.park);
         } else if (act === 'fee') {
-          park.admissionFee = Math.max(0, Math.min(35, park.admissionFee + Number(btn.dataset.delta)));
+          park.admissionFee = Math.max(ENFORCEMENT.MIN_ADMISSION_FEE, Math.min(ENFORCEMENT.MAX_ADMISSION_FEE, park.admissionFee + Number(btn.dataset.delta)));
           updateHud();
         } else if (act === 'openModal') {
           openModal(btn.dataset.modal);
@@ -2266,19 +2784,23 @@
     card.classList.remove('hidden');
 
     if (sel.kind === 'entrance') {
+      const admEval = evaluateAdmissionFeedback(park);
       title.textContent = 'Park Entrance Gate';
       sub.textContent = `Outer Edge (${park.entranceTile.x}, ${park.entranceTile.y})`;
       body.innerHTML = `
         <div class="ui-card">
-          <div class="ui-row"><strong>Admission Fee</strong><span class="pill-badge green">$${park.admissionFee}</span></div>
+          <div class="ui-row"><strong>Admission Fee</strong><span class="pill-badge ${admEval.badgeCls}">$${park.admissionFee} • ${admEval.badge}</span></div>
+          <div style="font-size:11px;color:#a7c4b5">${admEval.reason}</div>
           <div class="ui-row">
             <button class="ui-btn" id="insp-fee-down">−$1</button>
             <button class="ui-btn" id="insp-fee-up">+$1</button>
+            <button class="ui-btn primary" id="insp-open-prices">🏷 Park Prices</button>
             <button class="ui-btn gold" id="insp-move-gate">✥ Move Gate</button>
           </div>
         </div>`;
-      document.getElementById('insp-fee-down').onclick = () => { park.admissionFee = Math.max(0, park.admissionFee - 1); updateHud(); renderInspector(); };
-      document.getElementById('insp-fee-up').onclick = () => { park.admissionFee = Math.min(35, park.admissionFee + 1); updateHud(); renderInspector(); };
+      document.getElementById('insp-fee-down').onclick = () => { park.admissionFee = Math.max(ENFORCEMENT.MIN_ADMISSION_FEE, park.admissionFee - 1); updateHud(); renderInspector(); };
+      document.getElementById('insp-fee-up').onclick = () => { park.admissionFee = Math.min(ENFORCEMENT.MAX_ADMISSION_FEE, park.admissionFee + 1); updateHud(); renderInspector(); };
+      document.getElementById('insp-open-prices').onclick = () => openModal('prices');
       document.getElementById('insp-move-gate').onclick = () => { state.inspector = null; renderInspector(); setTool({ kind: 'relocate', movingGate: true, structureId: null }); };
       return;
     }
@@ -2288,10 +2810,13 @@
       if (!s) { state.inspector = null; card.classList.add('hidden'); return; }
       const def = CATALOG.STRUCTURES[s.type];
       const blocked = park.blockedStructureIds.includes(s.id);
-      const upgCost = Math.round(def.cost * (0.7 + s.tier * 0.45));
+      const upgCost = structureUpgradeCost(s.type, s.tier);
+      const repCost = emergencyRepairCost(s);
+      const refund = structureSellRefund(s.type, s.tier);
+      const priceEval = evaluateStructurePriceValue(park, s);
       const riders = park.visitors.filter((v) => v.activeRideStructureId === s.id);
-      title.textContent = `${def.name} (Tier ${s.tier})`;
-      sub.textContent = `${def.w}×${def.h} • Uses today: ${s.usesToday || 0}`;
+      title.textContent = `${structureTierName(s.type, s.tier)} (T${s.tier})`;
+      sub.textContent = `${def.w}×${def.h} • Uses: ${s.totalUses || s.usesToday || 0} • Rev: $${s.totalRevenue || s.revToday || 0}`;
       body.innerHTML = `
         ${blocked ? `<div class="ui-card warn"><strong>⚠ Blocked Path!</strong> Guests cannot reach this structure. Add a gate or clear space around it.</div>` : ''}
         ${def.requiresAttendant && !s.assignedAttendantId ? `<div class="ui-card warn"><strong>⚠ Needs Ride Attendant!</strong> Hire an Attendant to open this ride/stand.</div>` : ''}
@@ -2300,30 +2825,40 @@
           <div class="stat-bar"><div class="stat-bar-fill" style="width:${s.condition}%;background:${s.condition < 45 ? '#e85d56' : '#4ade80'}"></div></div>
           ${riders.length > 0 ? `<div style="margin-top:4px;color:#f4b942">🐾 Riding now: ${riders.map((r) => r.dogName).join(', ')}</div>` : ''}
         </div>
-        ${def.defaultPrice > 0 ? `<div class="ui-card">
-          <div class="ui-row"><span>Ticket / Item Price</span><strong>$${s.price}</strong></div>
-          <div class="ui-row"><button class="ui-btn" id="insp-pr-dn">−$1</button><button class="ui-btn" id="insp-pr-up">+$1</button></div>
+        ${priceEval ? `<div class="ui-card">
+          <div class="ui-row"><span>Ticket / Stall Price</span><span class="pill-badge ${priceEval.badgeCls}">$${s.price} • ${priceEval.badge}</span></div>
+          <div style="font-size:11px;color:#a7c4b5">${priceEval.reason}</div>
+          <div class="ui-row">
+            <button class="ui-btn" id="insp-pr-dn">−$1</button>
+            <button class="ui-btn" id="insp-pr-up">+$1</button>
+            <button class="ui-btn primary" id="insp-pr-all">🏷 All Prices</button>
+          </div>
         </div>` : ''}
         <div class="ui-row">
-          ${s.condition < 95 ? `<button class="ui-btn primary" id="insp-repair">🔧 Repair ($35)</button>` : ''}
+          ${s.condition < 95 ? `<button class="ui-btn primary" id="insp-repair">🔧 Repair ($${repCost})</button>` : ''}
           ${s.tier < 5 ? `<button class="ui-btn gold" id="insp-upg">⬆ Upgrade ($${upgCost})</button>` : '<span class="pill-badge gold">MAX TIER</span>'}
           <button class="ui-btn" id="insp-move">✥ Move</button>
-          <button class="ui-btn coral" id="insp-sell">Sell (+$${Math.round(def.cost * 0.5)})</button>
+          <button class="ui-btn coral" id="insp-sell">Sell (+$${refund})</button>
         </div>`;
       if (document.getElementById('insp-pr-dn')) {
-        document.getElementById('insp-pr-dn').onclick = () => { s.price = Math.max(1, s.price - 1); renderInspector(); };
-        document.getElementById('insp-pr-up').onclick = () => { s.price = Math.min(40, s.price + 1); renderInspector(); };
+        const pol = effectivePricePolicy(park, s.type);
+        document.getElementById('insp-pr-dn').onclick = () => { setTypeReferencePrice(park, s.type, pol.referencePrice - 1); updateHud(); renderInspector(); };
+        document.getElementById('insp-pr-up').onclick = () => { setTypeReferencePrice(park, s.type, pol.referencePrice + 1); updateHud(); renderInspector(); };
+        document.getElementById('insp-pr-all').onclick = () => openModal('prices');
       }
       if (document.getElementById('insp-repair')) {
         document.getElementById('insp-repair').onclick = () => {
-          if (state.cash < 35) return showToast('Need $35!');
-          state.cash -= 35; s.condition = 100; s.isBroken = false; updateHud(); renderInspector();
+          if (state.cash < repCost) return showToast(`Need $${repCost}!`);
+          state.cash -= repCost; s.condition = 100; s.isBroken = false; triggerHaptic('light'); updateHud(); renderInspector();
         };
       }
       if (document.getElementById('insp-upg')) {
         document.getElementById('insp-upg').onclick = () => {
           if (state.cash < upgCost) return showToast(`Need $${upgCost}!`);
-          state.cash -= upgCost; s.tier++; s.condition = 100; s.isBroken = false; updateHud(); renderInspector();
+          state.cash -= upgCost; s.tier++; s.condition = 100; s.isBroken = false;
+          onStructureAddedOrUpgraded(park, s.type, s.tier);
+          triggerHaptic('medium');
+          updateHud(); renderInspector(); saveState(true);
         };
       }
       document.getElementById('insp-move').onclick = () => {
@@ -2332,7 +2867,7 @@
       };
       document.getElementById('insp-sell').onclick = () => {
         park.structures = park.structures.filter((x) => x.id !== s.id);
-        state.cash += Math.round(def.cost * 0.5);
+        state.cash += refund;
         state.inspector = null; rebuildNav(); updateHud(); renderInspector();
       };
       return;
@@ -2365,19 +2900,19 @@
       const st = park.staff.find((x) => x.id === sel.id);
       if (!st) { state.inspector = null; card.classList.add('hidden'); return; }
       const def = CATALOG.STAFF_ROLES[st.role];
-      const trainCost = 140 * st.level;
-      const effWage = staffEffectiveWage(st);
-      const mktWage = staffMarketWage(st);
+      const trainCost = staffUpgradeCost(st.level);
+      const pay = evaluateStaffPay(st);
       const morale = Math.round(st.morale ?? 76);
-      title.textContent = `${st.name} • Lv.${st.level}`;
-      sub.textContent = `${def.name} • $${effWage}/day (Market $${mktWage})`;
+      const speedPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
+      title.textContent = `${st.name} • Lvl ${st.level}`;
+      sub.textContent = `${def.name} • $${pay.paid}/day (Fair $${pay.fair})`;
       body.innerHTML = `
         <div class="ui-card">
-          <div class="ui-row"><span>Daily Wage</span><strong>$${effWage}/day</strong></div>
+          <div class="ui-row"><span>Daily Wage</span><span class="pill-badge ${pay.cls}">$${pay.paid}/day • ${pay.label}</span></div>
           <div class="ui-row">
-            <button class="ui-btn" id="insp-wage-dn">−$5</button>
-            <button class="ui-btn" id="insp-wage-up">+$5</button>
-            <span class="pill-badge ${morale >= 70 ? 'green' : morale >= 45 ? 'gold' : 'coral'}">Morale ${morale}%</span>
+            <button class="ui-btn" id="insp-wage-dn">−$2</button>
+            <button class="ui-btn" id="insp-wage-up">+$2</button>
+            <span class="pill-badge ${morale >= 70 ? 'green' : morale >= 45 ? 'gold' : 'coral'}">Morale ${morale}% • ${speedPct >= 0 ? '+' : ''}${speedPct}%</span>
           </div>
         </div>
         ${st.role === 'CLEANER' ? `<div class="ui-card"><strong>Ranger Duty</strong>
@@ -2391,11 +2926,11 @@
           <button class="ui-btn coral" id="insp-fire">Dismiss</button>
         </div>`;
       document.getElementById('insp-wage-dn').onclick = () => {
-        st.customWage = Math.max(15, effWage - 5);
+        st.customWage = Math.max(staffMinWage(st), pay.paid - 2);
         renderInspector();
       };
       document.getElementById('insp-wage-up').onclick = () => {
-        st.customWage = Math.min(250, effWage + 5);
+        st.customWage = Math.min(staffMaxWage(st), pay.paid + 2);
         renderInspector();
       };
       body.querySelectorAll('[data-duty]').forEach((b) => {
@@ -2404,7 +2939,7 @@
       if (document.getElementById('insp-train')) {
         document.getElementById('insp-train').onclick = () => {
           if (state.cash < trainCost) return showToast(`Need $${trainCost}!`);
-          state.cash -= trainCost; st.level++; updateHud(); renderInspector();
+          state.cash -= trainCost; st.level++; triggerHaptic('medium'); updateHud(); renderInspector();
         };
       }
       document.getElementById('insp-fire').onclick = () => {
@@ -2433,33 +2968,227 @@
     }
   }
 
-  // ---------- MODALS ----------
+  // ---------- MODALS (Material-3 Forest-Glass 1:1 Android Parity) ----------
   function openModal(kind) {
     state.activeModal = kind;
     const backdrop = document.getElementById('modal-backdrop');
+    const modalCard = document.getElementById('modal-card');
+    const iconEl = document.getElementById('modal-icon');
     const title = document.getElementById('modal-title');
+    const subEl = document.getElementById('modal-subtitle');
     const body = document.getElementById('modal-body');
     const park = activePark();
+    const theme = CATALOG.PARKS[park.parkId] || CATALOG.PARKS.NEIGHBORHOOD_MEADOW;
     backdrop.classList.remove('hidden');
 
-    if (kind === 'inventory') {
-      title.textContent = `Park Inventory (${park.structures.length} items)`;
-      const sorted = [...park.structures].sort((a, b) => a.tier - b.tier || CATALOG.STRUCTURES[a.type].name.localeCompare(CATALOG.STRUCTURES[b.type].name));
-      body.innerHTML = sorted.length === 0
-        ? '<p>No structures built yet! Choose Rides or Shops on the Side Rail.</p>'
-        : sorted.map((s) => {
-            const d = CATALOG.STRUCTURES[s.type];
-            const blocked = park.blockedStructureIds.includes(s.id);
-            return `<div class="ui-card ${s.isBroken || blocked ? 'warn' : ''}">
-              <div class="ui-row"><strong>${d.name} <span class="pill-badge gold">T${s.tier}</span></strong>
-                <div>${blocked ? '<span class="pill-badge coral">BLOCKED</span> ' : ''}${s.isBroken ? '<span class="pill-badge coral">BROKEN</span>' : `<span class="pill-badge green">${Math.round(s.condition)}%</span>`}</div>
+    const wideKinds = new Set(['prices', 'inventory', 'staffRoster', 'social', 'banned']);
+    if (modalCard) modalCard.classList.toggle('wide-modal', wideKinds.has(kind));
+    const setHeader = (icon, iconCls, ttl, subtitle) => {
+      if (iconEl) {
+        iconEl.textContent = icon;
+        iconEl.className = `modal-icon-ring ${iconCls || ''}`;
+      }
+      title.textContent = ttl;
+      if (subEl) subEl.textContent = subtitle || '';
+    };
+
+    const avatarColors = ['#58cc7b', '#38bdf8', '#f4b942', '#a855f7', '#fb7185', '#2dd4bf', '#f59e0b'];
+    const colorForName = (name) => {
+      let h = 0;
+      const str = String(name || 'A');
+      for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+      return avatarColors[Math.abs(h) % avatarColors.length];
+    };
+
+    if (kind === 'prices') {
+      setHeader('🏷', 'gold', 'Park Prices', `${theme.name} • Admission, Tiered Rides & Tiered Concessions`);
+      const admEval = evaluateAdmissionFeedback(park);
+      const admPct = Math.round(((park.admissionFee - ENFORCEMENT.MIN_ADMISSION_FEE) / Math.max(1, ENFORCEMENT.MAX_ADMISSION_FEE - ENFORCEMENT.MIN_ADMISSION_FEE)) * 100);
+      const rideTypes = Object.values(CATALOG.STRUCTURES).filter((d) => d.isPaidRide && park.structures.some((s) => s.type === d.type));
+      const concTypes = Object.values(CATALOG.STRUCTURES).filter((d) => d.isConcession && park.structures.some((s) => s.type === d.type));
+
+      const renderPolicyCard = (def) => {
+        const owned = park.structures.filter((s) => s.type === def.type);
+        const hiTier = highestOwnedTier(park, def.type);
+        const pol = effectivePricePolicy(park, def.type);
+        const maxRef = maxRefPriceForType(def.type);
+        const sampleStruct = owned.find((s) => s.tier === hiTier) || owned[0];
+        const ev = evaluateStructurePriceValue(park, sampleStruct);
+        const refVal = pol.referencePrice;
+        const pct = Math.round(((refVal - 1) / Math.max(1, maxRef - 1)) * 100);
+        const tierPills = [1, 2, 3, 4, 5]
+          .filter((t) => owned.some((s) => s.tier === t))
+          .map((t) => `<span class="fg-tier-pill ${t === hiTier ? 'hi' : ''}">T${t}: $${calculateTierPrice(pol, t)}</span>`)
+          .join('');
+        return `
+          <div class="fg-card" data-price-type="${def.type}">
+            <div class="fg-row">
+              <div>
+                <div class="fg-title">${structureTierName(def.type, hiTier)} <span class="fg-outline-chip ${ev.badgeCls}">${ev.badge}</span></div>
+                <div class="fg-meta">${owned.length} built • Highest owned: Tier ${hiTier} • Fair T${hiTier} ~$${ev.fairPrice}</div>
               </div>
-              <div class="ui-row">
-                <button class="ui-btn" data-jump-s="${s.id}">🎯 Jump</button>
-                ${s.condition < 95 ? `<button class="ui-btn primary" data-fix-s="${s.id}">🔧 Repair ($35)</button>` : ''}
-              </div>
-            </div>`;
-          }).join('');
+              <span class="fg-ref-pill">T${pol.anchorTier} Ref: $${refVal}</span>
+            </div>
+            <div class="fg-slider-wrap">
+              <button type="button" class="fg-circle-step" data-pstep-type="${def.type}" data-delta="-1">−</button>
+              <input type="range" class="fg-range ${ev.isOverpriced ? 'warn' : ''}" data-prange-type="${def.type}" min="1" max="${maxRef}" value="${refVal}" style="--pct:${pct}%">
+              <button type="button" class="fg-circle-step" data-pstep-type="${def.type}" data-delta="1">+</button>
+            </div>
+            ${tierPills ? `<div class="fg-tier-pills">${tierPills}</div>` : ''}
+            <div class="fg-reason-bar">
+              <span>${ev.reason}</span>
+              <span class="fg-reason-right ${ev.isOverpriced ? 'warn' : ''}">Fair $${ev.fairPrice}</span>
+            </div>
+          </div>`;
+      };
+
+      body.innerHTML = `
+        <div class="fg-card">
+          <div class="fg-row">
+            <div>
+              <div class="fg-title">Gate Admission <span class="fg-outline-chip ${admEval.badgeCls}">${admEval.badge}</span></div>
+              <div class="fg-meta">Allowed: $${ENFORCEMENT.MIN_ADMISSION_FEE}–$${ENFORCEMENT.MAX_ADMISSION_FEE} • Fair value ~$${admEval.fairFee}</div>
+            </div>
+            <div class="fg-price-big">$${park.admissionFee}</div>
+          </div>
+          <div class="fg-row">
+            <div class="fg-stepper-group">
+              <button type="button" class="fg-circle-step" id="price-adm-dn">−</button>
+              <div class="fg-num-box"><span class="cur">$</span><span>${park.admissionFee}</span></div>
+              <button type="button" class="fg-circle-step" id="price-adm-up">+</button>
+            </div>
+            <button type="button" class="fg-link-btn" id="price-adm-fair">Set Fair ($${admEval.fairFee})</button>
+          </div>
+          <input type="range" class="fg-range ${admEval.isOverpriced ? 'warn' : ''}" id="price-adm-slider" min="${ENFORCEMENT.MIN_ADMISSION_FEE}" max="${ENFORCEMENT.MAX_ADMISSION_FEE}" value="${park.admissionFee}" style="--pct:${admPct}%">
+          <div class="fg-reason-bar">
+            <span>${admEval.reason}</span>
+            <span class="fg-reason-right">${park.rating.toFixed(1)}★ • ${admEval.rides} rides</span>
+          </div>
+        </div>
+
+        <div class="fg-section-head">
+          <div>
+            <h3>Ride Ticket Pricing</h3>
+            <p>Edit max-tier reference price • Lower tiers scale proportionally</p>
+          </div>
+          <span class="fg-count-pill">${rideTypes.length} owned</span>
+        </div>
+        ${rideTypes.length === 0
+          ? '<div class="fg-card"><div class="fg-meta">Build a paid dog ride (Puppy Slide, Splash Pad, Ball Pit, or Doggie Coaster) to customize ride tickets!</div></div>'
+          : rideTypes.map(renderPolicyCard).join('')}
+
+        <div class="fg-section-head">
+          <div>
+            <h3>Concession Pricing</h3>
+            <p>Snack &amp; gift stall pricing • Auto-scales across tiers</p>
+          </div>
+          <span class="fg-count-pill">${concTypes.length} owned</span>
+        </div>
+        ${concTypes.length === 0
+          ? '<div class="fg-card"><div class="fg-meta">Build a Puppuccino Stand, Treat Bakery, or Collar &amp; Toy Shop to customize concession prices!</div></div>'
+          : concTypes.map(renderPolicyCard).join('')}`;
+
+      const updateAdm = (val) => {
+        park.admissionFee = Math.max(ENFORCEMENT.MIN_ADMISSION_FEE, Math.min(ENFORCEMENT.MAX_ADMISSION_FEE, Math.round(val)));
+        saveState(true);
+        openModal('prices');
+      };
+      document.getElementById('price-adm-dn').onclick = () => updateAdm(park.admissionFee - 1);
+      document.getElementById('price-adm-up').onclick = () => updateAdm(park.admissionFee + 1);
+      document.getElementById('price-adm-fair').onclick = () => updateAdm(admEval.fairFee);
+      document.getElementById('price-adm-slider').oninput = (e) => updateAdm(Number(e.target.value));
+
+      body.querySelectorAll('[data-pstep-type]').forEach((b) => {
+        b.onclick = () => {
+          const type = b.dataset.pstepType;
+          const pol = effectivePricePolicy(park, type);
+          setTypeReferencePrice(park, type, pol.referencePrice + Number(b.dataset.delta));
+          saveState(true);
+          openModal('prices');
+        };
+      });
+      body.querySelectorAll('[data-prange-type]').forEach((inp) => {
+        inp.oninput = () => {
+          setTypeReferencePrice(park, inp.dataset.prangeType, Number(inp.value));
+          saveState(true);
+          openModal('prices');
+        };
+      });
+    } else if (kind === 'inventory') {
+      const all = park.structures || [];
+      const needsCareList = all.filter((s) => s.isBroken || s.condition < 65 || park.blockedStructureIds.includes(s.id));
+      const avgTier = all.length > 0 ? (all.reduce((a, s) => a + (s.tier || 1), 0) / all.length).toFixed(1) : '0.0';
+      const totalStallRev = all.reduce((a, s) => a + (s.totalRevenue || s.revToday || 0), 0);
+      setHeader('📦', 'green', 'Installed Park Inventory', `${theme.name} • Upgrade, repair, or jump straight to any structure`);
+
+      const catFilter = uiFilters.invCat || 'all';
+      const counts = {
+        all: all.length,
+        attractions: all.filter((s) => CATALOG.STRUCTURES[s.type]?.subcat === 'attractions').length,
+        amenities: all.filter((s) => CATALOG.STRUCTURES[s.type]?.subcat === 'amenities').length,
+        concessions: all.filter((s) => CATALOG.STRUCTURES[s.type]?.subcat === 'concessions').length,
+        care: needsCareList.length
+      };
+      const filtered = all.filter((s) => {
+        if (catFilter === 'care') return s.isBroken || s.condition < 65 || park.blockedStructureIds.includes(s.id);
+        if (catFilter === 'all') return true;
+        return CATALOG.STRUCTURES[s.type]?.subcat === catFilter;
+      }).sort((a, b) => (Number(b.isBroken) - Number(a.isBroken)) || (a.condition - b.condition) || (b.tier - a.tier));
+
+      body.innerHTML = `
+        <div class="banned-summary-grid">
+          <div class="banned-stat-card"><span class="banned-stat-label">Installed</span><span class="banned-stat-value green">${all.length}</span></div>
+          <div class="banned-stat-card"><span class="banned-stat-label">Needs Care</span><span class="banned-stat-value ${needsCareList.length > 0 ? 'coral' : 'green'}">${needsCareList.length}</span></div>
+          <div class="banned-stat-card"><span class="banned-stat-label">Avg Tier</span><span class="banned-stat-value gold">T${avgTier}</span></div>
+          <div class="banned-stat-card"><span class="banned-stat-label">Stall Revenue</span><span class="banned-stat-value green">$${totalStallRev.toLocaleString()}</span></div>
+        </div>
+        <div class="fg-filter-strip">
+          ${[
+            ['all', `All (${counts.all})`],
+            ['attractions', `Attractions (${counts.attractions})`],
+            ['amenities', `Amenities (${counts.amenities})`],
+            ['concessions', `Concessions (${counts.concessions})`],
+            ['care', `Needs Care (${counts.care})`]
+          ].map(([k, lbl]) => `<button type="button" class="fg-filter-chip ${catFilter === k ? 'active' : ''}" data-inv-cat="${k}">${lbl}</button>`).join('')}
+        </div>
+        ${filtered.length === 0
+          ? '<div class="fg-card"><div class="fg-meta">No structures match this filter yet.</div></div>'
+          : filtered.map((s) => {
+              const d = CATALOG.STRUCTURES[s.type];
+              const blocked = park.blockedStructureIds.includes(s.id);
+              const cond = Math.round(s.condition);
+              const condColor = s.isBroken || cond < 40 ? '#e85d56' : cond < 70 ? '#f4b942' : '#4ade80';
+              const upgCost = structureUpgradeCost(s.type, s.tier);
+              const repCost = emergencyRepairCost(s);
+              return `
+                <div class="inv-item-row ${s.isBroken || blocked ? 'warn' : ''}">
+                  <div class="inv-icon-tile">${d.icon || '🐾'}</div>
+                  <div class="inv-mid">
+                    <div class="inv-name-row">
+                      <strong>${d.name}</strong>
+                      <span class="pill-badge gold">T${s.tier}</span>
+                      ${blocked ? '<span class="pill-badge coral">BLOCKED</span>' : ''}
+                      ${s.isBroken ? '<span class="pill-badge coral">BROKEN</span>' : ''}
+                    </div>
+                    <div class="inv-sub">${structureTierName(s.type, s.tier)} • Tile (${s.x}, ${s.y}) • ${s.totalUses || s.usesToday || 0} uses${(s.totalRevenue || s.revToday || 0) > 0 ? ` • $${(s.totalRevenue || s.revToday || 0).toLocaleString()} rev` : ''}</div>
+                    <div class="inv-cond-row">
+                      <span style="color:${condColor};font-weight:700">${cond}%</span>
+                      <div class="inv-cond-track"><div class="inv-cond-fill" style="width:${cond}%;background:${condColor}"></div></div>
+                    </div>
+                  </div>
+                  <div class="inv-actions">
+                    <button type="button" class="ui-btn" data-jump-s="${s.id}" title="Jump to structure">🎯</button>
+                    ${cond < 92 ? `<button type="button" class="ui-btn primary" data-fix-s="${s.id}">🔧 $${repCost}</button>` : ''}
+                    ${s.tier >= 5
+                      ? '<span class="fg-max-pill">★ MAX</span>'
+                      : `<button type="button" class="ui-btn gold" data-upg-s="${s.id}">⬆ $${upgCost}</button>`}
+                  </div>
+                </div>`;
+            }).join('')}`;
+
+      body.querySelectorAll('[data-inv-cat]').forEach((b) => {
+        b.onclick = () => { uiFilters.invCat = b.dataset.invCat; openModal('inventory'); };
+      });
       body.querySelectorAll('[data-jump-s]').forEach((b) => {
         b.onclick = () => {
           const s = park.structures.find((x) => x.id === b.dataset.jumpS);
@@ -2469,61 +3198,183 @@
       body.querySelectorAll('[data-fix-s]').forEach((b) => {
         b.onclick = () => {
           const s = park.structures.find((x) => x.id === b.dataset.fixS);
-          if (s && state.cash >= 35) { state.cash -= 35; s.condition = 100; s.isBroken = false; updateHud(); openModal('inventory'); }
+          if (!s) return;
+          const cost = emergencyRepairCost(s);
+          if (state.cash < cost) return showToast(`Need $${cost}!`);
+          state.cash -= cost; s.condition = 100; s.isBroken = false; triggerHaptic('light'); updateHud(); openModal('inventory');
+        };
+      });
+      body.querySelectorAll('[data-upg-s]').forEach((b) => {
+        b.onclick = () => {
+          const s = park.structures.find((x) => x.id === b.dataset.upgS);
+          if (!s || s.tier >= 5) return;
+          const cost = structureUpgradeCost(s.type, s.tier);
+          if (state.cash < cost) return showToast(`Need $${cost}!`);
+          state.cash -= cost; s.tier++; s.condition = 100; s.isBroken = false;
+          onStructureAddedOrUpgraded(park, s.type, s.tier);
+          triggerHaptic('medium');
+          saveState(true); updateHud(); openModal('inventory');
         };
       });
     } else if (kind === 'staffRoster') {
       const dailyWages = park.staff.reduce((sum, e) => sum + staffEffectiveWage(e), 0);
-      title.textContent = `Staff Roster & Weekly Feedback (${park.staff.length} • $${dailyWages}/day)`;
-      const fbLog = (park.staffFeedbackLog || []).slice(0, 8);
+      const unreadFb = park.unreadStaffFeedback || 0;
+      const activeStaffTab = uiFilters.staffTab || 'roster';
+      const roleFilter = uiFilters.staffRole || 'ALL';
+      if (activeStaffTab === 'feedback') {
+        park.unreadStaffFeedback = 0;
+      }
+      setHeader('🪪', 'sky', 'Park Staff & Team Pulse', `${park.staff.length} staff • $${dailyWages}/day payroll • Individual wages & team feedback`);
+
+      const roleColors = { CLEANER: '#4ade80', SCOOPER: '#38bdf8', ATTENDANT: '#f4b942', TRAINER: '#c084fc' };
+      const roleIcons = { CLEANER: '🔧', SCOOPER: '🧹', ATTENDANT: '🎟', TRAINER: '🎓' };
+      const fbLog = park.staffFeedbackLog || [];
+      const filteredStaff = park.staff.filter((st) => roleFilter === 'ALL' || st.role === roleFilter);
+
+      let tabBody = '';
+      if (activeStaffTab === 'roster') {
+        tabBody = `
+          <div class="fg-hire-grid">
+            ${Object.values(CATALOG.STAFF_ROLES).map((r) => `
+              <button type="button" class="fg-hire-card" style="border-color:${roleColors[r.role]}66" data-hire-r="${r.role}">
+                <div class="fg-hire-title" style="color:${roleColors[r.role]}">${roleIcons[r.role]} + ${r.name}</div>
+                <div class="fg-hire-sub">$${r.hire} • $${r.wage}/day</div>
+              </button>`).join('')}
+          </div>
+          <div class="fg-filter-strip">
+            <button type="button" class="fg-filter-chip ${roleFilter === 'ALL' ? 'active' : ''}" data-srole="ALL">All (${park.staff.length})</button>
+            ${Object.values(CATALOG.STAFF_ROLES).map((r) => {
+              const cnt = park.staff.filter((e) => e.role === r.role).length;
+              return `<button type="button" class="fg-filter-chip ${roleFilter === r.role ? 'active' : ''}" data-srole="${r.role}">${r.name} (${cnt})</button>`;
+            }).join('')}
+          </div>
+          ${filteredStaff.length === 0
+            ? '<div class="fg-card"><div class="fg-meta">No staff in this category yet. Tap any role above to hire!</div></div>'
+            : filteredStaff.map((st) => {
+                const r = CATALOG.STAFF_ROLES[st.role] || CATALOG.STAFF_ROLES.SCOOPER;
+                const pay = evaluateStaffPay(st);
+                const minW = staffMinWage(st);
+                const maxW = staffMaxWage(st);
+                const wPct = Math.round(((pay.paid - minW) / Math.max(1, maxW - minW)) * 100);
+                const morale = Math.round(st.morale ?? 80);
+                const spdPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
+                const trainCost = staffUpgradeCost(st.level);
+                const taskNote = st.role === 'ATTENDANT'
+                  ? (st.assignedStructureId ? 'Operating assigned ride / concession stall' : 'Ready to operate a ride or stall')
+                  : st.role === 'CLEANER'
+                    ? (st.duty === 'REPAIRS' ? 'Focused on repairing rides & attractions' : st.duty === 'CLEANING' ? 'Focused on keeping lawns spotless' : 'Floating between repairs and park cleanup')
+                    : st.role === 'TRAINER'
+                      ? 'Hosting trick classes & boosting park prestige'
+                      : 'Patrolling lawns & keeping walkways spotless';
+                return `
+                  <div class="fg-card">
+                    <div class="fg-row">
+                      <div style="display:flex;align-items:center;gap:10px">
+                        <div class="fg-avatar-wrap" style="background:${roleColors[st.role]}22;color:${roleColors[st.role]};border-color:${roleColors[st.role]}66">${String(st.name || 'S')[0]}</div>
+                        <div>
+                          <div class="fg-title">${st.name} <span class="pill-badge sky">Lvl ${st.level}</span> <span class="pill-badge ${pay.cls}">${pay.label}</span></div>
+                          <div class="fg-meta">${r.name} • Morale ${morale}% • Speed ${spdPct >= 0 ? '+' : ''}${spdPct}%</div>
+                          <div style="font-size:11px;color:#cde4d4;margin-top:2px;font-style:italic">"${taskNote}"</div>
+                        </div>
+                      </div>
+                      <div style="display:flex;align-items:center;gap:6px">
+                        <button type="button" class="ui-btn" data-jump-e="${st.id}" title="Jump to staff">🎯</button>
+                        ${st.level >= 5
+                          ? '<span class="fg-max-pill">★ MAX</span>'
+                          : `<button type="button" class="ui-btn gold" data-train-e="${st.id}">⬆ $${trainCost}</button>`}
+                        <button type="button" class="ui-btn coral" data-fire-e="${st.id}" title="Dismiss">✕</button>
+                      </div>
+                    </div>
+                    <div class="fg-row" style="margin-top:2px">
+                      <span style="font-size:12px;font-weight:700">Daily Wage: <span style="color:${pay.cls === 'coral' ? '#fca5a5' : pay.cls === 'gold' ? '#fde68a' : '#86efac'}">$${pay.paid}/day</span> <span class="fg-meta">(Fair $${pay.fair})</span></span>
+                      <span class="fg-meta">$${minW}–$${maxW}</span>
+                    </div>
+                    <div class="fg-slider-wrap">
+                      <button type="button" class="fg-circle-step" data-wage-step="${st.id}" data-delta="-2">−</button>
+                      <input type="range" class="fg-range ${pay.tier === 'UNDERPAID' ? 'warn' : ''}" data-wage-range="${st.id}" min="${minW}" max="${maxW}" value="${pay.paid}" style="--pct:${wPct}%">
+                      <button type="button" class="fg-circle-step" data-wage-step="${st.id}" data-delta="2">+</button>
+                    </div>
+                    ${st.role === 'CLEANER' ? `
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                        <span class="fg-meta">Duty:</span>
+                        ${[['FLOATING', 'Floating'], ['REPAIRS', 'Repairs Only'], ['CLEANING', 'Cleaning Only']].map(([dk, dl]) =>
+                          `<button type="button" class="fg-duty-chip ${st.duty === dk ? 'active' : ''}" data-set-duty="${st.id}" data-duty="${dk}">${dl}</button>`
+                        ).join('')}
+                      </div>` : ''}
+                  </div>`;
+              }).join('')}`;
+      } else {
+        tabBody = fbLog.length === 0
+          ? '<div class="fg-card"><div class="fg-meta">Each employee submits a weekly team pulse update once every 7 in-game days so your inbox stays clean and actionable.</div></div>'
+          : fbLog.map((f) => {
+              const r = CATALOG.STAFF_ROLES[f.role] || { name: f.role, role: f.role };
+              const rCol = roleColors[f.role] || '#4ade80';
+              const sCls = f.sentiment === 'POSITIVE' ? 'green' : f.sentiment === 'NEGATIVE' ? 'coral' : 'sky';
+              const sLbl = f.sentiment === 'POSITIVE' ? 'Happy' : f.sentiment === 'NEGATIVE' ? 'Concern' : 'Update';
+              return `
+                <div class="fg-card ${f.sentiment === 'NEGATIVE' ? 'warn' : ''}">
+                  <div class="fg-row">
+                    <div style="display:flex;align-items:center;gap:10px">
+                      <div class="fg-avatar-wrap" style="background:${rCol}22;color:${rCol};border-color:${rCol}66">${String(f.staffName || 'S')[0]}</div>
+                      <div>
+                        <div class="fg-title">${f.staffName} <span class="pill-badge ${sCls}">${sLbl}</span> <span class="pill-badge">${f.category || 'MORALE'}</span></div>
+                        <div class="fg-meta">${r.name} • Day ${f.day}</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div style="font-size:13px;line-height:1.45;color:#eefaf2">"${f.message}"</div>
+                </div>`;
+            }).join('');
+      }
+
       body.innerHTML = `
-        <div class="ui-row">
-          ${Object.values(CATALOG.STAFF_ROLES).map((r) => `<button class="ui-btn primary" data-hire-r="${r.role}">+ ${r.name} ($${r.hire})</button>`).join('')}
+        <div class="fg-seg-tabs">
+          <button type="button" class="fg-seg-tab ${activeStaffTab === 'roster' ? 'active' : ''}" data-stab="roster">Team Roster (${park.staff.length})</button>
+          <button type="button" class="fg-seg-tab ${activeStaffTab === 'feedback' ? 'active' : ''}" data-stab="feedback">Staff Feedback (${fbLog.length})${unreadFb > 0 ? ` <span class="pill-badge coral">${unreadFb} new</span>` : ''}</button>
         </div>
-        ${park.staff.map((st) => {
-          const r = CATALOG.STAFF_ROLES[st.role];
-          const wage = staffEffectiveWage(st);
-          const mkt = staffMarketWage(st);
-          const morale = Math.round(st.morale ?? 76);
-          return `<div class="ui-card">
-            <div class="ui-row"><strong>${st.name} — ${r.name} (Lv.${st.level})</strong><span class="pill-badge ${morale >= 70 ? 'green' : morale >= 45 ? 'gold' : 'coral'}">Morale ${morale}%</span></div>
-            <div class="ui-row">
-              <span style="font-size:12px">Wage: <strong>$${wage}/day</strong> <span style="color:#a7c4b5">(Mkt $${mkt})</span></span>
-              <div style="display:flex;gap:4px">
-                <button class="ui-btn" data-wage-dn="${st.id}">−$5</button>
-                <button class="ui-btn" data-wage-up="${st.id}">+$5</button>
-              </div>
-            </div>
-            <div class="ui-row">
-              ${st.role === 'CLEANER' ? `<button class="ui-btn" data-cycle-duty="${st.id}">Duty: ${st.duty}</button>` : ''}
-              <button class="ui-btn" data-jump-e="${st.id}">🎯 Inspect</button>
-            </div>
-          </div>`;
-        }).join('')}
-        <strong>Weekly Staff Feedback (1 update/week per employee)</strong>
-        ${fbLog.length === 0
-          ? '<div class="ui-card" style="color:#a7c4b5">Staff members submit feedback once per in-game week after shifts.</div>'
-          : fbLog.map((f) => `<div class="ui-card ${f.sentiment === 'NEGATIVE' ? 'warn' : ''}">
-              <div class="ui-row"><strong>${f.staffName} (${(CATALOG.STAFF_ROLES[f.role] || {}).name || f.role})</strong><span class="pill-badge ${f.sentiment === 'POSITIVE' ? 'green' : f.sentiment === 'NEGATIVE' ? 'coral' : 'sky'}">Day ${f.day}</span></div>
-              <div style="font-size:12px">${f.message}</div>
-            </div>`).join('')}`;
+        ${tabBody}`;
+
+      body.querySelectorAll('[data-stab]').forEach((b) => {
+        b.onclick = () => { uiFilters.staffTab = b.dataset.stab; openModal('staffRoster'); };
+      });
+      body.querySelectorAll('[data-srole]').forEach((b) => {
+        b.onclick = () => { uiFilters.staffRole = b.dataset.srole; openModal('staffRoster'); };
+      });
       body.querySelectorAll('[data-hire-r]').forEach((b) => { b.onclick = () => hireStaff(b.dataset.hireR); });
-      body.querySelectorAll('[data-wage-dn]').forEach((b) => {
+      body.querySelectorAll('[data-wage-step]').forEach((b) => {
         b.onclick = () => {
-          const e = park.staff.find((x) => x.id === b.dataset.wageDn);
-          if (e) { e.customWage = Math.max(15, staffEffectiveWage(e) - 5); openModal('staffRoster'); }
+          const e = park.staff.find((x) => x.id === b.dataset.wageStep);
+          if (e) {
+            e.customWage = Math.max(staffMinWage(e), Math.min(staffMaxWage(e), staffEffectiveWage(e) + Number(b.dataset.delta)));
+            saveState(true); openModal('staffRoster');
+          }
         };
       });
-      body.querySelectorAll('[data-wage-up]').forEach((b) => {
-        b.onclick = () => {
-          const e = park.staff.find((x) => x.id === b.dataset.wageUp);
-          if (e) { e.customWage = Math.min(250, staffEffectiveWage(e) + 5); openModal('staffRoster'); }
+      body.querySelectorAll('[data-wage-range]').forEach((inp) => {
+        inp.oninput = () => {
+          const e = park.staff.find((x) => x.id === inp.dataset.wageRange);
+          if (e) { e.customWage = Number(inp.value); saveState(true); openModal('staffRoster'); }
         };
       });
-      body.querySelectorAll('[data-cycle-duty]').forEach((b) => {
+      body.querySelectorAll('[data-set-duty]').forEach((b) => {
         b.onclick = () => {
-          const e = park.staff.find((x) => x.id === b.dataset.cycleDuty);
-          if (e) { e.duty = e.duty === 'FLOATING' ? 'REPAIRS' : e.duty === 'REPAIRS' ? 'CLEANING' : 'FLOATING'; openModal('staffRoster'); }
+          const e = park.staff.find((x) => x.id === b.dataset.setDuty);
+          if (e) { e.duty = b.dataset.duty; saveState(true); openModal('staffRoster'); }
+        };
+      });
+      body.querySelectorAll('[data-train-e]').forEach((b) => {
+        b.onclick = () => {
+          const e = park.staff.find((x) => x.id === b.dataset.trainE);
+          if (!e || e.level >= 5) return;
+          const cost = staffUpgradeCost(e.level);
+          if (state.cash < cost) return showToast(`Need $${cost}!`);
+          state.cash -= cost; e.level++; triggerHaptic('medium'); saveState(true); updateHud(); openModal('staffRoster');
+        };
+      });
+      body.querySelectorAll('[data-fire-e]').forEach((b) => {
+        b.onclick = () => {
+          park.staff = park.staff.filter((x) => x.id !== b.dataset.fireE);
+          assignAttendants(park); saveState(true); updateHud(); openModal('staffRoster');
         };
       });
       body.querySelectorAll('[data-jump-e]').forEach((b) => {
@@ -2533,15 +3384,15 @@
         };
       });
     } else if (kind === 'ledger') {
-      title.textContent = `Finance Ledger & Payroll (Day ${state.dayNumber})`;
+      setHeader('📒', 'green', `Finance Ledger & Payroll`, `Day ${state.dayNumber} • ${theme.name}`);
       const finesToday = park.todayIncome.fines || 0;
       const inc = park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops + finesToday;
       const lifetimeEnf = (park.totalFinesCollected || 0) + (park.totalBanFeesCollected || 0);
       body.innerHTML = `
-        <div class="ui-card">
-          <div class="ui-row"><strong>Today's Live Revenue</strong><span class="pill-badge green">+$${inc}</span></div>
+        <div class="fg-card">
+          <div class="fg-row"><strong>Today's Live Revenue</strong><span class="pill-badge green">+$${inc}</span></div>
           <div>Admission: $${park.todayIncome.admission} • Paid Rides: $${park.todayIncome.rides} • Shops: $${park.todayIncome.shops} • Fines &amp; Fees: $${finesToday}</div>
-          <div style="font-size:11px;color:#a7c4b5">Lifetime Fines &amp; Re-Entry Fees Collected: $${lifetimeEnf}</div>
+          <div class="fg-meta">Quarter-day payroll paid so far today: $${park.todayExpense.wages || 0} (${park.payrollQuartersPaidToday || 0}/4) • Lifetime Fines &amp; Fees: $${lifetimeEnf}</div>
         </div>
         <strong>Daily Payroll &amp; Expense Log</strong>
         ${park.payrollLog.length === 0 ? '<p>Complete Day 1 to record your first daily payroll summary.</p>' : park.payrollLog.map((l) => `
@@ -2553,33 +3404,116 @@
     } else if (kind === 'social') {
       park.unreadSocial = 0;
       updateHud();
-      title.textContent = 'BarkFeed Park Social';
-      body.innerHTML = park.socialFeed.map((p) => `
-        <div class="ui-card">
-          <div class="ui-row"><strong>${p.author}</strong><span class="pill-badge">Day ${p.day}</span></div>
-          <div>${p.text}</div>
-          ${p.photoData ? `<img src="${p.photoData}" style="width:100%;border-radius:10px;max-height:170px;object-fit:cover">` : ''}
-          <div class="ui-row"><button class="ui-btn ${p.liked ? 'gold' : ''}" data-like="${p.id}">♥ ${p.likes}</button></div>
-        </div>`).join('');
+      const feed = park.socialFeed || [];
+      const raves = feed.filter((p) => (p.sentiment || (p.stars >= 4 ? 'rave' : p.stars === 3 ? 'mixed' : 'complaint')) === 'rave').length;
+      const mixed = feed.filter((p) => (p.sentiment || (p.stars >= 4 ? 'rave' : p.stars === 3 ? 'mixed' : 'complaint')) === 'mixed').length;
+      const comps = feed.filter((p) => (p.sentiment || (p.stars >= 4 ? 'rave' : p.stars === 3 ? 'mixed' : 'complaint')) === 'complaint').length;
+      const total = Math.max(1, feed.length);
+      const posPct = Math.round((raves / total) * 100);
+      const mixPct = Math.round((mixed / total) * 100);
+      const negPct = Math.max(0, 100 - posPct - mixPct);
+      const moodF = uiFilters.feedMood || 'all';
+      const topicF = uiFilters.feedTopic || 'all';
+      const filtered = feed.filter((p) => {
+        const s = p.sentiment || (p.stars >= 4 ? 'rave' : p.stars === 3 ? 'mixed' : 'complaint');
+        const t = p.topic || 'attractions';
+        return (moodF === 'all' || s === moodF) && (topicF === 'all' || t === topicF);
+      });
+      const statusHeadline = posPct >= 70 ? 'Tails Are Wagging!' : posPct >= 45 ? 'Steady Paws' : 'Guests Need Attention';
+      setHeader('🐾', 'green', 'BarkFeed', `${theme.name} • Live guest reviews, photos & sentiment`);
+
+      const topicCounts = ['attractions', 'pricing', 'cleanliness', 'amenities'].map((k) => [k, feed.filter((p) => (p.topic || 'attractions') === k).length]);
+      body.innerHTML = `
+        <div class="barkfeed-layout">
+          <div class="barkfeed-sidebar">
+            <div class="fg-card">
+              <div class="fg-row"><strong>BarkMeter Sentiment</strong><span class="pill-badge green">${posPct}% Pos</span></div>
+              <div class="barkmeter-bar">
+                <div style="width:${posPct}%;background:#4ade80"></div>
+                <div style="width:${mixPct}%;background:#f4b942"></div>
+                <div style="width:${negPct}%;background:#e85d56"></div>
+              </div>
+              <div class="fg-title" style="color:#86efac;margin-top:2px">${statusHeadline}</div>
+              <div class="fg-meta">${raves} raves • ${mixed} mixed • ${comps} alerts</div>
+            </div>
+            <div class="fg-card">
+              <strong style="font-size:12px">Filter by Mood</strong>
+              <div class="fg-filter-strip">
+                ${[['all', `All (${feed.length})`], ['rave', `Raves (${raves})`], ['mixed', `Mixed (${mixed})`], ['complaint', `Alerts (${comps})`]].map(([k, l]) =>
+                  `<button type="button" class="fg-filter-chip ${moodF === k ? 'active' : ''}" data-fmood="${k}">${l}</button>`
+                ).join('')}
+              </div>
+              <strong style="font-size:12px;margin-top:4px">Filter by Topic</strong>
+              <div class="fg-filter-strip">
+                <button type="button" class="fg-filter-chip ${topicF === 'all' ? 'active' : ''}" data-ftopic="all">All Topics</button>
+                ${topicCounts.map(([k, c]) =>
+                  `<button type="button" class="fg-filter-chip ${topicF === k ? 'active' : ''}" data-ftopic="${k}">${k[0].toUpperCase() + k.slice(1)} (${c})</button>`
+                ).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="barkfeed-posts">
+            ${filtered.length === 0
+              ? '<div class="fg-card"><div class="fg-meta">No posts match this filter yet!</div></div>'
+              : filtered.map((p) => {
+                  const stars = Math.max(1, Math.min(5, p.stars || 5));
+                  const starStr = '★'.repeat(stars) + '☆'.repeat(5 - stars);
+                  const col = colorForName(p.author);
+                  const tags = Array.isArray(p.hashtags) ? p.hashtags : [];
+                  return `
+                    <div class="fg-card">
+                      <div class="fg-row">
+                        <div style="display:flex;align-items:center;gap:10px">
+                          <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${String(p.author || 'G')[0]}<span class="paw-sub">🐾</span></div>
+                          <div>
+                            <div class="fg-title">${p.author}</div>
+                            <div class="fg-meta">${p.handle || '@parkguest'} • ${p.breed || 'Dog Lover'} • Day ${p.day}</div>
+                          </div>
+                        </div>
+                        <span style="color:#f4b942;font-size:13px;letter-spacing:1px">${starStr}</span>
+                      </div>
+                      <div style="font-size:13px;line-height:1.45">${p.text}</div>
+                      ${tags.length > 0 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:#7dd3fc">${tags.map((t) => `<span>${t}</span>`).join('')}</div>` : ''}
+                      ${p.photoData ? `<img src="${p.photoData}" style="width:100%;border-radius:12px;max-height:200px;object-fit:cover;border:1px solid rgba(167,225,180,0.2)">` : ''}
+                      ${p.hint ? `<div class="fg-reason-bar"><span>💡 ${p.hint}</span></div>` : ''}
+                      <div class="fg-row">
+                        <button type="button" class="ui-btn ${p.liked ? 'gold' : ''}" data-like="${p.id}">♥ ${p.likes}</button>
+                        <div style="display:flex;gap:6px">
+                          ${p.visitorId && park.visitors.some((v) => v.id === p.visitorId) ? `<button type="button" class="ui-btn" data-find-post-v="${p.visitorId}">🎯 Find Guest</button>` : ''}
+                          <span class="pill-badge">${p.topic || 'attractions'}</span>
+                        </div>
+                      </div>
+                    </div>`;
+                }).join('')}
+          </div>
+        </div>`;
+      body.querySelectorAll('[data-fmood]').forEach((b) => { b.onclick = () => { uiFilters.feedMood = b.dataset.fmood; openModal('social'); }; });
+      body.querySelectorAll('[data-ftopic]').forEach((b) => { b.onclick = () => { uiFilters.feedTopic = b.dataset.ftopic; openModal('social'); }; });
       body.querySelectorAll('[data-like]').forEach((b) => {
         b.onclick = () => {
           const post = park.socialFeed.find((x) => x.id === b.dataset.like);
           if (post) { post.liked = !post.liked; post.likes += post.liked ? 1 : -1; openModal('social'); }
         };
       });
+      body.querySelectorAll('[data-find-post-v]').forEach((b) => {
+        b.onclick = () => {
+          const v = park.visitors.find((x) => x.id === b.dataset.findPostV);
+          if (v) { focusWorld(v.fx, v.fy); state.inspector = { kind: 'visitor', id: v.id }; closeModal(); renderInspector(); }
+        };
+      });
     } else if (kind === 'visitors') {
-      title.textContent = `Visiting Dogs & Owners (${park.visitors.length})`;
+      setHeader('🐕', 'sky', `Visiting Dogs & Owners`, `${park.visitors.length} guests currently enjoying ${theme.name}`);
       body.innerHTML = park.visitors.length === 0
         ? '<p>Waiting for dogs to arrive at the Entrance Gate!</p>'
         : park.visitors.map((v) => {
           const prof = (park.guestProfiles || []).find((gp) => gp.profileId === v.profileId);
           const strikes = prof ? recentFinesCount(prof, state.dayNumber) : (v.weeklyFineCount || 0);
           return `
-          <div class="ui-card">
-            <div class="ui-row"><strong>🐾 ${v.dogName} (${v.breed})</strong>
+          <div class="fg-card">
+            <div class="fg-row"><strong>🐾 ${v.dogName} (${v.breed})</strong>
               <div>${strikes > 0 ? `<span class="pill-badge ${strikes >= 3 ? 'coral' : 'gold'}">${strikes}/4 fines</span> ` : ''}<span class="pill-badge sky">${v.activity}</span></div>
             </div>
-            <div class="ui-row"><span>Owner: ${v.ownerName} • Fun ${Math.round(v.fun)}%</span><button class="ui-btn" data-jump-v="${v.id}">🎯 Find</button></div>
+            <div class="fg-row"><span>Owner: ${v.ownerName} • Fun ${Math.round(v.fun)}%</span><button class="ui-btn" data-jump-v="${v.id}">🎯 Find</button></div>
           </div>`;
         }).join('');
       body.querySelectorAll('[data-jump-v]').forEach((b) => {
@@ -2604,7 +3538,7 @@
       const profileOffensesSum = profiles.reduce((acc, gp) => acc + (gp.totalFinesCount || 0), 0);
       const bannedOffensesSum = bannedList.reduce((acc, r) => acc + (r.lifetimeOffensesCount || r.offensesCount || 0), 0);
       const totalOffenses = Math.max(profileOffensesSum, bannedOffensesSum);
-      title.textContent = `Banned List & Offenses (${bannedList.length})`;
+      setHeader('⚖', 'coral', 'Offense Tracker & Banned List', `${theme.name} • 4 litter offenses in 7 days triggers an automatic ban`);
 
       const renderOffenseStrip = (weeklyStrikes, lifetimeOffenses, timesBanned, offenseDays, isWatch) => {
         const clamped = Math.max(0, Math.min(4, weeklyStrikes));
@@ -2621,7 +3555,7 @@
         return `
           <div class="offense-strip">
             <div class="offense-strip-top">
-              <div class="strike-pips" aria-label="${clamped} of 4 weekly strikes">${pips}<span class="offense-meta" style="margin-left:4px">${clamped}/4 this wk</span></div>
+              <div class="strike-pips" aria-label="${clamped} of 4 weekly strikes">${pips}<span class="offense-meta" style="margin-left:4px">${clamped}/4 7-Day Strikes</span></div>
               <span class="offense-meta">Offenses: <strong>${lifetimeOffenses}</strong>${timesBanned > 0 ? ` • Bans: <strong>${timesBanned}×</strong>` : ''}</span>
             </div>
             ${chipsHtml}
@@ -2650,9 +3584,9 @@
 
       if (bannedList.length === 0 && watchlist.length === 0) {
         html += `
-          <div class="ui-card banned-empty">
+          <div class="fg-card banned-empty">
             <strong>Clean park record — zero offenses!</strong>
-            <div>Guests who walk away without scooping after their dog are automatically fined <strong>$15</strong> and tracked on the Active Watchlist. Anyone fined <strong>4 times in a rolling 7-day week</strong> is escorted out, added to the Banned List, and will periodically offer a fee to return.</div>
+            <div class="fg-meta">Guests who walk away without scooping after their dog are automatically fined <strong>$15</strong> (doubling on repeat same-day offenses) and tracked on the Active Watchlist. Anyone fined <strong>4 times in a rolling 7-day week</strong> is escorted out and added to the Banned List.</div>
           </div>`;
       } else {
         if (appeals.length > 0) {
@@ -2665,12 +3599,16 @@
             const lifetime = Math.max(rec.lifetimeOffensesCount || rec.offensesCount || 4, prof ? (prof.totalFinesCount || 0) : 0);
             const days = (rec.offenseDays && rec.offenseDays.length > 0) ? rec.offenseDays : (prof ? prof.offenseDays : []);
             const bans = Math.max(rec.timesBanned || 1, prof ? (prof.timesBanned || 0) : 1);
+            const col = colorForName(rec.ownerName);
             html += `
               <div class="appeal-card" data-appeal-card="${rec.profileId}" data-base="${app.baseOffer}" data-max="${maxReq}" data-persona="${rec.ownerPersona}">
-                <div class="ui-row">
-                  <div>
-                    <strong>${rec.ownerName} &amp; ${rec.dogName}</strong>
-                    <div style="font-size:11px;color:#a7c4b5">${rec.breed} • ${pInfo.label} • Banned Day ${rec.bannedDay}</div>
+                <div class="fg-row">
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${String(rec.ownerName || 'G')[0]}<span class="paw-sub">🐾</span></div>
+                    <div>
+                      <strong>${rec.ownerName} &amp; ${rec.dogName}</strong>
+                      <div class="fg-meta">${rec.breed} • ${pInfo.label} • Banned Day ${rec.bannedDay}</div>
+                    </div>
                   </div>
                   <span class="pill-badge gold">Offers $${app.baseOffer}</span>
                 </div>
@@ -2705,34 +3643,43 @@
             const days = (rec.offenseDays && rec.offenseDays.length > 0) ? rec.offenseDays : (prof ? prof.offenseDays : []);
             const bans = Math.max(rec.timesBanned || 1, prof ? (prof.timesBanned || 0) : 1);
             const waitDays = daysUntilAppealEligible(rec, state.dayNumber);
+            const col = colorForName(rec.ownerName);
             let badgeText = 'BANNED';
             let statusLine = 'Eligible for appeal — waiting for guest submission...';
+            let statusCls = 'sky';
             if (rec.needsEscalationDecision) {
               badgeText = '4TH BAN • ACTION';
               statusLine = 'Awaiting your sentencing choice (1-Year vs Lifetime Ban).';
+              statusCls = 'gold';
             } else if (rec.sentenceType === 'LIFETIME') {
               badgeText = 'LIFETIME BAN';
               statusLine = 'Permanent Lifetime Ban — ineligible for appeals.';
+              statusCls = 'coral';
             } else if (rec.sentenceType === 'ONE_YEAR') {
               const remYear = Math.max(1, (rec.banExpiresDay || (rec.bannedDay + 365)) - state.dayNumber);
               badgeText = `1-YEAR (${remYear}d left)`;
               statusLine = `1-Year Ban active — no appeals allowed (${remYear} days left).`;
+              statusCls = 'gold';
             } else if (waitDays > 0) {
-              badgeText = `LOCKED ${waitDays}d`;
-              statusLine = `1-week minimum ban — appeal eligible in ${waitDays} day${waitDays === 1 ? '' : 's'}.`;
+              badgeText = `1-WK MIN • ${waitDays}D`;
+              statusLine = `1-Week Min Ban • Appeal eligible in ${waitDays} day${waitDays === 1 ? '' : 's'}.`;
+              statusCls = 'sky';
             }
             html += `
-              <div class="ui-card ${rec.needsEscalationDecision ? 'warn' : ''}">
-                <div class="ui-row">
-                  <div>
-                    <strong>${rec.ownerName} &amp; ${rec.dogName}</strong>
-                    <div style="font-size:11px;color:#a7c4b5">${rec.breed} • ${pInfo.label} • Banned Day ${rec.bannedDay} • $${rec.totalFinesPaid} paid</div>
+              <div class="fg-card ${rec.needsEscalationDecision ? 'warn' : ''}">
+                <div class="fg-row">
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${String(rec.ownerName || 'G')[0]}<span class="paw-sub">🐾</span></div>
+                    <div>
+                      <strong>${rec.ownerName} &amp; ${rec.dogName}</strong>
+                      <div class="fg-meta">${rec.breed} • ${pInfo.label} • Banned Day ${rec.bannedDay} • $${rec.totalFinesPaid} paid</div>
+                    </div>
                   </div>
                   <span class="pill-badge coral">${badgeText}</span>
                 </div>
                 ${renderOffenseStrip(rec.offensesCount || 4, lifetime, bans, days, false)}
-                <div class="ui-row">
-                  <span style="font-size:11px;color:#a7c4b5">${statusLine}</span>
+                <div class="fg-row">
+                  <span class="pill-badge ${statusCls}">${statusLine}</span>
                   ${rec.needsEscalationDecision
                     ? `<button type="button" class="ui-btn gold" data-sentence-open="${rec.profileId}">Choose Sentence</button>`
                     : `<button type="button" class="ui-btn" data-pardon="${rec.profileId}">Lift Ban ($0)</button>`}
@@ -2747,12 +3694,16 @@
             const pInfo = getPersonaInfo(gp.ownerPersona);
             const inPark = inParkIds.has(gp.profileId);
             const liveV = inPark ? (park.visitors || []).find((v) => v.profileId === gp.profileId) : null;
+            const col = colorForName(gp.ownerName);
             html += `
               <div class="watchlist-card">
-                <div class="ui-row">
-                  <div>
-                    <strong>${gp.ownerName} &amp; ${gp.dogName}</strong>
-                    <div style="font-size:11px;color:#a7c4b5">${gp.breed} • ${pInfo.label} • $${gp.totalFinesPaid || 0} fines paid</div>
+                <div class="fg-row">
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${String(gp.ownerName || 'G')[0]}<span class="paw-sub">🐾</span></div>
+                    <div>
+                      <strong>${gp.ownerName} &amp; ${gp.dogName}</strong>
+                      <div class="fg-meta">${gp.breed} • ${pInfo.label} • $${gp.totalFinesPaid || 0} fines paid</div>
+                    </div>
                   </div>
                   <div style="display:flex;gap:4px;align-items:center">
                     ${inPark ? '<span class="pill-badge green">In Park</span>' : ''}
@@ -2760,7 +3711,7 @@
                   </div>
                 </div>
                 ${renderOffenseStrip(strikes, gp.totalFinesCount || strikes, gp.timesBanned || 0, gp.offenseDays || gp.fineDays || [], true)}
-                ${liveV ? `<div class="ui-row"><span style="font-size:11px;color:#a7c4b5">Currently ${liveV.activity.toLowerCase().replace('_', ' ')}</span><button type="button" class="ui-btn" data-find-watch="${liveV.id}">🎯 Find</button></div>` : ''}
+                ${liveV ? `<div class="fg-row"><span class="fg-meta">Currently ${liveV.activity.toLowerCase().replace('_', ' ')}</span><button type="button" class="ui-btn" data-find-watch="${liveV.id}">🎯 Find</button></div>` : ''}
               </div>`;
           }
         }
@@ -2924,10 +3875,11 @@
     } else if (kind === 'settings') {
       const pendingAppeals = (park.bannedGuests || []).filter((r) => !!r.activeAppeal).length;
       const bannedTotal = (park.bannedGuests || []).length;
-      title.textContent = 'Park Hub, Camera & Save';
+      setHeader('⚙', 'green', 'Park Hub, Camera & Save', `${theme.name} • Day ${state.dayNumber}`);
       body.innerHTML = `
         <div class="ui-row">
           <button class="ui-btn" data-open-sub="inventory">📦 Inventory</button>
+          <button class="ui-btn gold" data-open-sub="prices">🏷 Prices</button>
           <button class="ui-btn" data-open-sub="staffRoster">🪪 Staff</button>
           <button class="ui-btn" data-open-sub="ledger">📒 Ledger</button>
           <button class="ui-btn" data-open-sub="social">💬 Feed</button>
@@ -3184,15 +4136,19 @@
   function initCanvasInput(canvas) {
     const pointers = new Map();
     let downPt = null;
+    let downButton = 0;
     let moved = 0;
     let pinchDist = null;
     let pinchAng = null;
 
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button });
       if (pointers.size === 1) {
         downPt = { x: e.clientX, y: e.clientY };
+        downButton = e.button;
         moved = 0;
       } else if (pointers.size === 2) {
         const [a, b] = Array.from(pointers.values());
@@ -3222,7 +4178,7 @@
       }
 
       const prev = pointers.get(e.pointerId);
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: prev ? prev.button : e.button });
 
       if (pointers.size >= 2) {
         const [a, b] = Array.from(pointers.values());
@@ -3248,8 +4204,13 @@
         const dx = e.clientX - prev.x;
         const dy = e.clientY - prev.y;
         moved += Math.hypot(dx, dy);
-        if (moved > 8) {
-          if (state.isPhotoMode || state.tool.kind === 'inspect') {
+        const isRightDrag = downButton === 2 || (e.buttons & 2) !== 0;
+        if (moved > 6) {
+          if (isRightDrag) {
+            IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + dx * ENFORCEMENT.CAMERA_ORBIT_SENSITIVITY * (state.invertRotation ? -1 : 1));
+            cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + dy * 0.16);
+            updateCameraHud();
+          } else if (state.isPhotoMode || state.tool.kind === 'inspect') {
             if (state.oneFingerMode === 'ROTATE') {
               IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + dx * ENFORCEMENT.CAMERA_ORBIT_SENSITIVITY * (state.invertRotation ? -1 : 1));
               cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + dy * 0.16);
@@ -3272,7 +4233,7 @@
 
     const release = (e) => {
       const rect = canvas.getBoundingClientRect();
-      if (pointers.size === 1 && downPt && moved < 12) {
+      if (pointers.size === 1 && downPt && moved < 12 && downButton !== 2) {
         handleCanvasTap(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
       }
       pointers.delete(e.pointerId);
@@ -3401,6 +4362,16 @@
     };
     document.getElementById('cam-zoom-in').onclick = () => { activePark().camera.zoom = Math.min(3.5, activePark().camera.zoom * 1.2); updateHud(); };
     document.getElementById('cam-zoom-out').onclick = () => { activePark().camera.zoom = Math.max(0.5, activePark().camera.zoom * 0.84); updateHud(); };
+    const recenterBtn = document.getElementById('cam-recenter-btn');
+    if (recenterBtn) {
+      recenterBtn.onclick = () => {
+        const cam = activePark().camera;
+        focusWorld(18, 18);
+        cam.zoom = 1.05;
+        updateCameraHud();
+        showToast('Centered camera on park');
+      };
+    }
 
     document.getElementById('tool-rotate-item').onclick = () => { state.itemRotation = (state.itemRotation + 1) % 4; updateHud(); };
     document.getElementById('move-rotate-btn').onclick = () => { state.itemRotation = (state.itemRotation + 1) % 4; updateHud(); };
@@ -3515,8 +4486,43 @@
     syncViewportLayout();
   }
 
-  // ---------- BOOTSTRAP ----------
+  // ---------- BOOTSTRAP & ANDROID BRIDGE ----------
+  function handleAndroidBack() {
+    if (state.activeModal) {
+      if (state.activeModal === 'fourthBanEscalation' && activePark().pendingBanEscalationProfileId) {
+        showToast('Please select a 1-Year Ban or Lifetime Ban to continue.');
+        return true;
+      }
+      closeModal();
+      return true;
+    }
+    if (state.isPhotoMode) {
+      exitPhotoMode();
+      return true;
+    }
+    if (state.inspector) {
+      state.inspector = null;
+      renderInspector();
+      return true;
+    }
+    if (state.tool && state.tool.kind !== 'inspect') {
+      setTool({ kind: 'inspect' });
+      return true;
+    }
+    if (state.dockExpanded) {
+      state.dockExpanded = false;
+      updateHud();
+      return true;
+    }
+    return false;
+  }
+
   function start() {
+    const isAndroidNative = !!(window.BarkitectNative || window.location.hostname === 'appassets.barkitect.local');
+    if (isAndroidNative) {
+      document.body.classList.add('android-native');
+    }
+
     const skyCanvas = document.getElementById('park-sky-canvas');
     const skyCtx = skyCanvas ? skyCanvas.getContext('2d') : null;
     const glCanvas = document.getElementById('park-gl-canvas');
@@ -3533,17 +4539,29 @@
     wireControls();
     updateHud();
 
+    window.BarkitectApp = {
+      handleAndroidBack,
+      flushSave: () => saveState(true),
+      setPaused: (paused) => {
+        if (paused) saveState(true);
+      }
+    };
+
+    window.addEventListener('pagehide', () => saveState(true));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) saveState(true);
+    });
+
     // Restore any pending decision modal cleanly across reloads
-    if (state.pendingBanEscalationProfileId) {
-      pauseForDecisionModal();
-      openModal('fourthBanEscalation');
-    } else if (state.pendingMonthlySummary) {
-      pauseForDecisionModal();
-      openModal('monthlySummary');
+    const curPark = activePark();
+    if (curPark.pendingBanEscalationProfileId) {
+      pauseForDecisionModal('fourthBanEscalation');
+    } else if (curPark.pendingMonthlySummary) {
+      pauseForDecisionModal('monthlySummary');
     }
 
-    // Register Service Worker for offline + installable PWA on GitHub Pages
-    if ('serviceWorker' in navigator) {
+    // Register Service Worker for offline + installable PWA on GitHub Pages (skip inside offline Android WebView)
+    if (!isAndroidNative && 'serviceWorker' in navigator) {
       const hadController = !!navigator.serviceWorker.controller;
       let swReloading = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {

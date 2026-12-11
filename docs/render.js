@@ -1571,6 +1571,45 @@
       }
     }
 
+    // 1b. Paddock Size Rule Badges (SM / LG) matching Android screenshots
+    for (const p of park.paddocks || []) {
+      if (!p || !p.rule || p.rule === 'ALL_DOGS') continue;
+      let anchorX = 0;
+      let anchorY = 0;
+      if (p.gateEdges && p.gateEdges.length > 0) {
+        const g0 = p.gateEdges[0];
+        anchorX = g0.horizontal ? g0.x + 0.5 : g0.x;
+        anchorY = g0.horizontal ? g0.y : g0.y + 0.5;
+      } else if (p.center) {
+        anchorX = p.center.x + 0.5;
+        anchorY = p.center.y + 0.5;
+      } else if (p.tiles && p.tiles.length > 0) {
+        anchorX = p.tiles[0].x + 0.5;
+        anchorY = p.tiles[0].y + 0.5;
+      } else {
+        continue;
+      }
+      const sp = IsoMath.worldToScreen(anchorX, anchorY, 0.95, cam, W, H);
+      const isSmall = p.rule === 'SMALL_ONLY';
+      const label = isSmall ? 'SM' : 'LG';
+      const bw = 26;
+      const bh = 16;
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(sp.x - bw / 2, sp.y - bh / 2, bw, bh, 5);
+      ctx.fillStyle = isSmall ? 'rgba(29, 78, 216, 0.92)' : 'rgba(180, 83, 9, 0.92)';
+      ctx.fill();
+      ctx.strokeStyle = isSmall ? '#93c5fd' : '#fde68a';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.font = '800 9.5px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, sp.x, sp.y + 0.5);
+      ctx.restore();
+    }
+
     // Selected visitor highlight ring & drinking water ripples (leashes are rendered in true 3D by WebGL!)
     for (const v of park.visitors) {
       if (sel && sel.kind === 'visitor' && sel.id === v.id) {
