@@ -8,6 +8,20 @@
   const SAVE_KEY = 'barkitect_tycoon_pwa_v1';
   const SAVE_BACKUP_KEY = 'barkitect_tycoon_pwa_v1_bak';
   const ALL_PARK_IDS = ['NEIGHBORHOOD_MEADOW', 'LAKESIDE_RETREAT', 'DOWNTOWN_ROOFTOP'];
+  const TUTORIAL_STEP_IDS = [
+    'gate_income',
+    'camera_3d',
+    'paths',
+    'fences',
+    'amenities',
+    'attractions',
+    'concessions',
+    'rides',
+    'staff',
+    'pricing',
+    'repairs',
+    'land'
+  ];
 
   const PARK_NAMES = {
     NEIGHBORHOOD_MEADOW: 'Neighborhood Meadow',
@@ -85,6 +99,24 @@
 
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
+  }
+
+  function sanitizeClaimedTutorialRewards(raw, tutorialStep) {
+    const validSet = new Set(TUTORIAL_STEP_IDS);
+    if (Array.isArray(raw)) {
+      const seen = new Set();
+      const out = [];
+      for (const item of raw) {
+        const id = String(item || '').trim();
+        if (id && validSet.has(id) && !seen.has(id)) {
+          seen.add(id);
+          out.push(id);
+        }
+      }
+      return out;
+    }
+    const stepIdx = clamp(safeInt(tutorialStep, 0), 0, TUTORIAL_STEP_IDS.length);
+    return TUTORIAL_STEP_IDS.slice(0, stepIdx);
   }
 
   function buildExportFilename(date) {
@@ -327,6 +359,7 @@
       tutorialIntroConfirmed: typeof state.tutorialIntroConfirmed === 'boolean'
         ? state.tutorialIntroConfirmed
         : safeInt(state.tutorialStep, 0) > 0,
+      claimedTutorialRewards: sanitizeClaimedTutorialRewards(state.claimedTutorialRewards, state.tutorialStep),
       tutorialProgress: {
         pathsPlaced: Math.max(0, safeInt(rawProgress.pathsPlaced, 0)),
         fencesPlaced: Math.max(0, safeInt(rawProgress.fencesPlaced, 0)),
@@ -530,6 +563,7 @@
       tutorialStep,
       tutorialV2: true,
       tutorialIntroConfirmed: tutorialStep > 0 || dayNumber > 1 || anyStructures,
+      claimedTutorialRewards: sanitizeClaimedTutorialRewards(null, tutorialStep),
       migratedFromLegacyAndroid: true,
       parks
     };
@@ -1023,7 +1057,9 @@
     MAX_SUPPORTED_SCHEMA_VERSION,
     SAVE_KEY,
     SAVE_BACKUP_KEY,
+    TUTORIAL_STEP_IDS,
     buildExportFilename,
+    sanitizeClaimedTutorialRewards,
     sanitizeGameState,
     createCanonicalEnvelope,
     validateAndMigrateSavePayload,

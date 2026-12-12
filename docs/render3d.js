@@ -2100,13 +2100,19 @@
     }
 
     addStructure3D(batch, trans, s, def, elapsed, activeRiders, alpha = 1) {
-      const w = (s.rotation % 2 === 0) ? def.w : def.h;
-      const h = (s.rotation % 2 === 0) ? def.h : def.w;
+      const rot = normalizeStructureRotation(s.rotation);
+      const w = (rot % 2 === 0) ? def.w : def.h;
+      const h = (rot % 2 === 0) ? def.h : def.w;
       const x0 = s.x, y0 = s.y;
       const cx = x0 + w * 0.5, cy = y0 + h * 0.5;
       const tier = s.tier || 1;
       const tAcc = TIER_ACCENTS[(tier - 1) % TIER_ACCENTS.length];
       const prim = def.swatch || '#4ade80';
+      const rotYaw = rot * Math.PI * 0.5;
+      const rotLocal = (lx, ly) => {
+        const [rx, ry] = rotateLocalOffset(lx, ly, rot);
+        return [cx + rx, cy + ry];
+      };
 
       // Soft ambient occlusion under every structure (lighter when Three.js real shadow map is active)
       if (alpha > 0.9) {
@@ -2156,65 +2162,80 @@
           break;
         }
         case 'BENCH': {
-          // Sculpted wrought-iron curved legs/armrests + rounded slatted cedar bench + octagonal umbrella canopy at tier 2+
+          // Sculpted wrought-iron curved legs/armrests + rounded slatted cedar bench + octagonal umbrella canopy at tier 2+ (4-way rotated)
           for (const side of [-0.30, 0.30]) {
-            batch.addCapsule(cx + side, cy - 0.14, 0, cx + side, cy - 0.14, 0.36, 0.026, 0.024, 6, '#1e293b', { alpha });
-            batch.addCapsule(cx + side, cy + 0.14, 0, cx + side, cy + 0.14, 0.34, 0.026, 0.024, 6, '#1e293b', { alpha });
-            batch.addCapsule(cx + side, cy - 0.14, 0.35, cx + side, cy + 0.14, 0.33, 0.024, 0.022, 6, '#334155', { alpha });
+            const [bx, by] = rotLocal(side, -0.14);
+            const [fx, fy] = rotLocal(side, 0.14);
+            batch.addCapsule(bx, by, 0, bx, by, 0.36, 0.026, 0.024, 6, '#1e293b', { alpha });
+            batch.addCapsule(fx, fy, 0, fx, fy, 0.34, 0.026, 0.024, 6, '#1e293b', { alpha });
+            batch.addCapsule(bx, by, 0.35, fx, fy, 0.33, 0.024, 0.022, 6, '#334155', { alpha });
           }
           for (const slY of [-0.08, 0.0, 0.08]) {
-            batch.addCapsule(cx - 0.34, cy + slY, 0.22, cx + 0.34, cy + slY, 0.22, 0.036, 0.036, 6, '#b45309', { mat: MAT.WOOD, alpha });
+            const [s0x, s0y] = rotLocal(-0.34, slY);
+            const [s1x, s1y] = rotLocal(0.34, slY);
+            batch.addCapsule(s0x, s0y, 0.22, s1x, s1y, 0.22, 0.036, 0.036, 6, '#b45309', { mat: MAT.WOOD, alpha });
           }
+          const [b0x, b0y] = rotLocal(-0.34, -0.15);
+          const [b1x, b1y] = rotLocal(0.34, -0.15);
           for (const slZ of [0.32, 0.42, 0.51]) {
-            batch.addCapsule(cx - 0.34, cy - 0.15, slZ, cx + 0.34, cy - 0.15, slZ, 0.034, 0.034, 6, '#92400e', { mat: MAT.WOOD, alpha });
+            batch.addCapsule(b0x, b0y, slZ, b1x, b1y, slZ, 0.034, 0.034, 6, '#92400e', { mat: MAT.WOOD, alpha });
           }
           if (tier >= 2) {
             const rh = tier >= 4 ? 1.28 : 1.12;
             const umbBase = tier >= 4 ? '#f9a8d4' : '#fde68a';
             const umbTop = tier >= 4 ? '#fef08a' : '#fbf7ee';
-            batch.addCylinder(cx, cy - 0.06, 0.22, 0.036, 0.030, rh - 0.20, 8, '#475569', '#64748b', 0, alpha);
-            batch.addCone(cx, cy, rh, 0.64, 0.27, 10, umbBase, umbTop, 0.2, alpha, MAT.AWNING_RED);
+            const [px, py] = rotLocal(0, -0.06);
+            batch.addCylinder(px, py, 0.22, 0.036, 0.030, rh - 0.20, 8, '#475569', '#64748b', 0, alpha);
+            batch.addCone(cx, cy, rh, 0.64, 0.27, 10, umbBase, umbTop, 0.2 + rotYaw, alpha, MAT.AWNING_RED);
             batch.addEllipsoid(cx, cy, rh + 0.28, 0.055, 0.055, 0.055, 4, 7, '#f4b942', { alpha });
           }
           break;
         }
         case 'WASTE_STATION':
         case 'POOP_STATION': {
-          // Cylindrical emerald steel park waste kiosk + tier-colored domed cap (lavender at T5) + bag dispenser
+          // Cylindrical emerald steel park waste kiosk + tier-colored domed cap (lavender at T5) + 4-way rotated bag dispenser
           const capCol = tier >= 5 ? '#c084fc' : tier === 4 ? '#38bdf8' : tier === 3 ? '#f4b942' : '#cbd5e1';
           const capTop = tier >= 5 ? '#e9d5ff' : '#fef08a';
           batch.addCylinder(cx, cy, 0, 0.32, 0.30, 0.08, 12, '#64748b', '#94a3b8', 0, alpha, MAT.STONE);
           batch.addCylinder(cx, cy, 0.08, 0.23, 0.23, 0.64, 12, '#166534', '#15803d', 0, alpha);
           batch.addTorus(cx, cy, 0.72, 0.23, 0.035, 12, 6, capCol, { alpha });
           batch.addEllipsoid(cx, cy, 0.75, 0.24, 0.24, 0.13, 5, 10, capCol, { topColor: capTop, alpha });
-          batch.addCapsule(cx + 0.23, cy - 0.08, 0.46, cx + 0.23, cy + 0.08, 0.46, 0.04, 0.04, 6, '#e2e8f0', { alpha });
+          const [d0x, d0y] = rotLocal(0.23, -0.08);
+          const [d1x, d1y] = rotLocal(0.23, 0.08);
+          batch.addCapsule(d0x, d0y, 0.46, d1x, d1y, 0.46, 0.04, 0.04, 6, '#e2e8f0', { alpha });
           break;
         }
         case 'TREAT_STAND': {
-          // Octagonal cedar Barkery Kiosk + turned timber posts + scalloped red/cream dome canopy + glass treat jars
+          // Octagonal cedar Barkery Kiosk + turned timber posts + scalloped red/cream dome canopy + 4-way rotated glass treat jars
           batch.addCylinder(cx, cy, 0, 0.50, 0.48, 0.10, 12, '#94a3b8', '#cbd5e1', 0, alpha, MAT.STONE);
-          batch.addCylinder(cx, cy, 0.10, 0.42, 0.44, 0.66, 10, '#92400e', '#f5deb3', 0, alpha, MAT.WOOD);
+          batch.addCylinder(cx, cy, 0.10, 0.42, 0.44, 0.66, 10, '#92400e', '#f5deb3', rotYaw, alpha, MAT.WOOD);
           batch.addTorus(cx, cy, 0.76, 0.44, 0.038, 12, 6, '#fde68a', { mat: MAT.WOOD, alpha });
           for (let i = 0; i < 4; i++) {
-            const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+            const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25 + rotYaw;
             batch.addCylinder(cx + Math.cos(a) * 0.34, cy + Math.sin(a) * 0.34, 0.76, 0.032, 0.028, 0.48, 7, '#78350f', '#92400e', 0, alpha, MAT.WOOD);
           }
-          // Treat jars on counter
-          trans.addCylinder(cx - 0.12, cy + 0.10, 0.78, 0.055, 0.055, 0.14, 8, '#fef3c7', '#ffffff', 0, 0.72 * alpha);
-          trans.addCylinder(cx + 0.12, cy + 0.10, 0.78, 0.055, 0.055, 0.14, 8, '#fde68a', '#ffffff', 0, 0.72 * alpha);
-          batch.addCylinder(cx, cy, 1.20, 0.56, 0.54, 0.12, 12, '#ffffff', '#ef4444', 0, alpha, MAT.AWNING_RED);
-          batch.addCone(cx, cy, 1.32, 0.56, 0.34, 12, '#ef4444', '#fbf7ee', 0, alpha);
+          // Treat jars on counter front
+          const [j0x, j0y] = rotLocal(-0.12, 0.12);
+          const [j1x, j1y] = rotLocal(0.12, 0.12);
+          trans.addCylinder(j0x, j0y, 0.78, 0.055, 0.055, 0.14, 8, '#fef3c7', '#ffffff', 0, 0.72 * alpha);
+          trans.addCylinder(j1x, j1y, 0.78, 0.055, 0.055, 0.14, 8, '#fde68a', '#ffffff', 0, 0.72 * alpha);
+          batch.addCylinder(cx, cy, 1.20, 0.56, 0.54, 0.12, 12, '#ffffff', '#ef4444', rotYaw, alpha, MAT.AWNING_RED);
+          batch.addCone(cx, cy, 1.32, 0.56, 0.34, 12, '#ef4444', '#fbf7ee', rotYaw, alpha);
           batch.addEllipsoid(cx, cy, 1.67, 0.06, 0.06, 0.06, 4, 7, '#f4b942', { alpha });
           break;
         }
         case 'COFFEE_CART': {
           // Sculpted artisan espresso cart with spoked wood wheels, rounded cedar bar, arched cafe awning & steaming Puppuccino cup
+          const longSpan = Math.max(w, h);
+          const shortSpan = Math.min(w, h);
           batch.addBox(cx, cy, 0, w - 0.12, h - 0.12, 0.09, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE, alpha });
           batch.addBox(cx, cy, 0.16, w - 0.30, h - 0.24, 0.64, '#78350f', { topColor: '#e5d5c0', mat: MAT.WOOD, alpha });
-          // Spoked wooden cart wheels along the long side
-          for (const wx of [x0 + 0.34, x0 + w - 0.34]) {
-            batch.addTorus(wx, cy + (h * 0.5 - 0.10), 0.22, 0.16, 0.028, 12, 6, '#451a03', { mat: MAT.WOOD, alpha });
-            batch.addTorus(wx, cy - (h * 0.5 - 0.10), 0.22, 0.16, 0.028, 12, 6, '#451a03', { mat: MAT.WOOD, alpha });
+          // Spoked wooden cart wheels along the long side (aligned with rotation)
+          for (const lu of [-(longSpan * 0.5 - 0.34), (longSpan * 0.5 - 0.34)]) {
+            const [w0x, w0y] = rotLocal(lu, shortSpan * 0.5 - 0.10);
+            const [w1x, w1y] = rotLocal(lu, -(shortSpan * 0.5 - 0.10));
+            batch.addTorus(w0x, w0y, 0.22, 0.16, 0.028, 12, 6, '#451a03', { mat: MAT.WOOD, alpha });
+            batch.addTorus(w1x, w1y, 0.22, 0.16, 0.028, 12, 6, '#451a03', { mat: MAT.WOOD, alpha });
           }
           for (const [px, py] of [[0.22, 0.18], [w - 0.22, 0.18], [0.22, h - 0.18], [w - 0.22, h - 0.18]]) {
             batch.addCylinder(x0 + px, y0 + py, 0.80, 0.032, 0.028, 0.50, 7, '#451a03', '#78350f', 0, alpha, MAT.WOOD);
@@ -2222,7 +2243,8 @@
           // Curved arched canopy over cart
           batch.addEllipsoid(cx, cy, 1.32, w * 0.50, h * 0.52, 0.22, 6, 12, '#15803d', { topColor: '#22c55e', mat: MAT.AWNING_GREEN, alpha });
           batch.addCylinder(cx, cy, 1.52, 0.14, 0.17, 0.26, 12, '#fbf7ee', '#78350f', 0, alpha);
-          batch.addTorus(cx + 0.15, cy, 1.65, 0.06, 0.018, 10, 5, '#fbf7ee', { alpha });
+          const [hx, hy] = rotLocal(0.15, 0);
+          batch.addTorus(hx, hy, 1.65, 0.06, 0.018, 10, 5, '#fbf7ee', { alpha });
           if (!s.isBroken && alpha > 0.9) {
             for (let k = 0; k < 2; k++) {
               const st = (elapsed * 0.75 + k * 0.5) % 1;
@@ -2240,9 +2262,11 @@
           batch.addCylinder(cx, cy, 0.42, Math.min(w, h) * 0.36, Math.min(w, h) * 0.36, 0.06, 14, '#0284c7', '#38bdf8', elapsed * 0.25, alpha, MAT.WATER);
           // Translucent curved architectural glass enclosure + chrome shower arch
           trans.addCylinder(cx, cy, 0.50, Math.min(w, h) * 0.44, Math.min(w, h) * 0.44, 0.68, 14, '#7dd3fc', '#bae6fd', 0, 0.42 * alpha, MAT.GLASS);
+          const archRad = Math.max(w, h) * 0.36;
           batch.addSweptTube((f) => {
             const a = f * Math.PI;
-            return [cx - Math.cos(a) * (w * 0.36), cy, 0.14 + Math.sin(a) * 1.12];
+            const [ax, ay] = rotLocal(-Math.cos(a) * archRad, 0);
+            return [ax, ay, 0.14 + Math.sin(a) * 1.12];
           }, 12, 0.036, 7, '#cbd5e1', { alpha });
           batch.addEllipsoid(cx, cy, 1.24, w * 0.48, h * 0.48, 0.22, 6, 12, '#0284c7', { topColor: '#38bdf8', mat: MAT.ROOF, alpha });
           if (!s.isBroken && alpha > 0.9) {
@@ -2329,19 +2353,22 @@
           break;
         }
         case 'BALL_LAUNCHER': {
-          // Sculpted cylindrical tennis-ball turret with conical funnel hopper, parabolic ball arc & bounding chasing dog!
+          // Sculpted cylindrical tennis-ball turret with 4-way rotated barrel, parabolic ball arc & bounding chasing dog!
           batch.addCylinder(cx, cy, 0, 0.42, 0.38, 0.10, 12, '#94a3b8', '#cbd5e1', 0, alpha, MAT.STONE);
           batch.addCylinder(cx, cy, 0.10, 0.28, 0.25, 0.32, 12, '#334155', '#475569', 0, alpha);
           batch.addTorus(cx, cy, 0.42, 0.24, 0.035, 12, 6, tAcc, { alpha });
           batch.addCylinder(cx, cy, 0.42, 0.14, 0.22, 0.34, 12, prim, '#fde047', elapsed * 0.5, alpha);
-          batch.addCapsule(cx, cy, 0.52, cx + 0.32, cy, 0.72, 0.075, 0.068, 8, '#1e293b', { alpha });
+          const [tipX, tipY] = rotLocal(0.32, 0);
+          batch.addCapsule(cx, cy, 0.52, tipX, tipY, 0.72, 0.075, 0.068, 8, '#1e293b', { alpha });
           if (!s.isBroken && alpha > 0.9) {
             const bp = (elapsed * 1.55) % 1;
-            batch.addEllipsoid(cx + 0.28 + bp * 0.60, cy, 0.72 + Math.sin(bp * Math.PI) * 0.78, 0.065, 0.065, 0.065, 5, 8, '#bef264', { topColor: '#ecfccb' });
+            const [ballX, ballY] = rotLocal(0.28 + bp * 0.60, 0);
+            batch.addEllipsoid(ballX, ballY, 0.72 + Math.sin(bp * Math.PI) * 0.78, 0.065, 0.065, 0.065, 5, 8, '#bef264', { topColor: '#ecfccb' });
           }
           if (alpha > 0.9 && activeRiders.length > 0) {
             const leap = Math.abs(Math.sin(elapsed * 4.5)) * 0.24;
-            addRider(activeRiders[0], cx + 0.38, cy + 0.22, 0.06 + leap, Math.PI, 1.06, false, true);
+            const [dogX, dogY] = rotLocal(0.38, 0.22);
+            addRider(activeRiders[0], dogX, dogY, 0.06 + leap, Math.PI + rotYaw, 1.06, false, true);
           }
           break;
         }
@@ -2378,11 +2405,11 @@
           break;
         }
         case 'PUPPY_SLIDE': {
-          // Real-Life Molded Fiberglass Playground Slide (3x2 / 2x3) with SITTING dogs gliding smoothly down the U-trough!
-          const rotSwap = h > w;
+          // Real-Life Molded Fiberglass Playground Slide (3x2 / 2x3, all 4 rotations) with SITTING dogs gliding smoothly down the U-trough!
+          const rotSwap = rot % 2 === 1;
           const L = Math.max(w, h);
           const S = Math.min(w, h);
-          const pt = (u, v) => (rotSwap ? [x0 + v, y0 + u] : [x0 + u, y0 + v]);
+          const pt = (u, v) => rotLocal(u - L * 0.5, v - S * 0.5);
           const platH = 1.38 + (tier - 1) * 0.06;
           const chuteCols = ['#ef4444', '#f43f5e', '#f97316', '#0ea5e9', '#c026d3'];
           const railCols = ['#0284c7', '#0ea5e9', '#1d4ed8', '#eab308', '#38bdf8'];
@@ -2541,25 +2568,30 @@
           break;
         }
         case 'SPLASH_FLUME': {
-          // Sculpted 3x2 Timber Splash Flume: curved stone lagoon + round timber lift tower + swept U-trough water chute + torus inner-tube rafts + SITTING dogs!
+          // Sculpted 3x2 Timber Splash Flume (4-way rotated): curved stone lagoon + round timber lift tower + swept U-trough water chute + torus inner-tube rafts + SITTING dogs!
           const flumeH = 1.48 + tier * 0.09;
+          const L = Math.max(w, h);
+          const S = Math.min(w, h);
+          const flumeLocal = (u, v) => rotLocal(u - L * 0.5, v - S * 0.5);
           const radX = w * 0.48, radY = h * 0.47;
           batch.addEllipsoid(cx, cy, 0.06, radX, radY, 0.18, 5, 18, '#cbd5e1', { topColor: '#f1f5f9', mat: MAT.STONE, alpha });
           batch.addCylinder(cx, cy, 0.16, Math.min(w, h) * 0.44, Math.min(w, h) * 0.44, 0.06, 18, '#0284c7', '#38bdf8', elapsed * 0.25, alpha, MAT.WATER);
           // Cylindrical rustic timber lift tower with conical shingle roof
-          const twX = x0 + 0.56, twY = y0 + 0.54;
+          const [twX, twY] = flumeLocal(0.56, 0.54);
           batch.addCylinder(twX, twY, 0.16, 0.42, 0.38, flumeH - 0.16, 12, '#78350f', '#a16207', 0, alpha, MAT.WOOD);
           for (let p = 0; p < 4; p++) {
-            const a = (p / 4) * Math.PI * 2 + Math.PI * 0.25;
+            const a = (p / 4) * Math.PI * 2 + Math.PI * 0.25 + rotYaw;
             batch.addCylinder(twX + Math.cos(a) * 0.32, twY + Math.sin(a) * 0.32, flumeH, 0.038, 0.034, 0.44, 7, '#5c280b', '#78350f', 0, alpha, MAT.WOOD);
           }
           batch.addCone(twX, twY, flumeH + 0.42, 0.56, 0.44, 12, '#0284c7', '#38bdf8', 0, alpha, MAT.ROOF);
 
-          const flumePt = (f) => [
-            x0 + 0.62 + f * (w - 1.18) + Math.sin(f * Math.PI) * 0.38,
-            y0 + 0.52 + f * (h - 1.00) - Math.sin(f * Math.PI) * 0.24,
-            flumeH * (1 - f * f) + 0.26
-          ];
+          const flumePt = (f) => {
+            const [wx, wy] = flumeLocal(
+              0.62 + f * (L - 1.18) + Math.sin(f * Math.PI) * 0.38,
+              0.52 + f * (S - 1.00) - Math.sin(f * Math.PI) * 0.24
+            );
+            return [wx, wy, flumeH * (1 - f * f) + 0.26];
+          };
           // Continuous sculpted U-trough timber flume with sparkling rushing water interior!
           batch.addSculptedSlideChute(flumePt, 20, 0.26, 0.22, '#78350f', alpha, MAT.WOOD, '#38bdf8', MAT.WATER);
           // Timber trestle A-frame supports along the flume
@@ -2592,8 +2624,8 @@
           // Sculpted 4x3 Grand Paw-Coaster: oval stone plaza + rounded brick boarding station + twin continuous swept tubular steel rails + contoured coaster cars + SITTING dogs!
           const rx = w * 0.40, ry = h * 0.37;
           batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.12, '#475569', { topColor: '#64748b', mat: MAT.STONE, alpha });
-          // Rounded brick boarding station with scalloped canopy
-          const stX = x0 + 0.62, stY = y0 + 0.54;
+          // Rounded brick boarding station with scalloped canopy (4-way rotated)
+          const [stX, stY] = rotLocal(0.62 - Math.max(w, h) * 0.5, 0.54 - Math.min(w, h) * 0.5);
           batch.addCylinder(stX, stY, 0.12, 0.48, 0.46, 0.64, 12, '#b91c1c', '#fde68a', 0, alpha, MAT.BRICK);
           batch.addCone(stX, stY, 0.76, 0.58, 0.38, 12, tAcc, '#fbf7ee', 0, alpha, MAT.AWNING_RED);
 
@@ -3168,13 +3200,34 @@
         }
       }
 
-      // 4. Dynamic / Animated 3D Structures & Relocating Structures
+      // 4. Dynamic / Animated 3D Structures, Relocating Previews & New Placement Ghosts
       for (const s of park.structures) {
         const moving = state.tool.kind === 'relocate' && state.tool.structureId === s.id;
         if (!moving && this.isStaticStructureType(s.type)) continue;
         const def = catalog.STRUCTURES[s.type];
         if (!def) continue;
-        this.addStructure3D(moving ? trans : batch, trans, s, def, elapsed, ridersByStruct.get(s.id) || [], moving ? 0.65 : 1);
+        if (moving) {
+          const previewTile = (state.ghost && state.ghost.tile) ? state.ghost.tile : { x: s.x, y: s.y };
+          const previewStruct = { ...s, x: previewTile.x, y: previewTile.y, rotation: state.itemRotation };
+          this.addStructure3D(trans, trans, previewStruct, def, elapsed, [], 0.72);
+        } else {
+          this.addStructure3D(batch, trans, s, def, elapsed, ridersByStruct.get(s.id) || [], 1);
+        }
+      }
+      if (!state.isPhotoMode && state.tool && state.tool.kind === 'structure' && state.ghost && state.ghost.tile) {
+        const ghostDef = catalog.STRUCTURES[state.tool.type];
+        if (ghostDef) {
+          const ghostStruct = {
+            id: 'ghost_preview',
+            type: state.tool.type,
+            x: state.ghost.tile.x,
+            y: state.ghost.tile.y,
+            rotation: state.itemRotation,
+            tier: 1,
+            condition: 100
+          };
+          this.addStructure3D(trans, trans, ghostStruct, ghostDef, elapsed, [], 0.66);
+        }
       }
 
       // 5. 3D Litter Items
@@ -3447,7 +3500,21 @@
     }
   }
 
+  function normalizeStructureRotation(rot) {
+    const n = Number.isFinite(Number(rot)) ? Math.trunc(Number(rot)) : 0;
+    return ((n % 4) + 4) % 4;
+  }
+
+  function rotateLocalOffset(lx, ly, rot) {
+    const r = normalizeStructureRotation(rot);
+    if (r === 1) return [(-ly) || 0, lx || 0];
+    if (r === 2) return [(-lx) || 0, (-ly) || 0];
+    if (r === 3) return [ly || 0, (-lx) || 0];
+    return [lx || 0, ly || 0];
+  }
+
   B.SKIN_TONES = SKIN_TONES;
   B.HAIR_COLORS = HAIR_COLORS;
+  B.StructureRotation = { normalizeStructureRotation, rotateLocalOffset };
   B.ParkWebGLRenderer = ParkWebGLRenderer;
 })();

@@ -609,8 +609,24 @@
       }
 
       case 'BENCH': {
-        drawIsoBox(ctx, x0 + 0.16, y0 + 0.28, x0 + 0.84, y0 + 0.72, 0.08, 0.28, '#b45309', '#92400e', '#78350f', cam, W, H, alpha);
-        drawIsoBox(ctx, x0 + 0.16, y0 + 0.22, x0 + 0.84, y0 + 0.35, 0.28, 0.58, '#d97706', '#92400e', '#78350f', cam, W, H, alpha);
+        const rot = (((s.rotation || 0) % 4) + 4) % 4;
+        const boxLocal = (lx0, ly0, lx1, ly1, z0, z1, cTop, cLeft, cRight) => {
+          const corners = [
+            [lx0, ly0], [lx1, ly0], [lx1, ly1], [lx0, ly1]
+          ].map(([lx, ly]) => {
+            if (rot === 1) return [x0 + 0.5 - ly, y0 + 0.5 + lx];
+            if (rot === 2) return [x0 + 0.5 - lx, y0 + 0.5 - ly];
+            if (rot === 3) return [x0 + 0.5 + ly, y0 + 0.5 - lx];
+            return [x0 + 0.5 + lx, y0 + 0.5 + ly];
+          });
+          const minX = Math.min(...corners.map((p) => p[0]));
+          const maxX = Math.max(...corners.map((p) => p[0]));
+          const minY = Math.min(...corners.map((p) => p[1]));
+          const maxY = Math.max(...corners.map((p) => p[1]));
+          drawIsoBox(ctx, minX, minY, maxX, maxY, z0, z1, cTop, cLeft, cRight, cam, W, H, alpha);
+        };
+        boxLocal(-0.34, -0.22, 0.34, 0.22, 0.08, 0.28, '#b45309', '#92400e', '#78350f');
+        boxLocal(-0.34, -0.28, 0.34, -0.15, 0.28, 0.58, '#d97706', '#92400e', '#78350f');
         if (tier >= 2) {
           const rh = tier >= 4 ? 1.24 : 1.05;
           drawLine(ctx, IsoMath.worldToScreen(x0 + 0.5, y0 + 0.5, 0.28, cam, W, H), IsoMath.worldToScreen(x0 + 0.5, y0 + 0.5, rh, cam, W, H), '#78350f', 2.8 * z);
@@ -768,6 +784,172 @@
     drawPoly(ctx, pts, color.replace(')', ',0.24)').replace('rgb(', 'rgba('), color, 2.4 * Math.min(2, cam.zoom));
   }
 
+  function drawPlacementFootprint(ctx, x, y, w, h, cam, W, H, valid) {
+    const z = Math.max(0.8, Math.min(1.8, cam.zoom));
+    const pts = [
+      IsoMath.worldToScreen(x, y, 0.045, cam, W, H),
+      IsoMath.worldToScreen(x + w, y, 0.045, cam, W, H),
+      IsoMath.worldToScreen(x + w, y + h, 0.045, cam, W, H),
+      IsoMath.worldToScreen(x, y + h, 0.045, cam, W, H)
+    ];
+    const fill = valid ? 'rgba(74, 222, 128, 0.30)' : 'rgba(239, 68, 68, 0.34)';
+    const innerStroke = valid ? '#4ade80' : '#f87171';
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(7, 24, 16, 0.88)';
+    ctx.lineWidth = 4.2 * z;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.strokeStyle = innerStroke;
+    ctx.lineWidth = 2.2 * z;
+    ctx.stroke();
+    if (!valid) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      ctx.lineTo(pts[2].x, pts[2].y);
+      ctx.moveTo(pts[1].x, pts[1].y);
+      ctx.lineTo(pts[3].x, pts[3].y);
+      ctx.strokeStyle = 'rgba(254, 202, 202, 0.90)';
+      ctx.lineWidth = 1.8 * z;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function isConstructionGridActive(state) {
+    if (!state || state.isPhotoMode || !state.tool) return false;
+    return state.tool.kind === 'structure' ||
+      state.tool.kind === 'relocate' ||
+      state.tool.kind === 'fence' ||
+      state.tool.kind === 'path' ||
+      state.tool.kind === 'bulldoze';
+  }
+
+  function drawConstructionGridOverlay(ctx, W, H, park, state, catalog) {
+    if (!isConstructionGridActive(state)) return;
+    const cam = park.camera;
+    const z = cam.zoom;
+    const cull = 140 * Math.max(1, z);
+
+    const ownedTiles = new Set();
+    for (const plot of park.ownedPlots || []) {
+      const bx = plot.px * IsoMath.PLOT_SIZE;
+      const by = plot.py * IsoMath.PLOT_SIZE;
+      for (let dx = 0; dx < IsoMath.PLOT_SIZE; dx++) {
+        for (let dy = 0; dy < IsoMath.PLOT_SIZE; dy++) {
+          ownedTiles.add(IsoMath.tileKey(bx + dx, by + dy));
+        }
+      }
+    }
+
+    const movingId = state.tool.kind === 'relocate' ? state.tool.structureId : null;
+    const movingGate = state.tool.kind === 'relocate' && !!state.tool.movingGate;
+    const occupiedTiles = new Set();
+    if (!movingGate && park.entranceTile) {
+      occupiedTiles.add(IsoMath.tileKey(park.entranceTile.x, park.entranceTile.y));
+    }
+    for (const s of park.structures || []) {
+      if (movingId && s.id === movingId) continue;
+      const { w, h } = ParkNav.structSize(s, catalog);
+      for (let dx = 0; dx < w; dx++) {
+        for (let dy = 0; dy < h; dy++) {
+          occupiedTiles.add(IsoMath.tileKey(s.x + dx, s.y + dy));
+        }
+      }
+    }
+
+    const boundaryEdges = [];
+    const tileQuads = [];
+    const occupiedQuads = [];
+    const zLift = 0.036;
+
+    for (const plot of park.ownedPlots || []) {
+      const bx = plot.px * IsoMath.PLOT_SIZE;
+      const by = plot.py * IsoMath.PLOT_SIZE;
+      for (let dx = 0; dx < IsoMath.PLOT_SIZE; dx++) {
+        for (let dy = 0; dy < IsoMath.PLOT_SIZE; dy++) {
+          const tx = bx + dx;
+          const ty = by + dy;
+          const p0 = IsoMath.worldToScreen(tx, ty, zLift, cam, W, H);
+          const p1 = IsoMath.worldToScreen(tx + 1, ty, zLift, cam, W, H);
+          const p2 = IsoMath.worldToScreen(tx + 1, ty + 1, zLift, cam, W, H);
+          const p3 = IsoMath.worldToScreen(tx, ty + 1, zLift, cam, W, H);
+          if (Math.max(p0.x, p1.x, p2.x, p3.x) < -cull || Math.min(p0.x, p1.x, p2.x, p3.x) > W + cull) continue;
+          if (Math.max(p0.y, p1.y, p2.y, p3.y) < -cull || Math.min(p0.y, p1.y, p2.y, p3.y) > H + cull) continue;
+
+          const quad = [p0, p1, p2, p3];
+          tileQuads.push(quad);
+          const tk = IsoMath.tileKey(tx, ty);
+          if (occupiedTiles.has(tk)) occupiedQuads.push(quad);
+
+          if (!ownedTiles.has(IsoMath.tileKey(tx, ty - 1))) boundaryEdges.push([p0, p1]);
+          if (!ownedTiles.has(IsoMath.tileKey(tx + 1, ty))) boundaryEdges.push([p1, p2]);
+          if (!ownedTiles.has(IsoMath.tileKey(tx, ty + 1))) boundaryEdges.push([p2, p3]);
+          if (!ownedTiles.has(IsoMath.tileKey(tx - 1, ty))) boundaryEdges.push([p3, p0]);
+        }
+      }
+    }
+
+    ctx.save();
+    // 1. Occupied-tile amber tint so players immediately distinguish free vs occupied tiles
+    if (occupiedQuads.length > 0) {
+      ctx.beginPath();
+      for (const q of occupiedQuads) {
+        ctx.moveTo(q[0].x, q[0].y);
+        ctx.lineTo(q[1].x, q[1].y);
+        ctx.lineTo(q[2].x, q[2].y);
+        ctx.lineTo(q[3].x, q[3].y);
+        ctx.closePath();
+      }
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.18)';
+      ctx.fill();
+    }
+
+    // 2. High-contrast buildable grid lines (dark shadow pass + crisp light inner pass)
+    if (tileQuads.length > 0) {
+      ctx.beginPath();
+      for (const q of tileQuads) {
+        ctx.moveTo(q[0].x, q[0].y);
+        ctx.lineTo(q[1].x, q[1].y);
+        ctx.lineTo(q[2].x, q[2].y);
+        ctx.lineTo(q[3].x, q[3].y);
+        ctx.closePath();
+      }
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(6, 24, 16, 0.44)';
+      ctx.lineWidth = Math.max(1.3, Math.min(2.6, 1.65 * z));
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(236, 253, 245, 0.56)';
+      ctx.lineWidth = Math.max(0.75, Math.min(1.5, 0.95 * z));
+      ctx.stroke();
+    }
+
+    // 3. Bold outer park boundary framing the owned playable area
+    if (boundaryEdges.length > 0) {
+      ctx.beginPath();
+      for (const [a, b] of boundaryEdges) {
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(5, 22, 15, 0.92)';
+      ctx.lineWidth = Math.max(4.4, Math.min(7.5, 5.2 * z));
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fde68a';
+      ctx.lineWidth = Math.max(2.2, Math.min(3.8, 2.6 * z));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function render(ctx, W, H, state, catalog) {
     const park = state.parks[state.activeParkId];
     const theme = catalog.PARKS[park.parkId];
@@ -871,6 +1053,9 @@
       }
     }
 
+    // 3b. High-Contrast Construction Grid & Outer Park Boundary during active build/move modes
+    drawConstructionGridOverlay(ctx, W, H, park, state, catalog);
+
     // 4. Depth-Sorted Painter Queue
     const queue = [];
     queue.push({
@@ -947,21 +1132,25 @@
         drawFence(ctx, item.seg, cam, W, H, catalog, item.rule, 1);
       } else if (item.kind === 'struct') {
         const isMoving = state.tool.kind === 'relocate' && state.tool.structureId === item.s.id;
-        drawStructure(
-          ctx,
-          item.s,
-          cam,
-          W,
-          H,
-          elapsed,
-          catalog,
-          isMoving ? 0.68 : 1,
-          state.goldenHour,
-          ridersByStruct.get(item.s.id) || [],
-          selectedVisitorId
-        );
+        const movingPreviewAtGhost = isMoving && state.ghost && state.ghost.tile;
+        if (!movingPreviewAtGhost) {
+          const renderedStruct = isMoving ? { ...item.s, rotation: state.itemRotation } : item.s;
+          drawStructure(
+            ctx,
+            renderedStruct,
+            cam,
+            W,
+            H,
+            elapsed,
+            catalog,
+            isMoving ? 0.68 : 1,
+            state.goldenHour,
+            ridersByStruct.get(item.s.id) || [],
+            selectedVisitorId
+          );
+        }
         if (isMoving || (sel && sel.kind === 'structure' && sel.id === item.s.id)) {
-          const { w, h } = ParkNav.structSize(item.s, catalog);
+          const { w, h } = ParkNav.structSize(isMoving ? { ...item.s, rotation: state.itemRotation } : item.s, catalog);
           drawSelectionDiamond(ctx, item.s.x, item.s.y, w, h, cam, W, H, isMoving ? 'rgb(250,204,21)' : 'rgb(244,185,66)');
         }
       } else if (item.kind === 'litter') {
@@ -979,16 +1168,15 @@
     // 5. Move / Placement Ghost Preview
     if (!state.isPhotoMode && state.ghost) {
       const g = state.ghost;
-      const col = g.valid ? 'rgb(74,222,128)' : 'rgb(232,93,86)';
       if (state.tool.kind === 'path' && g.tile) {
-        drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, col);
+        drawPlacementFootprint(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, g.valid);
       } else if (state.tool.kind === 'fence' && g.edge) {
-        drawFence(ctx, { ...g.edge, tier: state.tool.tier, isGate: state.tool.isGate }, cam, W, H, catalog, null, 0.65);
+        drawFence(ctx, { ...g.edge, tier: state.tool.tier, isGate: state.tool.isGate }, cam, W, H, catalog, null, 0.72);
       } else if (state.tool.kind === 'structure' && g.tile) {
         const fake = { id: 'ghost', type: state.tool.type, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation, tier: 1, condition: 100 };
         const { w, h } = ParkNav.structSize(fake, catalog);
-        drawSelectionDiamond(ctx, fake.x, fake.y, w, h, cam, W, H, col);
-        drawStructure(ctx, fake, cam, W, H, elapsed, catalog, 0.6, false, [], null);
+        drawPlacementFootprint(ctx, fake.x, fake.y, w, h, cam, W, H, g.valid);
+        drawStructure(ctx, fake, cam, W, H, elapsed, catalog, 0.66, false, [], null);
       } else if (state.tool.kind === 'relocate') {
         if (state.tool.movingGate) {
           for (const plot of park.ownedPlots) {
@@ -1003,7 +1191,7 @@
             }
           }
           if (g.tile) {
-            drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, col);
+            drawPlacementFootprint(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, g.valid);
             drawEntranceGate(ctx, g.tile, cam, W, H, false, 0.65);
           }
         } else if (state.tool.structureId && g.tile) {
@@ -1011,12 +1199,12 @@
           if (orig) {
             const fake = { ...orig, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation };
             const { w, h } = ParkNav.structSize(fake, catalog);
-            drawSelectionDiamond(ctx, fake.x, fake.y, w, h, cam, W, H, col);
-            drawStructure(ctx, fake, cam, W, H, elapsed, catalog, 0.6, false, [], null);
+            drawPlacementFootprint(ctx, fake.x, fake.y, w, h, cam, W, H, g.valid);
+            drawStructure(ctx, fake, cam, W, H, elapsed, catalog, 0.68, false, [], null);
           }
         }
       } else if (state.tool.kind === 'bulldoze' && g.tile) {
-        drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, 'rgb(232,93,86)');
+        drawPlacementFootprint(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, false);
       }
     }
 
@@ -1531,13 +1719,16 @@
     const z = cam.zoom;
     const sel = state.inspector;
 
+    // 0. High-Contrast Construction Grid & Outer Park Boundary (pixel-locked to 3D WebGL scene!)
+    drawConstructionGridOverlay(ctx, W, H, park, state, catalog);
+
     // 1. Selection & Move Beacons (pixel-locked to 3D WebGL scene!)
     if ((sel && sel.kind === 'entrance') || (state.tool.kind === 'relocate' && state.tool.movingGate)) {
       drawSelectionDiamond(ctx, park.entranceTile.x, park.entranceTile.y, 1, 1, cam, W, H, 'rgb(250,204,21)');
     }
     for (const s of park.structures) {
-      const { w, h } = ParkNav.structSize(s, catalog);
       const isMoving = state.tool.kind === 'relocate' && state.tool.structureId === s.id;
+      const { w, h } = ParkNav.structSize(isMoving ? { ...s, rotation: state.itemRotation } : s, catalog);
       if (isMoving || (sel && sel.kind === 'structure' && sel.id === s.id)) {
         drawSelectionDiamond(ctx, s.x, s.y, w, h, cam, W, H, isMoving ? 'rgb(250,204,21)' : 'rgb(244,185,66)');
       }
@@ -1633,15 +1824,14 @@
     // 2. Move / Placement Ghost Preview
     if (!state.isPhotoMode && state.ghost) {
       const g = state.ghost;
-      const col = g.valid ? 'rgb(74,222,128)' : 'rgb(232,93,86)';
       if (state.tool.kind === 'path' && g.tile) {
-        drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, col);
+        drawPlacementFootprint(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, g.valid);
       } else if (state.tool.kind === 'fence' && g.edge) {
-        drawFence(ctx, { ...g.edge, tier: state.tool.tier, isGate: state.tool.isGate }, cam, W, H, catalog, null, 0.65);
+        drawFence(ctx, { ...g.edge, tier: state.tool.tier, isGate: state.tool.isGate }, cam, W, H, catalog, null, 0.72);
       } else if (state.tool.kind === 'structure' && g.tile) {
         const fake = { id: 'ghost', type: state.tool.type, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation, tier: 1, condition: 100 };
         const { w, h } = ParkNav.structSize(fake, catalog);
-        drawSelectionDiamond(ctx, fake.x, fake.y, w, h, cam, W, H, col);
+        drawPlacementFootprint(ctx, fake.x, fake.y, w, h, cam, W, H, g.valid);
       } else if (state.tool.kind === 'relocate') {
         if (state.tool.movingGate) {
           for (const plot of park.ownedPlots) {
@@ -1655,17 +1845,17 @@
               }
             }
           }
-          if (g.tile) drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, col);
+          if (g.tile) drawPlacementFootprint(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, g.valid);
         } else if (state.tool.structureId && g.tile) {
           const orig = park.structures.find((x) => x.id === state.tool.structureId);
           if (orig) {
             const fake = { ...orig, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation };
             const { w, h } = ParkNav.structSize(fake, catalog);
-            drawSelectionDiamond(ctx, fake.x, fake.y, w, h, cam, W, H, col);
+            drawPlacementFootprint(ctx, fake.x, fake.y, w, h, cam, W, H, g.valid);
           }
         }
       } else if (state.tool.kind === 'bulldoze' && g.tile) {
-        drawSelectionDiamond(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, 'rgb(232,93,86)');
+        drawPlacementFootprint(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, false);
       }
     }
 
@@ -1691,5 +1881,5 @@
     }
   }
 
-  B.ParkRenderer = { render, renderHorizonSky, renderOverlay2D };
+  B.ParkRenderer = { render, renderHorizonSky, renderOverlay2D, isConstructionGridActive };
 })();

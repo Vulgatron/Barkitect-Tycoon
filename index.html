@@ -202,12 +202,18 @@
           <span id="tutorial-badge" class="tutorial-badge">STEP 1/12</span>
           <strong id="tutorial-title" class="tutorial-title">Open for Business</strong>
           <span id="tutorial-grant" class="tutorial-grant-pill hidden">Grant +$50</span>
-          <button id="tutorial-skip-btn" class="tutorial-skip-btn">Skip</button>
+          <button id="tutorial-skip-btn" class="tutorial-skip-btn" type="button">Skip</button>
         </div>
         <div id="tutorial-body" class="tutorial-body"></div>
+        <div id="tutorial-visual-hint" class="tutorial-visual-hint hidden" aria-hidden="true"></div>
         <div id="tutorial-progress-row" class="tutorial-progress-row hidden">
           <div class="tutorial-progress-track"><div id="tutorial-progress-fill" class="tutorial-progress-fill" style="width:0%"></div></div>
           <span id="tutorial-progress-lbl" class="tutorial-progress-lbl">$0 / $10</span>
+        </div>
+        <div id="tutorial-nav-row" class="tutorial-nav-row hidden">
+          <button id="tutorial-back-btn" class="tutorial-nav-btn" type="button">← Back</button>
+          <span id="tutorial-review-pill" class="tutorial-review-pill hidden">Reviewing Step</span>
+          <button id="tutorial-next-btn" class="tutorial-nav-btn primary hidden" type="button">Next →</button>
         </div>
         <div id="tutorial-confirm-row" class="tutorial-confirm-row hidden">
           <span class="tutorial-paused-pill">⏸ Paused</span>
@@ -339,6 +345,22 @@
       </div>
     </div>
     <input id="save-import-file-input" type="file" accept=".json,application/json" class="hidden" aria-hidden="true" />
+
+    <!-- Landscape Orientation Guard Overlay (Mobile/Touch Portrait Viewports Only) -->
+    <div id="portrait-rotate-overlay" class="portrait-rotate-overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="portrait-rotate-title">
+      <div class="portrait-rotate-card">
+        <div class="portrait-rotate-icon" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="54" height="54" fill="none">
+            <rect x="18" y="8" width="28" height="48" rx="6" stroke="#4ade80" stroke-width="3" fill="rgba(74,222,128,0.12)"/>
+            <circle cx="32" cy="49" r="2.2" fill="#4ade80"/>
+            <path d="M51 23c4.5 4.5 5 11.5 1.5 17" stroke="#f4b942" stroke-width="3" stroke-linecap="round"/>
+            <path d="M50 36l2 5 5-2" stroke="#f4b942" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <h2 id="portrait-rotate-title" class="portrait-rotate-title">Rotate to Landscape</h2>
+        <p class="portrait-rotate-desc">Barkitect Tycoon is designed for landscape play. Turn your device sideways to build and explore your 3D dog park.</p>
+      </div>
+    </div>
   </div>
 
   <script src="./docs/nav.js"></script>

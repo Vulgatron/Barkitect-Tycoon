@@ -1,6 +1,8 @@
 package com.example
 
 import android.annotation.SuppressLint
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -114,9 +116,10 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "SourceLockedOrientationActivity")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
@@ -342,6 +345,13 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
                 "if(window.BarkitectApp && window.BarkitectApp.flushSave){ window.BarkitectApp.flushSave(); }",
                 null
             )
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        webView?.let { wv ->
+            ViewCompat.requestApplyInsets(wv)
         }
     }
 

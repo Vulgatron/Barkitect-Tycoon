@@ -473,12 +473,17 @@
       const [sx, sy] = tk.split(',').map(Number);
       const comp = [];
       const gateEdges = [];
+      let minX = sx, maxX = sx, minY = sy, maxY = sy;
       let touchesExterior = false;
       const q = [[sx, sy]];
       visited.add(tk);
       let head = 0;
       while (head < q.length) {
         const [cx, cy] = q[head++];
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
         const ck = tileKey(cx, cy);
         comp.push(ck);
         for (const [dx, dy] of dirs) {
@@ -500,7 +505,10 @@
           }
         }
       }
-      if (!touchesExterior && comp.length >= 4 && comp.length <= 220 && gateEdges.length > 0) {
+      const bw = maxX - minX + 1;
+      const bh = maxY - minY + 1;
+      const meetsMin2x3 = comp.length >= 6 && comp.length <= 220 && ((bw >= 2 && bh >= 3) || (bw >= 3 && bh >= 2));
+      if (!touchesExterior && meetsMin2x3 && gateEdges.length > 0) {
         let rule = 'ALL_DOGS';
         for (const ct of comp) {
           if (oldRules.has(ct)) {
@@ -512,6 +520,7 @@
           id: 'pad_' + comp[0],
           tiles: comp,
           gateEdges: Array.from(new Set(gateEdges)),
+          bounds: { width: bw, height: bh },
           rule
         });
       }
@@ -519,15 +528,21 @@
     return paddocks;
   }
 
+  function meetsMinEnclosureDims(tileCount, width, height) {
+    return tileCount >= 6 && tileCount <= 220 && ((width >= 2 && height >= 3) || (width >= 3 && height >= 2));
+  }
+
   /**
    * Evaluates whether a park satisfies the Fence-Before-Gate prerequisite:
    * - Already has at least one active enclosed paddock, OR
-   * - Has a complete closed loop of solid fences enclosing >= 4 owned tiles, OR
-   * - Has a 1-gap solid fence perimeter where placing a single gate closes >= 4 owned tiles.
+   * - Has a complete closed loop of solid fences enclosing a connected area >= 2x3 (or 3x2) tiles (>= 6 tiles), OR
+   * - Has a 1-gap solid fence perimeter where placing a single gate closes a connected area >= 2x3 (or 3x2) tiles.
+   * Also detects undersized closed/1-gap enclosures so the UI can give immediate corrective guidance.
    */
   function evaluateGatePrerequisite(park) {
+    const defaultMsg = 'Build a connected fenced enclosure at least 2×3 tiles before placing an entrance gate.';
     if (!park || !park.ownedPlots) {
-      return { unlocked: false, reason: 'no_park', solidFenceCount: 0, suggestedGateEdges: [] };
+      return { unlocked: false, reason: 'no_park', solidFenceCount: 0, bestBounds: null, suggestedGateEdges: [], feedbackMessage: defaultMsg };
     }
     const fences = park.fences || {};
     const solidFenceKeys = new Set();
@@ -537,12 +552,11 @@
     const solidFenceCount = solidFenceKeys.size;
 
     if (Array.isArray(park.paddocks) && park.paddocks.length > 0) {
-      return { unlocked: true, reason: 'existing_paddock', solidFenceCount, suggestedGateEdges: [] };
+      return { unlocked: true, reason: 'existing_paddock', solidFenceCount, bestBounds: null, suggestedGateEdges: [], feedbackMessage: '' };
     }
 
-    // Minimum perimeter for a >= 4-tile enclosed paddock is 8 edges (so >= 7 solid fences for a 1-gap perimeter)
-    if (solidFenceCount < 7) {
-      return { unlocked: false, reason: 'insufficient_fences', solidFenceCount, suggestedGateEdges: [] };
+    if (solidFenceCount < 3) {
+      return { unlocked: false, reason: 'insufficient_fences', solidFenceCount, bestBounds: null, suggestedGateEdges: [], feedbackMessage: defaultMsg };
     }
 
     const owned = new Set();
@@ -565,12 +579,15 @@
     };
 
     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-    const hasEnclosedRegion = (wallSet, extraWallKey) => {
+    const inspectRegions = (wallSet, extraWallKey) => {
       const visited = new Set();
+      let validBounds = null;
+      let largestSmall = null;
       for (const tk of owned) {
         if (visited.has(tk)) continue;
         const [sx, sy] = tk.split(',').map(Number);
         let compSize = 0;
+        let minX = sx, maxX = sx, minY = sy, maxY = sy;
         let touchesExterior = false;
         const q = [[sx, sy]];
         visited.add(tk);
@@ -578,6 +595,10 @@
         while (head < q.length) {
           const [cx, cy] = q[head++];
           compSize += 1;
+          if (cx < minX) minX = cx;
+          if (cx > maxX) maxX = cx;
+          if (cy < minY) minY = cy;
+          if (cy > maxY) maxY = cy;
           for (const [dx, dy] of dirs) {
             const nx = cx + dx;
             const ny = cy + dy;
@@ -596,16 +617,33 @@
             }
           }
         }
-        if (!touchesExterior && compSize >= 4 && compSize <= 220) {
-          return true;
+        if (!touchesExterior && compSize > 0 && compSize <= 220) {
+          const width = maxX - minX + 1;
+          const height = maxY - minY + 1;
+          const info = { width, height, count: compSize };
+          if (meetsMinEnclosureDims(compSize, width, height)) {
+            if (!validBounds || compSize > validBounds.count) {
+              validBounds = info;
+            }
+          } else if (!largestSmall || compSize > largestSmall.count) {
+            largestSmall = info;
+          }
         }
       }
-      return false;
+      return { validBounds, largestSmall };
     };
 
     // 1. Complete enclosed loop of solid fences
-    if (hasEnclosedRegion(solidFenceKeys, null)) {
-      return { unlocked: true, reason: 'closed_loop', solidFenceCount, suggestedGateEdges: [] };
+    const closedRes = inspectRegions(solidFenceKeys, null);
+    if (closedRes.validBounds) {
+      return {
+        unlocked: true,
+        reason: 'closed_loop',
+        solidFenceCount,
+        bestBounds: closedRes.validBounds,
+        suggestedGateEdges: [],
+        feedbackMessage: ''
+      };
     }
 
     // 2. 1-gap perimeter: any open edge bridging two vertices already touched by solid fences
@@ -637,16 +675,50 @@
     }
 
     const suggestedGateEdges = [];
+    let bestValidBounds = null;
+    let bestSmallBounds = closedRes.largestSmall;
     for (const cand of candidateEdges) {
-      if (hasEnclosedRegion(solidFenceKeys, cand)) {
+      const candRes = inspectRegions(solidFenceKeys, cand);
+      if (candRes.validBounds) {
         suggestedGateEdges.push(cand);
+        if (!bestValidBounds || candRes.validBounds.count > bestValidBounds.count) {
+          bestValidBounds = candRes.validBounds;
+        }
+      } else if (candRes.largestSmall && (!bestSmallBounds || candRes.largestSmall.count > bestSmallBounds.count)) {
+        bestSmallBounds = candRes.largestSmall;
       }
     }
+
     if (suggestedGateEdges.length > 0) {
-      return { unlocked: true, reason: 'one_gap_perimeter', solidFenceCount, suggestedGateEdges };
+      return {
+        unlocked: true,
+        reason: 'one_gap_perimeter',
+        solidFenceCount,
+        bestBounds: bestValidBounds,
+        suggestedGateEdges,
+        feedbackMessage: ''
+      };
     }
 
-    return { unlocked: false, reason: 'incomplete_enclosure', solidFenceCount, suggestedGateEdges: [] };
+    if (bestSmallBounds) {
+      return {
+        unlocked: false,
+        reason: 'too_small',
+        solidFenceCount,
+        bestBounds: bestSmallBounds,
+        suggestedGateEdges: [],
+        feedbackMessage: `Enclosure is ${bestSmallBounds.width}×${bestSmallBounds.height} — expand your connected fence to at least 2×3 tiles before placing a gate.`
+      };
+    }
+
+    return {
+      unlocked: false,
+      reason: solidFenceCount < 9 ? 'insufficient_fences' : 'incomplete_enclosure',
+      solidFenceCount,
+      bestBounds: null,
+      suggestedGateEdges: [],
+      feedbackMessage: defaultMsg
+    };
   }
 
   const SEATED_RIDES = new Set(['PUPPY_SLIDE', 'BARK_CAROUSEL', 'SPLASH_FLUME', 'PAW_COASTER']);

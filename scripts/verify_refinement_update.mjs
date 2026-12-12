@@ -318,41 +318,56 @@ test('ParkNav.evaluateGatePrerequisite accurately enforces closed fence loop or 
   }
   assert.equal(ParkNav.evaluateGatePrerequisite(pWideGap).unlocked, false);
 
-  // 4. Tiny 1x1 closed loop (4 edges, 1 tile < 4 tiles) -> locked
+  // 4. Tiny 1x1 and undersized 2x2 closed loops -> locked (minimum 2x3 required)
   const pTiny = basePark();
   addFence(pTiny, 15, 15, true);
   addFence(pTiny, 15, 16, true);
   addFence(pTiny, 15, 15, false);
   addFence(pTiny, 16, 15, false);
   assert.equal(ParkNav.evaluateGatePrerequisite(pTiny).unlocked, false);
+  assert.equal(ParkNav.evaluateGatePrerequisite(pTiny).reason, 'too_small');
 
-  // 5. 1-gap 2x2 perimeter (7 solid fences, 1 edge open) -> UNLOCKED!
+  const pTwoByTwo = basePark();
+  addFence(pTwoByTwo, 14, 14, true);
+  addFence(pTwoByTwo, 15, 14, true);
+  addFence(pTwoByTwo, 14, 16, true);
+  addFence(pTwoByTwo, 15, 16, true);
+  addFence(pTwoByTwo, 14, 14, false);
+  addFence(pTwoByTwo, 14, 15, false);
+  addFence(pTwoByTwo, 16, 14, false);
+  addFence(pTwoByTwo, 16, 15, false);
+  assert.equal(ParkNav.evaluateGatePrerequisite(pTwoByTwo).unlocked, false);
+  assert.equal(ParkNav.evaluateGatePrerequisite(pTwoByTwo).reason, 'too_small');
+
+  // 5. 1-gap 2x3 perimeter (9 solid fences, 1 edge open) -> UNLOCKED!
   const pOneGap = basePark();
-  // Box covering tiles (14,14), (15,14), (14,15), (15,15)
+  // Box covering 2 cols (14, 15) x 3 rows (14, 15, 16) = 6 tiles
   addFence(pOneGap, 14, 14, true);  // top-left
   addFence(pOneGap, 15, 14, true);  // top-right
-  addFence(pOneGap, 14, 16, true);  // bottom-left
-  // Leave (15,16,H) open as the 1-tile gate doorway!
-  addFence(pOneGap, 14, 14, false); // left-top
-  addFence(pOneGap, 14, 15, false); // left-bottom
-  addFence(pOneGap, 16, 14, false); // right-top
-  addFence(pOneGap, 16, 15, false); // right-bottom
+  addFence(pOneGap, 14, 17, true);  // bottom-left
+  // Leave (15,17,H) open as the 1-tile gate doorway!
+  addFence(pOneGap, 14, 14, false); // left-row0
+  addFence(pOneGap, 14, 15, false); // left-row1
+  addFence(pOneGap, 14, 16, false); // left-row2
+  addFence(pOneGap, 16, 14, false); // right-row0
+  addFence(pOneGap, 16, 15, false); // right-row1
+  addFence(pOneGap, 16, 16, false); // right-row2
   const resOneGap = ParkNav.evaluateGatePrerequisite(pOneGap);
   assert.equal(resOneGap.unlocked, true);
   assert.equal(resOneGap.reason, 'one_gap_perimeter');
-  assert.ok(resOneGap.suggestedGateEdges.includes('15,16,H'));
+  assert.ok(resOneGap.suggestedGateEdges.includes('15,17,H'));
 
-  // 6. Complete closed 2x2 fence loop (8 solid fences) -> UNLOCKED!
+  // 6. Complete closed 2x3 fence loop (10 solid fences) -> UNLOCKED!
   const pClosed = basePark();
   Object.assign(pClosed.fences, pOneGap.fences);
-  addFence(pClosed, 15, 16, true);
+  addFence(pClosed, 15, 17, true);
   const resClosed = ParkNav.evaluateGatePrerequisite(pClosed);
   assert.equal(resClosed.unlocked, true);
   assert.equal(resClosed.reason, 'closed_loop');
 
   // 7. Existing park with active paddock -> UNLOCKED!
   const pExisting = basePark();
-  pExisting.paddocks = [{ id: 'pad_1', tiles: ['14,14', '15,14', '14,15', '15,15'], gateEdges: ['15,16,H'], rule: 'ALL_DOGS' }];
+  pExisting.paddocks = [{ id: 'pad_1', tiles: ['14,14', '15,14', '14,15', '15,15', '14,16', '15,16'], gateEdges: ['15,17,H'], rule: 'ALL_DOGS' }];
   const resExisting = ParkNav.evaluateGatePrerequisite(pExisting);
   assert.equal(resExisting.unlocked, true);
   assert.equal(resExisting.reason, 'existing_paddock');

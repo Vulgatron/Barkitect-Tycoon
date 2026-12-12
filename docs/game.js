@@ -858,8 +858,11 @@
       dayNumber: 1,
       dayProgress: 0,
       simSpeed: 0,
+      preBuildSpeed: null,
       preMoveSpeed: null,
       preDecisionSpeed: null,
+      prePortraitSpeed: null,
+      isPortraitBlocked: false,
       elapsedSec: 0,
       activeParkId: 'NEIGHBORHOOD_MEADOW',
       goldenHour: false,
@@ -870,8 +873,10 @@
       dockExpanded: false,
       railCollapsed: false,
       tutorialStep: 0,
+      tutorialViewStep: 0,
       tutorialV2: true,
       tutorialIntroConfirmed: false,
+      claimedTutorialRewards: [],
       tutorialProgress: {
         pathsPlaced: 0,
         fencesPlaced: 0,
@@ -1021,6 +1026,11 @@
     if (!loaded.tutorialProgress || typeof loaded.tutorialProgress !== 'object') {
       loaded.tutorialProgress = { pathsPlaced: 0, fencesPlaced: 0, cameraMoved: false, demoBrokenId: null, priceAdjusted: false };
     }
+    loaded.claimedTutorialRewards = SaveCore.sanitizeClaimedTutorialRewards(
+      loaded.claimedTutorialRewards,
+      loaded.tutorialStep
+    );
+    loaded.tutorialViewStep = Math.max(0, Math.min(loaded.tutorialStep, 11));
     const meadow = loaded.parks.NEIGHBORHOOD_MEADOW;
     if (
       loaded.dayNumber === 1 &&
@@ -1051,8 +1061,11 @@
       inspector: null,
       activeModal: null,
       isPhotoMode: false,
+      preBuildSpeed: null,
       preMoveSpeed: null,
-      preDecisionSpeed: null
+      preDecisionSpeed: null,
+      prePortraitSpeed: null,
+      isPortraitBlocked: false
     }));
   }
 
@@ -2120,20 +2133,89 @@
     return base + (q < rem ? 1 : 0);
   }
 
-  function pauseForDecisionModal(modalKind) {
-    if (state.preDecisionSpeed === null && state.simSpeed > 0) {
-      state.preDecisionSpeed = state.simSpeed;
-      state.simSpeed = 0;
+  function isBuildPauseTool(tool) {
+    return !!(tool && (
+      tool.kind === 'structure' ||
+      tool.kind === 'relocate' ||
+      tool.kind === 'fence' ||
+      tool.kind === 'path'
+    ));
+  }
+
+  const PauseManager = {
+    isBuildTool: isBuildPauseTool,
+    hasExternalPause() {
+      return isTutorialIntroPaused() || state.preDecisionSpeed !== null || !!state.isPortraitBlocked;
+    },
+    syncForToolChange(prevTool, nextTool) {
+      const wasBuild = isBuildPauseTool(prevTool);
+      const isBuild = isBuildPauseTool(nextTool);
+      if (!wasBuild && isBuild) {
+        if (state.preBuildSpeed === null) {
+          state.preBuildSpeed = state.simSpeed;
+        }
+        state.simSpeed = 0;
+      } else if (wasBuild && isBuild) {
+        // Switching directly between construction tools: stay paused and keep original preBuildSpeed
+        state.simSpeed = 0;
+      } else if (wasBuild && !isBuild) {
+        if (state.preBuildSpeed !== null) {
+          const restored = state.preBuildSpeed;
+          state.preBuildSpeed = null;
+          state.simSpeed = this.hasExternalPause() ? 0 : restored;
+        }
+      }
+    },
+    enterDecisionPause() {
+      if (state.preDecisionSpeed === null) {
+        const effectiveSpeed = state.preBuildSpeed !== null ? state.preBuildSpeed : state.simSpeed;
+        if (effectiveSpeed > 0) {
+          state.preDecisionSpeed = effectiveSpeed;
+          state.simSpeed = 0;
+        }
+      }
+    },
+    exitDecisionPause() {
+      if (state.preDecisionSpeed !== null) {
+        const restored = state.preDecisionSpeed;
+        state.preDecisionSpeed = null;
+        if (isBuildPauseTool(state.tool)) {
+          state.preBuildSpeed = restored;
+          state.simSpeed = 0;
+        } else if (!isTutorialIntroPaused() && !state.isPortraitBlocked) {
+          state.simSpeed = restored;
+        }
+      }
+    },
+    setPortraitBlocked(blocked) {
+      const next = !!blocked;
+      if (next === !!state.isPortraitBlocked) return;
+      state.isPortraitBlocked = next;
+      if (next) {
+        if (state.prePortraitSpeed === null) {
+          state.prePortraitSpeed = state.simSpeed;
+        }
+        state.simSpeed = 0;
+      } else if (state.prePortraitSpeed !== null) {
+        const restored = state.prePortraitSpeed;
+        state.prePortraitSpeed = null;
+        if (isBuildPauseTool(state.tool) || isTutorialIntroPaused() || state.preDecisionSpeed !== null) {
+          state.simSpeed = 0;
+        } else {
+          state.simSpeed = restored;
+        }
+      }
     }
+  };
+
+  function pauseForDecisionModal(modalKind) {
+    PauseManager.enterDecisionPause();
     updateHud();
     openModal(modalKind);
   }
 
   function resumeFromDecisionModal() {
-    if (state.preDecisionSpeed !== null) {
-      state.simSpeed = state.preDecisionSpeed;
-      state.preDecisionSpeed = null;
-    }
+    PauseManager.exitDecisionPause();
   }
 
   function evaluateWeeklyStaffFeedback(park, completedDay) {
@@ -2347,50 +2429,104 @@
   }
 
   function setTool(tool) {
-    if (tool && tool.kind === 'fence' && tool.isGate && !getGatePrerequisite(activePark()).unlocked) {
-      triggerHaptic('warning');
-      showToast(GATE_LOCKED_MESSAGE);
-      return;
+    if (tool && tool.kind === 'fence' && tool.isGate) {
+      const gateStatus = getGatePrerequisite(activePark());
+      if (!gateStatus.unlocked) {
+        triggerHaptic('warning');
+        showToast(gateStatus.feedbackMessage || GATE_LOCKED_MESSAGE);
+        return;
+      }
     }
     if (isTutorialActive() && !TutorialGate.isToolAllowed(tool)) {
       tutorialLockNotice();
       return;
     }
-    const wasMove = state.tool.kind === 'relocate';
-    const isMove = tool.kind === 'relocate';
-    if (!wasMove && isMove) {
-      state.preMoveSpeed = state.simSpeed;
-      state.simSpeed = 0;
-    } else if (wasMove && !isMove && state.preMoveSpeed !== null) {
-      state.simSpeed = isTutorialIntroPaused() ? 0 : state.preMoveSpeed;
-      state.preMoveSpeed = null;
-    }
+    const prevTool = state.tool;
+    PauseManager.syncForToolChange(prevTool, tool);
     state.tool = tool;
     state.ghost = null;
     updateHud();
   }
 
-  function canPlaceStructure(park, type, tx, ty, rot, ignoreId = null) {
+  function evaluateStructurePlacement(park, type, tx, ty, rot, ignoreId = null) {
     const fake = { type, x: tx, y: ty, rotation: rot };
     const { w, h } = ParkNav.structSize(fake, CATALOG);
     for (let dx = 0; dx < w; dx++) {
       for (let dy = 0; dy < h; dy++) {
         const cx = tx + dx;
         const cy = ty + dy;
-        if (!ParkNav.isTileOwned(park, cx, cy)) return false;
-        if (cx === park.entranceTile.x && cy === park.entranceTile.y) return false;
+        if (!ParkNav.isTileOwned(park, cx, cy)) {
+          return { valid: false, reason: 'outside_bounds' };
+        }
+        if (cx === park.entranceTile.x && cy === park.entranceTile.y) {
+          return { valid: false, reason: 'overlap' };
+        }
         for (const s of park.structures) {
           if (s.id === ignoreId) continue;
           const sz = ParkNav.structSize(s, CATALOG);
-          if (cx >= s.x && cx < s.x + sz.w && cy >= s.y && cy < s.y + sz.h) return false;
+          if (cx >= s.x && cx < s.x + sz.w && cy >= s.y && cy < s.y + sz.h) {
+            return { valid: false, reason: 'overlap' };
+          }
         }
       }
     }
+    return { valid: true, reason: 'ok' };
+  }
+
+  function canPlaceStructure(park, type, tx, ty, rot, ignoreId = null) {
+    return evaluateStructurePlacement(park, type, tx, ty, rot, ignoreId).valid;
+  }
+
+  function tryRotateActivePlacement() {
+    const park = activePark();
+    const tool = state.tool;
+    if (!tool) return false;
+    let type = null;
+    let ignoreId = null;
+    let anchorTile = null;
+
+    if (tool.kind === 'structure') {
+      type = tool.type;
+      anchorTile = (state.ghost && state.ghost.tile) ? state.ghost.tile : null;
+    } else if (tool.kind === 'relocate' && tool.structureId) {
+      const orig = park.structures.find((x) => x.id === tool.structureId);
+      if (!orig) return false;
+      type = orig.type;
+      ignoreId = orig.id;
+      anchorTile = (state.ghost && state.ghost.tile) ? state.ghost.tile : { x: orig.x, y: orig.y };
+    } else {
+      return false;
+    }
+
+    const nextRot = ((state.itemRotation || 0) + 1) % 4;
+    if (anchorTile) {
+      const check = evaluateStructurePlacement(park, type, anchorTile.x, anchorTile.y, nextRot, ignoreId);
+      if (!check.valid) {
+        triggerHaptic('warning');
+        showToast(
+          check.reason === 'outside_bounds'
+            ? 'Cannot rotate here — outside buildable park area.'
+            : 'Cannot rotate here — this would overlap another object.'
+        );
+        return false;
+      }
+    }
+
+    state.itemRotation = nextRot;
+    if (anchorTile) {
+      state.ghost = {
+        tile: { x: anchorTile.x, y: anchorTile.y },
+        edge: state.ghost ? state.ghost.edge : null,
+        valid: true
+      };
+    }
+    triggerHaptic('light');
+    updateHud();
     return true;
   }
 
   function handleCanvasTap(sx, sy, W, H) {
-    if (state.isPhotoMode) return;
+    if (state.isPhotoMode || state.isPortraitBlocked) return;
     const park = activePark();
     const world = IsoMath.screenToWorld(sx, sy, park.camera, W, H);
     const tx = Math.floor(world.x);
@@ -2398,23 +2534,43 @@
     const tool = state.tool;
 
     if (isTutorialActive() && !TutorialGate.isCanvasTapAllowed(tool)) {
-      if (tool.kind !== 'inspect') {
+      if (isTutorialIntroPaused()) {
         tutorialLockNotice();
-      } else if (state.tutorialStep === 10) {
-        // Step 11 (Repairs): allow tapping the broken structure directly
+        return;
+      }
+      if (tool.kind === 'inspect') {
         const hitStruct = navCache.structByTile.get(IsoMath.tileKey(tx, ty));
-        if (hitStruct && (hitStruct.isBroken || hitStruct.condition < 95)) {
+        if (hitStruct) {
           state.inspector = { kind: 'structure', id: hitStruct.id };
           renderInspector();
           updateTutorialUI();
           return;
         }
-        tutorialLockNotice('Tap the broken attraction (or open Items) to repair it.');
+        if (state.tutorialStep === 10) {
+          tutorialLockNotice('Tap the broken attraction (or open Items) to repair it.');
+        } else {
+          state.inspector = null;
+          renderInspector();
+        }
+        return;
       }
+      tutorialLockNotice();
       return;
     }
 
     if (tool.kind === 'inspect') {
+      if (isTutorialActive()) {
+        const hitStruct = navCache.structByTile.get(IsoMath.tileKey(tx, ty));
+        if (hitStruct) {
+          state.inspector = { kind: 'structure', id: hitStruct.id };
+          renderInspector();
+          updateTutorialUI();
+          return;
+        }
+        state.inspector = null;
+        renderInspector();
+        return;
+      }
       if (tx === park.entranceTile.x && ty === park.entranceTile.y) {
         state.inspector = { kind: 'entrance' };
         renderInspector();
@@ -2479,15 +2635,14 @@
     }
 
     if (tool.kind === 'fence') {
-      if (tool.isGate && !getGatePrerequisite(park).unlocked) {
+      const beforeGateStatus = getGatePrerequisite(park);
+      if (tool.isGate && !beforeGateStatus.unlocked) {
         triggerHaptic('warning');
-        state.tool = { kind: 'inspect' };
-        state.ghost = null;
-        showToast(GATE_LOCKED_MESSAGE);
-        updateHud();
+        setTool({ kind: 'inspect' });
+        showToast(beforeGateStatus.feedbackMessage || GATE_LOCKED_MESSAGE);
         return;
       }
-      const wasGateUnlocked = getGatePrerequisite(park).unlocked;
+      const wasGateUnlocked = beforeGateStatus.unlocked;
       const edge = IsoMath.nearestEdge(world.x, world.y);
       const spec = CATALOG.FENCE_TIERS[tool.tier - 1];
       const cost = tool.isGate ? spec.gateCost : spec.cost;
@@ -2497,7 +2652,8 @@
       park.todayExpense.builds += cost;
       park.fences[ek] = { ...edge, tier: tool.tier, isGate: tool.isGate };
       rebuildNav();
-      const nowGateUnlocked = getGatePrerequisite(park).unlocked;
+      const afterGateStatus = getGatePrerequisite(park);
+      const nowGateUnlocked = afterGateStatus.unlocked;
       if (state.tutorialStep === 3) {
         state.tutorialProgress.fencesPlaced = (state.tutorialProgress.fencesPlaced || 0) + 1;
         if (park.paddocks && park.paddocks.length > 0) {
@@ -2507,7 +2663,12 @@
       }
       if (!tool.isGate && !wasGateUnlocked && nowGateUnlocked) {
         triggerHaptic('medium');
-        showToast('Fence complete — Fence Gate unlocked!');
+        const b = afterGateStatus.bestBounds;
+        const dimTxt = b ? ` (${b.width}×${b.height})` : '';
+        showToast(`Fence enclosure complete${dimTxt} — Fence Gate unlocked!`);
+      } else if (!tool.isGate && !nowGateUnlocked && afterGateStatus.reason === 'too_small') {
+        triggerHaptic('warning');
+        showToast(afterGateStatus.feedbackMessage);
       } else {
         showToast(tool.isGate ? 'Placed Fence Gate!' : 'Placed Fence!');
       }
@@ -2520,8 +2681,13 @@
       const def = CATALOG.STRUCTURES[tool.type];
       if (park.rating < def.minStars) return showToast(`Requires ${def.minStars}★ rating!`);
       if (state.cash < def.cost) return showToast(`Need $${def.cost}!`);
-      if (!canPlaceStructure(park, tool.type, tx, ty, state.itemRotation)) {
-        return showToast('Space blocked or outside owned land!');
+      const placeCheck = evaluateStructurePlacement(park, tool.type, tx, ty, state.itemRotation);
+      if (!placeCheck.valid) {
+        return showToast(
+          placeCheck.reason === 'outside_bounds'
+            ? 'Outside owned buildable land!'
+            : 'Space is blocked by another object!'
+        );
       }
       state.cash -= def.cost;
       park.todayExpense.builds += def.cost;
@@ -2559,15 +2725,15 @@
         completeTutorialStep(7);
         return;
       }
+      setTool({ kind: 'inspect' });
       showToast(`Built ${def.name}!`);
-      updateHud();
       saveState(true);
       return;
     }
 
     if (tool.kind === 'relocate') {
       if (!tool.structureId && !tool.movingGate) {
-        if (tx === park.entranceTile.x && ty === park.entranceTile.y) {
+        if (!isTutorialActive() && tx === park.entranceTile.x && ty === park.entranceTile.y) {
           state.tool = { kind: 'relocate', movingGate: true, structureId: null };
           showToast('Tap any green outer park edge tile for Entrance Gate');
           updateHud();
@@ -2576,8 +2742,9 @@
         const s = navCache.structByTile.get(IsoMath.tileKey(tx, ty));
         if (s) {
           state.tool = { kind: 'relocate', movingGate: false, structureId: s.id };
-          state.itemRotation = s.rotation;
-          showToast(`Picked up ${CATALOG.STRUCTURES[s.type].name} — tap new spot`);
+          state.itemRotation = ((s.rotation || 0) % 4 + 4) % 4;
+          state.ghost = { tile: { x: s.x, y: s.y }, edge: null, valid: true };
+          showToast(`Moving ${CATALOG.STRUCTURES[s.type].name} — tap new spot or Rotate`);
           updateHud();
         }
         return;
@@ -2588,22 +2755,30 @@
         }
         park.entranceTile = { x: tx, y: ty };
         rebuildNav();
-        state.tool = { kind: 'relocate', movingGate: false, structureId: null };
+        setTool({ kind: 'inspect' });
         showToast('Moved Park Entrance Gate!');
-        updateHud();
+        saveState(true);
         return;
       }
       const orig = park.structures.find((x) => x.id === tool.structureId);
-      if (orig && canPlaceStructure(park, orig.type, tx, ty, state.itemRotation, orig.id)) {
+      const moveCheck = orig
+        ? evaluateStructurePlacement(park, orig.type, tx, ty, state.itemRotation, orig.id)
+        : { valid: false, reason: 'overlap' };
+      if (orig && moveCheck.valid) {
         orig.x = tx;
         orig.y = ty;
-        orig.rotation = state.itemRotation;
+        orig.rotation = ((state.itemRotation || 0) % 4 + 4) % 4;
         rebuildNav();
-        state.tool = { kind: 'relocate', movingGate: false, structureId: null };
+        setTool({ kind: 'inspect' });
         showToast(`Moved ${CATALOG.STRUCTURES[orig.type].name}!`);
-        updateHud();
+        saveState(true);
       } else {
-        showToast('Destination is blocked!');
+        triggerHaptic('warning');
+        showToast(
+          moveCheck.reason === 'outside_bounds'
+            ? 'Destination is outside owned park land!'
+            : 'Destination is blocked by another object!'
+        );
       }
       return;
     }
@@ -2860,27 +3035,51 @@
     },
     {
       id: 'fences',
-      title: 'Fence a Dog Paddock',
+      title: 'Fence a 2×3 Dog Paddock',
       grant: 130,
       body: (park) => {
         const f = CATALOG.FENCE_TIERS[0];
         const gateStatus = getGatePrerequisite(park);
         if (!gateStatus.unlocked) {
-          return `Open Fences and place ${f.name} ($${f.cost}/edge) to enclose a grassy yard (a closed loop or 1-gap perimeter). The Entrance Gate unlocks once your fence is built!`;
+          if (gateStatus.reason === 'too_small' && gateStatus.bestBounds) {
+            const b = gateStatus.bestBounds;
+            return `Your enclosure is ${b.width}×${b.height} — too small! Expand your connected ${f.name} ($${f.cost}/edge) to at least 2 tiles wide by 3 tiles long (or 3×2) before placing the entrance gate.`;
+          }
+          return `First, build a secure enclosure at least 2 tiles wide and 3 tiles long using ${f.name} ($${f.cost}/edge). Connect your fences to create a complete enclosed area (or leave 1 edge open) before placing the entrance gate.`;
         }
-        return `Your fence enclosure is ready — Fence Gates are unlocked! Select ${f.name} Gate ($${f.gateCost}) and place it on one fence edge to finish your off-leash Dog Paddock!`;
+        const b = gateStatus.bestBounds;
+        const dimTxt = b ? `${b.width}×${b.height} ` : '';
+        return `Your ${dimTxt}fence enclosure is ready — Fence Gates are unlocked! Select ${f.name} Gate ($${f.gateCost}) and place it on one fence edge to finish your off-leash Dog Paddock!`;
       },
+      visualHint: () => `
+        <svg viewBox="0 0 96 68" width="84" height="58" aria-hidden="true">
+          <rect x="14" y="10" width="66" height="44" rx="3" fill="rgba(74,222,128,0.16)" stroke="#d97706" stroke-width="3"/>
+          <line x1="36" y1="10" x2="36" y2="54" stroke="rgba(255,255,255,0.28)" stroke-width="1" stroke-dasharray="2 2"/>
+          <line x1="58" y1="10" x2="58" y2="54" stroke="rgba(255,255,255,0.28)" stroke-width="1" stroke-dasharray="2 2"/>
+          <line x1="14" y1="32" x2="80" y2="32" stroke="rgba(255,255,255,0.28)" stroke-width="1" stroke-dasharray="2 2"/>
+          <line x1="36" y1="54" x2="58" y2="54" stroke="#4ade80" stroke-width="4.2" stroke-linecap="round"/>
+          <circle cx="14" cy="10" r="2.6" fill="#fde68a"/><circle cx="80" cy="10" r="2.6" fill="#fde68a"/>
+          <circle cx="14" cy="54" r="2.6" fill="#fde68a"/><circle cx="80" cy="54" r="2.6" fill="#fde68a"/>
+          <text x="47" y="8" text-anchor="middle" fill="#fde68a" font-size="8" font-weight="800">3 tiles</text>
+          <text x="7" y="34" text-anchor="middle" fill="#fde68a" font-size="8" font-weight="800" transform="rotate(-90 7 34)">2 tiles</text>
+          <text x="47" y="64" text-anchor="middle" fill="#4ade80" font-size="7.5" font-weight="800">GATE</text>
+        </svg>
+        <div class="tutorial-visual-caption"><strong>Min 2×3 (or 3×2) connected yard</strong><br>Connect all fence edges around 6+ grid squares, then place 1 Entrance Gate.</div>`,
       progress: (park) => {
         const done = (park.paddocks || []).length > 0;
         const gateStatus = getGatePrerequisite(park);
         const solidCount = gateStatus.solidFenceCount || 0;
         if (done) {
-          return { cur: 8, max: 8, label: 'Paddock Ready!' };
+          return { cur: 10, max: 10, label: 'Paddock Ready!' };
         }
         if (gateStatus.unlocked) {
-          return { cur: 7, max: 8, label: 'Fence built • Now place a Fence Gate!' };
+          return { cur: 9, max: 10, label: '2×3+ Enclosure ready • Place a Fence Gate!' };
         }
-        return { cur: Math.min(6, solidCount), max: 8, label: `${solidCount} fence edges • Enclose yard first` };
+        if (gateStatus.reason === 'too_small' && gateStatus.bestBounds) {
+          const b = gateStatus.bestBounds;
+          return { cur: Math.min(8, solidCount), max: 10, label: `${b.width}×${b.height} too small • Need at least 2×3` };
+        }
+        return { cur: Math.min(8, solidCount), max: 10, label: `${solidCount} fence edges • Enclose a 2×3+ area` };
       },
       allowedTabs: ['fences'],
       allowedModals: [],
@@ -3148,6 +3347,10 @@
     },
     isToolAllowed(tool) {
       if (isTutorialIntroPaused()) return tool && tool.kind === 'inspect';
+      if (tool && tool.kind === 'relocate') {
+        const park = activePark();
+        return !!(park && Array.isArray(park.structures) && park.structures.length > 0 && !tool.movingGate);
+      }
       const spec = currentTutorialSpec();
       return !spec || spec.allowTool(tool);
     },
@@ -3158,6 +3361,10 @@
     },
     isCanvasTapAllowed(tool) {
       if (isTutorialIntroPaused()) return false;
+      if (tool && tool.kind === 'relocate') {
+        const park = activePark();
+        return !!(park && Array.isArray(park.structures) && park.structures.length > 0 && !tool.movingGate);
+      }
       const spec = currentTutorialSpec();
       return !spec || spec.allowCanvasTap(tool);
     },
@@ -3171,12 +3378,54 @@
       if (isTutorialIntroPaused()) return false;
       const spec = currentTutorialSpec();
       if (!spec) return true;
+      if (action === 'move') return true;
       return state.tutorialStep === 10 && action === 'repair';
     },
     isExtraButtonAllowed() {
       return !isTutorialActive();
     }
   };
+
+  function isTutorialRewardClaimed(stepId) {
+    if (!stepId) return false;
+    return Array.isArray(state.claimedTutorialRewards) && state.claimedTutorialRewards.includes(stepId);
+  }
+
+  function claimTutorialRewardOnce(spec) {
+    if (!spec || !spec.id || !(spec.grant > 0)) return 0;
+    if (!Array.isArray(state.claimedTutorialRewards)) {
+      state.claimedTutorialRewards = [];
+    }
+    if (state.claimedTutorialRewards.includes(spec.id)) {
+      return 0;
+    }
+    state.claimedTutorialRewards.push(spec.id);
+    state.cash += spec.grant;
+    return spec.grant;
+  }
+
+  function getTutorialViewStep() {
+    const active = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, state.tutorialStep || 0));
+    const view = typeof state.tutorialViewStep === 'number' ? state.tutorialViewStep : active;
+    return Math.max(0, Math.min(active, view));
+  }
+
+  function navigateTutorialBack() {
+    if (!isTutorialActive()) return;
+    const cur = getTutorialViewStep();
+    if (cur <= 0) return;
+    state.tutorialViewStep = cur - 1;
+    updateTutorialUI();
+  }
+
+  function navigateTutorialNext() {
+    if (!isTutorialActive()) return;
+    const active = state.tutorialStep;
+    const cur = getTutorialViewStep();
+    if (cur >= active) return;
+    state.tutorialViewStep = Math.min(active, cur + 1);
+    updateTutorialUI();
+  }
 
   function triggerTutorialDemoBreakdown(park) {
     const candidates = (park.structures || []).filter((s) => s.type === 'PUPPY_SLIDE')
@@ -3200,11 +3449,11 @@
     if (state.tutorialStep !== expectedStep) return;
     const spec = TUTORIAL_STEPS[expectedStep];
     if (!spec) return;
-    const grant = spec.grant || 0;
-    if (grant > 0) {
-      state.cash += grant;
-    }
+    const awardedGrant = claimTutorialRewardOnce(spec);
     state.tutorialStep = expectedStep + 1;
+    state.tutorialViewStep = Math.min(state.tutorialStep, TUTORIAL_STEPS.length - 1);
+    const prevTool = state.tool;
+    PauseManager.syncForToolChange(prevTool, { kind: 'inspect' });
     state.tool = { kind: 'inspect' };
     state.ghost = null;
     if (state.activeModal === 'prices' || state.activeModal === 'inventory') {
@@ -3216,16 +3465,18 @@
     if (state.tutorialStep >= TUTORIAL_STEPS.length) {
       state.inspector = null;
       renderInspector();
-      showToast(`🎉 Tutorial Complete! +$${grant} Graduation Bonus — Full Park Unlocked!`);
+      const bonusTxt = awardedGrant > 0 ? ` +$${awardedGrant} Graduation Bonus` : '';
+      showToast(`🎉 Tutorial Complete!${bonusTxt} — Full Park Unlocked!`);
       saveState(true);
       updateHud();
       return;
     }
 
     const nextSpec = TUTORIAL_STEPS[state.tutorialStep];
+    const grantTxt = awardedGrant > 0 ? ` +$${awardedGrant} Grant` : '';
     showToast(customNote
-      ? `✓ ${customNote}${grant > 0 ? ` (+$${grant} Grant)` : ''}`
-      : `✓ ${spec.title} complete! +$${grant} Grant → Next: ${nextSpec.title}`);
+      ? `✓ ${customNote}${awardedGrant > 0 ? ` (+$${awardedGrant} Grant)` : ''}`
+      : `✓ ${spec.title} complete!${grantTxt} → Next: ${nextSpec.title}`);
 
     // On entering Step 11 (index 10): trigger quick demo breakdown on a built attraction
     if (state.tutorialStep === 10) {
@@ -3246,11 +3497,15 @@
   function applyTutorialLocks(park) {
     const active = isTutorialActive();
     const spec = currentTutorialSpec();
+    const hasStructures = !!(park && Array.isArray(park.structures) && park.structures.length > 0);
+    const introPaused = isTutorialIntroPaused();
 
-    // Rail tools (Inspect, Move, Clear)
+    // Rail tools (Inspect & Move unlocked once structures exist and intro is confirmed; Clear stays locked)
     document.querySelectorAll('[data-tool]').forEach((b) => {
       const k = b.dataset.tool;
-      const allowed = !active || (k === 'inspect' && state.tutorialStep === 10);
+      const allowed = !active ||
+        (!introPaused && k === 'inspect' && (hasStructures || state.tutorialStep === 10)) ||
+        (!introPaused && k === 'relocate' && hasStructures);
       b.classList.toggle('tutorial-locked', active && !allowed);
     });
 
@@ -3294,12 +3549,14 @@
       btn.classList.toggle('tutorial-locked', active && !allowed);
     });
 
-    // Inspector secondary buttons during Repairs step
+    // Inspector secondary buttons during tutorial (Move stays unlocked after Step 1 intro!)
     if (active && state.inspector) {
-      ['insp-upg', 'insp-move', 'insp-sell', 'insp-pr-dn', 'insp-pr-up', 'insp-pr-all', 'insp-open-prices', 'insp-move-gate'].forEach((id) => {
+      ['insp-upg', 'insp-sell', 'insp-pr-dn', 'insp-pr-up', 'insp-pr-all', 'insp-open-prices', 'insp-move-gate'].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.classList.toggle('tutorial-locked', true);
       });
+      const moveEl = document.getElementById('insp-move');
+      if (moveEl) moveEl.classList.toggle('tutorial-locked', introPaused);
     }
   }
 
@@ -3314,17 +3571,36 @@
       card.classList.add('hidden');
       return;
     }
-    const step = state.tutorialStep;
-    const spec = TUTORIAL_STEPS[step];
+    const activeStep = state.tutorialStep;
+    const viewStep = getTutorialViewStep();
+    const isReviewing = viewStep < activeStep;
+    const spec = TUTORIAL_STEPS[viewStep];
+    const activeSpec = TUTORIAL_STEPS[activeStep];
     card.classList.remove('hidden');
-    document.getElementById('tutorial-badge').textContent = `STEP ${step + 1}/${TUTORIAL_STEPS.length}`;
+    document.getElementById('tutorial-badge').textContent = `STEP ${viewStep + 1}/${TUTORIAL_STEPS.length}`;
     document.getElementById('tutorial-title').textContent = spec.title;
     document.getElementById('tutorial-body').textContent = typeof spec.body === 'function' ? spec.body(park) : spec.body;
+
+    const visualEl = document.getElementById('tutorial-visual-hint');
+    if (visualEl) {
+      const hintHtml = typeof spec.visualHint === 'function' ? spec.visualHint(park) : '';
+      if (hintHtml) {
+        if (visualEl.dataset.stepId !== spec.id) {
+          visualEl.innerHTML = hintHtml;
+          visualEl.dataset.stepId = spec.id;
+        }
+        visualEl.classList.remove('hidden');
+      } else {
+        visualEl.classList.add('hidden');
+      }
+    }
 
     const grantEl = document.getElementById('tutorial-grant');
     if (grantEl) {
       if (spec.grant > 0) {
-        grantEl.textContent = `Grant +$${spec.grant.toLocaleString()}`;
+        const claimed = isTutorialRewardClaimed(spec.id);
+        grantEl.textContent = claimed ? `Claimed ✓` : `Grant +$${spec.grant.toLocaleString()}`;
+        grantEl.classList.toggle('claimed', claimed);
         grantEl.classList.remove('hidden');
       } else {
         grantEl.classList.add('hidden');
@@ -3332,7 +3608,7 @@
     }
 
     const progRow = document.getElementById('tutorial-progress-row');
-    const prog = typeof spec.progress === 'function' ? spec.progress(park) : null;
+    const prog = !isReviewing && typeof spec.progress === 'function' ? spec.progress(park) : null;
     if (prog && prog.max > 0) {
       progRow.classList.remove('hidden');
       const pct = Math.min(100, Math.max(0, (prog.cur / prog.max) * 100));
@@ -3347,12 +3623,33 @@
       progRow.classList.add('hidden');
     }
 
-    const confirmRow = document.getElementById('tutorial-confirm-row');
-    if (confirmRow) {
-      confirmRow.classList.toggle('hidden', !isTutorialIntroPaused());
+    const navRow = document.getElementById('tutorial-nav-row');
+    const backBtn = document.getElementById('tutorial-back-btn');
+    const nextBtn = document.getElementById('tutorial-next-btn');
+    const reviewPill = document.getElementById('tutorial-review-pill');
+    if (navRow && backBtn && nextBtn && reviewPill) {
+      const showNav = activeStep > 0;
+      navRow.classList.toggle('hidden', !showNav);
+      backBtn.disabled = viewStep <= 0;
+      backBtn.classList.toggle('hidden', viewStep <= 0);
+      reviewPill.classList.toggle('hidden', !isReviewing);
+      if (isReviewing) {
+        reviewPill.textContent = `Reviewing • Active: Step ${activeStep + 1}`;
+      }
+      nextBtn.classList.toggle('hidden', !isReviewing);
+      if (isReviewing) {
+        nextBtn.textContent = viewStep + 1 === activeStep ? `Return to Step ${activeStep + 1} →` : 'Next →';
+      }
     }
 
-    const targetSelectors = typeof spec.targets === 'function' ? spec.targets(park) : (spec.targets || []);
+    const confirmRow = document.getElementById('tutorial-confirm-row');
+    if (confirmRow) {
+      confirmRow.classList.toggle('hidden', !(viewStep === 0 && isTutorialIntroPaused()));
+    }
+
+    const targetSelectors = !isReviewing && activeSpec
+      ? (typeof activeSpec.targets === 'function' ? activeSpec.targets(park) : (activeSpec.targets || []))
+      : [];
     for (const sel of targetSelectors) {
       document.querySelectorAll(sel).forEach((el) => {
         if (!el.classList.contains('hidden')) el.classList.add('tutorial-spotlight');
@@ -3472,9 +3769,12 @@
     strip.querySelectorAll('[data-act]').forEach((btn) => {
       btn.onclick = () => {
         const act = btn.dataset.act;
-        if (act === 'fence' && btn.dataset.gate === '1' && !getGatePrerequisite(park).unlocked) {
-          triggerHaptic('warning');
-          return showToast(GATE_LOCKED_MESSAGE);
+        if (act === 'fence' && btn.dataset.gate === '1') {
+          const gateStatus = getGatePrerequisite(park);
+          if (!gateStatus.unlocked) {
+            triggerHaptic('warning');
+            return showToast(gateStatus.feedbackMessage || GATE_LOCKED_MESSAGE);
+          }
         }
         if (!TutorialGate.isDockActionAllowed(act, btn.dataset)) {
           return tutorialLockNotice();
@@ -3684,8 +3984,10 @@
       }
       document.getElementById('insp-move').onclick = () => {
         if (!TutorialGate.isInspectorActionAllowed('move')) return tutorialLockNotice();
-        state.inspector = null; renderInspector(); state.itemRotation = s.rotation;
+        state.inspector = null; renderInspector();
+        state.itemRotation = ((s.rotation || 0) % 4 + 4) % 4;
         setTool({ kind: 'relocate', movingGate: false, structureId: s.id });
+        state.ghost = { tile: { x: s.x, y: s.y }, edge: null, valid: true };
       };
       document.getElementById('insp-sell').onclick = () => {
         if (!TutorialGate.isInspectorActionAllowed('sell')) return tutorialLockNotice();
@@ -4799,14 +5101,20 @@
       document.getElementById('set-inv-rot').onclick = () => { state.invertRotation = !state.invertRotation; saveState(true); openModal('settings'); };
       document.getElementById('set-golden').onclick = () => { state.goldenHour = !state.goldenHour; saveState(true); openModal('settings'); };
       document.getElementById('btn-replay-tutorial').onclick = () => {
+        const prevTool = state.tool;
+        PauseManager.syncForToolChange(prevTool, { kind: 'inspect' });
         state.tutorialStep = 0;
+        state.tutorialViewStep = 0;
         state.tutorialV2 = true;
         state.tutorialIntroConfirmed = false;
         state.simSpeed = 0;
+        state.preBuildSpeed = null;
         state.tutorialProgress = createFreshTutorialProgress();
         state.dockExpanded = false;
         state.inspector = null;
         state.tool = { kind: 'inspect' };
+        state.ghost = null;
+        // Preserve claimedTutorialRewards so replaying never double-awards grants
         saveState(true);
         closeModal();
         renderInspector();
@@ -5104,11 +5412,17 @@
           const w = IsoMath.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, cam, rect.width, rect.height);
           const tile = { x: Math.floor(w.x), y: Math.floor(w.y) };
           const edge = IsoMath.nearestEdge(w.x, w.y);
-          const valid = state.tool.kind === 'structure'
-            ? canPlaceStructure(park, state.tool.type, tile.x, tile.y, state.itemRotation)
-            : state.tool.kind === 'relocate' && state.tool.movingGate
-              ? ParkNav.isBoundaryEdgeTile(park, tile.x, tile.y)
-              : ParkNav.isTileOwned(park, tile.x, tile.y);
+          let valid = ParkNav.isTileOwned(park, tile.x, tile.y);
+          if (state.tool.kind === 'structure') {
+            valid = canPlaceStructure(park, state.tool.type, tile.x, tile.y, state.itemRotation);
+          } else if (state.tool.kind === 'relocate') {
+            if (state.tool.movingGate) {
+              valid = ParkNav.isBoundaryEdgeTile(park, tile.x, tile.y) && !navCache.occupied.has(IsoMath.tileKey(tile.x, tile.y));
+            } else if (state.tool.structureId) {
+              const orig = park.structures.find((x) => x.id === state.tool.structureId);
+              valid = orig ? canPlaceStructure(park, orig.type, tile.x, tile.y, state.itemRotation, orig.id) : false;
+            }
+          }
           state.ghost = { tile, edge, valid };
         }
         return;
@@ -5209,10 +5523,11 @@
     document.querySelectorAll('[data-tool]').forEach((b) => {
       b.onclick = () => {
         const k = b.dataset.tool;
-        if (isTutorialActive() && !(k === 'inspect' && state.tutorialStep === 10)) {
+        const nextTool = k === 'relocate' ? { kind: 'relocate', movingGate: false, structureId: null } : { kind: k };
+        if (isTutorialActive() && !TutorialGate.isToolAllowed(nextTool)) {
           return tutorialLockNotice();
         }
-        setTool(k === 'relocate' ? { kind: 'relocate', movingGate: false, structureId: null } : { kind: k });
+        setTool(nextTool);
       };
     });
 
@@ -5257,6 +5572,9 @@
           return tutorialLockNotice(isTutorialIntroPaused()
             ? 'Tap "Let\'s Go" on the tutorial card to start your park!'
             : 'Keep time running so guests pay gate admission!');
+        }
+        if (PauseManager.isBuildTool(state.tool)) {
+          state.preBuildSpeed = spd;
         }
         state.simSpeed = spd;
         updateHud();
@@ -5332,12 +5650,24 @@
     if (tutorialConfirmBtn) {
       tutorialConfirmBtn.onclick = () => confirmTutorialIntro();
     }
+    const tutorialBackBtn = document.getElementById('tutorial-back-btn');
+    if (tutorialBackBtn) {
+      tutorialBackBtn.onclick = () => navigateTutorialBack();
+    }
+    const tutorialNextBtn = document.getElementById('tutorial-next-btn');
+    if (tutorialNextBtn) {
+      tutorialNextBtn.onclick = () => navigateTutorialNext();
+    }
     document.getElementById('tutorial-skip-btn').onclick = () => {
+      const prevTool = state.tool;
       state.tutorialStep = TUTORIAL_COMPLETE_STEP;
+      state.tutorialViewStep = TUTORIAL_COMPLETE_STEP - 1;
       state.tutorialV2 = true;
       state.tutorialIntroConfirmed = true;
+      PauseManager.syncForToolChange(prevTool, { kind: 'inspect' });
       if (state.simSpeed === 0) state.simSpeed = 1;
       state.tool = { kind: 'inspect' };
+      state.ghost = null;
       showToast('Tutorial skipped — full park controls unlocked!');
       saveState(true);
       updateHud();
@@ -5379,8 +5709,8 @@
       };
     }
 
-    document.getElementById('tool-rotate-item').onclick = () => { state.itemRotation = (state.itemRotation + 1) % 4; updateHud(); };
-    document.getElementById('move-rotate-btn').onclick = () => { state.itemRotation = (state.itemRotation + 1) % 4; updateHud(); };
+    document.getElementById('tool-rotate-item').onclick = () => { tryRotateActivePlacement(); };
+    document.getElementById('move-rotate-btn').onclick = () => { tryRotateActivePlacement(); };
     document.getElementById('tool-cancel-btn').onclick = () => setTool({ kind: 'inspect' });
     document.getElementById('move-done-btn').onclick = () => setTool({ kind: 'inspect' });
 
@@ -5418,6 +5748,7 @@
     // Keyboard shortcuts (WASD pan, Q/E rotate, R rotate item, Space pause)
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+      if (state.isPortraitBlocked) return;
       const cam = activePark().camera;
       if (e.key === 'w' || e.key === 'ArrowUp') { cam.centerIsoY -= 32 / cam.zoom; if (state.tutorialStep === 1) completeTutorialStep(1); }
       else if (e.key === 's' || e.key === 'ArrowDown') { cam.centerIsoY += 32 / cam.zoom; if (state.tutorialStep === 1) completeTutorialStep(1); }
@@ -5425,14 +5756,12 @@
       else if (e.key === 'd' || e.key === 'ArrowRight') { cam.centerIsoX += 32 / cam.zoom; if (state.tutorialStep === 1) completeTutorialStep(1); }
       else if (e.key === 'q') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 18); if (state.tutorialStep === 1) completeTutorialStep(1); updateCameraHud(); }
       else if (e.key === 'e') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 18); if (state.tutorialStep === 1) completeTutorialStep(1); updateCameraHud(); }
-      else if (e.key === 'r') {
-        if (!isTutorialActive() || state.tool.kind === 'structure') {
-          state.itemRotation = (state.itemRotation + 1) % 4;
-          updateHud();
-        }
+      else if (e.key === 'r' || e.key === 'R') {
+        tryRotateActivePlacement();
       } else if (e.key === ' ') {
         const nextSpd = state.simSpeed === 0 ? 1 : 0;
         if (TutorialGate.isSpeedAllowed(nextSpd)) {
+          if (PauseManager.isBuildTool(state.tool)) state.preBuildSpeed = nextSpd;
           state.simSpeed = nextSpd;
           updateHud();
         }
@@ -5461,6 +5790,36 @@
       };
     }
 
+    function isMobileTouchDevice() {
+      const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      const noHover = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
+      const touchPts = (navigator.maxTouchPoints || 0) > 0;
+      const ua = navigator.userAgent || '';
+      const mobileUa = /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(ua);
+      return mobileUa || (coarse && touchPts && noHover);
+    }
+
+    function tryLockLandscapeOrientation() {
+      if (!isMobileTouchDevice()) return;
+      try {
+        if (screen.orientation && typeof screen.orientation.lock === 'function') {
+          const p = screen.orientation.lock('landscape');
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    function syncOrientationGuard(w, h) {
+      const overlay = document.getElementById('portrait-rotate-overlay');
+      const isNativeAndroid = !!window.BarkitectNative;
+      const shouldBlock = !isNativeAndroid && isMobileTouchDevice() && h > w;
+      if (overlay) {
+        overlay.classList.toggle('hidden', !shouldBlock);
+      }
+      PauseManager.setPortraitBlocked(shouldBlock);
+      return shouldBlock;
+    }
+
     function syncViewportLayout() {
       if (window.scrollX !== 0 || window.scrollY !== 0) {
         window.scrollTo(0, 0);
@@ -5468,6 +5827,7 @@
       const { w, h } = getTrueViewportSize();
       state._vpW = w;
       state._vpH = h;
+      syncOrientationGuard(w, h);
       if (w !== lastVpW || h !== lastVpH) {
         lastVpW = w;
         lastVpH = h;
@@ -5489,11 +5849,21 @@
     }
 
     window.addEventListener('resize', scheduleViewportSync);
-    window.addEventListener('orientationchange', scheduleViewportSync);
+    window.addEventListener('orientationchange', () => {
+      tryLockLandscapeOrientation();
+      scheduleViewportSync();
+    });
+    if (screen.orientation && typeof screen.orientation.addEventListener === 'function') {
+      screen.orientation.addEventListener('change', scheduleViewportSync);
+    }
     window.addEventListener('pageshow', scheduleViewportSync);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) scheduleViewportSync();
+      if (!document.hidden) {
+        tryLockLandscapeOrientation();
+        scheduleViewportSync();
+      }
     });
+    window.addEventListener('pointerdown', tryLockLandscapeOrientation, { once: true, passive: true });
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', scheduleViewportSync);
       window.visualViewport.addEventListener('scroll', scheduleViewportSync);
@@ -5506,6 +5876,7 @@
     // Prevent iOS Safari page-level pinch zoom from shrinking the fixed game viewport
     document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
     document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+    tryLockLandscapeOrientation();
     syncViewportLayout();
   }
 
