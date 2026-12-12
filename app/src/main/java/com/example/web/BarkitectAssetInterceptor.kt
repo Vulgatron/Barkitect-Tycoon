@@ -73,7 +73,14 @@ class BarkitectAssetInterceptor(private val context: Context) {
             val stream = context.assets.open(cleanPath)
             val mime = mimeTypeFor(cleanPath)
             val encoding = if (isTextMime(mime)) "UTF-8" else null
-            WebResourceResponse(mime, encoding, stream)
+            WebResourceResponse(
+                mime,
+                encoding,
+                200,
+                "OK",
+                mapOf("Cache-Control" to "no-store, no-cache, must-revalidate"),
+                stream
+            )
         }.getOrElse {
             notFound()
         }

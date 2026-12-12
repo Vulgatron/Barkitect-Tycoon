@@ -1,36 +1,36 @@
 (function () {
   const B = (window.Barkitect = window.Barkitect || {});
 
-  // Realistic, muted outdoor park wardrobe palettes (replaces neon cartoon colors)
+  // Realistic, muted outdoor park wardrobe palettes (warm natural textiles, zero neon plastic)
   const NATURAL_SHIRTS = [
-    '#a34b3c', // Terracotta Rust
-    '#385978', // Slate Denim Blue
-    '#476b56', // Sage Forest
-    '#665378', // Dusty Plum
-    '#b8893b', // Ochre Mustard
-    '#8c4a58', // Muted Berry
-    '#3d6c75', // Deep Coastal Teal
-    '#c7bca8', // Oatmeal Knit
-    '#4d5c43', // Olive Field
-    '#3e4652'  // Charcoal Fleece
+    '#a34e3e', // Terracotta Rust
+    '#3d5f7d', // Slate Denim Blue
+    '#4c705b', // Sage Forest
+    '#6c577d', // Dusty Plum
+    '#ba8c40', // Ochre Mustard
+    '#8f4e5c', // Muted Berry
+    '#406f78', // Deep Coastal Teal
+    '#ccc1ae', // Oatmeal Knit
+    '#526147', // Olive Field
+    '#434c59'  // Charcoal Fleece
   ];
 
   const NATURAL_JACKETS = [
-    '#3e4d3a', // Olive Field Jacket
-    '#2d3e52', // Navy Parka
-    '#5c4333', // Waxed Canvas Brown
-    '#3b4048', // Graphite Windbreaker
-    '#6b3838', // Barn Red Chore Coat
-    '#4c5f6b', // Slate Softshell
-    '#7a684e'  // Khaki Utility Jacket
+    '#42523d', // Olive Field Jacket
+    '#304257', // Navy Parka
+    '#614736', // Waxed Canvas Brown
+    '#3f454e', // Graphite Windbreaker
+    '#703c3c', // Barn Red Chore Coat
+    '#506470', // Slate Softshell
+    '#7e6c52'  // Khaki Utility Jacket
   ];
 
   const NATURAL_PANTS = [
-    '#2f3f54', // Indigo Denim
-    '#40464f', // Charcoal Chino
-    '#7d6f5a', // Warm Khaki
-    '#3e4a3b', // Olive Utility
-    '#252e3d'  // Dark Selvedge
+    '#324359', // Indigo Denim
+    '#444b54', // Charcoal Chino
+    '#82745e', // Warm Khaki
+    '#424f3f', // Olive Utility
+    '#293342'  // Dark Selvedge
   ];
 
   const SKIN_TONES = [
@@ -58,7 +58,7 @@
     '#dfd0b0', // Cream Retriever
     '#663a1e', // Chocolate Brown
     '#ebe6dc', // Warm Off-White
-    '#474f59', // Blue-Gray Merle
+    '#4c545e', // Blue-Gray Merle
     '#945224', // Chestnut Red
     '#c8bfb2', // Silver Fawn
     '#754725'  // Mahogany Brindle
@@ -108,16 +108,36 @@
     };
   }
 
+  // Weld radial seam normals on a closed loft so there is zero vertical lighting crease
+  function weldLoftSeamNormals(geo, ringCount, segs) {
+    const nrm = geo.attributes.normal;
+    if (!nrm) return;
+    const stride = segs + 1;
+    for (let r = 0; r < ringCount; r++) {
+      const i0 = r * stride;
+      const i1 = i0 + segs;
+      let nx = nrm.getX(i0) + nrm.getX(i1);
+      let ny = nrm.getY(i0) + nrm.getY(i1);
+      let nz = nrm.getZ(i0) + nrm.getZ(i1);
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len; ny /= len; nz /= len;
+      nrm.setXYZ(i0, nx, ny, nz);
+      nrm.setXYZ(i1, nx, ny, nz);
+    }
+    nrm.needsUpdate = true;
+  }
+
   // ---------- PROCEDURAL PBR TEXTURES (MATTE FABRIC, FUR, HAIR, & REALISTIC HUMAN FACES) ----------
   function createSharedAssets(THREE) {
     const cache = {
       faceTextures: new Map(),
+      torsoTextures: new Map(),
       dogCoatTextures: new Map(),
       materials: new Map(),
       geometries: {}
     };
 
-    // 1. Matte Woven Fabric Bump Map (cotton/linen/twill grain)
+    // 1. Matte Woven Fabric Bump Map (fine cotton/linen/twill grain)
     const fabCanvas = document.createElement('canvas');
     fabCanvas.width = 128;
     fabCanvas.height = 128;
@@ -127,9 +147,9 @@
     const fr = seededRand(401);
     for (let y = 0; y < 128; y += 2) {
       for (let x = 0; x < 128; x += 2) {
-        const weave = ((x + y) % 4 === 0) ? 14 : -12;
-        const n = Math.round((fr() - 0.5) * 18);
-        const v = Math.max(40, Math.min(220, 128 + weave + n));
+        const weave = ((x + y) % 4 === 0) ? 12 : -10;
+        const n = Math.round((fr() - 0.5) * 14);
+        const v = Math.max(48, Math.min(212, 128 + weave + n));
         fg.fillStyle = `rgb(${v},${v},${v})`;
         fg.fillRect(x, y, 2, 2);
       }
@@ -138,7 +158,7 @@
     fabricBump.wrapS = fabricBump.wrapT = THREE.RepeatWrapping;
     fabricBump.repeat.set(3, 3);
 
-    // 2. Canine Directional Fur Bump Map (fine overlapping hair strokes)
+    // 2. Canine Directional Fur Bump Map (soft layered hair strokes)
     const furCanvas = document.createElement('canvas');
     furCanvas.width = 128;
     furCanvas.height = 128;
@@ -146,16 +166,16 @@
     cg.fillStyle = '#7e7e7e';
     cg.fillRect(0, 0, 128, 128);
     const cr = seededRand(808);
-    for (let i = 0; i < 1400; i++) {
+    for (let i = 0; i < 1600; i++) {
       const x = cr() * 128;
       const y = cr() * 128;
-      const len = 5 + cr() * 9;
-      const v = cr() > 0.5 ? 165 + Math.floor(cr() * 55) : 70 + Math.floor(cr() * 45);
-      cg.strokeStyle = `rgba(${v},${v},${v},0.48)`;
-      cg.lineWidth = 0.9 + cr() * 0.9;
+      const len = 6 + cr() * 10;
+      const v = cr() > 0.5 ? 162 + Math.floor(cr() * 48) : 76 + Math.floor(cr() * 42);
+      cg.strokeStyle = `rgba(${v},${v},${v},0.42)`;
+      cg.lineWidth = 0.8 + cr() * 0.8;
       cg.beginPath();
       cg.moveTo(x, y);
-      cg.lineTo(x + (cr() - 0.5) * 2.2, y + len);
+      cg.lineTo(x + (cr() - 0.5) * 2.0, y + len);
       cg.stroke();
     }
     const furBump = new THREE.CanvasTexture(furCanvas);
@@ -170,21 +190,107 @@
     hg.fillStyle = '#808080';
     hg.fillRect(0, 0, 128, 128);
     const hr = seededRand(909);
-    for (let i = 0; i < 520; i++) {
+    for (let i = 0; i < 580; i++) {
       const x = hr() * 128;
-      const v = hr() > 0.5 ? 175 : 85;
-      hg.strokeStyle = `rgba(${v},${v},${v},0.42)`;
-      hg.lineWidth = 1.2;
+      const v = hr() > 0.5 ? 172 : 88;
+      hg.strokeStyle = `rgba(${v},${v},${v},0.40)`;
+      hg.lineWidth = 1.1;
       hg.beginPath();
       hg.moveTo(x, 0);
-      hg.lineTo(x + (hr() - 0.5) * 6, 128);
+      hg.lineTo(x + (hr() - 0.5) * 5, 128);
       hg.stroke();
     }
     const hairBump = new THREE.CanvasTexture(hairCanvas);
     hairBump.wrapS = hairBump.wrapT = THREE.RepeatWrapping;
     hairBump.repeat.set(2, 2);
 
-    // 4. Realistic Painted Human Face Texture (ZERO bulging white eyeballs, soft natural features)
+    // 4. Procedural Layered Torso Textile Texture (natural jacket placket, V-collar, subtle fabric folds — ZERO floating boxes!)
+    function getTorsoTexture(outerHex, innerHex, hasJacket, isStaff) {
+      const key = `${outerHex}_${innerHex}_${hasJacket ? 1 : 0}_${isStaff ? 1 : 0}`;
+      if (cache.torsoTextures.has(key)) return cache.torsoTextures.get(key);
+
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const g = c.getContext('2d');
+
+      // Base woven fabric color with gentle top-to-bottom ambient shading
+      const grad = g.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0.0, mixHex(outerHex, '#ffffff', 0.06));
+      grad.addColorStop(0.55, outerHex);
+      grad.addColorStop(1.0, mixHex(outerHex, '#181410', 0.14));
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 256, 256);
+
+      // Subtle vertical seam & fold shading
+      const darkSeam = mixHex(outerHex, '#14100d', 0.28);
+      const lightEdge = mixHex(outerHex, '#ffffff', 0.14);
+
+      // Note: On buildLoftedTube, u=0.25 (x=64) is +Z (exact front center of chest)!
+      // u=0.75 (x=192) is -Z (back center), v=0 (y=256) is hem, v=1 (y=0) is collar!
+      const frontX = 64;
+
+      if (hasJacket) {
+        // Open casual jacket over soft crewneck/henley shirt (curved organically on the mesh!)
+        const shirtW = 24;
+        g.fillStyle = innerHex;
+        g.fillRect(frontX - shirtW * 0.5, 0, shirtW, 256);
+
+        // Subtle inner shadow along jacket opening edges
+        g.fillStyle = 'rgba(20,16,14,0.22)';
+        g.fillRect(frontX - shirtW * 0.5, 0, 3, 256);
+        g.fillRect(frontX + shirtW * 0.5 - 3, 0, 3, 256);
+
+        // Crisp jacket lapel/zipper trim lines
+        g.strokeStyle = darkSeam;
+        g.lineWidth = 2.2;
+        g.beginPath();
+        g.moveTo(frontX - shirtW * 0.5 - 1, 0);
+        g.lineTo(frontX - shirtW * 0.5 - 1, 256);
+        g.moveTo(frontX + shirtW * 0.5 + 1, 0);
+        g.lineTo(frontX + shirtW * 0.5 + 1, 256);
+        g.stroke();
+
+        // Subtle chest pocket stitch
+        g.strokeStyle = darkSeam;
+        g.lineWidth = 1.4;
+        g.strokeRect(frontX + 20, 74, 16, 18);
+        g.strokeStyle = lightEdge;
+        g.beginPath();
+        g.moveTo(frontX + 20, 76);
+        g.lineTo(frontX + 36, 76);
+        g.stroke();
+      } else {
+        // Clean crew/polo collar & subtle hem stitching
+        g.strokeStyle = darkSeam;
+        g.lineWidth = 2.0;
+        g.beginPath();
+        g.arc(frontX, 14, 15, 0.15 * Math.PI, 0.85 * Math.PI);
+        g.stroke();
+
+        if (isStaff) {
+          // Staff polo placket + subtle chest stripe
+          g.fillStyle = mixHex(outerHex, '#ffffff', 0.16);
+          g.fillRect(frontX - 3, 18, 6, 42);
+          g.fillStyle = mixHex(outerHex, '#ffffff', 0.22);
+          g.fillRect(0, 224, 256, 8);
+        }
+      }
+
+      // Soft bottom hem fold line
+      g.fillStyle = 'rgba(15,12,10,0.16)';
+      g.fillRect(0, 244, 256, 12);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.anisotropy = 4;
+      cache.torsoTextures.set(key, tex);
+      return tex;
+    }
+
+    // 5. Realistic Painted Human Face Texture (ZERO bulging white eyeballs, warm natural features)
     function getFaceTexture(skinHex, hairHex, hasBeard, seed) {
       const key = `${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}`;
       if (cache.faceTextures.has(key)) return cache.faceTextures.get(key);
@@ -198,132 +304,125 @@
       g.fillStyle = skinHex;
       g.fillRect(0, 0, 256, 256);
 
-      // Subtle vertical skin warmth gradient (slightly warmer cheeks, cooler jaw/temple shadow)
-      const grad = g.createLinearGradient(0, 40, 0, 220);
+      // Subtle vertical skin warmth gradient (soft warm brow/cheeks, gentle jaw shadow)
+      const grad = g.createLinearGradient(0, 44, 0, 220);
       grad.addColorStop(0, 'rgba(255,245,235,0.06)');
       grad.addColorStop(0.55, 'rgba(0,0,0,0.0)');
-      grad.addColorStop(1, 'rgba(35,18,12,0.12)');
+      grad.addColorStop(1, 'rgba(35,18,12,0.11)');
       g.fillStyle = grad;
       g.fillRect(0, 0, 256, 256);
 
-      // Note: On Three.js SphereGeometry rotated so u=0.5 faces +Z (front of face):
-      // u = 0.5 (x = 128) is exact nose centerline; y = 128 is eye/bridge midline.
+      // On buildHumanHeadGeo (rotated -90deg Y so u=0.5 faces +Z):
+      // u = 0.5 (x = 128) is exact nose centerline; y = 126 is eye midline.
       const cx = 128;
-      const eyeY = 122;
-      const eyeSep = 16;
+      const eyeY = 124;
+      const eyeSep = 15.5;
 
-      // Subtle soft orbital/brow shading (recesses eyes naturally without dark raccoon circles)
-      const browShade = mixHex(skinHex, '#2b160d', 0.24);
+      // Subtle soft orbital/brow shading
+      const browShade = mixHex(skinHex, '#2b160d', 0.22);
       for (const s of [-1, 1]) {
         const ex = cx + s * eyeSep;
-        const rg = g.createRadialGradient(ex, eyeY - 2, 1, ex, eyeY - 1, 12);
-        rg.addColorStop(0, browShade + '44');
+        const rg = g.createRadialGradient(ex, eyeY - 2, 1, ex, eyeY - 1, 11);
+        rg.addColorStop(0, browShade + '38');
         rg.addColorStop(1, browShade + '00');
         g.fillStyle = rg;
         g.beginPath();
-        g.arc(ex, eyeY - 1, 12, 0, Math.PI * 2);
+        g.arc(ex, eyeY - 1, 11, 0, Math.PI * 2);
         g.fill();
       }
 
-      // Subtle warm cheek blush
-      const cheekCol = mixHex(skinHex, '#c96256', 0.28);
+      // Soft warm cheek blush
+      const cheekCol = mixHex(skinHex, '#c96256', 0.26);
       for (const s of [-1, 1]) {
         const chx = cx + s * 22;
-        const chy = eyeY + 18;
-        const rg = g.createRadialGradient(chx, chy, 1, chx, chy, 13);
-        rg.addColorStop(0, cheekCol + '3d');
+        const chy = eyeY + 17;
+        const rg = g.createRadialGradient(chx, chy, 1, chx, chy, 12);
+        rg.addColorStop(0, cheekCol + '36');
         rg.addColorStop(1, cheekCol + '00');
         g.fillStyle = rg;
         g.beginPath();
-        g.arc(chx, chy, 13, 0, Math.PI * 2);
+        g.arc(chx, chy, 12, 0, Math.PI * 2);
         g.fill();
       }
 
-      // Natural eyebrows (gentle arch matched to hair color)
-      g.strokeStyle = mixHex(hairHex, '#211712', 0.35);
-      g.lineWidth = 3.2;
+      // Natural eyebrows (soft arch matched to hair color)
+      g.strokeStyle = mixHex(hairHex, '#211712', 0.32);
+      g.lineWidth = 2.8;
       g.lineCap = 'round';
       for (const s of [-1, 1]) {
         const ex = cx + s * eyeSep;
         g.beginPath();
-        g.moveTo(ex - s * 7.5, eyeY - 9.5);
-        g.quadraticCurveTo(ex + s * 0.5, eyeY - 12.2, ex + s * 7.5, eyeY - 8.8);
+        g.moveTo(ex - s * 7.0, eyeY - 8.5);
+        g.quadraticCurveTo(ex + s * 0.5, eyeY - 11.2, ex + s * 7.0, eyeY - 8.0);
         g.stroke();
       }
 
-      // Natural, realistic understated eyes (soft eyelid crease + warm iris + subtle off-white corner, NO creepy staring spheres)
+      // Natural, realistic understated eyes (soft eyelid crease + warm iris + muted off-white almond sclera)
       const irisPalette = ['#3b2718', '#4d3a24', '#394b54'];
       const irisCol = irisPalette[seed % irisPalette.length];
       for (const s of [-1, 1]) {
         const ex = cx + s * eyeSep;
 
-        // Soft warm off-white almond sclera (toned down so it NEVER glows stark white)
-        g.fillStyle = mixHex('#e9e2d8', skinHex, 0.22);
+        // Soft warm off-white almond sclera (toned down so it NEVER stares stark white)
+        g.fillStyle = mixHex('#ede5dc', skinHex, 0.22);
         g.beginPath();
-        g.ellipse(ex, eyeY, 5.4, 3.1, 0, 0, Math.PI * 2);
+        g.ellipse(ex, eyeY, 5.2, 2.8, 0, 0, Math.PI * 2);
         g.fill();
 
         // Warm iris
         g.fillStyle = irisCol;
         g.beginPath();
-        g.arc(ex, eyeY + 0.2, 2.8, 0, Math.PI * 2);
+        g.arc(ex, eyeY + 0.1, 2.6, 0, Math.PI * 2);
         g.fill();
 
-        // Soft dark pupil center
-        g.fillStyle = '#181414';
+        // Soft dark pupil
+        g.fillStyle = '#181210';
         g.beginPath();
-        g.arc(ex, eyeY + 0.2, 1.45, 0, Math.PI * 2);
+        g.arc(ex, eyeY + 0.1, 1.35, 0, Math.PI * 2);
         g.fill();
 
-        // Tiny subtle natural eye reflection
+        // Tiny natural catchlight
         g.fillStyle = 'rgba(255,252,245,0.68)';
         g.beginPath();
-        g.arc(ex - 0.9, eyeY - 0.8, 0.75, 0, Math.PI * 2);
+        g.arc(ex - 0.8, eyeY - 0.7, 0.65, 0, Math.PI * 2);
         g.fill();
 
-        // Relaxed upper lash/eyelid line (gives natural warmth & prevents wide-eyed stare)
+        // Relaxed upper lash/eyelid line
         g.strokeStyle = '#241a16';
-        g.lineWidth = 1.9;
+        g.lineWidth = 1.7;
         g.beginPath();
-        g.moveTo(ex - 5.8, eyeY + 0.2);
-        g.quadraticCurveTo(ex, eyeY - 4.4, ex + 5.8, eyeY + 0.4);
-        g.stroke();
-
-        // Faint upper eyelid fold
-        g.strokeStyle = mixHex(skinHex, '#2c170f', 0.32);
-        g.lineWidth = 0.9;
-        g.beginPath();
-        g.moveTo(ex - 4.8, eyeY - 3.6);
-        g.quadraticCurveTo(ex, eyeY - 6.0, ex + 4.8, eyeY - 3.4);
+        g.moveTo(ex - 5.4, eyeY + 0.2);
+        g.quadraticCurveTo(ex, eyeY - 3.9, ex + 5.4, eyeY + 0.3);
         g.stroke();
       }
 
       // Subtle nose underside shadow (pairs with sculpted 3D nose bridge)
-      g.fillStyle = mixHex(skinHex, '#2e160d', 0.30) + '66';
+      g.fillStyle = mixHex(skinHex, '#2e160d', 0.26) + '55';
       g.beginPath();
-      g.ellipse(cx, eyeY + 18, 4.2, 1.9, 0, 0, Math.PI * 2);
+      g.ellipse(cx, eyeY + 17, 3.8, 1.7, 0, 0, Math.PI * 2);
       g.fill();
 
-      // Groomed beard/stubble shading (if enabled)
+      // Subtle groomed beard/stubble (feathered translucent shading — never a harsh dark blob!)
       if (hasBeard) {
-        const beardGrad = g.createRadialGradient(cx, eyeY + 38, 6, cx, eyeY + 34, 34);
-        beardGrad.addColorStop(0, hairHex + 'e0');
-        beardGrad.addColorStop(0.75, hairHex + 'b8');
-        beardGrad.addColorStop(1, hairHex + '00');
+        const beardCol = mixHex(hairHex, skinHex, 0.26);
+        const beardGrad = g.createRadialGradient(cx, eyeY + 37, 4, cx, eyeY + 34, 28);
+        beardGrad.addColorStop(0, beardCol + 'a6');
+        beardGrad.addColorStop(0.68, beardCol + '70');
+        beardGrad.addColorStop(1, beardCol + '00');
         g.fillStyle = beardGrad;
         g.beginPath();
-        g.ellipse(cx, eyeY + 36, 30, 22, 0, 0, Math.PI * 2);
+        g.ellipse(cx, eyeY + 35, 25, 19, 0, 0, Math.PI * 2);
         g.fill();
       }
 
       // Subtle natural relaxed mouth (soft muted lip tone, gentle smile)
-      const lipCol = mixHex(skinHex, '#8f4747', 0.44);
+      const lipCol = mixHex(skinHex, '#8f4747', 0.40);
       g.strokeStyle = lipCol;
-      g.lineWidth = 2.1;
+      g.lineWidth = 1.9;
       g.lineCap = 'round';
       g.beginPath();
-      g.moveTo(cx - 7.5, eyeY + 29);
-      g.quadraticCurveTo(cx, eyeY + 32.5, cx + 7.5, eyeY + 29);
+      g.moveTo(cx - 7.0, eyeY + 28);
+      g.quadraticCurveTo(cx, eyeY + 31.2, cx + 7.0, eyeY + 28);
       g.stroke();
 
       const tex = new THREE.CanvasTexture(c);
@@ -333,7 +432,7 @@
       return tex;
     }
 
-    // 5. Realistic Matte Canine Coat Texture (subtle hair-direction mottled fur + optional saddle/belly)
+    // 6. Mottled & Dorsal-Ventral Canine Fur Coat Texture
     function getDogCoatTexture(coatHex, accentHex, pattern) {
       const key = `${coatHex}_${accentHex}_${pattern}`;
       if (cache.dogCoatTextures.has(key)) return cache.dogCoatTextures.get(key);
@@ -345,45 +444,50 @@
       g.fillStyle = coatHex;
       g.fillRect(0, 0, 256, 256);
 
-      const coatDark = mixHex(coatHex, '#1c120b', 0.24);
-      const coatLight = mixHex(coatHex, '#f8f1e5', 0.22);
+      const coatDark = mixHex(coatHex, '#1c120b', 0.22);
+      const coatLight = mixHex(coatHex, '#f8f1e5', 0.20);
 
-      // Subtle dorsal-to-ventral realistic coat countershading (darker spine, softer pale belly)
+      // Smooth dorsal-to-ventral coat countershading (v=0 is top spine, v=1 is pale belly!)
       if (pattern === 'saddle' || pattern === 'husky' || pattern === 'cream_belly') {
-        const ventralCol = pattern === 'husky' ? '#f2ece2' : accentHex;
+        const ventralCol = pattern === 'husky' ? '#f0eae0' : mixHex(coatHex, accentHex, 0.65);
         const grad = g.createLinearGradient(0, 0, 0, 256);
         grad.addColorStop(0.0, coatDark);
-        grad.addColorStop(0.32, coatHex);
-        grad.addColorStop(0.68, coatHex);
-        grad.addColorStop(0.92, ventralCol);
+        grad.addColorStop(0.30, coatHex);
+        grad.addColorStop(0.66, coatHex);
+        grad.addColorStop(0.90, ventralCol);
         grad.addColorStop(1.0, ventralCol);
         g.fillStyle = grad;
         g.fillRect(0, 0, 256, 256);
       }
 
       if (pattern === 'saddle') {
-        g.fillStyle = mixHex(coatHex, '#1e1610', 0.56);
+        const saddleGrad = g.createRadialGradient(128, 64, 16, 128, 68, 86);
+        const saddleCol = mixHex(coatHex, '#1e1610', 0.54);
+        saddleGrad.addColorStop(0, saddleCol + 'dd');
+        saddleGrad.addColorStop(0.75, saddleCol + '99');
+        saddleGrad.addColorStop(1, saddleCol + '00');
+        g.fillStyle = saddleGrad;
         g.beginPath();
-        g.ellipse(128, 72, 74, 48, 0, 0, Math.PI * 2);
+        g.ellipse(128, 68, 86, 56, 0, 0, Math.PI * 2);
         g.fill();
       } else if (pattern === 'spots') {
         const sr = seededRand(hashStr(key));
         g.fillStyle = mixHex(accentHex, '#2a221c', 0.55);
         for (let i = 0; i < 16; i++) {
           g.beginPath();
-          g.ellipse(24 + sr() * 208, 24 + sr() * 190, 9 + sr() * 14, 7 + sr() * 12, sr() * Math.PI, 0, Math.PI * 2);
+          g.ellipse(24 + sr() * 208, 24 + sr() * 190, 9 + sr() * 13, 7 + sr() * 11, sr() * Math.PI, 0, Math.PI * 2);
           g.fill();
         }
       }
 
       // Fine directional fur strokes across entire coat
       const r = seededRand(hashStr(key) + 17);
-      for (let i = 0; i < 1800; i++) {
+      for (let i = 0; i < 2000; i++) {
         const x = r() * 256;
         const y = r() * 256;
         const len = 6 + r() * 11;
-        g.strokeStyle = r() > 0.48 ? coatLight + '40' : coatDark + '38';
-        g.lineWidth = 1.0 + r() * 0.9;
+        g.strokeStyle = r() > 0.48 ? coatLight + '36' : coatDark + '30';
+        g.lineWidth = 0.9 + r() * 0.8;
         g.beginPath();
         g.moveTo(x, y);
         g.lineTo(x + (r() - 0.5) * 3, y + len);
@@ -413,21 +517,30 @@
         roughness,
         metalness: 0.0,
         bumpMap: fabricBump,
-        bumpScale: 0.006
+        bumpScale: 0.005
+      }));
+    }
+
+    function getTorsoMat(outerHex, innerHex, hasJacket, isStaff) {
+      return getMat(`torso_${outerHex}_${innerHex}_${hasJacket ? 1 : 0}_${isStaff ? 1 : 0}`, () => new THREE.MeshStandardMaterial({
+        map: getTorsoTexture(outerHex, innerHex, hasJacket, isStaff),
+        roughness: 0.90,
+        metalness: 0.0,
+        bumpMap: fabricBump,
+        bumpScale: 0.005
       }));
     }
 
     function getSkinMat(hex) {
       return getMat(`skin_${hex}`, () => new THREE.MeshStandardMaterial({
         color: new THREE.Color(hex),
-        roughness: 0.76,
+        roughness: 0.78,
         metalness: 0.0
       }));
     }
 
     function getFaceMat(skinHex, hairHex, hasBeard, seed) {
-      const key = `face_${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}`;
-      return getMat(key, () => new THREE.MeshStandardMaterial({
+      return getMat(`face_${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}`, () => new THREE.MeshStandardMaterial({
         map: getFaceTexture(skinHex, hairHex, hasBeard, seed),
         roughness: 0.78,
         metalness: 0.0
@@ -440,13 +553,12 @@
         roughness: 0.84,
         metalness: 0.02,
         bumpMap: hairBump,
-        bumpScale: 0.007
+        bumpScale: 0.009
       }));
     }
 
-    function getFurMat(coatHex, accentHex, pattern = 'solid') {
-      const key = `fur_${coatHex}_${accentHex}_${pattern}`;
-      return getMat(key, () => new THREE.MeshStandardMaterial({
+    function getFurMat(coatHex, accentHex, pattern) {
+      return getMat(`fur_${coatHex}_${accentHex}_${pattern}`, () => new THREE.MeshStandardMaterial({
         map: getDogCoatTexture(coatHex, accentHex, pattern),
         roughness: 0.92,
         metalness: 0.0,
@@ -458,232 +570,49 @@
     function getLeatherMat(hex) {
       return getMat(`leather_${hex}`, () => new THREE.MeshStandardMaterial({
         color: new THREE.Color(hex),
-        roughness: 0.52,
+        roughness: 0.56,
         metalness: 0.04
       }));
     }
 
     function getWetNoseMat() {
       return getMat('wet_nose', () => new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#191b1f'),
+        color: new THREE.Color('#1a1514'),
         roughness: 0.18,
-        metalness: 0.06
+        metalness: 0.08
       }));
     }
 
     function getDogEyeMat() {
       return getMat('dog_eye', () => new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#281508'),
+        color: new THREE.Color('#1d130d'),
         roughness: 0.14,
-        metalness: 0.08
+        metalness: 0.06
       }));
     }
 
     function getBrassMat() {
-      return getMat('brass', () => new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#d4a843'),
+      return getMat('brass_tag', () => new THREE.MeshStandardMaterial({
+        color: new THREE.Color('#d4af37'),
         roughness: 0.34,
-        metalness: 0.72
+        metalness: 0.76
       }));
     }
 
     function getSunglassLensMat() {
       return getMat('sunglass_lens', () => new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#18202c'),
+        color: new THREE.Color('#17202b'),
         roughness: 0.15,
         metalness: 0.35
       }));
     }
 
-    // ---------- SCULPTED ANATOMICAL GEOMETRIES (NON-BUBBLY!) ----------
+    // ---------- OUTWARD-WINDING LOFT BUILDERS (VERIFIED CCW OUTWARD NORMALS!) ----------
 
-    // A. Sculpted Human Cranium (proper temples, cheek planes, tapered jawline & chin — NOT a round sphere)
-    function buildHumanHeadGeo() {
-      const geo = new THREE.SphereGeometry(1, 20, 16);
-      // Rotate first so SphereGeometry u=0.5 (+X) faces +Z (forward in rig local space!)
-      geo.rotateY(-Math.PI * 0.5);
-      const pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i);
-        const y = pos.getY(i);
-        const z = pos.getZ(i);
-
-        let rx = 0.072; // Left-right width (temples & cheekbones)
-        let ry = 0.094; // Vertical height (crown to chin)
-        let rz = 0.081; // Front-back depth (back of skull to face)
-
-        // Taper jaw and chin cleanly below midline (y < 0)
-        if (y < 0) {
-          const jawT = Math.min(1, -y);
-          rx *= (1.0 - jawT * 0.28);
-          rz *= (1.0 - jawT * 0.16);
-          // Subtle forward chin definition on front face (+Z)
-          if (z > 0) {
-            rz *= (1.0 + jawT * 0.07);
-          }
-        } else {
-          // Slightly flatter brow & fuller back cranium
-          rx *= (1.0 - y * 0.06);
-        }
-
-        // Flatten sides of head slightly at temples so it isn't a balloon
-        if (Math.abs(x) > 0.65) {
-          rx *= 0.96;
-        }
-
-        pos.setXYZ(i, x * rx, y * ry, z * rz);
-      }
-      geo.computeVertexNormals();
-      return geo;
-    }
-
-    // B. Sculpted Tapered Human Torso (structured shoulders -> tapered waist -> flat jacket hem, flattened front-to-back)
-    function buildHumanTorsoGeo() {
-      // Lofted multi-ring torso along Y from waist (0) to neck base (0.31)
-      const rings = [
-        { y: 0.000, wx: 0.104, dz: 0.066 }, // Flat bottom hem
-        { y: 0.012, wx: 0.108, dz: 0.069 }, // Lower hem bevel
-        { y: 0.085, wx: 0.102, dz: 0.066 }, // Natural waist taper
-        { y: 0.185, wx: 0.124, dz: 0.076 }, // Ribcage / chest
-        { y: 0.255, wx: 0.144, dz: 0.072 }, // Structured broad shoulders
-        { y: 0.292, wx: 0.120, dz: 0.062 }, // Trapezius slope
-        { y: 0.308, wx: 0.056, dz: 0.052 }  // Collar base
-      ];
-      return buildLoftedTube(rings, 14, true, true);
-    }
-
-    // C. Sculpted Human Pelvis / Hips (clean waistband transition into legs)
-    function buildHumanPelvisGeo() {
-      const rings = [
-        { y: -0.055, wx: 0.098, dz: 0.064 },
-        { y: -0.010, wx: 0.108, dz: 0.070 },
-        { y:  0.040, wx: 0.104, dz: 0.067 },
-        { y:  0.062, wx: 0.098, dz: 0.063 }
-      ];
-      return buildLoftedTube(rings, 12, true, true);
-    }
-
-    // D. Sculpted Low-Profile Sneaker (flat rubber sole + tapered vamp + ankle collar)
-    function buildShoeGeo() {
-      const shape = new THREE.Shape();
-      // Side profile in (z=length, y=height)
-      shape.moveTo(-0.044, 0.0);
-      shape.lineTo(0.086, 0.0);
-      shape.lineTo(0.090, 0.014);
-      shape.quadraticCurveTo(0.084, 0.032, 0.046, 0.038);
-      shape.lineTo(0.012, 0.048);
-      shape.lineTo(-0.038, 0.046);
-      shape.lineTo(-0.046, 0.018);
-      shape.closePath();
-      const geo = new THREE.ExtrudeGeometry(shape, {
-        depth: 0.056,
-        bevelEnabled: true,
-        bevelThickness: 0.006,
-        bevelSize: 0.005,
-        bevelSegments: 2
-      });
-      geo.translate(0, 0, -0.028);
-      // Orient so +Z is forward toe and +Y is up
-      geo.rotateY(-Math.PI * 0.5);
-      geo.computeVertexNormals();
-      return geo;
-    }
-
-    // E. Sculpted Continuous Canine Torso (deep brisket -> tucked flank/waist -> muscular croup)
-    function buildCanineTorsoGeo(lenMul = 1.0, widMul = 1.0, chestDepth = 1.0) {
-      // Built along Z from rump (-0.23) to forechest (+0.23), then mapped cleanly
-      const rings = [
-        { z: -0.235 * lenMul, yOff:  0.010, rx: 0.046 * widMul, ryTop: 0.044, ryBot: 0.036 }, // Rear croup end
-        { z: -0.185 * lenMul, yOff:  0.014, rx: 0.084 * widMul, ryTop: 0.080, ryBot: 0.066 }, // Pelvis / haunches
-        { z: -0.105 * lenMul, yOff:  0.018, rx: 0.074 * widMul, ryTop: 0.072, ryBot: 0.052 }, // Tucked waist / flank!
-        { z: -0.015 * lenMul, yOff:  0.010, rx: 0.080 * widMul, ryTop: 0.078, ryBot: 0.074 * chestDepth }, // Mid ribcage
-        { z:  0.095 * lenMul, yOff: -0.004, rx: 0.092 * widMul, ryTop: 0.088, ryBot: 0.098 * chestDepth }, // Deep athletic brisket!
-        { z:  0.185 * lenMul, yOff:  0.006, rx: 0.078 * widMul, ryTop: 0.082, ryBot: 0.078 * chestDepth }, // Shoulders / forechest
-        { z:  0.232 * lenMul, yOff:  0.022, rx: 0.048 * widMul, ryTop: 0.048, ryBot: 0.042 }  // Front sternum taper
-      ];
-      return buildAsymmetricLoftZ(rings, 14);
-    }
-
-    // F. Sculpted Canine Cranium (tapered brow & forehead stop, flatter cheeks)
-    function buildCanineHeadGeo(widMul = 1.0) {
-      const rings = [
-        { z: -0.088, yOff:  0.004, rx: 0.042 * widMul, ryTop: 0.042, ryBot: 0.036 },
-        { z: -0.045, yOff:  0.008, rx: 0.078 * widMul, ryTop: 0.074, ryBot: 0.056 },
-        { z:  0.018, yOff:  0.006, rx: 0.076 * widMul, ryTop: 0.070, ryBot: 0.054 },
-        { z:  0.064, yOff: -0.002, rx: 0.058 * widMul, ryTop: 0.048, ryBot: 0.042 },
-        { z:  0.088, yOff: -0.008, rx: 0.036 * widMul, ryTop: 0.030, ryBot: 0.026 }
-      ];
-      return buildAsymmetricLoftZ(rings, 12);
-    }
-
-    // G. Sculpted Canine Tapered Wedge Muzzle (flat nasal bridge, realistic lip line — NOT a sphere)
-    function buildCanineMuzzleGeo(lenMul = 1.0, widMul = 1.0) {
-      const rings = [
-        { z: -0.010, yOff:  0.004, rx: 0.052 * widMul, ryTop: 0.038, ryBot: 0.032 },
-        { z:  0.042 * lenMul, yOff:  0.001, rx: 0.042 * widMul, ryTop: 0.030, ryBot: 0.027 },
-        { z:  0.095 * lenMul, yOff: -0.002, rx: 0.032 * widMul, ryTop: 0.024, ryBot: 0.022 },
-        { z:  0.116 * lenMul, yOff: -0.003, rx: 0.022 * widMul, ryTop: 0.018, ryBot: 0.016 }
-      ];
-      return buildAsymmetricLoftZ(rings, 10);
-    }
-
-    // H. Sculpted Flat Triangular Perked Ear Pinna (real canine ear silhouette, NOT a sausage tube!)
-    function buildPerkedEarGeo() {
-      const shape = new THREE.Shape();
-      shape.moveTo(-0.034, 0.0);
-      shape.lineTo(0.034, 0.0);
-      shape.quadraticCurveTo(0.024, 0.065, 0.004, 0.118);
-      shape.quadraticCurveTo(-0.004, 0.122, -0.010, 0.116);
-      shape.quadraticCurveTo(-0.028, 0.065, -0.034, 0.0);
-      const geo = new THREE.ExtrudeGeometry(shape, {
-        depth: 0.012,
-        bevelEnabled: true,
-        bevelThickness: 0.005,
-        bevelSize: 0.004,
-        bevelSegments: 2
-      });
-      geo.translate(0, 0, -0.006);
-      geo.computeVertexNormals();
-      return geo;
-    }
-
-    // I. Sculpted Folded Drop Ear Flap (Lab/Golden/Beagle/Dachshund)
-    function buildDropEarGeo() {
-      const shape = new THREE.Shape();
-      shape.moveTo(-0.028, 0.010);
-      shape.lineTo(0.028, 0.010);
-      shape.quadraticCurveTo(0.040, -0.045, 0.026, -0.105);
-      shape.quadraticCurveTo(0.002, -0.126, -0.024, -0.102);
-      shape.quadraticCurveTo(-0.036, -0.045, -0.028, 0.010);
-      const geo = new THREE.ExtrudeGeometry(shape, {
-        depth: 0.010,
-        bevelEnabled: true,
-        bevelThickness: 0.005,
-        bevelSize: 0.004,
-        bevelSegments: 2
-      });
-      geo.translate(0, 0, -0.005);
-      geo.computeVertexNormals();
-      return geo;
-    }
-
-    // J. Sculpted Flat-Bottomed Canine Paw
-    function buildPawGeo() {
-      const geo = new THREE.SphereGeometry(1, 8, 6);
-      const pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        let x = pos.getX(i) * 0.028;
-        let y = pos.getY(i) * 0.018;
-        let z = pos.getZ(i) * 0.036;
-        if (y < 0) y *= 0.25; // flat bottom pad
-        pos.setXYZ(i, x, y + 0.005, z + 0.012);
-      }
-      geo.computeVertexNormals();
-      return geo;
-    }
-
-    // Loft helper along Y (for human torso & pelvis)
-    function buildLoftedTube(rings, segs, capBottom, capTop) {
+    // Loft helper along Y (for human torso, pelvis, tapered limbs & rounded caps)
+    // Angle a goes 0 -> 2*PI around Y: pos = (cos(a)*wx, y, sin(a)*dz).
+    // Note: as a increases, point moves clockwise viewed from +Y, so outward CCW quad is (a, d, b) & (a, c, d)!
+    function buildLoftedTube(rings, segs, capBottom, capTop, squirclePower = 0.84) {
       const positions = [];
       const uvs = [];
       const indices = [];
@@ -693,15 +622,16 @@
       for (let r = 0; r < ringCount; r++) {
         const ring = rings[r];
         const v = r / Math.max(1, ringCount - 1);
+        const zOff = ring.zOff || 0;
+        const xOff = ring.xOff || 0;
         for (let s = 0; s <= segs; s++) {
           const u = s / segs;
           const a = u * Math.PI * 2;
-          // Squircle cross-section (power 0.85) so torsos have real chest/back planes instead of balloon circles!
           const ca = Math.cos(a);
           const sa = Math.sin(a);
-          const sqC = Math.sign(ca) * Math.pow(Math.abs(ca), 0.82);
-          const sqS = Math.sign(sa) * Math.pow(Math.abs(sa), 0.82);
-          positions.push(sqC * ring.wx, ring.y, sqS * ring.dz);
+          const sqC = Math.sign(ca) * Math.pow(Math.abs(ca), squirclePower);
+          const sqS = Math.sign(sa) * Math.pow(Math.abs(sa), squirclePower);
+          positions.push(xOff + sqC * ring.wx, ring.y, zOff + sqS * ring.dz);
           uvs.push(u, v);
         }
       }
@@ -711,24 +641,29 @@
           const b = a + 1;
           const c = (r + 1) * stride + s;
           const d = c + 1;
-          indices.push(a, b, d, a, d, c);
+          // Outward CCW winding!
+          indices.push(a, d, b, a, c, d);
         }
       }
       if (capBottom) {
         const centerIdx = positions.length / 3;
-        positions.push(0, rings[0].y, 0);
+        const r0 = rings[0];
+        positions.push(r0.xOff || 0, r0.y, r0.zOff || 0);
         uvs.push(0.5, 0);
         for (let s = 0; s < segs; s++) {
-          indices.push(centerIdx, s + 1, s);
+          // Bottom cap outward normal = (0, -1, 0)
+          indices.push(centerIdx, s, s + 1);
         }
       }
       if (capTop) {
         const centerIdx = positions.length / 3;
         const base = (ringCount - 1) * stride;
-        positions.push(0, rings[ringCount - 1].y, 0);
+        const rLast = rings[ringCount - 1];
+        positions.push(rLast.xOff || 0, rLast.y, rLast.zOff || 0);
         uvs.push(0.5, 1);
         for (let s = 0; s < segs; s++) {
-          indices.push(centerIdx, base + s, base + s + 1);
+          // Top cap outward normal = (0, +1, 0)
+          indices.push(centerIdx, base + s + 1, base + s);
         }
       }
       const geo = new THREE.BufferGeometry();
@@ -736,10 +671,28 @@
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       geo.setIndex(indices);
       geo.computeVertexNormals();
+      weldLoftSeamNormals(geo, ringCount, segs);
       return geo;
     }
 
-    // Loft helper along Z with asymmetric top/bottom radii (for realistic canine torsos, heads & muzzles)
+    // Smooth tapered capsule-limb builder along Y (rounded spherical caps at BOTH ends -> ZERO flat cylinder lids or gaps!)
+    function buildTaperedLimbGeo(topR, botR, bodyLen, segs = 12, squircle = 0.96) {
+      const half = bodyLen * 0.5;
+      const rings = [
+        { y: -half - botR * 0.92, wx: botR * 0.20, dz: botR * 0.20 },
+        { y: -half - botR * 0.62, wx: botR * 0.74, dz: botR * 0.74 },
+        { y: -half,               wx: botR,        dz: botR },
+        { y: 0,                   wx: (topR + botR) * 0.51, dz: (topR + botR) * 0.51 },
+        { y: half,                wx: topR,        dz: topR },
+        { y: half + topR * 0.62,  wx: topR * 0.74, dz: topR * 0.74 },
+        { y: half + topR * 0.92,  wx: topR * 0.20, dz: topR * 0.20 }
+      ];
+      return buildLoftedTube(rings, segs, true, true, squircle);
+    }
+
+    // Loft helper along Z with asymmetric top/bottom radii (for realistic canine torsos, heads, necks & muzzles)
+    // Angle a goes 0 -> 2*PI around +Z: pos = (cos(a)*rx, yOff + sin(a)*ry, z).
+    // As a increases (b-a = +Y) and r increases (c-a = +Z), outward normal is +X = (b-a) x (c-a), so outward CCW quad is (a, b, d) & (a, d, c)!
     function buildAsymmetricLoftZ(rings, segs) {
       const positions = [];
       const uvs = [];
@@ -757,11 +710,10 @@
           const sa = Math.sin(a);
           const rx = ring.rx;
           const ry = sa >= 0 ? ring.ryTop : ring.ryBot;
-          // Gentle anatomical flattening along spine & sides
-          const sqC = Math.sign(ca) * Math.pow(Math.abs(ca), 0.88);
-          const sqS = Math.sign(sa) * Math.pow(Math.abs(sa), 0.88);
+          const sqC = Math.sign(ca) * Math.pow(Math.abs(ca), 0.90);
+          const sqS = Math.sign(sa) * Math.pow(Math.abs(sa), 0.90);
           positions.push(sqC * rx, ring.yOff + sqS * ry, ring.z);
-          // Map v so 0.0 is top spine (a=PI/2) and 1.0 is belly (a=3PI/2) for clean dorsal-ventral fur shading!
+          // Map vCoat so 0.0 is top spine (a=PI/2) and 1.0 is belly (a=3PI/2)
           const vCoat = 0.5 - 0.5 * sa;
           uvs.push(u, vCoat);
         }
@@ -772,28 +724,295 @@
           const b = a + 1;
           const c = (r + 1) * stride + s;
           const d = c + 1;
-          indices.push(a, d, b, a, c, d);
+          // Outward CCW winding!
+          indices.push(a, b, d, a, d, c);
         }
       }
-      // End caps
+      // Back end cap (normal points -Z)
       const backCenter = positions.length / 3;
-      positions.push(0, rings[0].yOff, rings[0].z - 0.008);
+      positions.push(0, rings[0].yOff, rings[0].z - 0.010);
       uvs.push(0, 0.5);
       for (let s = 0; s < segs; s++) {
-        indices.push(backCenter, s, s + 1);
+        indices.push(backCenter, s + 1, s);
       }
+      // Front end cap (normal points +Z)
       const frontCenter = positions.length / 3;
       const lastBase = (ringCount - 1) * stride;
-      positions.push(0, rings[ringCount - 1].yOff, rings[ringCount - 1].z + 0.008);
+      positions.push(0, rings[ringCount - 1].yOff, rings[ringCount - 1].z + 0.010);
       uvs.push(1, 0.5);
       for (let s = 0; s < segs; s++) {
-        indices.push(frontCenter, lastBase + s + 1, lastBase + s);
+        indices.push(frontCenter, lastBase + s, lastBase + s + 1);
       }
 
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       geo.setIndex(indices);
+      geo.computeVertexNormals();
+      weldLoftSeamNormals(geo, ringCount, segs);
+      return geo;
+    }
+
+    // ---------- SCULPTED ANATOMICAL GEOMETRIES (SOLID OUTWARD NORMALS, SEAMLESS JOINTS) ----------
+
+    // A. Sculpted Human Cranium (proper temples, cheekbones, tapered jawline & chin)
+    function buildHumanHeadGeo() {
+      const geo = new THREE.SphereGeometry(1, 22, 16);
+      // Rotate first so SphereGeometry u=0.5 (+X) faces +Z (forward in rig local space!)
+      geo.rotateY(-Math.PI * 0.5);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+
+        let rx = 0.072; // Left-right width (temples & cheekbones)
+        let ry = 0.094; // Vertical height (crown to chin)
+        let rz = 0.081; // Front-back depth (occiput to face)
+
+        if (y < 0) {
+          const jawT = Math.min(1, -y);
+          rx *= (1.0 - jawT * 0.28);
+          rz *= (1.0 - jawT * 0.16);
+          if (z > 0) {
+            rz *= (1.0 + jawT * 0.07);
+          }
+        } else {
+          rx *= (1.0 - y * 0.06);
+        }
+
+        if (Math.abs(x) > 0.65) {
+          rx *= 0.96;
+        }
+
+        pos.setXYZ(i, x * rx, y * ry, z * rz);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // B. Sculpted Tapered Human Torso (structured rounded shoulders -> chest -> natural waist -> smooth shirt/jacket hem)
+    function buildHumanTorsoGeo() {
+      const rings = [
+        { y: -0.015, wx: 0.106, dz: 0.068 }, // Soft hem overlap over waistband
+        { y:  0.008, wx: 0.110, dz: 0.072 }, // Hem fullness
+        { y:  0.075, wx: 0.104, dz: 0.068 }, // Natural waist taper
+        { y:  0.175, wx: 0.125, dz: 0.078 }, // Chest / ribcage
+        { y:  0.250, wx: 0.142, dz: 0.075 }, // Broad natural shoulders
+        { y:  0.288, wx: 0.116, dz: 0.064 }, // Trapezius slope into neck
+        { y:  0.308, wx: 0.056, dz: 0.052 }  // Collar base
+      ];
+      return buildLoftedTube(rings, 18, true, true, 0.84);
+    }
+
+    // C. Sculpted Human Pelvis / Hips (smooth waistband + full hip/seat volume)
+    function buildHumanPelvisGeo() {
+      const rings = [
+        { y: -0.068, wx: 0.100, dz: 0.066 },
+        { y: -0.018, wx: 0.108, dz: 0.072 },
+        { y:  0.036, wx: 0.105, dz: 0.069 },
+        { y:  0.066, wx: 0.098, dz: 0.064 }
+      ];
+      return buildLoftedTube(rings, 16, true, true, 0.86);
+    }
+
+    // D. Sculpted Low-Profile Sneaker (rounded toe box + ankle collar + flat sole)
+    function buildShoeGeo() {
+      const shape = new THREE.Shape();
+      shape.moveTo(-0.044, 0.0);
+      shape.lineTo(0.084, 0.0);
+      shape.lineTo(0.090, 0.014);
+      shape.quadraticCurveTo(0.084, 0.032, 0.046, 0.038);
+      shape.lineTo(0.014, 0.050);
+      shape.lineTo(-0.036, 0.048);
+      shape.lineTo(-0.046, 0.018);
+      shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.052,
+        bevelEnabled: true,
+        bevelThickness: 0.008,
+        bevelSize: 0.006,
+        bevelSegments: 3
+      });
+      geo.translate(0, 0, -0.026);
+      // Orient so +Z is forward toe and +Y is up
+      geo.rotateY(-Math.PI * 0.5);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // E. Sculpted Continuous Canine Torso (deep athletic brisket -> tucked flank/waist -> muscular rounded croup)
+    function buildCanineTorsoGeo(lenMul = 1.0, widMul = 1.0, chestDepth = 1.0) {
+      const rings = [
+        { z: -0.238 * lenMul, yOff:  0.012, rx: 0.044 * widMul, ryTop: 0.044, ryBot: 0.036 },
+        { z: -0.190 * lenMul, yOff:  0.016, rx: 0.086 * widMul, ryTop: 0.082, ryBot: 0.068 }, // Muscular haunches
+        { z: -0.105 * lenMul, yOff:  0.020, rx: 0.074 * widMul, ryTop: 0.074, ryBot: 0.054 }, // Tucked waist / flank
+        { z: -0.010 * lenMul, yOff:  0.012, rx: 0.084 * widMul, ryTop: 0.082, ryBot: 0.078 * chestDepth }, // Ribcage
+        { z:  0.098 * lenMul, yOff:  0.000, rx: 0.094 * widMul, ryTop: 0.090, ryBot: 0.098 * chestDepth }, // Deep brisket
+        { z:  0.188 * lenMul, yOff:  0.012, rx: 0.080 * widMul, ryTop: 0.084, ryBot: 0.078 * chestDepth }, // Shoulders / forechest
+        { z:  0.235 * lenMul, yOff:  0.026, rx: 0.046 * widMul, ryTop: 0.048, ryBot: 0.042 }  // Sternum taper
+      ];
+      return buildAsymmetricLoftZ(rings, 16);
+    }
+
+    // F. Sculpted Canine Cranium (broad brow, gentle forehead stop, softly rounded cheeks)
+    function buildCanineHeadGeo(widMul = 1.0) {
+      const rings = [
+        { z: -0.090, yOff:  0.004, rx: 0.044 * widMul, ryTop: 0.044, ryBot: 0.036 },
+        { z: -0.048, yOff:  0.010, rx: 0.080 * widMul, ryTop: 0.076, ryBot: 0.058 },
+        { z:  0.018, yOff:  0.008, rx: 0.078 * widMul, ryTop: 0.072, ryBot: 0.056 },
+        { z:  0.066, yOff:  0.000, rx: 0.060 * widMul, ryTop: 0.052, ryBot: 0.044 },
+        { z:  0.090, yOff: -0.008, rx: 0.038 * widMul, ryTop: 0.032, ryBot: 0.028 }
+      ];
+      return buildAsymmetricLoftZ(rings, 14);
+    }
+
+    // G. Sculpted Canine Tapered Wedge Muzzle (broad cheek transition -> tapered nasal bridge -> gentle chin)
+    function buildCanineMuzzleGeo(lenMul = 1.0, widMul = 1.0) {
+      const rings = [
+        { z: -0.024,          yOff:  0.004, rx: 0.058 * widMul, ryTop: 0.042, ryBot: 0.036 },
+        { z:  0.036 * lenMul, yOff:  0.001, rx: 0.044 * widMul, ryTop: 0.032, ryBot: 0.028 },
+        { z:  0.088 * lenMul, yOff: -0.002, rx: 0.032 * widMul, ryTop: 0.024, ryBot: 0.021 },
+        { z:  0.112 * lenMul, yOff: -0.003, rx: 0.022 * widMul, ryTop: 0.018, ryBot: 0.015 }
+      ];
+      return buildAsymmetricLoftZ(rings, 12);
+    }
+
+    // H. Sculpted Muscular Canine Neck (smoothly tapered from chest/withers up to skull base)
+    function buildCanineNeckGeo() {
+      const rings = [
+        { y: -0.025, wx: 0.076, dz: 0.082 }, // Broad chest/withers collar base
+        { y:  0.030, wx: 0.066, dz: 0.072 },
+        { y:  0.090, wx: 0.056, dz: 0.062 },
+        { y:  0.135, wx: 0.048, dz: 0.054 }  // Skull base
+      ];
+      return buildLoftedTube(rings, 14, true, true, 0.94);
+    }
+
+    // I. Sculpted Natural Perked Ear Pinna (well-proportioned curved triangular canine ear)
+    function buildPerkedEarGeo() {
+      const shape = new THREE.Shape();
+      shape.moveTo(-0.028, -0.008);
+      shape.lineTo(0.028, -0.008);
+      shape.quadraticCurveTo(0.024, 0.044, 0.005, 0.086);
+      shape.quadraticCurveTo(-0.002, 0.092, -0.008, 0.085);
+      shape.quadraticCurveTo(-0.024, 0.044, -0.028, -0.008);
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.011,
+        bevelEnabled: true,
+        bevelThickness: 0.006,
+        bevelSize: 0.005,
+        bevelSegments: 2
+      });
+      geo.translate(0, 0, -0.0055);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // J. Sculpted Soft Folded Drop Ear Flap (Lab/Golden/Beagle/Dachshund)
+    function buildDropEarGeo() {
+      const shape = new THREE.Shape();
+      shape.moveTo(-0.026, 0.012);
+      shape.lineTo(0.026, 0.012);
+      shape.quadraticCurveTo(0.038, -0.042, 0.025, -0.094);
+      shape.quadraticCurveTo(0.002, -0.114, -0.023, -0.092);
+      shape.quadraticCurveTo(-0.034, -0.042, -0.026, 0.012);
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.012,
+        bevelEnabled: true,
+        bevelThickness: 0.006,
+        bevelSize: 0.005,
+        bevelSegments: 2
+      });
+      geo.translate(0, 0, -0.006);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // K. Sculpted Flat-Bottomed Canine Paw
+    function buildPawGeo() {
+      const geo = new THREE.SphereGeometry(1, 10, 8);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i) * 0.030;
+        let y = pos.getY(i) * 0.018;
+        let z = pos.getZ(i) * 0.038;
+        if (y < 0) y *= 0.25;
+        pos.setXYZ(i, x, y + 0.005, z + 0.012);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // L. Rounded Soft Hand (replaces boxy square paddle!)
+    function buildHandGeo() {
+      const geo = new THREE.SphereGeometry(1, 10, 8);
+      geo.scale(0.019, 0.032, 0.024);
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // M. Softly Rounded Canine Nose Pad
+    function buildDogNoseGeo() {
+      const geo = new THREE.SphereGeometry(1, 10, 8);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i) * 0.020;
+        let y = pos.getY(i) * 0.014;
+        const z = pos.getZ(i) * 0.014;
+        if (y < 0) y *= 0.85;
+        pos.setXYZ(i, x, y, z);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    // N. Smooth Volumetric Long Hair Drape (replaces boxy back panel!)
+    function buildLongHairBackGeo() {
+      const rings = [
+        { y: -0.135, wx: 0.088, dz: 0.036, zOff: -0.068 }, // Soft tapered ends
+        { y: -0.065, wx: 0.094, dz: 0.056, zOff: -0.048 }, // Mid shoulder drape
+        { y:  0.005, wx: 0.088, dz: 0.072, zOff: -0.022 }, // Crown wrap
+        { y:  0.068, wx: 0.076, dz: 0.078, zOff: -0.008 }, // Upper skull wrap
+        { y:  0.104, wx: 0.038, dz: 0.042, zOff: -0.006 }  // Crown top
+      ];
+      return buildLoftedTube(rings, 16, true, true, 0.90);
+    }
+
+    // O. Sculpted Curved Ponytail
+    function buildPonytailGeo() {
+      const rings = [
+        { y: -0.115, wx: 0.010, dz: 0.010, zOff: -0.042 },
+        { y: -0.065, wx: 0.024, dz: 0.026, zOff: -0.032 },
+        { y: -0.015, wx: 0.028, dz: 0.030, zOff: -0.016 },
+        { y:  0.020, wx: 0.018, dz: 0.018, zOff:  0.000 }
+      ];
+      return buildLoftedTube(rings, 10, true, true, 0.95);
+    }
+
+    // P. Sculpted Curved Cap Visor (replaces flat plank!)
+    function buildCapVisorGeo() {
+      const shape = new THREE.Shape();
+      shape.moveTo(-0.062, 0.0);
+      shape.quadraticCurveTo(-0.056, 0.064, 0.0, 0.076);
+      shape.quadraticCurveTo(0.056, 0.064, 0.062, 0.0);
+      shape.quadraticCurveTo(0.0, 0.014, -0.062, 0.0);
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.006,
+        bevelEnabled: true,
+        bevelThickness: 0.002,
+        bevelSize: 0.002,
+        bevelSegments: 2
+      });
+      geo.rotateX(Math.PI * 0.5);
+      // Slight natural visor curve across X
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        pos.setY(i, y - x * x * 1.4 - z * 0.10);
+      }
       geo.computeVertexNormals();
       return geo;
     }
@@ -802,28 +1021,36 @@
     cache.geometries.humanTorso = buildHumanTorsoGeo();
     cache.geometries.humanPelvis = buildHumanPelvisGeo();
     cache.geometries.shoe = buildShoeGeo();
-    cache.geometries.neck = new THREE.CylinderGeometry(0.034, 0.040, 0.082, 10);
-    cache.geometries.thigh = new THREE.CylinderGeometry(0.048, 0.037, 0.215, 10);
-    cache.geometries.calf = new THREE.CylinderGeometry(0.036, 0.027, 0.210, 10);
-    cache.geometries.upperArm = new THREE.CylinderGeometry(0.034, 0.029, 0.165, 9);
-    cache.geometries.forearm = new THREE.CylinderGeometry(0.028, 0.022, 0.155, 9);
-    cache.geometries.hand = new THREE.BoxGeometry(0.028, 0.048, 0.038);
-    cache.geometries.noseBridge = new THREE.ConeGeometry(0.013, 0.032, 4);
-    cache.geometries.earFlat = new THREE.BoxGeometry(0.012, 0.028, 0.018);
+    cache.geometries.neck = buildTaperedLimbGeo(0.034, 0.042, 0.070, 12);
+    // Seamless rounded-end limbs (ZERO gaps or flat cylinder caps at shoulders, elbows, hips, or knees!)
+    cache.geometries.thigh = buildTaperedLimbGeo(0.054, 0.041, 0.178, 12);
+    cache.geometries.calf = buildTaperedLimbGeo(0.040, 0.030, 0.184, 12);
+    cache.geometries.upperArm = buildTaperedLimbGeo(0.039, 0.031, 0.132, 12);
+    cache.geometries.forearm = buildTaperedLimbGeo(0.030, 0.023, 0.130, 12);
+    cache.geometries.hand = buildHandGeo();
+    cache.geometries.noseBridge = new THREE.ConeGeometry(0.011, 0.028, 6);
+    cache.geometries.earFlat = new THREE.SphereGeometry(0.015, 8, 6);
+    cache.geometries.earFlat.scale(0.45, 1.0, 0.72);
+    cache.geometries.longHairBack = buildLongHairBackGeo();
+    cache.geometries.ponytail = buildPonytailGeo();
+    cache.geometries.capVisor = buildCapVisorGeo();
 
+    // Dog sculpted anatomical parts
+    cache.geometries.dogNeck = buildCanineNeckGeo();
     cache.geometries.dogPerkedEar = buildPerkedEarGeo();
     cache.geometries.dogDropEar = buildDropEarGeo();
     cache.geometries.dogPaw = buildPawGeo();
-    cache.geometries.dogNeck = new THREE.CylinderGeometry(0.048, 0.068, 0.145, 10);
-    cache.geometries.dogCollar = new THREE.TorusGeometry(0.064, 0.013, 7, 16);
-    cache.geometries.dogTag = new THREE.CylinderGeometry(0.015, 0.015, 0.005, 10);
-    cache.geometries.dogUpperLeg = new THREE.CylinderGeometry(0.034, 0.024, 0.135, 8);
-    cache.geometries.dogLowerLeg = new THREE.CylinderGeometry(0.023, 0.018, 0.130, 8);
-    cache.geometries.dogHindThigh = new THREE.CylinderGeometry(0.046, 0.029, 0.145, 8);
-    cache.geometries.dogHindHock = new THREE.CylinderGeometry(0.024, 0.018, 0.125, 8);
-    cache.geometries.dogTailSeg = new THREE.CylinderGeometry(0.014, 0.022, 0.095, 7);
-    cache.geometries.dogNose = new THREE.BoxGeometry(0.034, 0.024, 0.022);
-    cache.geometries.dogEye = new THREE.SphereGeometry(0.0135, 8, 6);
+    cache.geometries.dogCollar = new THREE.TorusGeometry(0.062, 0.011, 8, 18);
+    cache.geometries.dogTag = new THREE.CylinderGeometry(0.013, 0.013, 0.004, 10);
+    // Seamless muscular canine limbs with rounded shoulder/hip/knee caps!
+    cache.geometries.dogUpperLeg = buildTaperedLimbGeo(0.040, 0.026, 0.100, 10);
+    cache.geometries.dogLowerLeg = buildTaperedLimbGeo(0.024, 0.018, 0.106, 10);
+    cache.geometries.dogHindThigh = buildTaperedLimbGeo(0.052, 0.031, 0.108, 10);
+    cache.geometries.dogHindHock = buildTaperedLimbGeo(0.025, 0.018, 0.104, 10);
+    cache.geometries.dogTailSeg = buildTaperedLimbGeo(0.016, 0.024, 0.082, 8);
+    cache.geometries.dogTailTip = buildTaperedLimbGeo(0.008, 0.018, 0.084, 8);
+    cache.geometries.dogNose = buildDogNoseGeo();
+    cache.geometries.dogEye = new THREE.SphereGeometry(0.0125, 10, 8);
 
     const torsoGeoCache = new Map();
     const headGeoCache = new Map();
@@ -846,6 +1073,7 @@
     };
 
     cache.getClothMat = getClothMat;
+    cache.getTorsoMat = getTorsoMat;
     cache.getSkinMat = getSkinMat;
     cache.getFaceMat = getFaceMat;
     cache.getHairMat = getHairMat;
@@ -881,13 +1109,14 @@
     const isStaff = !!cfg.staffRole;
 
     const baseShirt = isStaff
-      ? mixHex(cfg.staffColor || '#2f7a4d', '#2b3430', 0.16)
+      ? mixHex(cfg.staffColor || '#2f7a4d', '#2b3430', 0.14)
       : NATURAL_SHIRTS[Math.abs(cfg.shirtIdx || seed) % NATURAL_SHIRTS.length];
     const hasJacket = !isStaff && (seed % 3 !== 0);
     const shortSleeves = !isStaff && !hasJacket && (seed % 2 === 0);
     const outerCol = isStaff
       ? baseShirt
       : (hasJacket ? NATURAL_JACKETS[(seed >> 1) % NATURAL_JACKETS.length] : baseShirt);
+    const innerShirtCol = hasJacket ? '#e8e2d6' : baseShirt;
     const pantsHex = isStaff
       ? '#2b333e'
       : NATURAL_PANTS[(seed >> 2) % NATURAL_PANTS.length];
@@ -898,115 +1127,118 @@
     const skinMat = assets.getSkinMat(skinHex);
     const faceMat = assets.getFaceMat(skinHex, hairHex, hasBeard, seed);
     const hairMat = assets.getHairMat(hairHex);
+    const torsoMat = assets.getTorsoMat(outerCol, innerShirtCol, hasJacket, isStaff);
     const outerMat = assets.getClothMat(outerCol, 0.90);
-    const innerShirtMat = assets.getClothMat(hasJacket ? '#e8e2d7' : baseShirt, 0.92);
     const pantsMat = assets.getClothMat(pantsHex, 0.93);
-    const beltMat = assets.getLeatherMat('#3d2b1f');
-    const shoeMat = assets.getLeatherMat(seed % 2 === 0 ? '#2b313a' : '#5e4330');
+    const beltMat = assets.getLeatherMat('#3a291e');
+    const shoeMat = assets.getLeatherMat(seed % 2 === 0 ? '#2f353f' : '#5e4431');
     const soleMat = assets.getClothMat('#e5e0d6', 0.85);
 
     const G = assets.geometries;
 
-    // 1. Pelvis + Belt
+    // 1. Pelvis + Flush Fitted Waistband (tucked cleanly under torso hem — NO floating saucer!)
     const pelvis = new THREE.Mesh(G.humanPelvis, pantsMat);
     pelvis.position.set(0, 0.435, 0);
     bodyPivot.add(pelvis);
 
-    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.106, 0.024, 12), beltMat);
-    belt.scale.set(1.0, 1.0, 0.65);
-    belt.position.set(0, 0.482, 0);
-    bodyPivot.add(belt);
+    if (!hasJacket) {
+      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.100, 0.102, 0.020, 16), beltMat);
+      belt.scale.set(1.0, 1.0, 0.65);
+      belt.position.set(0, 0.478, 0);
+      bodyPivot.add(belt);
+    }
 
-    // 2. Articulated Legs (Hip -> Thigh -> Knee -> Calf -> Flat-Soled Sneaker)
+    // 2. Seamless Articulated Legs (Hip -> Tapered Rounded Thigh -> Knee -> Calf -> Flat-Soled Sneaker)
     const makeLeg = (sideX) => {
       const hip = new THREE.Group();
       hip.position.set(sideX, 0.415, 0);
       bodyPivot.add(hip);
 
       const thigh = new THREE.Mesh(G.thigh, pantsMat);
-      thigh.position.set(0, -0.102, 0);
+      thigh.position.set(0, -0.095, 0);
       hip.add(thigh);
 
       const knee = new THREE.Group();
-      knee.position.set(0, -0.205, 0);
+      knee.position.set(0, -0.198, 0);
       hip.add(knee);
 
       const calf = new THREE.Mesh(G.calf, pantsMat);
-      calf.position.set(0, -0.102, 0);
+      calf.position.set(0, -0.098, 0);
       knee.add(calf);
 
       const shoe = new THREE.Mesh(G.shoe, shoeMat);
-      shoe.position.set(0, -0.210, 0.008);
+      shoe.position.set(0, -0.214, 0.008);
       knee.add(shoe);
 
-      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.012, 0.136), soleMat);
-      sole.position.set(0, -0.204, 0.025);
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.011, 0.132), soleMat);
+      sole.position.set(0, -0.212, 0.024);
       knee.add(sole);
 
       return { hip, knee };
     };
-    const legL = makeLeg(-0.056);
-    const legR = makeLeg(0.056);
+    const legL = makeLeg(-0.052);
+    const legR = makeLeg(0.052);
 
-    // 3. Upper Body Pivot (Torso + Tailored Jacket/Shirt + Backpack + Arms + Head)
+    // 3. Upper Body Pivot (Solid Outward-Normal Sculpted Torso + Organic Textured Jacket/Shirt + Optional Rucksack)
     const upperPivot = new THREE.Group();
-    upperPivot.position.set(0, 0.485, 0);
+    upperPivot.position.set(0, 0.482, 0);
     bodyPivot.add(upperPivot);
 
-    const torso = new THREE.Mesh(G.humanTorso, outerMat);
+    const torso = new THREE.Mesh(G.humanTorso, torsoMat);
     upperPivot.add(torso);
 
-    // Clean inner shirt V/crew placket for layered jackets (flat contoured panel, NOT a bubble)
-    if (hasJacket) {
-      const placket = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.255, 0.022), innerShirtMat);
-      placket.position.set(0, 0.155, 0.063);
-      upperPivot.add(placket);
-      // Tailored lapel strips
-      for (const s of [-1, 1]) {
-        const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.23, 0.016), outerMat);
-        lapel.position.set(s * 0.036, 0.165, 0.069);
-        lapel.rotation.z = -s * 0.06;
-        upperPivot.add(lapel);
-      }
-    }
+    // Subtle sculpted collar ring at top of shirt/jacket
+    const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.011, 8, 16), outerMat);
+    collarRing.rotation.x = Math.PI * 0.5;
+    collarRing.position.set(0, 0.304, 0.002);
+    upperPivot.add(collarRing);
 
-    // Staff utility badge / safety sash
+    // Staff brass utility badge
     if (isStaff) {
-      const badge = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.024, 0.012), assets.getBrassMat());
-      badge.position.set(0.052, 0.215, 0.072);
+      const badge = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.020, 0.008), assets.getBrassMat());
+      badge.position.set(0.048, 0.215, 0.076);
       upperPivot.add(badge);
     }
 
-    // Structured Canvas Daypack (beveled rucksack — NOT round eggs!)
+    // Structured Soft-Cornered Canvas Daypack
     if (hasBackpack) {
       const packCols = ['#364959', '#6e4934', '#3f5741', '#4b4e54'];
       const packMat = assets.getClothMat(packCols[seed % packCols.length], 0.92);
-      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.215, 0.088), packMat);
-      pack.position.set(0, 0.155, -0.105);
+      const packGeo = buildLoftedTubeHelper(THREE, [
+        { y: 0.055, wx: 0.078, dz: 0.044 },
+        { y: 0.085, wx: 0.084, dz: 0.048 },
+        { y: 0.225, wx: 0.080, dz: 0.045 },
+        { y: 0.258, wx: 0.064, dz: 0.036 }
+      ], 14, 0.72);
+      const pack = new THREE.Mesh(packGeo, packMat);
+      pack.position.set(0, 0, -0.104);
       upperPivot.add(pack);
-      const flap = new THREE.Mesh(new THREE.BoxGeometry(0.168, 0.055, 0.094), assets.getLeatherMat('#4a3525'));
-      flap.position.set(0, 0.245, -0.103);
+      const flap = new THREE.Mesh(new THREE.BoxGeometry(0.132, 0.036, 0.072), assets.getLeatherMat('#4a3525'));
+      flap.position.set(0, 0.244, -0.105);
       upperPivot.add(flap);
-      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.082, 0.026), packMat);
-      pocket.position.set(0, 0.105, -0.152);
-      upperPivot.add(pocket);
     }
 
-    // 4. Articulated Arms (Shoulder -> Upper Arm -> Elbow -> Forearm -> Hand Anchor)
+    // 4. Seamless Articulated Arms (Tucked Rounded Shoulder Deltoid -> Upper Arm -> Elbow -> Forearm -> Rounded Hand)
     const makeArm = (sideX) => {
       const shoulder = new THREE.Group();
-      shoulder.position.set(sideX, 0.258, 0);
+      // Tucked smoothly into the sculpted torso shoulder slope (ZERO detached stick gap!)
+      shoulder.position.set(sideX, 0.252, 0);
       upperPivot.add(shoulder);
 
       const upperMat = outerMat;
       const lowerMat = shortSleeves ? skinMat : outerMat;
 
+      // Soft rounded deltoid shoulder cap blending arm into torso
+      const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), upperMat);
+      deltoid.scale.set(0.95, 1.05, 0.95);
+      shoulder.add(deltoid);
+
       const uArm = new THREE.Mesh(G.upperArm, upperMat);
-      uArm.position.set(0, -0.080, 0);
+      uArm.position.set(0, -0.076, 0);
       shoulder.add(uArm);
 
       const elbow = new THREE.Group();
-      elbow.position.set(0, -0.158, 0);
+      elbow.position.set(0, -0.150, 0);
       shoulder.add(elbow);
 
       const fArm = new THREE.Mesh(G.forearm, lowerMat);
@@ -1014,41 +1246,41 @@
       elbow.add(fArm);
 
       const hand = new THREE.Mesh(G.hand, skinMat);
-      hand.position.set(0, -0.162, 0.004);
+      hand.position.set(0, -0.156, 0.004);
       elbow.add(hand);
 
       const handAnchor = new THREE.Object3D();
-      handAnchor.position.set(0, -0.172, 0.016);
+      handAnchor.position.set(0, -0.166, 0.014);
       elbow.add(handAnchor);
 
       return { shoulder, elbow, handAnchor };
     };
-    const armL = makeArm(-0.152);
-    const armR = makeArm(0.152);
+    const armL = makeArm(-0.132);
+    const armR = makeArm(0.132);
 
-    // 5. Neck & Sculpted Realistic Head Pivot (UV Face Texture + Sculpted Nose + Ears + Non-Bubbly Hair)
+    // 5. Neck & Sculpted Realistic Head Pivot (UV Face Texture + Sculpted Nose + Ears + Volumetric Hair)
     const neck = new THREE.Mesh(G.neck, skinMat);
-    neck.position.set(0, 0.328, 0);
+    neck.position.set(0, 0.330, 0);
     upperPivot.add(neck);
 
     const headPivot = new THREE.Group();
-    headPivot.position.set(0, 0.422, 0.004);
+    headPivot.position.set(0, 0.420, 0.004);
     upperPivot.add(headPivot);
 
     const cranium = new THREE.Mesh(G.humanHead, faceMat);
     headPivot.add(cranium);
 
-    // Subtle sculpted nose bridge (tapered ridge, NOT a clown ball)
+    // Subtle sculpted nose bridge
     const nose = new THREE.Mesh(G.noseBridge, skinMat);
-    nose.position.set(0, -0.004, 0.080);
-    nose.rotation.x = Math.PI * 0.42;
+    nose.position.set(0, -0.004, 0.079);
+    nose.rotation.x = Math.PI * 0.43;
     nose.rotation.y = Math.PI * 0.25;
     headPivot.add(nose);
 
-    // Flat tucked anatomical ears
+    // Subtle anatomical ears
     for (const s of [-1, 1]) {
       const ear = new THREE.Mesh(G.earFlat, skinMat);
-      ear.position.set(s * 0.070, -0.004, -0.004);
+      ear.position.set(s * 0.071, -0.004, -0.004);
       headPivot.add(ear);
     }
 
@@ -1059,125 +1291,129 @@
       const frameMat = assets.getLeatherMat('#1f2329');
       const lensMat = assets.getSunglassLensMat();
       for (const s of [-1, 1]) {
-        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.020, 0.006), lensMat);
-        lens.position.set(s * 0.024, 0.010, 0.080);
+        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.018, 0.005), lensMat);
+        lens.position.set(s * 0.023, 0.009, 0.080);
         sunglassesGroup.add(lens);
       }
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.005, 0.006), frameMat);
-      bridge.position.set(0, 0.012, 0.081);
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.004, 0.005), frameMat);
+      bridge.position.set(0, 0.011, 0.081);
       sunglassesGroup.add(bridge);
       headPivot.add(sunglassesGroup);
     }
 
-    // 6. Staff Headwear OR 8 Contoured Non-Bubbly Hairstyles
+    // 6. Staff Headwear OR 8 Natural Volumetric Hairstyles (properly seated on temples & nape — NO swim caps!)
     if (cfg.staffRole === 'CLEANER') {
-      // Crisp Park Ranger campaign hat (flat wide brim + pinched crown)
-      const hatMat = assets.getClothMat('#324d36', 0.90);
-      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.150, 0.012, 16), hatMat);
-      brim.position.set(0, 0.056, 0);
+      // Crisp Park Ranger campaign hat (wide brim + tapered crown + leather band)
+      const hatMat = assets.getClothMat('#345238', 0.90);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.140, 0.145, 0.010, 18), hatMat);
+      brim.position.set(0, 0.052, 0);
       headPivot.add(brim);
-      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.082, 0.072, 12), hatMat);
-      crown.position.set(0, 0.094, 0);
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.080, 0.068, 14), hatMat);
+      crown.position.set(0, 0.088, 0);
       headPivot.add(crown);
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.083, 0.084, 0.014, 12), assets.getLeatherMat('#4a2e19'));
-      band.position.set(0, 0.066, 0);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.081, 0.082, 0.013, 14), assets.getLeatherMat('#4a2e19'));
+      band.position.set(0, 0.061, 0);
       headPivot.add(band);
     } else if (isStaff) {
-      // Structured staff baseball cap
+      // Structured staff baseball cap with curved visor
       const capMat = assets.getClothMat(outerCol, 0.88);
-      const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.079, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), capMat);
+      const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.079, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), capMat);
       capDome.scale.set(0.98, 1.04, 1.08);
-      capDome.position.set(0, 0.026, -0.002);
+      capDome.position.set(0, 0.020, -0.003);
       headPivot.add(capDome);
-      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.094, 0.009, 0.068), capMat);
-      visor.position.set(0, 0.042, 0.082);
-      visor.rotation.x = 0.14;
+      const visor = new THREE.Mesh(G.capVisor, capMat);
+      visor.position.set(0, 0.044, 0.044);
       headPivot.add(visor);
     } else {
-      // Close-fitting hair base cap (conforms to skull rather than ballooning)
-      const buildHairCap = (hScaleY = 1.06, yOff = 0.016) => {
+      // Natural fitted hair crown wrapping temples & back of skull cleanly
+      const buildHairCrown = (scaleY = 1.06, yOff = 0.010, backExtend = true) => {
+        const grp = new THREE.Group();
         const cap = new THREE.Mesh(
-          new THREE.SphereGeometry(0.077, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
+          new THREE.SphereGeometry(0.078, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.64),
           hairMat
         );
-        cap.scale.set(0.98, hScaleY, 1.08);
-        cap.position.set(0, yOff, -0.005);
-        return cap;
+        cap.scale.set(1.01, scaleY, 1.09);
+        cap.position.set(0, yOff, -0.007);
+        grp.add(cap);
+        if (backExtend) {
+          // Covers nape cleanly so the back of the head looks full and natural
+          const nape = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), hairMat);
+          nape.scale.set(1.02, 0.92, 0.74);
+          nape.position.set(0, -0.018, -0.044);
+          grp.add(nape);
+        }
+        return grp;
       };
 
       if (style === 0) {
-        // Textured short crop / side-part
-        headPivot.add(buildHairCap(1.06, 0.018));
-        const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.026, 0.042), hairMat);
-        fringe.position.set(0.008, 0.072, 0.044);
-        fringe.rotation.z = -0.08;
-        headPivot.add(fringe);
+        // Textured natural side-parted crop
+        headPivot.add(buildHairCrown(1.08, 0.012, true));
+        const sweep = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 8), hairMat);
+        sweep.scale.set(1.25, 0.44, 0.78);
+        sweep.position.set(0.012, 0.074, 0.030);
+        sweep.rotation.z = -0.12;
+        headPivot.add(sweep);
       } else if (style === 1) {
-        // Sleek shoulder-length layered hair (flat contoured panels, zero giant bubble spheres)
-        headPivot.add(buildHairCap(1.06, 0.018));
-        const backCurtain = new THREE.Mesh(new THREE.BoxGeometry(0.142, 0.185, 0.044), hairMat);
-        backCurtain.position.set(0, -0.048, -0.068);
-        backCurtain.rotation.x = 0.10;
-        headPivot.add(backCurtain);
-        for (const s of [-1, 1]) {
-          const sideCurtain = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.165, 0.074), hairMat);
-          sideCurtain.position.set(s * 0.070, -0.042, -0.016);
-          headPivot.add(sideCurtain);
-        }
+        // Soft sculpted shoulder-length layered hair (smooth lofted drape, ZERO flat box!)
+        const drape = new THREE.Mesh(G.longHairBack, hairMat);
+        headPivot.add(drape);
+        const top = new THREE.Mesh(new THREE.SphereGeometry(0.079, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+        top.scale.set(1.02, 1.08, 1.10);
+        top.position.set(0, 0.014, -0.006);
+        headPivot.add(top);
       } else if (style === 2) {
         // Neat low bun / chignon
-        headPivot.add(buildHairCap(1.04, 0.016));
-        const bun = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.034, 10), hairMat);
-        bun.rotation.x = Math.PI * 0.42;
-        bun.position.set(0, 0.010, -0.092);
+        headPivot.add(buildHairCrown(1.05, 0.010, true));
+        const bun = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), hairMat);
+        bun.scale.set(1.05, 0.92, 0.88);
+        bun.position.set(0, 0.008, -0.095);
         headPivot.add(bun);
       } else if (style === 3) {
         // Clean tapered short fade
-        headPivot.add(buildHairCap(0.98, 0.022));
+        headPivot.add(buildHairCrown(1.00, 0.016, false));
       } else if (style === 4) {
-        // Contoured ponytail (fitted crown + tapered tail)
-        headPivot.add(buildHairCap(1.05, 0.016));
-        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.135, 8), hairMat);
-        tail.position.set(0, -0.020, -0.104);
-        tail.rotation.x = Math.PI * 0.88;
+        // Fitted crown + sculpted curved ponytail
+        headPivot.add(buildHairCrown(1.06, 0.010, true));
+        const tail = new THREE.Mesh(G.ponytail, hairMat);
+        tail.position.set(0, 0.012, -0.088);
         headPivot.add(tail);
       } else if (style === 5) {
         // Draped matte headscarf / hijab
         const hijabCols = ['#8a6168', '#6b2f38', '#2f455c', '#4a6152', '#baa890'];
         const hMat = assets.getClothMat(hijabCols[seed % hijabCols.length], 0.92);
-        const wrap = new THREE.Mesh(new THREE.SphereGeometry(0.083, 14, 12), hMat);
-        wrap.scale.set(1.02, 1.12, 1.06);
-        wrap.position.set(0, 0.008, -0.014);
+        const wrap = new THREE.Mesh(new THREE.SphereGeometry(0.084, 16, 12), hMat);
+        wrap.scale.set(1.03, 1.10, 1.07);
+        wrap.position.set(0, 0.006, -0.014);
         headPivot.add(wrap);
-        const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.110, 0.105, 12), hMat);
-        drape.scale.set(1.0, 1.0, 0.82);
-        drape.position.set(0, -0.095, -0.008);
+        const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.106, 0.095, 14), hMat);
+        drape.scale.set(1.0, 1.0, 0.80);
+        drape.position.set(0, -0.090, -0.008);
         headPivot.add(drape);
       } else if (style === 6) {
-        // Knit beanie with folded cuff
+        // Soft knit beanie with folded cuff + hair peeking underneath
+        headPivot.add(buildHairCrown(0.98, 0.004, true));
         const beanieCols = ['#6e3535', '#2f4254', '#4d5c45', '#6b5c49'];
         const bMat = assets.getClothMat(beanieCols[seed % beanieCols.length], 0.94);
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.080, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), bMat);
-        dome.scale.set(1.0, 1.15, 1.08);
-        dome.position.set(0, 0.025, -0.004);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.082, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), bMat);
+        dome.scale.set(1.01, 1.16, 1.09);
+        dome.position.set(0, 0.024, -0.005);
         headPivot.add(dome);
-        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.077, 0.015, 7, 16), bMat);
+        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.077, 0.014, 8, 18), bMat);
         cuff.rotation.x = Math.PI * 0.5;
-        cuff.scale.set(0.98, 1.08, 1.0);
-        cuff.position.set(0, 0.044, -0.004);
+        cuff.scale.set(1.0, 1.08, 1.0);
+        cuff.position.set(0, 0.042, -0.005);
         headPivot.add(cuff);
       } else {
-        // Casual baseball cap + hair underneath
+        // Casual baseball cap with curved visor + hair underneath
         const capCols = ['#2f4863', '#47614c', '#7a4538', '#3c424a'];
         const capMat = assets.getClothMat(capCols[seed % capCols.length], 0.90);
-        headPivot.add(buildHairCap(1.0, 0.010));
-        const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.080, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), capMat);
-        capDome.scale.set(0.98, 1.04, 1.08);
-        capDome.position.set(0, 0.026, -0.002);
+        headPivot.add(buildHairCrown(0.98, 0.006, true));
+        const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.081, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), capMat);
+        capDome.scale.set(1.0, 1.05, 1.09);
+        capDome.position.set(0, 0.022, -0.003);
         headPivot.add(capDome);
-        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.094, 0.009, 0.068), capMat);
-        visor.position.set(0, 0.042, 0.082);
-        visor.rotation.x = 0.14;
+        const visor = new THREE.Mesh(G.capVisor, capMat);
+        visor.position.set(0, 0.045, 0.044);
         headPivot.add(visor);
       }
     }
@@ -1190,7 +1426,6 @@
       root,
       update(fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather) {
         // Barkitect (fx, fy, z=0) -> Three.js Y-up (X=fx, Y=0, Z=fy)
-        // Barkitect yaw=0 faces +X; our rig local forward is +Z, so rotY = Math.PI/2 - yaw
         root.position.set(fx, 0, fy);
         root.rotation.y = Math.PI * 0.5 - yaw;
 
@@ -1201,50 +1436,62 @@
         const walking = isMoving && !isCheering;
         const s = walking ? Math.sin(animPhase) : 0;
         const c = walking ? Math.cos(animPhase) : 0;
-        const breath = Math.sin(elapsed * 2.1 + seed * 0.7) * 0.005;
+        const breath = Math.sin(elapsed * 2.1 + seed * 0.7) * 0.004;
 
-        // Vertical stride bob (natural, subtle)
+        // Vertical stride bob
         bodyPivot.position.y = walking
-          ? Math.abs(s) * 0.020
-          : (isCheering ? Math.abs(Math.sin(elapsed * 4.8 + seed)) * 0.032 : breath * 0.4);
+          ? Math.abs(s) * 0.018
+          : (isCheering ? Math.abs(Math.sin(elapsed * 4.2 + seed)) * 0.014 : breath * 0.4);
 
         // Subtle pelvis sway & torso counter-twist
-        bodyPivot.rotation.z = walking ? s * 0.03 : 0;
-        upperPivot.rotation.y = walking ? -s * 0.10 : 0;
-        upperPivot.rotation.x = walking ? 0.04 : (isCheering ? 0.06 : 0.01);
+        bodyPivot.rotation.z = walking ? s * 0.025 : 0;
+        upperPivot.rotation.y = walking ? -s * 0.09 : 0;
+        upperPivot.rotation.x = walking ? 0.035 : (isCheering ? 0.04 : 0.01);
 
-        // Anatomical Leg Stride (hips pitch forward/back; knees bend ONLY backward cleanly)
-        legL.hip.rotation.x = -s * 0.48;
-        legR.hip.rotation.x = s * 0.48;
-        legL.knee.rotation.x = walking ? Math.max(0.05, c * 0.58) : 0.04;
-        legR.knee.rotation.x = walking ? Math.max(0.05, -c * 0.58) : 0.04;
+        // Anatomical Leg Stride (knees bend cleanly backward only)
+        legL.hip.rotation.x = -s * 0.44;
+        legR.hip.rotation.x = s * 0.44;
+        legL.knee.rotation.x = walking ? Math.max(0.04, c * 0.52) : 0.03;
+        legR.knee.rotation.x = walking ? Math.max(0.04, -c * 0.52) : 0.03;
 
-        // Arms (natural swing, relaxed leash hold, or natural clapping/watching cheer)
+        // Natural, relaxed arm poses (ZERO zombie arms!)
         if (isCheering) {
-          const clap = Math.sin(elapsed * 7.5 + seed) * 0.18;
-          armL.shoulder.rotation.set(-0.78, 0, -0.18 + clap * 0.4);
-          armL.elbow.rotation.x = -1.15;
-          armR.shoulder.rotation.set(-0.85, 0, 0.18 - clap * 0.4);
-          armR.elbow.rotation.x = -1.10;
+          // Warm relaxed applause tucked naturally near lower chest, or casual one-hand wave
+          if (seed % 3 === 0) {
+            // Casual friendly wave with right hand, left arm relaxed at side
+            const wave = Math.sin(elapsed * 6.5 + seed) * 0.16;
+            armL.shoulder.rotation.set(-0.06, 0, -0.06);
+            armL.elbow.rotation.x = -0.18;
+            armR.shoulder.rotation.set(-0.55, 0, 0.24 + wave);
+            armR.elbow.rotation.x = -1.45;
+          } else {
+            // Natural gentle clapping tucked close to the chest (elbows down & inward!)
+            const clap = Math.sin(elapsed * 7.2 + seed) * 0.12;
+            armL.shoulder.rotation.set(-0.26, 0.22 + clap, -0.14);
+            armL.elbow.rotation.x = -1.18;
+            armR.shoulder.rotation.set(-0.26, -0.22 - clap, 0.14);
+            armR.elbow.rotation.x = -1.18;
+          }
         } else {
-          armL.shoulder.rotation.set(s * 0.36, 0, -0.05);
-          armL.elbow.rotation.x = walking ? -0.22 - Math.max(0, s) * 0.25 : -0.14;
+          armL.shoulder.rotation.set(s * 0.32, 0, -0.06);
+          armL.elbow.rotation.x = walking ? -0.18 - Math.max(0, s) * 0.20 : -0.12;
 
           if (holdingLeash) {
-            const lb = walking ? s * 0.08 : Math.sin(elapsed * 2.0 + seed) * 0.03;
-            armR.shoulder.rotation.set(-0.34 + lb, 0, 0.08);
-            armR.elbow.rotation.x = -0.68;
+            // Relaxed natural leash grip at waist/hip height
+            const lb = walking ? s * 0.07 : Math.sin(elapsed * 2.0 + seed) * 0.025;
+            armR.shoulder.rotation.set(-0.18 + lb, 0, 0.06);
+            armR.elbow.rotation.x = -0.44;
           } else {
-            armR.shoulder.rotation.set(-s * 0.36, 0, 0.05);
-            armR.elbow.rotation.x = walking ? -0.22 - Math.max(0, -s) * 0.25 : -0.14;
+            armR.shoulder.rotation.set(-s * 0.32, 0, 0.06);
+            armR.elbow.rotation.x = walking ? -0.18 - Math.max(0, -s) * 0.20 : -0.12;
           }
         }
 
         // Gentle natural head glance
         headPivot.rotation.y = isCheering
-          ? Math.sin(elapsed * 2.4 + seed) * 0.12
-          : (!walking ? Math.sin(elapsed * 0.7 + seed * 1.3) * 0.20 : s * 0.04);
-        headPivot.rotation.x = isCheering ? -0.06 : 0.02;
+          ? Math.sin(elapsed * 2.2 + seed) * 0.12
+          : (!walking ? Math.sin(elapsed * 0.7 + seed * 1.3) * 0.18 : s * 0.04);
+        headPivot.rotation.x = isCheering ? -0.04 : 0.02;
 
         // Compute accurate world right-hand position for leash attachment
         root.updateMatrixWorld(true);
@@ -1252,6 +1499,57 @@
         return worldHand;
       }
     };
+  }
+
+  // Small standalone loft helper for backpack (uses same outward CCW winding)
+  function buildLoftedTubeHelper(THREE, rings, segs, sqPow) {
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const ringCount = rings.length;
+    const stride = segs + 1;
+    for (let r = 0; r < ringCount; r++) {
+      const ring = rings[r];
+      const v = r / Math.max(1, ringCount - 1);
+      for (let s = 0; s <= segs; s++) {
+        const u = s / segs;
+        const a = u * Math.PI * 2;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        positions.push(
+          Math.sign(ca) * Math.pow(Math.abs(ca), sqPow) * ring.wx,
+          ring.y,
+          Math.sign(sa) * Math.pow(Math.abs(sa), sqPow) * ring.dz
+        );
+        uvs.push(u, v);
+      }
+    }
+    for (let r = 0; r < ringCount - 1; r++) {
+      for (let s = 0; s < segs; s++) {
+        const a = r * stride + s;
+        const b = a + 1;
+        const c = (r + 1) * stride + s;
+        const d = c + 1;
+        indices.push(a, d, b, a, c, d);
+      }
+    }
+    const botIdx = positions.length / 3;
+    positions.push(0, rings[0].y, 0);
+    uvs.push(0.5, 0);
+    for (let s = 0; s < segs; s++) indices.push(botIdx, s, s + 1);
+    const topIdx = positions.length / 3;
+    const base = (ringCount - 1) * stride;
+    positions.push(0, rings[ringCount - 1].y, 0);
+    uvs.push(0.5, 1);
+    for (let s = 0; s < segs; s++) indices.push(topIdx, base + s + 1, base + s);
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    weldLoftSeamNormals(geo, ringCount, segs);
+    return geo;
   }
 
   // ---------- REALISTIC THREE.JS BREED-ACCURATE ANATOMICAL DOG RIG ----------
@@ -1267,11 +1565,11 @@
     const isDalmatian = b.includes('DALMATIAN') || b.includes('AUSSIE');
 
     const perked = perkedFlag || isCorgi || isHusky || isShepherd || b.includes('FRENCH') || b.includes('TERRIER');
-    const lenMul = isDachshund ? 1.32 : isCorgi ? 1.20 : isBulldog ? 0.88 : 1.02;
-    const widMul = isBulldog ? 1.24 : isCorgi ? 1.08 : isDachshund ? 0.86 : 0.98;
-    const legMul = isDachshund ? 0.56 : isCorgi ? 0.64 : isBulldog ? 0.82 : 1.02;
+    const lenMul = isDachshund ? 1.32 : isCorgi ? 1.18 : isBulldog ? 0.88 : 1.02;
+    const widMul = isBulldog ? 1.22 : isCorgi ? 1.08 : isDachshund ? 0.88 : 0.98;
+    const legMul = isDachshund ? 0.56 : isCorgi ? 0.64 : isBulldog ? 0.82 : 1.00;
     const chestDepth = isShepherd || isHusky ? 1.08 : isBulldog ? 1.12 : 1.0;
-    const snoutMul = isBulldog ? 0.58 : (isShepherd || isHusky || isDachshund) ? 1.18 : 1.0;
+    const snoutMul = isBulldog ? 0.58 : (isShepherd || isHusky || isDachshund) ? 1.16 : 1.0;
     const pattern = isDalmatian ? 'spots' : isShepherd || isBeagle ? 'saddle' : isHusky ? 'husky' : 'cream_belly';
 
     return {
@@ -1294,44 +1592,44 @@
     const furMat = assets.getFurMat(coatHex, accentHex, bp.pattern);
     const solidFurMat = assets.getFurMat(coatHex, accentHex, 'solid');
     const earMat = assets.getFurMat(earHex, accentHex, 'solid');
-    const innerEarMat = assets.getClothMat(mixHex(coatHex, '#d9a49c', 0.55), 0.92);
-    const muzzleMat = assets.getFurMat(bp.isHusky ? '#eee7dc' : mixHex(coatHex, accentHex, 0.22), accentHex, 'solid');
+    const innerEarMat = assets.getClothMat(mixHex(coatHex, '#d9a49c', 0.52), 0.92);
+    const muzzleMat = assets.getFurMat(bp.isHusky ? '#eee7dc' : mixHex(coatHex, accentHex, 0.24), accentHex, 'solid');
     const pawMat = assets.getFurMat(mixHex(coatHex, accentHex, 0.45), accentHex, 'solid');
 
     const G = assets.geometries;
-    const legH = 0.245 * bp.legMul;
+    const legH = 0.238 * bp.legMul;
 
-    // 1. Sculpted Continuous Canine Torso (deep brisket + tucked waist + muscular croup)
+    // 1. Solid Outward-Normal Sculpted Canine Torso (deep brisket + tucked flank + muscular croup)
     const torsoPivot = new THREE.Group();
-    torsoPivot.position.set(0, legH + 0.04, 0);
+    torsoPivot.position.set(0, legH + 0.036, 0);
     bodyGroup.add(torsoPivot);
 
     const torsoGeo = assets.getDogTorsoGeo(bp.lenMul, bp.widMul, bp.chestDepth);
     const torsoMesh = new THREE.Mesh(torsoGeo, furMat);
     torsoPivot.add(torsoMesh);
 
-    // 2. Articulated Front Legs (Shoulder -> Forearm -> Compact Paw)
-    const frontZ = 0.145 * bp.lenMul;
-    const rearZ = -0.155 * bp.lenMul;
-    const legHalfX = 0.068 * bp.widMul;
+    // 2. Seamless Muscular Front Legs (tucked cleanly inside brisket/shoulders — ZERO stick gaps!)
+    const frontZ = 0.135 * bp.lenMul;
+    const rearZ = -0.148 * bp.lenMul;
+    const legHalfX = 0.060 * bp.widMul;
 
     const makeFrontLeg = (sideX) => {
       const sh = new THREE.Group();
-      sh.position.set(sideX, -0.02, frontZ);
+      sh.position.set(sideX, -0.015, frontZ);
       torsoPivot.add(sh);
 
       const upper = new THREE.Mesh(G.dogUpperLeg, solidFurMat);
       upper.scale.set(1, bp.legMul, 1);
-      upper.position.set(0, -0.062 * bp.legMul, 0);
+      upper.position.set(0, -0.056 * bp.legMul, 0);
       sh.add(upper);
 
       const elbow = new THREE.Group();
-      elbow.position.set(0, -0.125 * bp.legMul, 0);
+      elbow.position.set(0, -0.118 * bp.legMul, 0);
       sh.add(elbow);
 
       const lower = new THREE.Mesh(G.dogLowerLeg, solidFurMat);
       lower.scale.set(1, bp.legMul, 1);
-      lower.position.set(0, -0.060 * bp.legMul, 0);
+      lower.position.set(0, -0.058 * bp.legMul, 0);
       elbow.add(lower);
 
       const paw = new THREE.Mesh(G.dogPaw, pawMat);
@@ -1341,32 +1639,30 @@
       return { sh, elbow };
     };
 
-    // 3. Articulated Hind Legs with REAL Angled Canine Hock!
+    // 3. Seamless Muscular Hind Legs with True Angled Canine Hock
     const makeHindLeg = (sideX) => {
       const hip = new THREE.Group();
-      hip.position.set(sideX, -0.01, rearZ);
+      hip.position.set(sideX, -0.008, rearZ);
       torsoPivot.add(hip);
 
-      // Angled muscular thigh (tilted slightly forward toward stifle)
       const thigh = new THREE.Mesh(G.dogHindThigh, solidFurMat);
-      thigh.scale.set(1, bp.legMul, 1.15);
-      thigh.position.set(0, -0.062 * bp.legMul, 0.016);
-      thigh.rotation.x = -0.24;
+      thigh.scale.set(1, bp.legMul, 1.12);
+      thigh.position.set(0, -0.056 * bp.legMul, 0.014);
+      thigh.rotation.x = -0.22;
       hip.add(thigh);
 
-      // True rear-angled canine hock joint!
       const hock = new THREE.Group();
-      hock.position.set(0, -0.128 * bp.legMul, -0.018);
+      hock.position.set(0, -0.120 * bp.legMul, -0.016);
       hip.add(hock);
 
       const met = new THREE.Mesh(G.dogHindHock, solidFurMat);
       met.scale.set(1, bp.legMul, 1);
       met.position.set(0, -0.058 * bp.legMul, 0.014);
-      met.rotation.x = 0.20;
+      met.rotation.x = 0.18;
       hock.add(met);
 
       const paw = new THREE.Mesh(G.dogPaw, pawMat);
-      paw.position.set(0, -0.120 * bp.legMul, 0.028);
+      paw.position.set(0, -0.120 * bp.legMul, 0.026);
       hock.add(paw);
 
       return { hip, hock };
@@ -1374,90 +1670,91 @@
 
     const legFL = makeFrontLeg(-legHalfX);
     const legFR = makeFrontLeg(legHalfX);
-    const legBL = makeHindLeg(-legHalfX * 1.04);
-    const legBR = makeHindLeg(legHalfX * 1.04);
+    const legBL = makeHindLeg(-legHalfX * 1.02);
+    const legBR = makeHindLeg(legHalfX * 1.02);
 
-    // 4. Sculpted Neck + Collar + Brass ID Tag + Leash Anchor
+    // 4. Sculpted Muscular Canine Neck + Snug Leather Collar + Brass ID Tag + Leash Anchor
     const neckPivot = new THREE.Group();
-    neckPivot.position.set(0, 0.045, 0.185 * bp.lenMul);
+    neckPivot.position.set(0, 0.036, 0.176 * bp.lenMul);
     torsoPivot.add(neckPivot);
 
     const neckMesh = new THREE.Mesh(G.dogNeck, solidFurMat);
-    neckMesh.position.set(0, 0.055, 0.035);
+    neckMesh.position.set(0, 0.005, 0.005);
     neckMesh.rotation.x = 0.42;
     neckPivot.add(neckMesh);
 
     const collarPalette = ['#9e3a48', '#2c6b8e', '#587842', '#9c4c2c', '#8c6e2c'];
     const collarMat = assets.getLeatherMat(collarPalette[seed % collarPalette.length]);
     const collar = new THREE.Mesh(G.dogCollar, collarMat);
-    collar.position.set(0, 0.060, 0.038);
+    collar.position.set(0, 0.054, 0.032);
     collar.rotation.x = Math.PI * 0.5 + 0.42;
+    collar.scale.set(0.98, 1.04, 1.0);
     neckPivot.add(collar);
 
     const tag = new THREE.Mesh(G.dogTag, assets.getBrassMat());
-    tag.position.set(0, 0.022, 0.092);
+    tag.position.set(0, 0.018, 0.088);
     tag.rotation.x = Math.PI * 0.5;
     neckPivot.add(tag);
 
     const collarAnchor = new THREE.Object3D();
-    collarAnchor.position.set(0, 0.095, 0.008);
+    collarAnchor.position.set(0, 0.088, 0.006);
     neckPivot.add(collarAnchor);
 
-    // 5. Sculpted Canine Head (Forehead Stop + Tapered Wedge Muzzle + Wet Nose + Recessed Soulful Eyes + Sculpted Ears)
+    // 5. Sculpted Canine Head (Outward-Normal Skull + Blended Wedge Muzzle + Wet Nose + Recessed Soulful Eyes + Natural Ears)
     const headPivot = new THREE.Group();
-    headPivot.position.set(0, 0.125, 0.072);
+    headPivot.position.set(0, 0.118, 0.064);
     neckPivot.add(headPivot);
 
     const skull = new THREE.Mesh(assets.getDogHeadGeo(bp.widMul), solidFurMat);
     headPivot.add(skull);
 
-    // Matte curly topknot for Poodles (textured matte, not shiny ball)
+    // Matte curly topknot for Poodles
     if (bp.isPoodle) {
-      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.062, 1), solidFurMat);
-      crown.scale.set(1.05, 0.72, 1.0);
-      crown.position.set(0, 0.068, -0.005);
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.060, 1), solidFurMat);
+      crown.scale.set(1.04, 0.72, 1.0);
+      crown.position.set(0, 0.064, -0.005);
       headPivot.add(crown);
     }
 
     const muzzle = new THREE.Mesh(assets.getDogMuzzleGeo(bp.snoutMul, bp.widMul), muzzleMat);
-    muzzle.position.set(0, -0.016, 0.064);
+    muzzle.position.set(0, -0.014, 0.060);
     muzzle.rotation.x = 0.08;
     headPivot.add(muzzle);
 
-    // Glossy wet nose pad (one of the ONLY intentionally shiny parts on a dog!)
+    // Glossy wet rounded nose pad
     const nose = new THREE.Mesh(G.dogNose, assets.getWetNoseMat());
-    nose.position.set(0, -0.012, 0.064 + 0.118 * bp.snoutMul);
+    nose.position.set(0, -0.010, 0.060 + 0.112 * bp.snoutMul);
     headPivot.add(nose);
 
-    // Subtle recessed warm dark-amber dog eyes (with blink scale animation)
+    // Recessed warm dark-amber dog eyes nestled cleanly under the brow stop
     const eyeMeshes = [];
     for (const s of [-1, 1]) {
       const eye = new THREE.Mesh(G.dogEye, assets.getDogEyeMat());
-      eye.position.set(s * 0.044 * bp.widMul, 0.024, 0.056);
-      eye.scale.set(0.92, 0.96, 0.75);
+      eye.position.set(s * 0.042 * bp.widMul, 0.022, 0.058);
+      eye.scale.set(0.92, 0.96, 0.72);
       headPivot.add(eye);
       eyeMeshes.push(eye);
     }
 
-    // Sculpted Flat Triangular Perked Ears OR Folded Hanging Drop Ears
+    // Well-proportioned Natural Perked Ears OR Soft Folded Drop Ears (seated deeply into skull)
     const earL = new THREE.Group();
     const earR = new THREE.Group();
     for (const [grp, s] of [[earL, -1], [earR, 1]]) {
       if (bp.perked) {
-        grp.position.set(s * 0.052 * bp.widMul, 0.052, -0.016);
+        grp.position.set(s * 0.048 * bp.widMul, 0.050, -0.014);
         const outer = new THREE.Mesh(G.dogPerkedEar, earMat);
-        outer.scale.set(bp.isCorgi ? 1.15 : 0.96, bp.isCorgi ? 1.18 : 1.0, 1.0);
+        outer.scale.set(bp.isCorgi ? 1.12 : 0.96, bp.isCorgi ? 1.15 : 0.96, 1.0);
         grp.add(outer);
         const inner = new THREE.Mesh(G.dogPerkedEar, innerEarMat);
-        inner.scale.set(0.60, 0.72, 0.55);
-        inner.position.set(0, 0.010, 0.006);
+        inner.scale.set(0.56, 0.68, 0.50);
+        inner.position.set(0, 0.008, 0.006);
         grp.add(inner);
-        grp.rotation.z = -s * 0.18;
-        grp.rotation.y = s * 0.16;
+        grp.rotation.z = -s * 0.22;
+        grp.rotation.y = s * 0.18;
       } else {
-        grp.position.set(s * 0.064 * bp.widMul, 0.044, -0.008);
+        grp.position.set(s * 0.060 * bp.widMul, 0.042, -0.008);
         const flap = new THREE.Mesh(G.dogDropEar, earMat);
-        flap.scale.set(1.0, bp.isBeagle || bp.isDachshund ? 1.15 : 0.95, 1.0);
+        flap.scale.set(1.0, bp.isBeagle || bp.isDachshund ? 1.12 : 0.94, 1.0);
         grp.add(flap);
         grp.rotation.y = s * (Math.PI * 0.44);
         grp.rotation.z = -s * 0.14;
@@ -1465,26 +1762,26 @@
       headPivot.add(grp);
     }
 
-    // 6. 3-Segment Tapered Articulated Tail
+    // 6. Smooth Tapered Articulated Tail (rounded seamless joints!)
     const tailBase = new THREE.Group();
-    tailBase.position.set(0, 0.036, -0.220 * bp.lenMul);
+    tailBase.position.set(0, 0.036, -0.214 * bp.lenMul);
     torsoPivot.add(tailBase);
 
+    const tailLen = (bp.isBulldog || bp.isCorgi) ? 0.44 : 1.0;
     const tailSeg1 = new THREE.Mesh(G.dogTailSeg, solidFurMat);
-    const tailLen = (bp.isBulldog || bp.isCorgi) ? 0.45 : 1.0;
-    tailSeg1.scale.set(1.0, tailLen, 1.0);
-    tailSeg1.position.set(0, 0.045 * tailLen, -0.025 * tailLen);
-    tailSeg1.rotation.x = bp.isHusky ? -0.35 : -0.68;
+    tailSeg1.scale.set(bp.isHusky ? 1.22 : 1.0, tailLen, bp.isHusky ? 1.22 : 1.0);
+    tailSeg1.position.set(0, 0.042 * tailLen, -0.024 * tailLen);
+    tailSeg1.rotation.x = bp.isHusky ? -0.35 : -0.66;
     tailBase.add(tailSeg1);
 
     const tailMid = new THREE.Group();
-    tailMid.position.set(0, 0.078 * tailLen, -0.056 * tailLen);
+    tailMid.position.set(0, 0.074 * tailLen, -0.052 * tailLen);
     tailBase.add(tailMid);
     if (!bp.isBulldog && !bp.isCorgi) {
-      const tailSeg2 = new THREE.Mesh(G.dogTailSeg, bp.isHusky ? muzzleMat : solidFurMat);
-      tailSeg2.scale.set(0.80, 0.92, 0.80);
-      tailSeg2.position.set(0, 0.040, -0.025);
-      tailSeg2.rotation.x = bp.isHusky ? 0.35 : -0.52;
+      const tailSeg2 = new THREE.Mesh(G.dogTailTip, bp.isHusky ? muzzleMat : solidFurMat);
+      tailSeg2.scale.set(bp.isHusky ? 1.15 : 0.92, 0.95, bp.isHusky ? 1.15 : 0.92);
+      tailSeg2.position.set(0, 0.038, -0.022);
+      tailSeg2.rotation.x = bp.isHusky ? 0.34 : -0.46;
       tailMid.add(tailSeg2);
     }
 
@@ -1497,7 +1794,7 @@
       update(fx, fy, zBase, yaw, scale, animPhase, elapsed, isMoving, isRiding, isDrinking, isSitting) {
         root.position.set(fx, zBase, fy);
         root.rotation.y = Math.PI * 0.5 - yaw;
-        bodyGroup.scale.setScalar(scale * 0.94);
+        bodyGroup.scale.setScalar(scale * 0.96);
 
         const activeTrot = isMoving && !isSitting && !isDrinking;
         const trot = activeTrot ? animPhase * 1.45 : 0;
@@ -1505,8 +1802,7 @@
         const sB = activeTrot ? Math.sin(trot + Math.PI) : 0;
 
         if (isSitting) {
-          // Natural upright sitting posture (riding slides, carousels, coasters, waiting)
-          torsoPivot.position.y = legH * 0.72 + 0.04;
+          torsoPivot.position.y = legH * 0.72 + 0.036;
           torsoPivot.rotation.x = -0.52;
           neckPivot.rotation.x = 0.44;
           headPivot.rotation.x = 0.06;
@@ -1519,38 +1815,37 @@
           legBR.hip.rotation.x = -0.88;
           legBR.hock.rotation.x = 1.25;
         } else {
-          // Standing, trotting, or drinking at a Water Bowl
-          const bounce = activeTrot ? Math.abs(Math.sin(trot)) * 0.022 : Math.sin(elapsed * 2.4 + seed) * 0.004;
-          torsoPivot.position.y = legH + 0.04 + bounce;
-          torsoPivot.rotation.x = isDrinking ? 0.22 : (activeTrot ? Math.sin(trot * 2) * 0.03 : 0);
+          const bounce = activeTrot ? Math.abs(Math.sin(trot)) * 0.020 : Math.sin(elapsed * 2.4 + seed) * 0.004;
+          torsoPivot.position.y = legH + 0.036 + bounce;
+          torsoPivot.rotation.x = isDrinking ? 0.22 : (activeTrot ? Math.sin(trot * 2) * 0.028 : 0);
 
           // Diagonal quadruped trot: FL + BR together, FR + BL together
-          legFL.sh.rotation.x = sA * 0.52;
-          legFL.elbow.rotation.x = activeTrot ? Math.max(0, -Math.cos(trot)) * 0.48 : 0;
-          legBR.hip.rotation.x = sA * 0.48;
-          legBR.hock.rotation.x = activeTrot ? Math.max(0, Math.cos(trot)) * 0.36 : 0;
+          legFL.sh.rotation.x = sA * 0.48;
+          legFL.elbow.rotation.x = activeTrot ? Math.max(0, -Math.cos(trot)) * 0.44 : 0;
+          legBR.hip.rotation.x = sA * 0.44;
+          legBR.hock.rotation.x = activeTrot ? Math.max(0, Math.cos(trot)) * 0.34 : 0;
 
-          legFR.sh.rotation.x = sB * 0.52;
-          legFR.elbow.rotation.x = activeTrot ? Math.max(0, Math.cos(trot)) * 0.48 : 0;
-          legBL.hip.rotation.x = sB * 0.48;
-          legBL.hock.rotation.x = activeTrot ? Math.max(0, -Math.cos(trot)) * 0.36 : 0;
+          legFR.sh.rotation.x = sB * 0.48;
+          legFR.elbow.rotation.x = activeTrot ? Math.max(0, Math.cos(trot)) * 0.44 : 0;
+          legBL.hip.rotation.x = sB * 0.44;
+          legBL.hock.rotation.x = activeTrot ? Math.max(0, -Math.cos(trot)) * 0.34 : 0;
 
           if (isDrinking) {
-            neckPivot.rotation.x = 0.72 + Math.sin(elapsed * 8.5 + seed) * 0.06;
-            headPivot.rotation.x = 0.38;
+            neckPivot.rotation.x = 0.70 + Math.sin(elapsed * 8.5 + seed) * 0.06;
+            headPivot.rotation.x = 0.36;
             headPivot.rotation.y = 0;
           } else {
             neckPivot.rotation.x = 0.0;
             headPivot.rotation.x = activeTrot ? -0.04 : 0.02;
-            headPivot.rotation.y = activeTrot ? 0 : Math.sin(elapsed * 1.1 + seed) * 0.22;
+            headPivot.rotation.y = activeTrot ? 0 : Math.sin(elapsed * 1.1 + seed) * 0.20;
           }
         }
 
         // Lively ear twitch & trot bounce
-        const earTwitch = Math.pow(Math.max(0, Math.sin(elapsed * 1.9 + seed * 0.5)), 16) * 0.18;
-        const earBounce = activeTrot ? Math.sin(trot * 2) * 0.08 : 0;
-        earL.rotation.z = (bp.perked ? 0.18 : 0.14) + earBounce + earTwitch;
-        earR.rotation.z = -(bp.perked ? 0.18 : 0.14) - earBounce;
+        const earTwitch = Math.pow(Math.max(0, Math.sin(elapsed * 1.9 + seed * 0.5)), 16) * 0.16;
+        const earBounce = activeTrot ? Math.sin(trot * 2) * 0.07 : 0;
+        earL.rotation.z = (bp.perked ? 0.22 : 0.14) + earBounce + earTwitch;
+        earR.rotation.z = -(bp.perked ? 0.22 : 0.14) - earBounce;
 
         // Natural blinking every ~3.8s
         const blinkT = (elapsed + (seed % 19) * 0.37) % 3.8;
@@ -1561,8 +1856,8 @@
         // Progressive phase-lagged tail wag
         const wagFreq = isRiding ? 15 : activeTrot ? 11.5 : 8.0;
         const w = elapsed * wagFreq + seed * 0.6;
-        tailBase.rotation.z = Math.sin(w) * 0.42;
-        tailMid.rotation.z = Math.sin(w - 0.65) * 0.48;
+        tailBase.rotation.z = Math.sin(w) * 0.40;
+        tailMid.rotation.z = Math.sin(w - 0.65) * 0.45;
 
         root.updateMatrixWorld(true);
         collarAnchor.getWorldPosition(worldCollar);
@@ -1608,7 +1903,7 @@
         const sway = Math.sin(elapsed * 3.1 + seed * 1.4) * 0.014;
         const px = -dz / (Math.hypot(dx, dz) || 1);
         const pz = dx / (Math.hypot(dx, dz) || 1);
-        const halfW = 0.009;
+        const halfW = 0.008;
         const pos = geom.attributes.position.array;
         for (let i = 0; i <= segs; i++) {
           const t = i / segs;

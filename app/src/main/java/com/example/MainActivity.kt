@@ -63,10 +63,18 @@ class MainActivity : ComponentActivity() {
                 setSupportZoom(false)
                 useWideViewPort = true
                 loadWithOverviewMode = true
-                cacheMode = WebSettings.LOAD_DEFAULT
+                cacheMode = WebSettings.LOAD_NO_CACHE
             }
 
-            webChromeClient = WebChromeClient()
+            clearCache(true)
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(msg: android.webkit.ConsoleMessage?): Boolean {
+                    if (msg != null && msg.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR) {
+                        android.util.Log.e("BarkitectWeb", "${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})")
+                    }
+                    return super.onConsoleMessage(msg)
+                }
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView?,
