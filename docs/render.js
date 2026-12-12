@@ -825,6 +825,7 @@
     if (!state || state.isPhotoMode || !state.tool) return false;
     return state.tool.kind === 'structure' ||
       state.tool.kind === 'relocate' ||
+      state.tool.kind === 'rotate' ||
       state.tool.kind === 'fence' ||
       state.tool.kind === 'path' ||
       state.tool.kind === 'bulldoze';
@@ -847,7 +848,7 @@
       }
     }
 
-    const movingId = state.tool.kind === 'relocate' ? state.tool.structureId : null;
+    const movingId = (state.tool.kind === 'relocate' || state.tool.kind === 'rotate') ? state.tool.structureId : null;
     const movingGate = state.tool.kind === 'relocate' && !!state.tool.movingGate;
     const occupiedTiles = new Set();
     if (!movingGate && park.entranceTile) {
@@ -1132,9 +1133,10 @@
         drawFence(ctx, item.seg, cam, W, H, catalog, item.rule, 1);
       } else if (item.kind === 'struct') {
         const isMoving = state.tool.kind === 'relocate' && state.tool.structureId === item.s.id;
+        const isRotating = state.tool.kind === 'rotate' && state.tool.structureId === item.s.id;
         const movingPreviewAtGhost = isMoving && state.ghost && state.ghost.tile;
         if (!movingPreviewAtGhost) {
-          const renderedStruct = isMoving ? { ...item.s, rotation: state.itemRotation } : item.s;
+          const renderedStruct = (isMoving || isRotating) ? { ...item.s, rotation: state.itemRotation } : item.s;
           drawStructure(
             ctx,
             renderedStruct,
@@ -1143,13 +1145,17 @@
             H,
             elapsed,
             catalog,
-            isMoving ? 0.68 : 1,
+            isRotating ? 0.86 : isMoving ? 0.68 : 1,
             state.goldenHour,
             ridersByStruct.get(item.s.id) || [],
             selectedVisitorId
           );
         }
-        if (isMoving || (sel && sel.kind === 'structure' && sel.id === item.s.id)) {
+        if (isRotating) {
+          const { w, h } = ParkNav.structSize({ ...item.s, rotation: state.itemRotation }, catalog);
+          const rotValid = state.ghost ? !!state.ghost.valid : true;
+          drawPlacementFootprint(ctx, item.s.x, item.s.y, w, h, cam, W, H, rotValid);
+        } else if (isMoving || (sel && sel.kind === 'structure' && sel.id === item.s.id)) {
           const { w, h } = ParkNav.structSize(isMoving ? { ...item.s, rotation: state.itemRotation } : item.s, catalog);
           drawSelectionDiamond(ctx, item.s.x, item.s.y, w, h, cam, W, H, isMoving ? 'rgb(250,204,21)' : 'rgb(244,185,66)');
         }
@@ -1728,8 +1734,12 @@
     }
     for (const s of park.structures) {
       const isMoving = state.tool.kind === 'relocate' && state.tool.structureId === s.id;
-      const { w, h } = ParkNav.structSize(isMoving ? { ...s, rotation: state.itemRotation } : s, catalog);
-      if (isMoving || (sel && sel.kind === 'structure' && sel.id === s.id)) {
+      const isRotating = state.tool.kind === 'rotate' && state.tool.structureId === s.id;
+      const { w, h } = ParkNav.structSize((isMoving || isRotating) ? { ...s, rotation: state.itemRotation } : s, catalog);
+      if (isRotating) {
+        const rotValid = state.ghost ? !!state.ghost.valid : true;
+        drawPlacementFootprint(ctx, s.x, s.y, w, h, cam, W, H, rotValid);
+      } else if (isMoving || (sel && sel.kind === 'structure' && sel.id === s.id)) {
         drawSelectionDiamond(ctx, s.x, s.y, w, h, cam, W, H, isMoving ? 'rgb(250,204,21)' : 'rgb(244,185,66)');
       }
       // Animated water ripples for Water Bowls & Splash Pads

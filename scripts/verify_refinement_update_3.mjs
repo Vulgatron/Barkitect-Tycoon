@@ -1,0 +1,419 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+
+function loadModules() {
+  const sandbox = {
+    window: {},
+    document: { createElement: () => ({ getContext: () => null }) },
+    console,
+    Date,
+    Math,
+    JSON,
+    Set,
+    Map,
+    Array,
+    Object,
+    Number,
+    String,
+    Boolean,
+    RegExp,
+    Error,
+    Float32Array,
+    Uint8Array,
+    Uint16Array,
+    Int32Array
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync('docs/nav.js', 'utf8'), sandbox, { filename: 'docs/nav.js' });
+  vm.runInContext(fs.readFileSync('docs/save_system.js', 'utf8'), sandbox, { filename: 'docs/save_system.js' });
+  vm.runInContext(fs.readFileSync('docs/staff_system.js', 'utf8'), sandbox, { filename: 'docs/staff_system.js' });
+  vm.runInContext(fs.readFileSync('docs/render.js', 'utf8'), sandbox, { filename: 'docs/render.js' });
+  vm.runInContext(fs.readFileSync('docs/render3d.js', 'utf8'), sandbox, { filename: 'docs/render3d.js' });
+  return sandbox.Barkitect;
+}
+
+const TEST_CATALOG = {
+  PARKS: {
+    NEIGHBORHOOD_MEADOW: { id: 'NEIGHBORHOOD_MEADOW', name: 'Neighborhood Meadow' }
+  },
+  STAFF_ROLES: {
+    CLEANER: { role: 'CLEANER', name: 'Park Ranger', hire: 110, wage: 40 },
+    SCOOPER: { role: 'SCOOPER', name: 'Scoop Crew', hire: 65, wage: 24 },
+    ATTENDANT: { role: 'ATTENDANT', name: 'Ride & Stall Attendant', hire: 95, wage: 32 },
+    TRAINER: { role: 'TRAINER', name: 'Dog Trainer', hire: 140, wage: 48 }
+  },
+  STRUCTURES: {
+    BENCH: { type: 'BENCH', w: 1, h: 1, requiresAttendant: false },
+    PUPPY_SLIDE: { type: 'PUPPY_SLIDE', w: 2, h: 1, requiresAttendant: true },
+    TREAT_STAND: { type: 'TREAT_STAND', w: 1, h: 1, requiresAttendant: true }
+  }
+};
+
+function makeHelpers() {
+  const staffMarketWage = (st) => {
+    const def = TEST_CATALOG.STAFF_ROLES[st.role];
+    return Math.round((def ? def.wage : 30) * (1 + ((st.level || 1) - 1) * 0.16));
+  };
+  const staffEffectiveWage = (st) => (typeof st.customWage === 'number' ? st.customWage : staffMarketWage(st));
+  const staffMinWage = (st) => Math.max(10, Math.round(staffMarketWage(st) * 0.55));
+  const staffMaxWage = (st) => Math.round(staffMarketWage(st) * 1.85);
+  return { staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage };
+}
+
+function makePark(overrides = {}) {
+  return {
+    parkId: 'NEIGHBORHOOD_MEADOW',
+    unlocked: true,
+    admissionFee: 8,
+    rating: 2.5,
+    entranceTile: { x: 17, y: 23 },
+    ownedPlots: [{ px: 1, py: 1 }],
+    pathTiles: {},
+    fences: {},
+    paddocks: [],
+    structures: [],
+    staff: [],
+    visitors: [],
+    litter: [],
+    popups: [],
+    staffFeedbackLog: [],
+    unreadStaffFeedback: 0,
+    weather: 'SUNNY',
+    forecast: ['SUNNY', 'CLOUDY', 'BREEZY'],
+    camera: { centerIsoX: 0, centerIsoY: 0, zoom: 1.0, rotationDegrees: 0, pitchDegrees: 38 },
+    ...overrides
+  };
+}
+
+test('1. Morale thresholds map accurately across all 5 states (0..100)', () => {
+  const { StaffSystem } = loadModules();
+  assert.equal(StaffSystem.getMoraleState(95).label, 'Very Happy');
+  assert.equal(StaffSystem.getMoraleState(80).label, 'Very Happy');
+  assert.equal(StaffSystem.getMoraleState(79).label, 'Satisfied');
+  assert.equal(StaffSystem.getMoraleState(60).label, 'Satisfied');
+  assert.equal(StaffSystem.getMoraleState(59).label, 'Unhappy');
+  assert.equal(StaffSystem.getMoraleState(40).label, 'Unhappy');
+  assert.equal(StaffSystem.getMoraleState(39).label, 'Very Unhappy');
+  assert.equal(StaffSystem.getMoraleState(20).label, 'Very Unhappy');
+  assert.equal(StaffSystem.getMoraleState(19).label, 'Critical Morale');
+  assert.equal(StaffSystem.getMoraleState(0).label, 'Critical Morale');
+});
+
+test('2. Expanded dialogue library covers all 4 roles x 5 categories with >= 12 unique lines each (240+ lines) and clean interpolation', () => {
+  const { StaffSystem } = loadModules();
+  const roles = ['CLEANER', 'SCOOPER', 'ATTENDANT', 'TRAINER'];
+  const cats = ['POSITIVE', 'NEGATIVE', 'NEUTRAL', 'URGENT', 'CAREER'];
+
+  let totalLines = 0;
+  const globalSeenIds = new Set();
+
+  for (const role of roles) {
+    assert.ok(StaffSystem.DIALOGUE_LIBRARY[role], `Missing role ${role}`);
+    for (const cat of cats) {
+      const list = StaffSystem.DIALOGUE_LIBRARY[role][cat];
+      assert.ok(Array.isArray(list), `Missing category ${role}.${cat}`);
+      assert.ok(list.length >= 12, `Expected >= 12 lines in ${role}.${cat}, got ${list.length}`);
+      const uniqueTexts = new Set(list.map((x) => x.text));
+      assert.equal(uniqueTexts.size, list.length, `Duplicate dialogue text inside ${role}.${cat}`);
+      for (const item of list) {
+        assert.ok(!globalSeenIds.has(item.id), `Duplicate dialogue id ${item.id}`);
+        globalSeenIds.add(item.id);
+        totalLines++;
+      }
+    }
+  }
+  assert.ok(totalLines >= 240, `Expected >= 240 total dialogue lines, got ${totalLines}`);
+
+  // Verify token interpolation & anti-repetition across 10 consecutive selections
+  const st = { id: 'emp_test', name: 'Mina', role: 'CLEANER', personality: 'HARDWORKING', recentDialogueIds: [] };
+  const ctx = {
+    wage: 30, fair: 40, litter: 6, broken: 2, guests: 14,
+    weatherLabel: 'sunny', parkName: 'Neighborhood Meadow', rating: '3.2', daysEmployed: 8, staffName: 'Mina'
+  };
+  const pickedIds = [];
+  for (let i = 0; i < 10; i++) {
+    const res = StaffSystem.selectDialogueLine(st, 'POSITIVE', ctx, { rng: () => 0.25 });
+    assert.ok(res.text && !res.text.includes('{'), `Unreplaced token in dialogue: ${res.text}`);
+    pickedIds.push(res.id);
+  }
+  // All 10 consecutive selections from a 12-line pool must be distinct!
+  assert.equal(new Set(pickedIds).size, 10, `Expected 10 unique non-repeating lines, got ${new Set(pickedIds).size}`);
+});
+
+test('3. Workplace factors drive morale, trigger sustained pay requests, and accept/decline updates wage & morale cleanly', () => {
+  const { StaffSystem } = loadModules();
+  const helpers = makeHelpers();
+  const park = makePark({
+    litter: Array.from({ length: 9 }, (_, i) => ({ id: `l${i}`, fx: 15, fy: 15 })),
+    staff: [{
+      id: 'emp_sc_1',
+      name: 'Sam',
+      role: 'SCOOPER',
+      level: 1,
+      morale: 54,
+      customWage: 16, // underpaid vs $24 market
+      personality: 'AMBITIOUS',
+      hiredDay: 1,
+      lowMoraleDays: 0,
+      criticalMoraleDays: 0,
+      lastPayRequestDay: 0,
+      payRequestDeclines: 0,
+      resignationWarningDay: 0,
+      pendingPayRequest: null,
+      recentDialogueIds: []
+    }]
+  });
+
+  // Day 2: first day of low morale -> morale drops smoothly (capped <= 14), no instant pay request yet (lowMoraleDays === 1)
+  const r1 = StaffSystem.processDailyStaffUpdate(park, 2, { catalog: TEST_CATALOG, helpers, rng: () => 0.1 });
+  assert.ok(park.staff[0].morale < 54 && park.staff[0].morale >= 40, `Expected bounded morale drop, got ${park.staff[0].morale}`);
+  assert.equal(r1.payRequests.length, 0);
+  assert.equal(park.staff[0].pendingPayRequest, null);
+
+  // Day 3: sustained low morale (lowMoraleDays === 2) -> triggers pay request!
+  const r2 = StaffSystem.processDailyStaffUpdate(park, 3, { catalog: TEST_CATALOG, helpers, rng: () => 0.1 });
+  assert.equal(r2.payRequests.length, 1);
+  const req = park.staff[0].pendingPayRequest;
+  assert.ok(req && req.requestedWage > req.currentWage && req.pctIncrease > 0 && req.reason.length > 10);
+
+  // Day 4: while request is still pending, does NOT create duplicate pay requests
+  const r3 = StaffSystem.processDailyStaffUpdate(park, 4, { catalog: TEST_CATALOG, helpers, rng: () => 0.1 });
+  assert.equal(r3.payRequests.length, 0);
+
+  // Decline request: morale dips slightly, employee does NOT resign immediately, cooldown applies
+  const beforeDeclineMorale = park.staff[0].morale;
+  const decRes = StaffSystem.resolvePayRequest(park, 'emp_sc_1', false, 4, { catalog: TEST_CATALOG, helpers, rng: () => 0.5 });
+  assert.equal(decRes.ok, true);
+  assert.equal(decRes.accepted, false);
+  assert.equal(park.staff.length, 1, 'Declining a pay request must not cause instant resignation');
+  assert.ok(park.staff[0].morale < beforeDeclineMorale);
+  assert.equal(park.staff[0].pendingPayRequest, null);
+
+  // Trigger a new pay request after cooldown (Day 9) and ACCEPT it -> wage updates immediately & morale rises
+  park.staff[0].morale = 48;
+  park.staff[0].lowMoraleDays = 2;
+  const r4 = StaffSystem.processDailyStaffUpdate(park, 9, { catalog: TEST_CATALOG, helpers, rng: () => 0.05 });
+  assert.equal(r4.payRequests.length, 1);
+  const requestedWage = park.staff[0].pendingPayRequest.requestedWage;
+  const beforeAcceptMorale = park.staff[0].morale;
+  const accRes = StaffSystem.resolvePayRequest(park, 'emp_sc_1', true, 9, { catalog: TEST_CATALOG, helpers, rng: () => 0.5 });
+  assert.equal(accRes.ok, true);
+  assert.equal(accRes.accepted, true);
+  assert.equal(park.staff[0].customWage, requestedWage);
+  assert.equal(helpers.staffEffectiveWage(park.staff[0]), requestedWage);
+  assert.ok(park.staff[0].morale > beforeAcceptMorale, 'Accepting pay request must boost morale');
+  assert.equal(park.staff[0].pendingPayRequest, null);
+});
+
+test('4. Sustained critical morale (<20%) issues warning first, then resigns after >=2 days and clears structure assignment', () => {
+  const { StaffSystem } = loadModules();
+  const helpers = makeHelpers();
+  const park = makePark({
+    structures: [
+      { id: 'st_ride_1', type: 'PUPPY_SLIDE', x: 15, y: 15, rotation: 0, isBroken: false, condition: 100, assignedAttendantId: 'emp_att_1' },
+      { id: 'st_stand_2', type: 'TREAT_STAND', x: 18, y: 15, rotation: 0, isBroken: false, condition: 100, assignedAttendantId: null },
+      { id: 'st_stand_3', type: 'TREAT_STAND', x: 20, y: 15, rotation: 0, isBroken: false, condition: 100, assignedAttendantId: null }
+    ],
+    staff: [{
+      id: 'emp_att_1',
+      name: 'Taylor',
+      role: 'ATTENDANT',
+      level: 1,
+      morale: 18,
+      customWage: 18, // severely underpaid vs $32
+      personality: 'EASILY_FRUSTRATED',
+      hiredDay: 1,
+      lowMoraleDays: 3,
+      criticalMoraleDays: 0,
+      lastPayRequestDay: 2,
+      payRequestDeclines: 1,
+      resignationWarningDay: 0,
+      pendingPayRequest: null,
+      assignedStructureId: 'st_ride_1',
+      recentDialogueIds: []
+    }]
+  });
+
+  // Day 3 (criticalMoraleDays -> 1): no warning or quit yet
+  const d3 = StaffSystem.processDailyStaffUpdate(park, 3, { catalog: TEST_CATALOG, helpers, rng: () => 0.5 });
+  assert.equal(d3.warnings.length, 0);
+  assert.equal(d3.resignations.length, 0);
+  assert.equal(park.staff.length, 1);
+
+  // Day 4 (criticalMoraleDays -> 2): issues Resignation Warning FIRST, does NOT resign yet
+  const d4 = StaffSystem.processDailyStaffUpdate(park, 4, { catalog: TEST_CATALOG, helpers, rng: () => 0.5 });
+  assert.equal(d4.warnings.length, 1);
+  assert.equal(d4.resignations.length, 0);
+  assert.equal(park.staff.length, 1);
+  assert.equal(park.staff[0].resignationWarningDay, 4);
+
+  // Day 5 (1 day after warning, criticalMoraleDays -> 3): still gives player time to recover
+  const d5 = StaffSystem.processDailyStaffUpdate(park, 5, { catalog: TEST_CATALOG, helpers, rng: () => 0.5 });
+  assert.equal(d5.resignations.length, 0);
+  assert.equal(park.staff.length, 1);
+
+  // Day 6 (2 full days after warning, criticalMoraleDays -> 4): employee resigns cleanly!
+  const d6 = StaffSystem.processDailyStaffUpdate(park, 6, { catalog: TEST_CATALOG, helpers, rng: () => 0.5 });
+  assert.equal(d6.resignations.length, 1);
+  assert.equal(d6.resignations[0].staffId, 'emp_att_1');
+  assert.equal(park.staff.length, 0, 'Resigned employee must be removed from roster');
+  assert.equal(park.structures[0].assignedAttendantId, null, 'Resigned employee must be unassigned from structures');
+});
+
+test('5. SaveCore v2 persists all new staff morale, personality, pay request, warning & dialogue fields without duplication', () => {
+  const { SaveCore } = loadModules();
+  const state = {
+    cash: 1450,
+    dayNumber: 12,
+    dayProgress: 0.4,
+    simSpeed: 1,
+    elapsedSec: 120,
+    activeParkId: 'NEIGHBORHOOD_MEADOW',
+    tutorialStep: 12,
+    tutorialV2: true,
+    tutorialIntroConfirmed: true,
+    claimedTutorialRewards: SaveCore.TUTORIAL_STEP_IDS,
+    parks: {
+      NEIGHBORHOOD_MEADOW: makePark({
+        structures: [{ id: 'b1', type: 'BENCH', x: 16, y: 16, rotation: 3, tier: 2, condition: 95, isBroken: false, price: 0 }],
+        staff: [{
+          id: 'emp_save_1',
+          name: 'Riley',
+          role: 'CLEANER',
+          level: 2,
+          duty: 'REPAIRS',
+          morale: 42,
+          personality: 'PRACTICAL',
+          hiredDay: 4,
+          lastFeedbackDay: 10,
+          lowMoraleDays: 3,
+          criticalMoraleDays: 0,
+          lastPayRequestDay: 11,
+          payRequestDeclines: 1,
+          resignationWarningDay: 0,
+          customWage: 36,
+          pendingPayRequest: {
+            id: 'payreq_11',
+            currentWage: 36,
+            requestedWage: 46,
+            pctIncrease: 28,
+            reason: 'Below market pay ($36 vs $46/day).',
+            createdDay: 11,
+            moraleAtRequest: 42
+          },
+          recentDialogueIds: ['cl_neg_1', 'cl_car_1'],
+          lastMoraleFactors: ['Below market pay ($36 vs $46/day)']
+        }]
+      })
+    }
+  };
+
+  const env = SaveCore.createCanonicalEnvelope(state, 5);
+  const parsed = SaveCore.validateAndMigrateSavePayload(JSON.stringify(env));
+  assert.equal(parsed.ok, true);
+  const loadedPark = parsed.stateData.parks.NEIGHBORHOOD_MEADOW;
+  assert.equal(loadedPark.structures[0].rotation, 3);
+  assert.equal(loadedPark.staff.length, 1);
+
+  const st = loadedPark.staff[0];
+  assert.equal(st.personality, 'PRACTICAL');
+  assert.equal(st.hiredDay, 4);
+  assert.equal(st.morale, 42);
+  assert.equal(st.lowMoraleDays, 3);
+  assert.equal(st.lastPayRequestDay, 11);
+  assert.equal(st.payRequestDeclines, 1);
+  assert.ok(st.pendingPayRequest);
+  assert.equal(st.pendingPayRequest.requestedWage, 46);
+  assert.equal(st.pendingPayRequest.pctIncrease, 28);
+  assert.deepEqual(Array.from(st.recentDialogueIds), ['cl_neg_1', 'cl_car_1']);
+  assert.deepEqual(Array.from(st.lastMoraleFactors), ['Below market pay ($36 vs $46/day)']);
+
+  // Legacy Android save migration assigns valid personality & safe defaults
+  const legacySave = {
+    cash: 500,
+    dayNumber: 5,
+    parks: [{
+      parkId: 'meadow',
+      unlocked: true,
+      staff: [{ id: 'leg_1', name: 'Casey', role: 'ranger', level: 1, morale: 65, fx: 16, fy: 16 }]
+    }]
+  };
+  const mig = SaveCore.validateAndMigrateSavePayload(legacySave);
+  assert.equal(mig.ok, true);
+  const migEmp = mig.stateData.parks.NEIGHBORHOOD_MEADOW.staff[0];
+  assert.equal(migEmp.role, 'CLEANER');
+  assert.ok(typeof migEmp.personality === 'string' && migEmp.personality.length > 0);
+  assert.equal(migEmp.pendingPayRequest, null);
+  assert.equal(migEmp.lowMoraleDays, 0);
+});
+
+test('6. Independent rotate mode activates construction grid, hides static mesh for live preview, and rotates Bench 360 degrees', () => {
+  const { ParkRenderer, ParkWebGLRenderer } = loadModules();
+  assert.equal(ParkRenderer.isConstructionGridActive({ isPhotoMode: false, tool: { kind: 'rotate', structureId: 'b1' } }), true);
+  assert.equal(ParkRenderer.isConstructionGridActive({ isPhotoMode: false, tool: { kind: 'inspect' } }), false);
+
+  const renderer3d = Object.create(ParkWebGLRenderer.prototype);
+  const park = makePark({
+    structures: [{ id: 'b1', type: 'BENCH', x: 16, y: 16, rotation: 0, tier: 1, condition: 100 }]
+  });
+  const keyInspect = renderer3d.computeStaticKey(park, { tool: { kind: 'inspect' } }, false, false);
+  const keyRotate = renderer3d.computeStaticKey(park, { tool: { kind: 'rotate', structureId: 'b1' } }, false, false);
+  assert.notEqual(keyInspect, keyRotate, 'computeStaticKey must invalidate static GPU cache when entering rotate mode');
+
+  // Verify all 4 Bench orientations produce 4 distinct backrest positions in 3D
+  const backrests = [];
+  for (let rot = 0; rot < 4; rot++) {
+    const ops = [];
+    const batch = {
+      addCapsule(x0, y0, z0, x1, y1, z1) { ops.push({ x0, y0, z0, x1, y1, z1 }); },
+      addCylinder() {},
+      addCone() {},
+      addEllipsoid() {},
+      addCastShadow() {}
+    };
+    renderer3d.addStructure3D(batch, batch, { id: 'b1', type: 'BENCH', x: 16, y: 16, rotation: rot, tier: 1, condition: 100 }, TEST_CATALOG.STRUCTURES.BENCH, 0, [], 1);
+    const topBackrest = ops.find((o) => Math.abs(o.z0 - 0.51) < 0.01);
+    assert.ok(topBackrest, `Missing Bench backrest capsule for rotation ${rot}`);
+    backrests.push(`${((topBackrest.x0 + topBackrest.x1) * 0.5).toFixed(2)},${((topBackrest.y0 + topBackrest.y1) * 0.5).toFixed(2)}`);
+  }
+  assert.equal(new Set(backrests).size, 4, `Bench must have 4 distinct orientations, got ${backrests.join(' | ')}`);
+});
+
+test('7. Source integration check: hireConfirm, independent rotate controls, collision messaging, and HTML/SW sync', () => {
+  const gameSrc = fs.readFileSync('docs/game.js', 'utf8');
+  const docsHtml = fs.readFileSync('docs/index.html', 'utf8');
+  const rootHtml = fs.readFileSync('index.html', 'utf8');
+  const docsSw = fs.readFileSync('docs/sw.js', 'utf8');
+  const rootSw = fs.readFileSync('sw.js', 'utf8');
+
+  // Staff purchase confirmation checks
+  assert.ok(gameSrc.includes("kind === 'hireConfirm'"), 'Missing hireConfirm modal');
+  assert.ok(gameSrc.includes('Are you sure you want to hire this staff member?'), 'Missing confirmation prompt copy');
+  assert.ok(gameSrc.includes('hireConfirmInFlight'), 'Missing double-click hire lock');
+  assert.ok(gameSrc.includes('requestHireStaff('), 'Missing requestHireStaff entrypoint');
+  assert.ok(gameSrc.includes('Insufficient Funds:'), 'Missing insufficient funds explanation');
+
+  // Independent rotation checks
+  assert.ok(gameSrc.includes('id="insp-rotate"'), 'Missing Rotate button in structure inspector');
+  assert.ok(gameSrc.includes('function enterRotateMode('), 'Missing enterRotateMode');
+  assert.ok(gameSrc.includes('function confirmRotateMode('), 'Missing confirmRotateMode');
+  assert.ok(gameSrc.includes('function cancelRotateMode('), 'Missing cancelRotateMode');
+  assert.ok(gameSrc.includes('Cannot rotate here — the new orientation would collide with another object.'), 'Missing clear rotation collision error');
+
+  // Staff pay request & resignation integration checks
+  assert.ok(gameSrc.includes("kind === 'staffPayRequest'"), 'Missing staffPayRequest modal');
+  assert.ok(gameSrc.includes('StaffSystem.processDailyStaffUpdate('), 'Missing daily StaffSystem update in onNewDay');
+  assert.ok(gameSrc.includes('StaffSystem.resolvePayRequest('), 'Missing pay request resolution');
+
+  // HTML & SW sync checks
+  assert.ok(docsHtml.includes('./staff_system.js'), 'docs/index.html missing staff_system.js');
+  assert.ok(rootHtml.includes('./docs/staff_system.js'), 'index.html missing docs/staff_system.js');
+  assert.ok(docsHtml.includes('id="rotate-ccw-btn"') && docsHtml.includes('id="rotate-cancel-btn"'), 'docs/index.html missing rotate banner buttons');
+  assert.ok(rootHtml.includes('id="rotate-ccw-btn"') && rootHtml.includes('id="rotate-cancel-btn"'), 'index.html missing rotate banner buttons');
+  assert.ok(docsSw.includes('./staff_system.js'), 'docs/sw.js missing staff_system.js');
+  assert.ok(rootSw.includes('./docs/staff_system.js'), 'sw.js missing docs/staff_system.js');
+});

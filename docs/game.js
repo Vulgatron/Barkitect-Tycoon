@@ -1,12 +1,15 @@
 (function () {
   const B = (window.Barkitect = window.Barkitect || {});
-  const { IsoMath, ParkNav, ParkRenderer, SaveCore } = B;
+  const { IsoMath, ParkNav, ParkRenderer, SaveCore, StaffSystem } = B;
 
   const SAVE_KEY = SaveCore ? SaveCore.SAVE_KEY : 'barkitect_tycoon_pwa_v1';
   const GATE_LOCKED_MESSAGE = 'Build your park fence before placing the entrance gate.';
   const saveController = SaveCore.createPersistenceController();
   let initialLoadStatus = null;
   let pendingImportCandidate = null;
+  let pendingHireCandidate = null;
+  let hireConfirmInFlight = false;
+  let pendingPayRequestStaffId = null;
   let lastSavedAtIso = null;
 
   const CATALOG = {
@@ -979,6 +982,18 @@
         if (typeof st.hairStyleIndex !== 'number') st.hairStyleIndex = Math.floor(Math.random() * 5);
         if (typeof st.lastFeedbackDay !== 'number') st.lastFeedbackDay = 0;
         if (typeof st.morale !== 'number') st.morale = 80;
+        if (!st.personality || (StaffSystem && !StaffSystem.PERSONALITIES[st.personality])) {
+          st.personality = StaffSystem ? StaffSystem.assignPersonality(st.id || st.name) : 'CHEERFUL';
+        }
+        if (typeof st.hiredDay !== 'number' || st.hiredDay < 1) st.hiredDay = 1;
+        if (typeof st.lowMoraleDays !== 'number') st.lowMoraleDays = 0;
+        if (typeof st.criticalMoraleDays !== 'number') st.criticalMoraleDays = 0;
+        if (typeof st.lastPayRequestDay !== 'number') st.lastPayRequestDay = 0;
+        if (typeof st.payRequestDeclines !== 'number') st.payRequestDeclines = 0;
+        if (typeof st.resignationWarningDay !== 'number') st.resignationWarningDay = 0;
+        if (typeof st.pendingPayRequest === 'undefined') st.pendingPayRequest = null;
+        if (!Array.isArray(st.recentDialogueIds)) st.recentDialogueIds = [];
+        if (!Array.isArray(st.lastMoraleFactors)) st.lastMoraleFactors = [];
       }
       if (Array.isArray(pk.socialFeed)) {
         pk.socialFeed = pk.socialFeed.filter((post) => {
@@ -1856,6 +1871,13 @@
       v.actionTimer = 3.0;
       v.isMovingNow = false;
       v.ownerMovingNow = false;
+      if (s.type === 'BENCH') {
+        const bRot = (((s.rotation || 0) % 4) + 4) % 4;
+        const bDir = bRot === 1 ? [-1, 0] : bRot === 2 ? [0, -1] : bRot === 3 ? [1, 0] : [0, 1];
+        const benchYaw = Math.atan2(bDir[1], bDir[0]);
+        v.ownerYaw = benchYaw;
+        v.yaw = benchYaw;
+      }
       const msg = s.type === 'BENCH'
         ? `${v.ownerName} & ${v.dogName} are relaxing at the ${tierTitle}!`
         : priceEval && priceEval.isOverpriced
@@ -2137,6 +2159,7 @@
     return !!(tool && (
       tool.kind === 'structure' ||
       tool.kind === 'relocate' ||
+      tool.kind === 'rotate' ||
       tool.kind === 'fence' ||
       tool.kind === 'path'
     ));
@@ -2392,8 +2415,38 @@
     park.payrollQuartersPaidToday = 0;
     for (const s of park.structures) { s.usesToday = 0; s.revToday = 0; }
 
-    // Weekly staff feedback evaluation (strictly once per 7 in-game days per employee)
-    evaluateWeeklyStaffFeedback(park, completedDay);
+    // Daily workplace morale evaluation, pay increase requests, warnings & resignations
+    let staffEventNotice = null;
+    if (StaffSystem && typeof StaffSystem.processDailyStaffUpdate === 'function') {
+      const staffRes = StaffSystem.processDailyStaffUpdate(park, completedDay, {
+        catalog: CATALOG,
+        helpers: { staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage },
+        uid,
+        feedbackIntervalDays: 4
+      });
+      if (staffRes.resignations.length > 0) {
+        assignAttendants(park);
+        if (state.inspector && state.inspector.kind === 'staff' &&
+          staffRes.resignations.some((r) => r.staffId === state.inspector.id)) {
+          state.inspector = null;
+          renderInspector();
+        }
+        const firstQuit = staffRes.resignations[0];
+        const roleNm = CATALOG.STAFF_ROLES[firstQuit.role]?.name || firstQuit.role;
+        staffEventNotice = staffRes.resignations.length === 1
+          ? `⚠ ${firstQuit.staffName} (${roleNm}) resigned after sustained critical morale.`
+          : `⚠ ${staffRes.resignations.length} staff members resigned due to critical morale!`;
+      } else if (staffRes.warnings.length > 0) {
+        const w = staffRes.warnings[0];
+        staffEventNotice = `⚠ ${w.staffName} has critical morale and may resign soon — check Staff!`;
+      } else if (staffRes.payRequests.length > 0) {
+        const p = staffRes.payRequests[0];
+        staffEventNotice = `💼 ${p.staffName} requested a raise to $${p.request.requestedWage}/day — review in Staff!`;
+      }
+      if (state.activeModal === 'staffRoster') openModal('staffRoster');
+    } else {
+      evaluateWeeklyStaffFeedback(park, completedDay);
+    }
 
     // Advance banned guest appeal cooldowns & 1-Year expiry on day rollover
     const rolloverAppeals = tickBannedAppeals(park, 0, true, state.dayNumber);
@@ -2419,8 +2472,9 @@
       }
     }
 
-    showToast(`Day ${state.dayNumber} • Payroll -$${wagesPaidTotal} • Upkeep -$${upkeep}`);
+    showToast(staffEventNotice || `Day ${state.dayNumber} • Payroll -$${wagesPaidTotal} • Upkeep -$${upkeep}`);
     saveState(true);
+    updateHud();
   }
 
   // ---------- BUILDING & INTERACTION ----------
@@ -2477,10 +2531,114 @@
     return evaluateStructurePlacement(park, type, tx, ty, rot, ignoreId).valid;
   }
 
+  const ROTATION_DIRECTION_LABELS = ['South (0°)', 'West (90°)', 'North (180°)', 'East (270°)'];
+
+  function rotationLabel(rot) {
+    return ROTATION_DIRECTION_LABELS[(((rot || 0) % 4) + 4) % 4];
+  }
+
+  function enterRotateMode(structureId) {
+    const park = activePark();
+    const s = park.structures.find((x) => x.id === structureId);
+    if (!s) return false;
+    if (!TutorialGate.isInspectorActionAllowed('rotate')) {
+      tutorialLockNotice();
+      return false;
+    }
+    const origRot = (((s.rotation || 0) % 4) + 4) % 4;
+    state.inspector = null;
+    renderInspector();
+    state.itemRotation = origRot;
+    setTool({ kind: 'rotate', structureId: s.id, originalRotation: origRot });
+    const check = evaluateStructurePlacement(park, s.type, s.x, s.y, origRot, s.id);
+    state.ghost = { tile: { x: s.x, y: s.y }, edge: null, valid: check.valid, reason: check.reason };
+    triggerHaptic('light');
+    updateHud();
+    return true;
+  }
+
+  function stepRotateMode(delta = 1) {
+    const park = activePark();
+    const tool = state.tool;
+    if (!tool || tool.kind !== 'rotate' || !tool.structureId) return false;
+    const s = park.structures.find((x) => x.id === tool.structureId);
+    if (!s) return false;
+    const nextRot = ((((state.itemRotation || 0) + delta) % 4) + 4) % 4;
+    const check = evaluateStructurePlacement(park, s.type, s.x, s.y, nextRot, s.id);
+    state.itemRotation = nextRot;
+    state.ghost = { tile: { x: s.x, y: s.y }, edge: null, valid: check.valid, reason: check.reason };
+    if (!check.valid) {
+      triggerHaptic('warning');
+      showToast(
+        check.reason === 'outside_bounds'
+          ? 'Cannot rotate here — the new orientation extends outside the buildable park area.'
+          : 'Cannot rotate here — the new orientation would collide with another object.'
+      );
+    } else {
+      triggerHaptic('light');
+    }
+    updateHud();
+    return check.valid;
+  }
+
+  function confirmRotateMode() {
+    const park = activePark();
+    const tool = state.tool;
+    if (!tool || tool.kind !== 'rotate' || !tool.structureId) return false;
+    const s = park.structures.find((x) => x.id === tool.structureId);
+    if (!s) {
+      setTool({ kind: 'inspect' });
+      return false;
+    }
+    const targetRot = (((state.itemRotation || 0) % 4) + 4) % 4;
+    const check = evaluateStructurePlacement(park, s.type, s.x, s.y, targetRot, s.id);
+    if (!check.valid) {
+      state.ghost = { tile: { x: s.x, y: s.y }, edge: null, valid: false, reason: check.reason };
+      triggerHaptic('warning');
+      showToast(
+        check.reason === 'outside_bounds'
+          ? 'Cannot rotate here — the new orientation extends outside the buildable park area.'
+          : 'Cannot rotate here — the new orientation would collide with another object.'
+      );
+      updateHud();
+      return false;
+    }
+    // Keep exact (s.x, s.y) position, ownership, tier, condition, staff/visitor assignments intact
+    s.rotation = targetRot;
+    rebuildNav();
+    saveState(true);
+    setTool({ kind: 'inspect' });
+    state.inspector = { kind: 'structure', id: s.id };
+    renderInspector();
+    triggerHaptic('medium');
+    showToast(`Rotated ${CATALOG.STRUCTURES[s.type]?.short || s.type} to ${rotationLabel(s.rotation)}`);
+    return true;
+  }
+
+  function cancelRotateMode() {
+    const tool = state.tool;
+    if (!tool || tool.kind !== 'rotate') return false;
+    const origRot = typeof tool.originalRotation === 'number' ? tool.originalRotation : 0;
+    const structId = tool.structureId;
+    state.itemRotation = origRot;
+    setTool({ kind: 'inspect' });
+    if (structId && activePark().structures.some((x) => x.id === structId)) {
+      state.inspector = { kind: 'structure', id: structId };
+      renderInspector();
+    }
+    triggerHaptic('light');
+    showToast('Rotation cancelled — original orientation kept.');
+    return true;
+  }
+
   function tryRotateActivePlacement() {
+    const delta = typeof arguments[0] === 'number' ? arguments[0] : 1;
     const park = activePark();
     const tool = state.tool;
     if (!tool) return false;
+    if (tool.kind === 'rotate' && tool.structureId) {
+      return stepRotateMode(delta);
+    }
     let type = null;
     let ignoreId = null;
     let anchorTile = null;
@@ -2498,7 +2656,7 @@
       return false;
     }
 
-    const nextRot = ((state.itemRotation || 0) + 1) % 4;
+    const nextRot = ((((state.itemRotation || 0) + delta) % 4) + 4) % 4;
     if (anchorTile) {
       const check = evaluateStructurePlacement(park, type, anchorTile.x, anchorTile.y, nextRot, ignoreId);
       if (!check.valid) {
@@ -2527,6 +2685,10 @@
 
   function handleCanvasTap(sx, sy, W, H) {
     if (state.isPhotoMode || state.isPortraitBlocked) return;
+    if (state.tool && state.tool.kind === 'rotate') {
+      showToast('Use ↺ Left / ↻ Right to rotate in place, then tap Done or Cancel.');
+      return;
+    }
     const park = activePark();
     const world = IsoMath.screenToWorld(sx, sy, park.camera, W, H);
     const tx = Math.floor(world.x);
@@ -2855,7 +3017,12 @@
     invBadge.textContent = invAlerts > 0 ? String(invAlerts) : String(park.structures.length);
     invBadge.classList.toggle('alert', invAlerts > 0);
 
-    document.getElementById('badge-staff').textContent = String(park.staff.length);
+    const staffAlerts = (park.staff || []).filter((e) => !!e.pendingPayRequest || !!e.resignationWarningDay || (e.morale ?? 80) < 20).length;
+    const staffBadge = document.getElementById('badge-staff');
+    if (staffBadge) {
+      staffBadge.textContent = staffAlerts > 0 ? `!${staffAlerts}` : String(park.staff.length);
+      staffBadge.classList.toggle('alert', staffAlerts > 0);
+    }
     document.getElementById('badge-guests').textContent = String(park.visitors.length);
 
     const socBadge = document.getElementById('badge-social');
@@ -2883,10 +3050,33 @@
       b.classList.toggle('active', state.dockExpanded && b.dataset.tab === state.activeTab);
     });
 
-    // Move banner & contextual tool pill
+    // Move / Rotate banner & contextual tool pill
     const moveBanner = document.getElementById('move-banner');
     const moveRot = document.getElementById('move-rotate-btn');
-    if (state.tool.kind === 'relocate') {
+    const rotCcw = document.getElementById('rotate-ccw-btn');
+    const rotCw = document.getElementById('rotate-cw-btn');
+    const moveDone = document.getElementById('move-done-btn');
+    const rotCancel = document.getElementById('rotate-cancel-btn');
+
+    if (state.tool.kind === 'rotate') {
+      moveBanner.classList.remove('hidden');
+      const s = state.tool.structureId ? park.structures.find((x) => x.id === state.tool.structureId) : null;
+      const rotValid = state.ghost ? !!state.ghost.valid : true;
+      const itemLabel = s ? (CATALOG.STRUCTURES[s.type]?.short || s.type) : 'Object';
+      document.getElementById('move-banner-text').textContent = rotValid
+        ? `ROTATE IN PLACE: ${itemLabel} • Facing ${rotationLabel(state.itemRotation)}`
+        : `BLOCKED: ${itemLabel} (${rotationLabel(state.itemRotation)}) collides — rotate to a clear orientation`;
+      if (rotCcw) rotCcw.classList.remove('hidden');
+      if (rotCw) rotCw.classList.remove('hidden');
+      if (moveRot) moveRot.classList.add('hidden');
+      if (rotCancel) rotCancel.classList.remove('hidden');
+      if (moveDone) {
+        moveDone.textContent = '✓ Done';
+        moveDone.classList.remove('coral');
+        moveDone.classList.add('primary');
+        moveDone.disabled = !rotValid;
+      }
+    } else if (state.tool.kind === 'relocate') {
       moveBanner.classList.remove('hidden');
       const s = state.tool.structureId ? park.structures.find((x) => x.id === state.tool.structureId) : null;
       document.getElementById('move-banner-text').textContent = state.tool.movingGate
@@ -2894,19 +3084,35 @@
         : s
           ? `MOVING: ${CATALOG.STRUCTURES[s.type].short} — Tap Destination`
           : 'MOVE MODE (Auto-Paused) — Tap Structure or Entrance Gate';
-      moveRot.classList.toggle('hidden', !s);
-      moveRot.textContent = `Rotate ${state.itemRotation * 90}°`;
+      if (rotCcw) rotCcw.classList.add('hidden');
+      if (rotCw) rotCw.classList.add('hidden');
+      if (rotCancel) rotCancel.classList.add('hidden');
+      if (moveRot) {
+        moveRot.classList.toggle('hidden', !s);
+        moveRot.textContent = `Rotate ${state.itemRotation * 90}°`;
+      }
+      if (moveDone) {
+        moveDone.textContent = 'Done';
+        moveDone.classList.remove('primary');
+        moveDone.classList.add('coral');
+        moveDone.disabled = false;
+      }
     } else {
       moveBanner.classList.add('hidden');
+      if (moveDone) moveDone.disabled = false;
     }
 
     const ctxPill = document.getElementById('tool-context-pill');
     const ctxRot = document.getElementById('tool-rotate-item');
+    const ctxCancel = document.getElementById('tool-cancel-btn');
     if (state.tool.kind !== 'inspect') {
       ctxPill.classList.remove('hidden');
-      const canRot = state.tool.kind === 'structure' || (state.tool.kind === 'relocate' && !!state.tool.structureId);
+      const canRot = state.tool.kind === 'structure' ||
+        (state.tool.kind === 'relocate' && !!state.tool.structureId) ||
+        (state.tool.kind === 'rotate' && !!state.tool.structureId);
       ctxRot.classList.toggle('hidden', !canRot);
       ctxRot.textContent = `⟳ ${state.itemRotation * 90}°`;
+      if (ctxCancel) ctxCancel.textContent = state.tool.kind === 'rotate' ? '✕ Cancel' : '✕ Done';
     } else {
       ctxPill.classList.add('hidden');
     }
@@ -2925,7 +3131,7 @@
     document.getElementById('side-rail').classList.toggle('hidden', state.railCollapsed || state.isPhotoMode);
     document.getElementById('side-rail-pull').classList.toggle('hidden', !state.railCollapsed || state.isPhotoMode);
     const pendingAppeals = (park.bannedGuests || []).filter((r) => !!r.activeAppeal).length;
-    document.getElementById('rail-pull-dot').classList.toggle('hidden', invAlerts + park.unreadSocial + pendingAppeals <= 0);
+    document.getElementById('rail-pull-dot').classList.toggle('hidden', invAlerts + park.unreadSocial + pendingAppeals + staffAlerts <= 0);
 
     // Hide install button if already installed standalone
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -3341,6 +3547,8 @@
       if (kind === 'settings' || kind === 'importConfirm' || kind === 'resetConfirm') return true;
       if (kind === 'fourthBanEscalation' || kind === 'monthlySummary') return true;
       if (isTutorialIntroPaused()) return false;
+      if (kind === 'hireConfirm') return !isTutorialActive() || state.tutorialStep === 8;
+      if (kind === 'staffPayRequest') return !isTutorialActive();
       const spec = currentTutorialSpec();
       if (!spec) return true;
       return spec.allowedModals.includes(kind);
@@ -3350,6 +3558,10 @@
       if (tool && tool.kind === 'relocate') {
         const park = activePark();
         return !!(park && Array.isArray(park.structures) && park.structures.length > 0 && !tool.movingGate);
+      }
+      if (tool && tool.kind === 'rotate') {
+        const park = activePark();
+        return !!(park && Array.isArray(park.structures) && park.structures.length > 0);
       }
       const spec = currentTutorialSpec();
       return !spec || spec.allowTool(tool);
@@ -3365,6 +3577,10 @@
         const park = activePark();
         return !!(park && Array.isArray(park.structures) && park.structures.length > 0 && !tool.movingGate);
       }
+      if (tool && tool.kind === 'rotate') {
+        const park = activePark();
+        return !!(park && Array.isArray(park.structures) && park.structures.length > 0);
+      }
       const spec = currentTutorialSpec();
       return !spec || spec.allowCanvasTap(tool);
     },
@@ -3378,7 +3594,7 @@
       if (isTutorialIntroPaused()) return false;
       const spec = currentTutorialSpec();
       if (!spec) return true;
-      if (action === 'move') return true;
+      if (action === 'move' || action === 'rotate') return true;
       return state.tutorialStep === 10 && action === 'repair';
     },
     isExtraButtonAllowed() {
@@ -3807,43 +4023,145 @@
     });
   }
 
-  function hireStaff(role) {
-    const park = activePark();
+  function requestHireStaff(role, returnModal = null) {
     const def = CATALOG.STAFF_ROLES[role];
-    if (state.cash < def.hire) return showToast(`Need $${def.hire} to hire ${def.name}!`);
-    state.cash -= def.hire;
-    park.todayExpense.builds += def.hire;
+    if (!def) return false;
     const names = CATALOG.STAFF_NAMES;
-    park.staff.push({
-      id: uid('emp'),
-      name: names[Math.floor(Math.random() * names.length)],
+    const chosenName = names[Math.floor(Math.random() * names.length)];
+    const candidateId = uid('emp');
+    const personality = StaffSystem
+      ? StaffSystem.assignPersonality(`${candidateId}_${chosenName}_${Math.random()}`)
+      : 'CHEERFUL';
+    pendingHireCandidate = {
+      token: uid('hire_tok'),
+      id: candidateId,
+      name: chosenName,
       role,
+      personality,
+      hireCost: def.hire,
+      dailyWage: def.wage,
+      skinToneIndex: Math.floor(Math.random() * 8),
+      hairStyleIndex: Math.floor(Math.random() * 5),
+      returnModal
+    };
+    hireConfirmInFlight = false;
+    openModal('hireConfirm');
+    return true;
+  }
+
+  function cancelPendingHire() {
+    const returnModal = pendingHireCandidate ? pendingHireCandidate.returnModal : null;
+    pendingHireCandidate = null;
+    hireConfirmInFlight = false;
+    if (returnModal && TutorialGate.isModalAllowed(returnModal)) {
+      openModal(returnModal);
+    } else {
+      closeModal();
+    }
+  }
+
+  function confirmPendingHire(token) {
+    if (hireConfirmInFlight) return false;
+    const cand = pendingHireCandidate;
+    if (!cand || cand.token !== token) return false;
+    const def = CATALOG.STAFF_ROLES[cand.role];
+    if (!def) {
+      pendingHireCandidate = null;
+      return false;
+    }
+    if (state.cash < cand.hireCost) {
+      triggerHaptic('warning');
+      showToast(`Insufficient funds — need $${cand.hireCost} to hire ${def.name} (you have $${state.cash}).`);
+      if (state.activeModal === 'hireConfirm') openModal('hireConfirm');
+      return false;
+    }
+    hireConfirmInFlight = true;
+    const park = activePark();
+    const returnModal = cand.returnModal;
+    pendingHireCandidate = null;
+
+    state.cash -= cand.hireCost;
+    park.todayExpense.builds += cand.hireCost;
+    park.staff.push({
+      id: cand.id || uid('emp'),
+      name: cand.name,
+      role: cand.role,
       level: 1,
-      duty: role === 'CLEANER' ? 'FLOATING' : 'CLEANING',
+      duty: cand.role === 'CLEANER' ? 'FLOATING' : 'CLEANING',
       morale: 84,
+      personality: cand.personality || (StaffSystem ? StaffSystem.assignPersonality(cand.id) : 'CHEERFUL'),
+      hiredDay: state.dayNumber,
       lastFeedbackDay: 0,
+      lowMoraleDays: 0,
+      criticalMoraleDays: 0,
+      lastPayRequestDay: 0,
+      payRequestDeclines: 0,
+      resignationWarningDay: 0,
+      pendingPayRequest: null,
+      recentDialogueIds: [],
+      lastMoraleFactors: [],
       fx: park.entranceTile.x + 0.5,
       fy: park.entranceTile.y + 0.5,
       path: [],
       animPhase: 0,
       assignedStructureId: null,
-      skinToneIndex: Math.floor(Math.random() * 8),
-      hairStyleIndex: Math.floor(Math.random() * 5)
+      skinToneIndex: cand.skinToneIndex,
+      hairStyleIndex: cand.hairStyleIndex
     });
     assignAttendants(park);
+    triggerHaptic('medium');
+    saveState(true);
+    hireConfirmInFlight = false;
+
     if (state.tutorialStep === 8) {
       const hasAtt = park.staff.some((e) => e.role === 'ATTENDANT');
       const hasCare = park.staff.some((e) => e.role === 'SCOOPER' || e.role === 'CLEANER');
+      closeModal();
       if (hasAtt && hasCare) {
         completeTutorialStep(8);
-        return;
+        return true;
       }
-      showToast(`Hired ${def.name}! ${!hasAtt ? 'Now hire a Ride & Stall Attendant.' : 'Now hire a Scoop Crew or Park Ranger.'}`);
+      showToast(`Hired ${cand.name} (${def.name})! ${!hasAtt ? 'Now hire a Ride & Stall Attendant.' : 'Now hire a Scoop Crew or Park Ranger.'}`);
+      updateHud();
+      return true;
+    }
+
+    showToast(`Hired ${cand.name} as ${def.name}!`);
+    if (returnModal === 'staffRoster') {
+      openModal('staffRoster');
     } else {
-      showToast(`Hired ${def.name}!`);
+      closeModal();
     }
     updateHud();
-    if (state.activeModal === 'staffRoster') openModal('staffRoster');
+    return true;
+  }
+
+  function hireStaff(role) {
+    return requestHireStaff(role, state.activeModal === 'staffRoster' ? 'staffRoster' : null);
+  }
+
+  function openPayRequestModal(staffId) {
+    const park = activePark();
+    const st = (park.staff || []).find((e) => e.id === staffId && e.pendingPayRequest);
+    if (!st) {
+      showToast('This pay request is no longer active.');
+      return false;
+    }
+    pendingPayRequestStaffId = staffId;
+    openModal('staffPayRequest');
+    return true;
+  }
+
+  function checkAutoSatisfyPayRequest(park, st) {
+    if (!st || !st.pendingPayRequest) return;
+    if (staffEffectiveWage(st) >= st.pendingPayRequest.requestedWage && StaffSystem) {
+      StaffSystem.resolvePayRequest(park, st.id, true, state.dayNumber, {
+        catalog: CATALOG,
+        helpers: { staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage },
+        uid
+      });
+      showToast(`${st.name}'s pay request was satisfied!`);
+    }
   }
 
   function buyPlot(px, py) {
@@ -3942,6 +4260,7 @@
         <div class="ui-row">
           ${s.condition < 95 ? `<button class="ui-btn primary" id="insp-repair">🔧 Repair ($${repCost})</button>` : ''}
           ${s.tier < 5 ? `<button class="ui-btn gold" id="insp-upg">⬆ Upgrade ($${upgCost})</button>` : '<span class="pill-badge gold">MAX TIER</span>'}
+          <button class="ui-btn gold" id="insp-rotate">⟳ Rotate</button>
           <button class="ui-btn" id="insp-move">✥ Move</button>
           <button class="ui-btn coral" id="insp-sell">Sell (+$${refund})</button>
         </div>`;
@@ -3982,6 +4301,9 @@
           updateHud(); renderInspector(); saveState(true);
         };
       }
+      document.getElementById('insp-rotate').onclick = () => {
+        enterRotateMode(s.id);
+      };
       document.getElementById('insp-move').onclick = () => {
         if (!TutorialGate.isInspectorActionAllowed('move')) return tutorialLockNotice();
         state.inspector = null; renderInspector();
@@ -4028,17 +4350,28 @@
       const trainCost = staffUpgradeCost(st.role, st.level);
       const pay = evaluateStaffPay(st);
       const morale = Math.round(st.morale ?? 76);
+      const mState = StaffSystem ? StaffSystem.getMoraleState(morale) : { label: morale >= 60 ? 'Satisfied' : 'Unhappy', cls: morale >= 60 ? 'green' : 'gold' };
+      const trait = StaffSystem ? StaffSystem.getPersonality(st) : { label: 'Cheerful', color: '#4ade80' };
+      const daysEmp = Math.max(1, state.dayNumber - (st.hiredDay || 1) + 1);
       const speedPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
       title.textContent = `${st.name} • Lvl ${st.level}`;
-      sub.textContent = `${def.name} • $${pay.paid}/day (Fair $${pay.fair})`;
+      sub.textContent = `${def.name} • ${trait.label} • ${daysEmp}d employed`;
       body.innerHTML = `
+        ${st.resignationWarningDay ? `<div class="staff-alert-box warning"><strong>⚠ Resignation Risk!</strong> Critical morale — raise pay or improve park conditions soon or ${st.name} will resign.</div>` : ''}
+        ${st.pendingPayRequest ? `<div class="staff-alert-box payreq">
+          <div><strong>💼 Pay Raise Requested:</strong> $${st.pendingPayRequest.currentWage} → $${st.pendingPayRequest.requestedWage}/day (+${st.pendingPayRequest.pctIncrease}%)</div>
+          <button type="button" class="ui-btn gold" id="insp-review-payreq">Review Pay Request</button>
+        </div>` : ''}
         <div class="ui-card">
-          <div class="ui-row"><span>Daily Wage</span><span class="pill-badge ${pay.cls}">$${pay.paid}/day • ${pay.label}</span></div>
+          <div class="ui-row"><span>Morale</span><span class="pill-badge ${mState.cls}">${morale}% • ${mState.label}</span></div>
+          <div class="morale-bar-wrap"><div class="morale-bar-fill ${mState.cls}" style="width:${morale}%"></div></div>
+          <div class="ui-row" style="margin-top:6px"><span>Daily Wage</span><span class="pill-badge ${pay.cls}">$${pay.paid}/day • ${pay.label}</span></div>
           <div class="ui-row">
             <button class="ui-btn" id="insp-wage-dn">−$2</button>
             <button class="ui-btn" id="insp-wage-up">+$2</button>
-            <span class="pill-badge ${morale >= 70 ? 'green' : morale >= 45 ? 'gold' : 'coral'}">Morale ${morale}% • ${speedPct >= 0 ? '+' : ''}${speedPct}%</span>
+            <span class="pill-badge sky">Speed ${speedPct >= 0 ? '+' : ''}${speedPct}%</span>
           </div>
+          ${Array.isArray(st.lastMoraleFactors) && st.lastMoraleFactors.length > 0 ? `<div class="staff-factors-list">• ${st.lastMoraleFactors.join(' • ')}</div>` : ''}
         </div>
         ${st.role === 'CLEANER' ? `<div class="ui-card"><strong>Ranger Duty</strong>
           <div class="ui-row">
@@ -4050,26 +4383,33 @@
           ${st.level < 5 ? `<button class="ui-btn gold" id="insp-train">⬆ Train ($${trainCost})</button>` : '<span class="pill-badge gold">MAX LVL</span>'}
           <button class="ui-btn coral" id="insp-fire">Dismiss</button>
         </div>`;
+      if (document.getElementById('insp-review-payreq')) {
+        document.getElementById('insp-review-payreq').onclick = () => openPayRequestModal(st.id);
+      }
       document.getElementById('insp-wage-dn').onclick = () => {
         st.customWage = Math.max(staffMinWage(st), pay.paid - 2);
+        saveState(true);
         renderInspector();
       };
       document.getElementById('insp-wage-up').onclick = () => {
         st.customWage = Math.min(staffMaxWage(st), pay.paid + 2);
+        checkAutoSatisfyPayRequest(park, st);
+        saveState(true);
+        updateHud();
         renderInspector();
       };
       body.querySelectorAll('[data-duty]').forEach((b) => {
-        b.onclick = () => { st.duty = b.dataset.duty; renderInspector(); };
+        b.onclick = () => { st.duty = b.dataset.duty; saveState(true); renderInspector(); };
       });
       if (document.getElementById('insp-train')) {
         document.getElementById('insp-train').onclick = () => {
           if (state.cash < trainCost) return showToast(`Need $${trainCost}!`);
-          state.cash -= trainCost; st.level++; triggerHaptic('medium'); updateHud(); renderInspector();
+          state.cash -= trainCost; st.level++; triggerHaptic('medium'); saveState(true); updateHud(); renderInspector();
         };
       }
       document.getElementById('insp-fire').onclick = () => {
         park.staff = park.staff.filter((x) => x.id !== st.id);
-        assignAttendants(park); state.inspector = null; updateHud(); renderInspector();
+        assignAttendants(park); state.inspector = null; saveState(true); updateHud(); renderInspector();
       };
       return;
     }
@@ -4373,12 +4713,18 @@
     } else if (kind === 'staffRoster') {
       const dailyWages = park.staff.reduce((sum, e) => sum + staffEffectiveWage(e), 0);
       const unreadFb = park.unreadStaffFeedback || 0;
+      const pendingReqs = park.staff.filter((e) => !!e.pendingPayRequest).length;
       const activeStaffTab = uiFilters.staffTab || 'roster';
       const roleFilter = uiFilters.staffRole || 'ALL';
       if (activeStaffTab === 'feedback') {
         park.unreadStaffFeedback = 0;
       }
-      setHeader('🪪', 'sky', 'Park Staff & Team Pulse', `${park.staff.length} staff • $${dailyWages}/day payroll • Individual wages & team feedback`);
+      setHeader(
+        '🪪',
+        'sky',
+        'Park Staff & Team Pulse',
+        `${park.staff.length} staff • $${dailyWages}/day payroll${pendingReqs > 0 ? ` • ${pendingReqs} pay request(s)` : ''}`
+      );
 
       const roleColors = { CLEANER: '#4ade80', SCOOPER: '#38bdf8', ATTENDANT: '#f4b942', TRAINER: '#c084fc' };
       const roleIcons = { CLEANER: '🔧', SCOOPER: '🧹', ATTENDANT: '🎟', TRAINER: '🎓' };
@@ -4411,6 +4757,9 @@
                 const maxW = staffMaxWage(st);
                 const wPct = Math.round(((pay.paid - minW) / Math.max(1, maxW - minW)) * 100);
                 const morale = Math.round(st.morale ?? 80);
+                const mState = StaffSystem ? StaffSystem.getMoraleState(morale) : { label: morale >= 60 ? 'Satisfied' : 'Unhappy', cls: morale >= 60 ? 'green' : 'gold' };
+                const trait = StaffSystem ? StaffSystem.getPersonality(st) : { label: 'Cheerful', color: '#4ade80' };
+                const daysEmp = Math.max(1, state.dayNumber - (st.hiredDay || 1) + 1);
                 const spdPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
                 const trainCost = staffUpgradeCost(st.role, st.level);
                 const taskNote = st.role === 'ATTENDANT'
@@ -4421,14 +4770,16 @@
                       ? 'Hosting trick classes & boosting park prestige'
                       : 'Patrolling lawns & keeping walkways spotless';
                 return `
-                  <div class="fg-card">
+                  <div class="fg-card ${st.resignationWarningDay || st.pendingPayRequest ? 'warn' : ''}">
                     <div class="fg-row">
                       <div style="display:flex;align-items:center;gap:10px">
                         <div class="fg-avatar-wrap" style="background:${roleColors[st.role]}22;color:${roleColors[st.role]};border-color:${roleColors[st.role]}66">${String(st.name || 'S')[0]}</div>
                         <div>
-                          <div class="fg-title">${st.name} <span class="pill-badge sky">Lvl ${st.level}</span> <span class="pill-badge ${pay.cls}">${pay.label}</span></div>
-                          <div class="fg-meta">${r.name} • Morale ${morale}% • Speed ${spdPct >= 0 ? '+' : ''}${spdPct}%</div>
-                          <div style="font-size:11px;color:#cde4d4;margin-top:2px;font-style:italic">"${taskNote}"</div>
+                          <div class="fg-title">${st.name} <span class="pill-badge sky">Lvl ${st.level}</span> <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${trait.label}</span> <span class="pill-badge ${mState.cls}">${mState.label} (${morale}%)</span></div>
+                          <div class="fg-meta">${r.name} • ${daysEmp}d employed • Speed ${spdPct >= 0 ? '+' : ''}${spdPct}% • Pay: ${pay.label}</div>
+                          <div class="morale-bar-wrap"><div class="morale-bar-fill ${mState.cls}" style="width:${morale}%"></div></div>
+                          <div style="font-size:11px;color:#cde4d4;margin-top:3px;font-style:italic">"${taskNote}"</div>
+                          ${Array.isArray(st.lastMoraleFactors) && st.lastMoraleFactors.length > 0 ? `<div class="staff-factors-list">• ${st.lastMoraleFactors.join(' • ')}</div>` : ''}
                         </div>
                       </div>
                       <div style="display:flex;align-items:center;gap:6px">
@@ -4439,7 +4790,19 @@
                         <button type="button" class="ui-btn coral" data-fire-e="${st.id}" title="Dismiss">✕</button>
                       </div>
                     </div>
-                    <div class="fg-row" style="margin-top:2px">
+                    ${st.resignationWarningDay ? `
+                      <div class="staff-alert-box warning">
+                        <strong>⚠ Resignation Warning (Day ${st.resignationWarningDay}):</strong> Morale is critical (${morale}%). Raise pay or ease workload soon or ${st.name} will resign!
+                      </div>` : ''}
+                    ${st.pendingPayRequest ? `
+                      <div class="staff-alert-box payreq">
+                        <div class="fg-row">
+                          <span><strong>💼 Pay Increase Request:</strong> $${st.pendingPayRequest.currentWage} → <strong>$${st.pendingPayRequest.requestedWage}/day</strong> (+${st.pendingPayRequest.pctIncrease}%)</span>
+                          <button type="button" class="ui-btn gold" data-review-payreq="${st.id}">Review Request</button>
+                        </div>
+                        <div style="font-size:11px;opacity:0.92">${st.pendingPayRequest.reason}</div>
+                      </div>` : ''}
+                    <div class="fg-row" style="margin-top:4px">
                       <span style="font-size:12px;font-weight:700">Daily Wage: <span style="color:${pay.cls === 'coral' ? '#fca5a5' : pay.cls === 'gold' ? '#fde68a' : '#86efac'}">$${pay.paid}/day</span> <span class="fg-meta">(Fair $${pay.fair})</span></span>
                       <span class="fg-meta">$${minW}–$${maxW}</span>
                     </div>
@@ -4459,19 +4822,20 @@
               }).join('')}`;
       } else {
         tabBody = fbLog.length === 0
-          ? '<div class="fg-card"><div class="fg-meta">Each employee submits a weekly team pulse update once every 7 in-game days so your inbox stays clean and actionable.</div></div>'
+          ? '<div class="fg-card"><div class="fg-meta">Staff members share contextual updates based on their role, personality, pay, and park conditions as days progress.</div></div>'
           : fbLog.map((f) => {
               const r = CATALOG.STAFF_ROLES[f.role] || { name: f.role, role: f.role };
               const rCol = roleColors[f.role] || '#4ade80';
               const sCls = f.sentiment === 'POSITIVE' ? 'green' : f.sentiment === 'NEGATIVE' ? 'coral' : 'sky';
-              const sLbl = f.sentiment === 'POSITIVE' ? 'Happy' : f.sentiment === 'NEGATIVE' ? 'Concern' : 'Update';
+              const sLbl = f.urgent ? 'Urgent' : f.sentiment === 'POSITIVE' ? 'Happy' : f.sentiment === 'NEGATIVE' ? 'Concern' : 'Update';
+              const traitObj = (StaffSystem && f.personality && StaffSystem.PERSONALITIES[f.personality]) ? StaffSystem.PERSONALITIES[f.personality] : null;
               return `
-                <div class="fg-card ${f.sentiment === 'NEGATIVE' ? 'warn' : ''}">
+                <div class="fg-card ${f.sentiment === 'NEGATIVE' || f.urgent ? 'warn' : ''}">
                   <div class="fg-row">
                     <div style="display:flex;align-items:center;gap:10px">
                       <div class="fg-avatar-wrap" style="background:${rCol}22;color:${rCol};border-color:${rCol}66">${String(f.staffName || 'S')[0]}</div>
                       <div>
-                        <div class="fg-title">${f.staffName} <span class="pill-badge ${sCls}">${sLbl}</span> <span class="pill-badge">${f.category || 'MORALE'}</span></div>
+                        <div class="fg-title">${f.staffName} <span class="pill-badge ${sCls}">${sLbl}</span> <span class="pill-badge">${f.category || 'MORALE'}</span>${traitObj ? ` <span class="staff-personality-pill" style="border-color:${traitObj.color}55;color:${traitObj.color}">${traitObj.label}</span>` : ''}</div>
                         <div class="fg-meta">${r.name} • Day ${f.day}</div>
                       </div>
                     </div>
@@ -4483,7 +4847,7 @@
 
       body.innerHTML = `
         <div class="fg-seg-tabs">
-          <button type="button" class="fg-seg-tab ${activeStaffTab === 'roster' ? 'active' : ''}" data-stab="roster">Team Roster (${park.staff.length})</button>
+          <button type="button" class="fg-seg-tab ${activeStaffTab === 'roster' ? 'active' : ''}" data-stab="roster">Team Roster (${park.staff.length})${pendingReqs > 0 ? ` <span class="pill-badge gold">${pendingReqs} req</span>` : ''}</button>
           <button type="button" class="fg-seg-tab ${activeStaffTab === 'feedback' ? 'active' : ''}" data-stab="feedback">Staff Feedback (${fbLog.length})${unreadFb > 0 ? ` <span class="pill-badge coral">${unreadFb} new</span>` : ''}</button>
         </div>
         ${tabBody}`;
@@ -4494,20 +4858,28 @@
       body.querySelectorAll('[data-srole]').forEach((b) => {
         b.onclick = () => { uiFilters.staffRole = b.dataset.srole; openModal('staffRoster'); };
       });
-      body.querySelectorAll('[data-hire-r]').forEach((b) => { b.onclick = () => hireStaff(b.dataset.hireR); });
+      body.querySelectorAll('[data-hire-r]').forEach((b) => { b.onclick = () => requestHireStaff(b.dataset.hireR, 'staffRoster'); });
+      body.querySelectorAll('[data-review-payreq]').forEach((b) => {
+        b.onclick = () => openPayRequestModal(b.dataset.reviewPayreq);
+      });
       body.querySelectorAll('[data-wage-step]').forEach((b) => {
         b.onclick = () => {
           const e = park.staff.find((x) => x.id === b.dataset.wageStep);
           if (e) {
             e.customWage = Math.max(staffMinWage(e), Math.min(staffMaxWage(e), staffEffectiveWage(e) + Number(b.dataset.delta)));
-            saveState(true); openModal('staffRoster');
+            checkAutoSatisfyPayRequest(park, e);
+            saveState(true); updateHud(); openModal('staffRoster');
           }
         };
       });
       body.querySelectorAll('[data-wage-range]').forEach((inp) => {
         inp.oninput = () => {
           const e = park.staff.find((x) => x.id === inp.dataset.wageRange);
-          if (e) { e.customWage = Number(inp.value); saveState(true); openModal('staffRoster'); }
+          if (e) {
+            e.customWage = Number(inp.value);
+            checkAutoSatisfyPayRequest(park, e);
+            saveState(true); updateHud(); openModal('staffRoster');
+          }
         };
       });
       body.querySelectorAll('[data-set-duty]').forEach((b) => {
@@ -5164,6 +5536,119 @@
         openModal('settings');
       };
       document.getElementById('btn-confirm-import').onclick = () => applyConfirmedImport();
+    } else if (kind === 'hireConfirm') {
+      const cand = pendingHireCandidate;
+      const def = cand ? CATALOG.STAFF_ROLES[cand.role] : null;
+      if (!cand || !def) {
+        pendingHireCandidate = null;
+        closeModal();
+        return;
+      }
+      const trait = StaffSystem ? StaffSystem.getPersonality(cand.personality) : { label: 'Cheerful', color: '#4ade80', desc: 'Positive park teammate.' };
+      const canAfford = state.cash >= cand.hireCost;
+      const remainingBalance = state.cash - cand.hireCost;
+      const shortfall = Math.max(0, cand.hireCost - state.cash);
+      setHeader('🪪', canAfford ? 'green' : 'coral', 'Confirm Staff Hire', 'Are you sure you want to hire this staff member?');
+      body.innerHTML = `
+        <div class="hire-confirm-box">
+          <div class="hire-confirm-head">
+            <div>
+              <div style="font-size:15px;font-weight:800;color:#eefaf2">${cand.name}</div>
+              <div style="font-size:12px;color:#a7c4b5">${def.name} — ${def.desc}</div>
+            </div>
+            <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${trait.label}</span>
+          </div>
+          <div style="font-size:11.5px;color:#cde4d4">${trait.desc}</div>
+          <div class="hire-summary-grid">
+            <span class="hire-summary-label">Staff Member</span>
+            <span class="hire-summary-val">${cand.name}</span>
+            <span class="hire-summary-label">Job Role</span>
+            <span class="hire-summary-val">${def.name}</span>
+            <span class="hire-summary-label">Hiring Cost</span>
+            <span class="hire-summary-val">$${cand.hireCost.toLocaleString()}</span>
+            <span class="hire-summary-label">Ongoing Daily Wage</span>
+            <span class="hire-summary-val">$${cand.dailyWage.toLocaleString()}/day</span>
+            <span class="hire-summary-label">Current Balance</span>
+            <span class="hire-summary-val">$${state.cash.toLocaleString()}</span>
+            <span class="hire-summary-label">Remaining Balance After Hire</span>
+            <span class="hire-summary-val ${canAfford ? 'good' : 'warn'}">${canAfford ? `$${remainingBalance.toLocaleString()}` : `-$${Math.abs(remainingBalance).toLocaleString()} (Insufficient)`}</span>
+          </div>
+        </div>
+        ${!canAfford ? `
+          <div class="staff-alert-box warning">
+            <strong>Insufficient Funds:</strong> You need <strong>$${shortfall.toLocaleString()} more</strong> to hire ${cand.name} as a ${def.name}.
+          </div>` : ''}
+        <div class="ui-row" style="justify-content:flex-end;margin-top:8px">
+          <button type="button" class="ui-btn" id="btn-cancel-hire">Cancel</button>
+          <button type="button" class="ui-btn primary" id="btn-confirm-hire" ${canAfford ? '' : 'disabled'}>Confirm Hire ($${cand.hireCost})</button>
+        </div>`;
+      document.getElementById('btn-cancel-hire').onclick = () => cancelPendingHire();
+      const confirmBtn = document.getElementById('btn-confirm-hire');
+      if (confirmBtn) {
+        confirmBtn.onclick = () => {
+          confirmBtn.disabled = true;
+          const ok = confirmPendingHire(cand.token);
+          if (!ok && state.activeModal === 'hireConfirm') {
+            confirmBtn.disabled = state.cash < cand.hireCost;
+          }
+        };
+      }
+    } else if (kind === 'staffPayRequest') {
+      const st = park.staff.find((e) => e.id === pendingPayRequestStaffId && e.pendingPayRequest);
+      if (!st || !st.pendingPayRequest) {
+        pendingPayRequestStaffId = null;
+        closeModal();
+        return;
+      }
+      const req = st.pendingPayRequest;
+      const def = CATALOG.STAFF_ROLES[st.role] || { name: st.role };
+      const trait = StaffSystem ? StaffSystem.getPersonality(st) : { label: 'Cheerful', color: '#4ade80' };
+      const morale = Math.round(st.morale ?? 50);
+      const mState = StaffSystem ? StaffSystem.getMoraleState(morale) : { label: 'Unhappy', cls: 'gold' };
+      const diff = Math.max(1, req.requestedWage - req.currentWage);
+      setHeader('💼', 'gold', 'Pay Increase Request', `${st.name} • ${def.name}`);
+      body.innerHTML = `
+        <div class="hire-confirm-box">
+          <div class="hire-confirm-head">
+            <div>
+              <div style="font-size:15px;font-weight:800;color:#eefaf2">${st.name} <span class="pill-badge sky">Lvl ${st.level}</span></div>
+              <div style="font-size:12px;color:#a7c4b5">${def.name} • Requested Day ${req.createdDay}</div>
+            </div>
+            <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${trait.label}</span>
+          </div>
+          <div class="hire-summary-grid">
+            <span class="hire-summary-label">Current Morale</span>
+            <span class="hire-summary-val"><span class="pill-badge ${mState.cls}">${morale}% • ${mState.label}</span></span>
+            <span class="hire-summary-label">Current Daily Wage</span>
+            <span class="hire-summary-val">$${req.currentWage}/day</span>
+            <span class="hire-summary-label">Requested Daily Wage</span>
+            <span class="hire-summary-val good">$${req.requestedWage}/day (+$${diff}/day • +${req.pctIncrease}%)</span>
+          </div>
+          <div style="font-size:12px;color:#fde68a;line-height:1.4;margin-top:4px">${req.reason}</div>
+        </div>
+        <div class="ui-row" style="justify-content:flex-end;margin-top:8px">
+          <button type="button" class="ui-btn coral" id="btn-decline-payreq">Decline Request</button>
+          <button type="button" class="ui-btn primary" id="btn-accept-payreq">Accept Request ($${req.requestedWage}/day)</button>
+        </div>`;
+      const finishPayDecision = (accepted) => {
+        if (!StaffSystem) return closeModal();
+        const res = StaffSystem.resolvePayRequest(park, st.id, accepted, state.dayNumber, {
+          catalog: CATALOG,
+          helpers: { staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage },
+          uid
+        });
+        pendingPayRequestStaffId = null;
+        saveState(true);
+        updateHud();
+        if (res.ok) {
+          showToast(accepted
+            ? `Approved raise for ${st.name} ($${res.newWage}/day) — morale improved to ${res.newMorale}%!`
+            : `Declined ${st.name}'s raise request — morale dipped to ${res.newMorale}%.`);
+        }
+        openModal('staffRoster');
+      };
+      document.getElementById('btn-decline-payreq').onclick = () => finishPayDecision(false);
+      document.getElementById('btn-accept-payreq').onclick = () => finishPayDecision(true);
     } else if (kind === 'resetConfirm') {
       setHeader('⚠', 'coral', 'Reset Park & Start Fresh?', `${theme.name} • Day ${state.dayNumber}`);
       body.innerHTML = `
@@ -5289,6 +5774,13 @@
     if (state.activeModal === 'importConfirm') {
       pendingImportCandidate = null;
     }
+    if (state.activeModal === 'hireConfirm') {
+      pendingHireCandidate = null;
+      hireConfirmInFlight = false;
+    }
+    if (state.activeModal === 'staffPayRequest') {
+      pendingPayRequestStaffId = null;
+    }
     state.activeModal = null;
     document.getElementById('modal-backdrop').classList.add('hidden');
     updateHud();
@@ -5408,7 +5900,7 @@
       const cam = park.camera;
 
       if (pointers.size === 0) {
-        if (state.tool.kind !== 'inspect') {
+        if (state.tool.kind !== 'inspect' && state.tool.kind !== 'rotate') {
           const w = IsoMath.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, cam, rect.width, rect.height);
           const tile = { x: Math.floor(w.x), y: Math.floor(w.y) };
           const edge = IsoMath.nearestEdge(w.x, w.y);
@@ -5709,10 +6201,22 @@
       };
     }
 
-    document.getElementById('tool-rotate-item').onclick = () => { tryRotateActivePlacement(); };
-    document.getElementById('move-rotate-btn').onclick = () => { tryRotateActivePlacement(); };
-    document.getElementById('tool-cancel-btn').onclick = () => setTool({ kind: 'inspect' });
-    document.getElementById('move-done-btn').onclick = () => setTool({ kind: 'inspect' });
+    document.getElementById('tool-rotate-item').onclick = () => { tryRotateActivePlacement(1); };
+    document.getElementById('move-rotate-btn').onclick = () => { tryRotateActivePlacement(1); };
+    const rotCcwBtn = document.getElementById('rotate-ccw-btn');
+    const rotCwBtn = document.getElementById('rotate-cw-btn');
+    const rotCancelBtn = document.getElementById('rotate-cancel-btn');
+    if (rotCcwBtn) rotCcwBtn.onclick = () => stepRotateMode(-1);
+    if (rotCwBtn) rotCwBtn.onclick = () => stepRotateMode(1);
+    if (rotCancelBtn) rotCancelBtn.onclick = () => cancelRotateMode();
+    document.getElementById('tool-cancel-btn').onclick = () => {
+      if (state.tool.kind === 'rotate') cancelRotateMode();
+      else setTool({ kind: 'inspect' });
+    };
+    document.getElementById('move-done-btn').onclick = () => {
+      if (state.tool.kind === 'rotate') confirmRotateMode();
+      else setTool({ kind: 'inspect' });
+    };
 
     document.getElementById('dock-hide-btn').onclick = () => { state.dockExpanded = false; updateHud(); };
     document.getElementById('dock-collapse-compact').onclick = () => { state.dockExpanded = false; updateHud(); };
@@ -5745,7 +6249,7 @@
       IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 18);
     };
 
-    // Keyboard shortcuts (WASD pan, Q/E rotate, R rotate item, Space pause)
+    // Keyboard shortcuts (WASD pan, Q/E rotate, R / Shift+R rotate item, Enter confirm rotate, Space pause)
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
       if (state.isPortraitBlocked) return;
@@ -5757,7 +6261,9 @@
       else if (e.key === 'q') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) - 18); if (state.tutorialStep === 1) completeTutorialStep(1); updateCameraHud(); }
       else if (e.key === 'e') { IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + 18); if (state.tutorialStep === 1) completeTutorialStep(1); updateCameraHud(); }
       else if (e.key === 'r' || e.key === 'R') {
-        tryRotateActivePlacement();
+        tryRotateActivePlacement(e.shiftKey ? -1 : 1);
+      } else if (e.key === 'Enter' && state.tool.kind === 'rotate') {
+        confirmRotateMode();
       } else if (e.key === ' ') {
         const nextSpd = state.simSpeed === 0 ? 1 : 0;
         if (TutorialGate.isSpeedAllowed(nextSpd)) {
@@ -5765,7 +6271,15 @@
           state.simSpeed = nextSpd;
           updateHud();
         }
-      } else if (e.key === 'Escape') { closeModal(); setTool({ kind: 'inspect' }); }
+      } else if (e.key === 'Escape') {
+        if (state.activeModal) {
+          closeModal();
+        } else if (state.tool.kind === 'rotate') {
+          cancelRotateMode();
+        } else {
+          setTool({ kind: 'inspect' });
+        }
+      }
     });
 
     window.addEventListener('beforeinstallprompt', (e) => {
@@ -5933,12 +6447,21 @@
         if (state.activeModal) {
           if (state.activeModal === 'importConfirm') {
             pendingImportCandidate = null;
+          } else if (state.activeModal === 'hireConfirm') {
+            cancelPendingHire();
+            return true;
+          } else if (state.activeModal === 'staffPayRequest') {
+            pendingPayRequestStaffId = null;
           }
           closeModal();
           return true;
         }
         if (state.isPhotoMode) {
           exitPhotoMode();
+          return true;
+        }
+        if (state.tool && state.tool.kind === 'rotate') {
+          cancelRotateMode();
           return true;
         }
         if (state.tool && state.tool.kind !== 'inspect') {

@@ -190,11 +190,14 @@
         </div>
       </div>
 
-      <!-- Move Mode / Event / Tutorial / Toast Sub-Banners -->
+      <!-- Move / Rotate Mode / Event / Tutorial / Toast Sub-Banners -->
       <div id="move-banner" class="banner banner-gold hidden">
         <span id="move-banner-text">MOVE MODE (Auto-Paused) — Tap a Structure or Entrance Gate</span>
-        <button id="move-rotate-btn" class="banner-btn gold hidden">Rotate 0°</button>
-        <button id="move-done-btn" class="banner-btn coral">Done</button>
+        <button id="rotate-ccw-btn" class="banner-btn gold hidden" type="button" title="Rotate Counter-Clockwise">↺ Left</button>
+        <button id="rotate-cw-btn" class="banner-btn gold hidden" type="button" title="Rotate Clockwise">↻ Right</button>
+        <button id="move-rotate-btn" class="banner-btn gold hidden" type="button">Rotate 0°</button>
+        <button id="move-done-btn" class="banner-btn coral" type="button">Done</button>
+        <button id="rotate-cancel-btn" class="banner-btn coral hidden" type="button">Cancel</button>
       </div>
       <div id="event-banner" class="banner banner-event hidden"></div>
       <div id="tutorial-card" class="tutorial-card hidden" role="status" aria-live="polite">
@@ -365,6 +368,7 @@
 
   <script src="./docs/nav.js"></script>
   <script src="./docs/save_system.js"></script>
+  <script src="./docs/staff_system.js"></script>
   <script src="./docs/vendor/three.min.js"></script>
   <script src="./docs/three_characters.js"></script>
   <script src="./docs/render3d.js"></script>

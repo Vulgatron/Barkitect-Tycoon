@@ -84,6 +84,46 @@
     heatwave: 'HEATWAVE'
   };
 
+  const VALID_PERSONALITY_IDS = [
+    'CHEERFUL',
+    'HARDWORKING',
+    'RESERVED',
+    'AMBITIOUS',
+    'EASILY_FRUSTRATED',
+    'OPTIMISTIC',
+    'PRACTICAL',
+    'SOCIABLE'
+  ];
+
+  function fallbackPersonality(seedOrId) {
+    if (B.StaffSystem && typeof B.StaffSystem.assignPersonality === 'function') {
+      return B.StaffSystem.assignPersonality(seedOrId);
+    }
+    const raw = String(seedOrId || 'staff');
+    let h = 2166136261;
+    for (let i = 0; i < raw.length; i++) {
+      h ^= raw.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return VALID_PERSONALITY_IDS[Math.abs(h) % VALID_PERSONALITY_IDS.length];
+  }
+
+  function sanitizePendingPayRequest(raw) {
+    if (!isPlainObject(raw)) return null;
+    const currentWage = Math.max(1, safeInt(raw.currentWage, 0));
+    const requestedWage = Math.max(currentWage + 1, safeInt(raw.requestedWage, 0));
+    if (!raw.requestedWage || requestedWage <= currentWage) return null;
+    return {
+      id: String(raw.id || `payreq_${safeInt(raw.createdDay, 1)}`),
+      currentWage,
+      requestedWage,
+      pctIncrease: clamp(safeInt(raw.pctIncrease, Math.round(((requestedWage - currentWage) / Math.max(1, currentWage)) * 100)), 1, 200),
+      reason: String(raw.reason || 'Sustained low morale and workload pressure.').slice(0, 260),
+      createdDay: Math.max(1, safeInt(raw.createdDay, 1)),
+      moraleAtRequest: clamp(safeInt(raw.moraleAtRequest, 45), 0, 100)
+    };
+  }
+
   function isPlainObject(v) {
     return !!v && typeof v === 'object' && !Array.isArray(v);
   }
@@ -171,14 +211,34 @@
 
   function sanitizeStaff(st) {
     if (!isPlainObject(st)) return null;
+    const id = String(st.id || '');
+    const name = String(st.name || 'Staff');
+    const rawPersonality = typeof st.personality === 'string' ? st.personality.toUpperCase() : '';
+    const personality = VALID_PERSONALITY_IDS.includes(rawPersonality)
+      ? rawPersonality
+      : fallbackPersonality(id || name);
     const out = {
-      id: String(st.id || ''),
-      name: String(st.name || 'Staff'),
+      id,
+      name,
       role: String(st.role || 'SCOOPER'),
       level: clamp(safeInt(st.level, 1), 1, 5),
       duty: String(st.duty || 'FLOATING'),
       morale: clamp(safeNum(st.morale, 80), 0, 100),
+      personality,
+      hiredDay: Math.max(1, safeInt(st.hiredDay, 1)),
       lastFeedbackDay: Math.max(0, safeInt(st.lastFeedbackDay, 0)),
+      lowMoraleDays: Math.max(0, safeInt(st.lowMoraleDays, 0)),
+      criticalMoraleDays: Math.max(0, safeInt(st.criticalMoraleDays, 0)),
+      lastPayRequestDay: Math.max(0, safeInt(st.lastPayRequestDay, 0)),
+      payRequestDeclines: Math.max(0, safeInt(st.payRequestDeclines, 0)),
+      resignationWarningDay: Math.max(0, safeInt(st.resignationWarningDay, 0)),
+      pendingPayRequest: sanitizePendingPayRequest(st.pendingPayRequest),
+      recentDialogueIds: Array.isArray(st.recentDialogueIds)
+        ? st.recentDialogueIds.filter((v) => typeof v === 'string' && v.length > 0).slice(-14)
+        : [],
+      lastMoraleFactors: Array.isArray(st.lastMoraleFactors)
+        ? st.lastMoraleFactors.filter((v) => typeof v === 'string' && v.length > 0).slice(0, 4)
+        : [],
       fx: safeNum(st.fx, 17.5),
       fy: safeNum(st.fy, 21.5),
       path: Array.isArray(st.path)
@@ -465,14 +525,26 @@
           if (!isPlainObject(st)) continue;
           const role = LEGACY_STAFF_ROLE_MAP[String(st.role || 'scooper').toLowerCase()] || 'SCOOPER';
           const duty = LEGACY_DUTY_MAP[String(st.duty || 'floating').toLowerCase()] || 'FLOATING';
+          const empId = String(st.id || `emp_${ei}`);
+          const empName = String(st.name || 'Staff');
           const emp = {
-            id: String(st.id || `emp_${ei}`),
-            name: String(st.name || 'Staff'),
+            id: empId,
+            name: empName,
             role,
             level: clamp(safeInt(st.level, 1), 1, 5),
             duty,
-            morale: clamp(safeNum(st.morale, 80), 10, 100),
+            morale: clamp(safeNum(st.morale, 80), 0, 100),
+            personality: fallbackPersonality(empId || empName),
+            hiredDay: 1,
             lastFeedbackDay: Math.max(0, safeInt(st.lastFbDay, 0)),
+            lowMoraleDays: 0,
+            criticalMoraleDays: 0,
+            lastPayRequestDay: 0,
+            payRequestDeclines: 0,
+            resignationWarningDay: 0,
+            pendingPayRequest: null,
+            recentDialogueIds: [],
+            lastMoraleFactors: [],
             fx: safeNum(st.fx, 17.5),
             fy: safeNum(st.fy, 20.5),
             path: [],

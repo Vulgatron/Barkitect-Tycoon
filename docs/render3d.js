@@ -2716,7 +2716,7 @@
         fenceHash = (Math.imul(fenceHash, 31) + hashStr(k) + seg.tier * 7 + (seg.isGate ? 13 : 0)) | 0;
       }
       const padKey = (park.paddocks || []).map((p) => `${p.rule}:${p.tiles.length}`).join(';');
-      const movingId = (state.tool && state.tool.kind === 'relocate') ? (state.tool.structureId || '') : '';
+      const movingId = (state.tool && (state.tool.kind === 'relocate' || state.tool.kind === 'rotate')) ? (state.tool.structureId || '') : '';
       let structHash = park.structures.length;
       for (const s of park.structures) {
         structHash = (Math.imul(structHash, 31) + hashStr(s.id) + s.x * 17 + s.y * 31 + s.rotation * 7 + s.tier * 11 + (s.isBroken ? 1 : 0)) | 0;
@@ -3095,10 +3095,10 @@
         }
       }
 
-      // 5. Static Non-Animated Amenities (BENCH, WASTE_STATION, TREAT_STAND when not relocating)
+      // 5. Static Non-Animated Amenities (BENCH, WASTE_STATION, TREAT_STAND when not relocating or rotating)
       for (const s of park.structures) {
         if (!this.isStaticStructureType(s.type)) continue;
-        if (state.tool.kind === 'relocate' && state.tool.structureId === s.id) continue;
+        if ((state.tool.kind === 'relocate' || state.tool.kind === 'rotate') && state.tool.structureId === s.id) continue;
         const def = catalog.STRUCTURES[s.type];
         if (!def) continue;
         this.addStructure3D(sBatch, sTrans, s, def, 0, [], 1);
@@ -3200,13 +3200,17 @@
         }
       }
 
-      // 4. Dynamic / Animated 3D Structures, Relocating Previews & New Placement Ghosts
+      // 4. Dynamic / Animated 3D Structures, Relocating/Rotating Previews & New Placement Ghosts
       for (const s of park.structures) {
         const moving = state.tool.kind === 'relocate' && state.tool.structureId === s.id;
-        if (!moving && this.isStaticStructureType(s.type)) continue;
+        const rotating = state.tool.kind === 'rotate' && state.tool.structureId === s.id;
+        if (!moving && !rotating && this.isStaticStructureType(s.type)) continue;
         const def = catalog.STRUCTURES[s.type];
         if (!def) continue;
-        if (moving) {
+        if (rotating) {
+          const previewStruct = { ...s, rotation: state.itemRotation };
+          this.addStructure3D(trans, trans, previewStruct, def, elapsed, [], 0.86);
+        } else if (moving) {
           const previewTile = (state.ghost && state.ghost.tile) ? state.ghost.tile : { x: s.x, y: s.y };
           const previewStruct = { ...s, x: previewTile.x, y: previewTile.y, rotation: state.itemRotation };
           this.addStructure3D(trans, trans, previewStruct, def, elapsed, [], 0.72);
