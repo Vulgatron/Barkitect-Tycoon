@@ -2281,10 +2281,10 @@
         }
         case 'AGILITY_RAMP': {
           // Curved arched cedar & rubber-grip dogwalk bridge with tubular steel guardrails & sprinting dogs (isSitting=false, isMoving=true)
-          const rotSwap = h > w;
+          const rotSwap = rot % 2 === 1;
           const L = Math.max(w, h);
           const peak = 0.72 + tier * 0.06;
-          const pt = (u, v) => (rotSwap ? [cx + v, y0 + u] : [x0 + u, cy + v]);
+          const pt = (u, v) => rotLocal(u - L * 0.5, v);
           const archZ = (f) => 0.10 + Math.sin(f * Math.PI) * peak;
 
           batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.08, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE, alpha });
@@ -2319,16 +2319,15 @@
               const ph = (elapsed * 0.72 + idx * 0.5) % 1;
               const [rx, ry] = pt(0.18 + ph * (L - 0.36), 0);
               const rz = archZ(ph) + 0.04;
-              addRider(r, rx, ry, rz, rotSwap ? Math.PI * 0.5 : 0, 1.06, false, true);
+              addRider(r, rx, ry, rz, rotYaw, 1.06, false, true);
             });
           }
           break;
         }
         case 'WEAVE_POLES': {
           // Sculpted stone agility runway with domed chrome pole bases, striped flexible weave poles & weaving dogs (running!)
-          const rotSwap = h > w;
           const L = Math.max(w, h);
-          const pt = (u, v) => (rotSwap ? [cx + v, y0 + u] : [x0 + u, cy + v]);
+          const pt = (u, v) => rotLocal(u - L * 0.5, v);
           batch.addBox(cx, cy, 0, w - 0.12, h - 0.12, 0.07, '#94a3b8', { topColor: '#e2e8f0', mat: MAT.STONE, alpha });
           const count = 4 + Math.min(2, tier);
           for (let i = 0; i < count; i++) {
@@ -2346,7 +2345,7 @@
               const v = Math.sin(ph * Math.PI * count) * 0.24;
               const [rx, ry] = pt(u, v);
               const dv = Math.cos(ph * Math.PI * count) * 0.55;
-              const yaw = rotSwap ? Math.atan2(1, dv) : Math.atan2(dv, 1);
+              const yaw = Math.atan2(dv, 1) + rotYaw;
               addRider(r, rx, ry, 0.08, yaw, 1.04, false, true);
             });
           }

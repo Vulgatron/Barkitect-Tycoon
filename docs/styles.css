@@ -494,8 +494,10 @@ button.chip {
   align-self: center;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 5px 11px;
+  padding: 6px 12px;
   border-radius: 12px;
   background: var(--hud-card);
   font-size: 12px;
@@ -507,6 +509,11 @@ button.chip {
 .banner-gold {
   border: 1.5px solid var(--gold);
   color: var(--gold);
+}
+
+.banner-gold.blocked {
+  border-color: var(--coral);
+  color: #fecaca;
 }
 
 .banner-event {
@@ -521,11 +528,17 @@ button.chip {
 
 .banner-btn {
   border: none;
-  border-radius: 7px;
-  padding: 4px 8px;
+  border-radius: 8px;
+  padding: 5px 10px;
+  min-height: 28px;
   font-size: 11px;
   font-weight: 800;
   cursor: pointer;
+  transition: transform 0.1s ease, opacity 0.15s ease;
+}
+
+.banner-btn:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .banner-btn.gold {
@@ -998,35 +1011,6 @@ button.chip {
   background: var(--gold);
   border-color: var(--gold);
   color: var(--forest-deep);
-}
-
-.tool-context-pill {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 6px;
-  border-radius: 14px;
-  background: var(--hud-card);
-  border: 1px solid var(--gold);
-}
-
-.ctx-btn {
-  border: none;
-  border-radius: 9px;
-  padding: 6px 9px;
-  font-size: 11px;
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.ctx-btn.gold {
-  background: var(--gold);
-  color: var(--forest-deep);
-}
-
-.ctx-btn.coral {
-  background: var(--coral-bg);
-  color: var(--coral);
 }
 
 /* ---------- INSPECTOR CARD ---------- */

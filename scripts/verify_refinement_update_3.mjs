@@ -417,3 +417,58 @@ test('7. Source integration check: hireConfirm, independent rotate controls, col
   assert.ok(docsSw.includes('./staff_system.js'), 'docs/sw.js missing staff_system.js');
   assert.ok(rootSw.includes('./docs/staff_system.js'), 'sw.js missing docs/staff_system.js');
 });
+
+test('8. Unified top rotation bar replaces duplicate right-side controls and unused dependencies/assets are cleaned up', () => {
+  const docsHtml = fs.readFileSync('docs/index.html', 'utf8');
+  const rootHtml = fs.readFileSync('index.html', 'utf8');
+  const stylesCss = fs.readFileSync('docs/styles.css', 'utf8');
+  const gameSrc = fs.readFileSync('docs/game.js', 'utf8');
+  const gradleKts = fs.readFileSync('app/build.gradle.kts', 'utf8');
+
+  // Duplicate right-side rotation pill & secondary move-rotate button are completely removed
+  for (const [name, text] of [
+    ['docs/index.html', docsHtml],
+    ['index.html', rootHtml],
+    ['docs/styles.css', stylesCss],
+    ['docs/game.js', gameSrc]
+  ]) {
+    assert.ok(!text.includes('tool-context-pill'), `${name} still references removed tool-context-pill`);
+    assert.ok(!text.includes('tool-rotate-item'), `${name} still references removed tool-rotate-item`);
+    assert.ok(!text.includes('tool-cancel-btn'), `${name} still references removed tool-cancel-btn`);
+    assert.ok(!text.includes('move-rotate-btn'), `${name} still references removed move-rotate-btn`);
+  }
+
+  // Unified banner wiring supports rotate, relocate, structure, path, fence, bulldoze + tap-object-to-rotate
+  assert.ok(gameSrc.includes('if (hitOrig || hitPreview)'), 'Missing tap-object-to-rotate footprint hit check');
+  assert.ok(gameSrc.includes('if (rotCcwBtn) rotCcwBtn.onclick = () => tryRotateActivePlacement(-1);'), 'Missing unified CCW rotate binding');
+  assert.ok(gameSrc.includes('if (rotCwBtn) rotCwBtn.onclick = () => tryRotateActivePlacement(1);'), 'Missing unified CW rotate binding');
+  assert.ok(gameSrc.includes("else if (state.tool.kind === 'structure')"), 'Missing unified top banner branch for structure build mode');
+
+  // Unused Android dependencies are commented out and activity-ktx is active
+  assert.ok(gradleKts.includes('implementation(libs.androidx.activity.ktx)'), 'Missing lean activity-ktx dependency');
+  assert.ok(!/^\s*implementation\(libs\.androidx\.compose\.material\.icons\.extended\)/m.test(gradleKts), 'Unused material-icons-extended should be commented out');
+  assert.ok(!/^\s*implementation\(libs\.androidx\.compose\.material3\)/m.test(gradleKts), 'Unused compose-material3 should be commented out');
+  assert.ok(!/^\s*implementation\(libs\.kotlinx\.coroutines\.android\)/m.test(gradleKts), 'Unused coroutines-android should be commented out');
+
+  // Redundant assets, dead theme files, unused native fonts, and old screenshots are removed
+  const removedPaths = [
+    'app/src/main/java/com/example/ui/theme/Color.kt',
+    'app/src/main/java/com/example/ui/theme/Theme.kt',
+    'app/src/main/java/com/example/ui/theme/Type.kt',
+    'app/src/main/res/font/fredoka.ttf',
+    'app/src/main/res/font/jetbrains_mono.ttf',
+    'app/src/main/res/font/plus_jakarta_sans.ttf',
+    'app/src/main/res/drawable/tex_park_brick.jpg',
+    'app/src/main/res/drawable/tex_park_grass.jpg',
+    'app/src/main/res/drawable/tex_park_stone.jpg',
+    'app/src/main/res/drawable/tex_park_water.jpg',
+    'app/src/main/res/drawable/tex_park_wood.jpg',
+    'app/src/main/res/values/colors.xml'
+  ];
+  for (const rel of removedPaths) {
+    assert.ok(!fs.existsSync(rel), `Expected redundant file to be removed: ${rel}`);
+  }
+  // Authoritative docs/textures remain intact for WebView & PWA
+  assert.ok(fs.existsSync('docs/textures/tex_park_grass.jpg'), 'docs/textures/tex_park_grass.jpg must remain intact');
+});
+

@@ -2686,7 +2686,22 @@
   function handleCanvasTap(sx, sy, W, H) {
     if (state.isPhotoMode || state.isPortraitBlocked) return;
     if (state.tool && state.tool.kind === 'rotate') {
-      showToast('Use ↺ Left / ↻ Right to rotate in place, then tap Done or Cancel.');
+      const park = activePark();
+      const s = state.tool.structureId ? park.structures.find((x) => x.id === state.tool.structureId) : null;
+      if (s) {
+        const world = IsoMath.screenToWorld(sx, sy, park.camera, W, H);
+        const tx = Math.floor(world.x);
+        const ty = Math.floor(world.y);
+        const origSz = ParkNav.structSize(s, CATALOG);
+        const previewSz = ParkNav.structSize({ type: s.type, x: s.x, y: s.y, rotation: state.itemRotation }, CATALOG);
+        const hitOrig = tx >= s.x && tx < s.x + origSz.w && ty >= s.y && ty < s.y + origSz.h;
+        const hitPreview = tx >= s.x && tx < s.x + previewSz.w && ty >= s.y && ty < s.y + previewSz.h;
+        if (hitOrig || hitPreview) {
+          stepRotateMode(1);
+          return;
+        }
+      }
+      showToast('Tap the object or use ↺ Left / ↻ Right, then tap ✓ Done or Cancel.');
       return;
     }
     const park = activePark();
@@ -3050,9 +3065,9 @@
       b.classList.toggle('active', state.dockExpanded && b.dataset.tab === state.activeTab);
     });
 
-    // Move / Rotate banner & contextual tool pill
+    // Unified top action banner for Rotate, Move, Build, Path, Fence, and Clear modes
     const moveBanner = document.getElementById('move-banner');
-    const moveRot = document.getElementById('move-rotate-btn');
+    const bannerText = document.getElementById('move-banner-text');
     const rotCcw = document.getElementById('rotate-ccw-btn');
     const rotCw = document.getElementById('rotate-cw-btn');
     const moveDone = document.getElementById('move-done-btn');
@@ -3063,12 +3078,14 @@
       const s = state.tool.structureId ? park.structures.find((x) => x.id === state.tool.structureId) : null;
       const rotValid = state.ghost ? !!state.ghost.valid : true;
       const itemLabel = s ? (CATALOG.STRUCTURES[s.type]?.short || s.type) : 'Object';
-      document.getElementById('move-banner-text').textContent = rotValid
-        ? `ROTATE IN PLACE: ${itemLabel} • Facing ${rotationLabel(state.itemRotation)}`
-        : `BLOCKED: ${itemLabel} (${rotationLabel(state.itemRotation)}) collides — rotate to a clear orientation`;
+      moveBanner.classList.toggle('blocked', !rotValid);
+      if (bannerText) {
+        bannerText.textContent = rotValid
+          ? `ROTATE: ${itemLabel} • Facing ${rotationLabel(state.itemRotation)} — Tap Object or Arrows`
+          : `BLOCKED: ${itemLabel} (${rotationLabel(state.itemRotation)}) collides — rotate to a clear angle`;
+      }
       if (rotCcw) rotCcw.classList.remove('hidden');
       if (rotCw) rotCw.classList.remove('hidden');
-      if (moveRot) moveRot.classList.add('hidden');
       if (rotCancel) rotCancel.classList.remove('hidden');
       if (moveDone) {
         moveDone.textContent = '✓ Done';
@@ -3078,19 +3095,58 @@
       }
     } else if (state.tool.kind === 'relocate') {
       moveBanner.classList.remove('hidden');
+      moveBanner.classList.remove('blocked');
       const s = state.tool.structureId ? park.structures.find((x) => x.id === state.tool.structureId) : null;
-      document.getElementById('move-banner-text').textContent = state.tool.movingGate
-        ? 'MOVING: Park Entrance Gate — Tap Green Outer Edge'
-        : s
-          ? `MOVING: ${CATALOG.STRUCTURES[s.type].short} — Tap Destination`
-          : 'MOVE MODE (Auto-Paused) — Tap Structure or Entrance Gate';
+      if (bannerText) {
+        bannerText.textContent = state.tool.movingGate
+          ? 'MOVING: Park Entrance Gate — Tap Green Outer Edge'
+          : s
+            ? `MOVING: ${CATALOG.STRUCTURES[s.type]?.short || s.type} • Facing ${rotationLabel(state.itemRotation)} — Tap Destination`
+            : 'MOVE MODE (Auto-Paused) — Tap Structure or Entrance Gate';
+      }
+      if (rotCcw) rotCcw.classList.toggle('hidden', !s);
+      if (rotCw) rotCw.classList.toggle('hidden', !s);
+      if (rotCancel) rotCancel.classList.add('hidden');
+      if (moveDone) {
+        moveDone.textContent = 'Done';
+        moveDone.classList.remove('primary');
+        moveDone.classList.add('coral');
+        moveDone.disabled = false;
+      }
+    } else if (state.tool.kind === 'structure') {
+      moveBanner.classList.remove('hidden');
+      moveBanner.classList.remove('blocked');
+      const sDef = CATALOG.STRUCTURES[state.tool.type];
+      if (bannerText) {
+        bannerText.textContent = `BUILD: ${sDef?.short || state.tool.type} • Facing ${rotationLabel(state.itemRotation)} — Tap Park to Place`;
+      }
+      if (rotCcw) rotCcw.classList.remove('hidden');
+      if (rotCw) rotCw.classList.remove('hidden');
+      if (rotCancel) rotCancel.classList.add('hidden');
+      if (moveDone) {
+        moveDone.textContent = 'Done';
+        moveDone.classList.remove('primary');
+        moveDone.classList.add('coral');
+        moveDone.disabled = false;
+      }
+    } else if (state.tool.kind === 'path' || state.tool.kind === 'fence' || state.tool.kind === 'bulldoze') {
+      moveBanner.classList.remove('hidden');
+      moveBanner.classList.remove('blocked');
+      if (bannerText) {
+        if (state.tool.kind === 'path') {
+          const pSpec = CATALOG.PATH_TIERS[(state.tool.tier || 1) - 1];
+          bannerText.textContent = `PATHS: ${pSpec ? pSpec.name : 'Path'} — Tap or Drag to Lay`;
+        } else if (state.tool.kind === 'fence') {
+          const fSpec = CATALOG.FENCE_TIERS[(state.tool.tier || 1) - 1];
+          const fLabel = state.tool.isGate ? `${fSpec ? fSpec.name + ' ' : ''}Fence Gate` : (fSpec ? fSpec.name : 'Fence');
+          bannerText.textContent = `FENCES: ${fLabel} — Tap Tile Edge to Place`;
+        } else {
+          bannerText.textContent = 'CLEAR MODE — Tap Structure, Path, or Fence to Remove';
+        }
+      }
       if (rotCcw) rotCcw.classList.add('hidden');
       if (rotCw) rotCw.classList.add('hidden');
       if (rotCancel) rotCancel.classList.add('hidden');
-      if (moveRot) {
-        moveRot.classList.toggle('hidden', !s);
-        moveRot.textContent = `Rotate ${state.itemRotation * 90}°`;
-      }
       if (moveDone) {
         moveDone.textContent = 'Done';
         moveDone.classList.remove('primary');
@@ -3099,22 +3155,8 @@
       }
     } else {
       moveBanner.classList.add('hidden');
+      moveBanner.classList.remove('blocked');
       if (moveDone) moveDone.disabled = false;
-    }
-
-    const ctxPill = document.getElementById('tool-context-pill');
-    const ctxRot = document.getElementById('tool-rotate-item');
-    const ctxCancel = document.getElementById('tool-cancel-btn');
-    if (state.tool.kind !== 'inspect') {
-      ctxPill.classList.remove('hidden');
-      const canRot = state.tool.kind === 'structure' ||
-        (state.tool.kind === 'relocate' && !!state.tool.structureId) ||
-        (state.tool.kind === 'rotate' && !!state.tool.structureId);
-      ctxRot.classList.toggle('hidden', !canRot);
-      ctxRot.textContent = `⟳ ${state.itemRotation * 90}°`;
-      if (ctxCancel) ctxCancel.textContent = state.tool.kind === 'rotate' ? '✕ Cancel' : '✕ Done';
-    } else {
-      ctxPill.classList.add('hidden');
     }
 
     // Compass & 3D Tilt Indicator
@@ -6201,22 +6243,19 @@
       };
     }
 
-    document.getElementById('tool-rotate-item').onclick = () => { tryRotateActivePlacement(1); };
-    document.getElementById('move-rotate-btn').onclick = () => { tryRotateActivePlacement(1); };
     const rotCcwBtn = document.getElementById('rotate-ccw-btn');
     const rotCwBtn = document.getElementById('rotate-cw-btn');
     const rotCancelBtn = document.getElementById('rotate-cancel-btn');
-    if (rotCcwBtn) rotCcwBtn.onclick = () => stepRotateMode(-1);
-    if (rotCwBtn) rotCwBtn.onclick = () => stepRotateMode(1);
+    const moveDoneBtn = document.getElementById('move-done-btn');
+    if (rotCcwBtn) rotCcwBtn.onclick = () => tryRotateActivePlacement(-1);
+    if (rotCwBtn) rotCwBtn.onclick = () => tryRotateActivePlacement(1);
     if (rotCancelBtn) rotCancelBtn.onclick = () => cancelRotateMode();
-    document.getElementById('tool-cancel-btn').onclick = () => {
-      if (state.tool.kind === 'rotate') cancelRotateMode();
-      else setTool({ kind: 'inspect' });
-    };
-    document.getElementById('move-done-btn').onclick = () => {
-      if (state.tool.kind === 'rotate') confirmRotateMode();
-      else setTool({ kind: 'inspect' });
-    };
+    if (moveDoneBtn) {
+      moveDoneBtn.onclick = () => {
+        if (state.tool.kind === 'rotate') confirmRotateMode();
+        else setTool({ kind: 'inspect' });
+      };
+    }
 
     document.getElementById('dock-hide-btn').onclick = () => { state.dockExpanded = false; updateHud(); };
     document.getElementById('dock-collapse-compact').onclick = () => { state.dockExpanded = false; updateHud(); };
