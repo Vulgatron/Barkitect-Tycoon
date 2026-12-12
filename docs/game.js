@@ -3065,7 +3065,7 @@
       b.classList.toggle('active', state.dockExpanded && b.dataset.tab === state.activeTab);
     });
 
-    // Unified top action banner for Rotate, Move, Build, Path, Fence, and Clear modes
+    // Top action banner: rotation menu appears ONLY when the user selects Rotate on an item
     const moveBanner = document.getElementById('move-banner');
     const bannerText = document.getElementById('move-banner-text');
     const rotCcw = document.getElementById('rotate-ccw-btn');
@@ -3073,9 +3073,9 @@
     const moveDone = document.getElementById('move-done-btn');
     const rotCancel = document.getElementById('rotate-cancel-btn');
 
-    if (state.tool.kind === 'rotate') {
+    if (state.tool.kind === 'rotate' && state.tool.structureId) {
       moveBanner.classList.remove('hidden');
-      const s = state.tool.structureId ? park.structures.find((x) => x.id === state.tool.structureId) : null;
+      const s = park.structures.find((x) => x.id === state.tool.structureId) || null;
       const rotValid = state.ghost ? !!state.ghost.valid : true;
       const itemLabel = s ? (CATALOG.STRUCTURES[s.type]?.short || s.type) : 'Object';
       moveBanner.classList.toggle('blocked', !rotValid);
@@ -3101,48 +3101,8 @@
         bannerText.textContent = state.tool.movingGate
           ? 'MOVING: Park Entrance Gate — Tap Green Outer Edge'
           : s
-            ? `MOVING: ${CATALOG.STRUCTURES[s.type]?.short || s.type} • Facing ${rotationLabel(state.itemRotation)} — Tap Destination`
+            ? `MOVING: ${CATALOG.STRUCTURES[s.type]?.short || s.type} — Tap Destination`
             : 'MOVE MODE (Auto-Paused) — Tap Structure or Entrance Gate';
-      }
-      if (rotCcw) rotCcw.classList.toggle('hidden', !s);
-      if (rotCw) rotCw.classList.toggle('hidden', !s);
-      if (rotCancel) rotCancel.classList.add('hidden');
-      if (moveDone) {
-        moveDone.textContent = 'Done';
-        moveDone.classList.remove('primary');
-        moveDone.classList.add('coral');
-        moveDone.disabled = false;
-      }
-    } else if (state.tool.kind === 'structure') {
-      moveBanner.classList.remove('hidden');
-      moveBanner.classList.remove('blocked');
-      const sDef = CATALOG.STRUCTURES[state.tool.type];
-      if (bannerText) {
-        bannerText.textContent = `BUILD: ${sDef?.short || state.tool.type} • Facing ${rotationLabel(state.itemRotation)} — Tap Park to Place`;
-      }
-      if (rotCcw) rotCcw.classList.remove('hidden');
-      if (rotCw) rotCw.classList.remove('hidden');
-      if (rotCancel) rotCancel.classList.add('hidden');
-      if (moveDone) {
-        moveDone.textContent = 'Done';
-        moveDone.classList.remove('primary');
-        moveDone.classList.add('coral');
-        moveDone.disabled = false;
-      }
-    } else if (state.tool.kind === 'path' || state.tool.kind === 'fence' || state.tool.kind === 'bulldoze') {
-      moveBanner.classList.remove('hidden');
-      moveBanner.classList.remove('blocked');
-      if (bannerText) {
-        if (state.tool.kind === 'path') {
-          const pSpec = CATALOG.PATH_TIERS[(state.tool.tier || 1) - 1];
-          bannerText.textContent = `PATHS: ${pSpec ? pSpec.name : 'Path'} — Tap or Drag to Lay`;
-        } else if (state.tool.kind === 'fence') {
-          const fSpec = CATALOG.FENCE_TIERS[(state.tool.tier || 1) - 1];
-          const fLabel = state.tool.isGate ? `${fSpec ? fSpec.name + ' ' : ''}Fence Gate` : (fSpec ? fSpec.name : 'Fence');
-          bannerText.textContent = `FENCES: ${fLabel} — Tap Tile Edge to Place`;
-        } else {
-          bannerText.textContent = 'CLEAR MODE — Tap Structure, Path, or Fence to Remove';
-        }
       }
       if (rotCcw) rotCcw.classList.add('hidden');
       if (rotCw) rotCw.classList.add('hidden');
@@ -3156,6 +3116,9 @@
     } else {
       moveBanner.classList.add('hidden');
       moveBanner.classList.remove('blocked');
+      if (rotCcw) rotCcw.classList.add('hidden');
+      if (rotCw) rotCw.classList.add('hidden');
+      if (rotCancel) rotCancel.classList.add('hidden');
       if (moveDone) moveDone.disabled = false;
     }
 

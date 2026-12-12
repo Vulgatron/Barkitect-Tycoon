@@ -438,11 +438,20 @@ test('8. Unified top rotation bar replaces duplicate right-side controls and unu
     assert.ok(!text.includes('move-rotate-btn'), `${name} still references removed move-rotate-btn`);
   }
 
-  // Unified banner wiring supports rotate, relocate, structure, path, fence, bulldoze + tap-object-to-rotate
+  // Rotation menu appears ONLY after user selects Rotate on an item + tap-object-to-rotate works
+  assert.ok(gameSrc.includes("if (state.tool.kind === 'rotate' && state.tool.structureId)"), 'Rotation menu must be gated strictly on selected rotate target');
+  assert.ok(!gameSrc.includes("else if (state.tool.kind === 'structure')"), 'Rotation menu must not appear in structure build mode');
   assert.ok(gameSrc.includes('if (hitOrig || hitPreview)'), 'Missing tap-object-to-rotate footprint hit check');
   assert.ok(gameSrc.includes('if (rotCcwBtn) rotCcwBtn.onclick = () => tryRotateActivePlacement(-1);'), 'Missing unified CCW rotate binding');
   assert.ok(gameSrc.includes('if (rotCwBtn) rotCwBtn.onclick = () => tryRotateActivePlacement(1);'), 'Missing unified CW rotate binding');
-  assert.ok(gameSrc.includes("else if (state.tool.kind === 'structure')"), 'Missing unified top banner branch for structure build mode');
+
+  // New Barkitect blueprint app icons replaced cleanly and old launcher drawable removed
+  const fgXml = fs.readFileSync('app/src/main/res/drawable/ic_launcher_foreground.xml', 'utf8');
+  const bgXml = fs.readFileSync('app/src/main/res/drawable/ic_launcher_background.xml', 'utf8');
+  assert.ok(fgXml.includes('@drawable/barkitect_blueprint_icon'), 'Adaptive foreground should reference new blueprint icon');
+  assert.ok(bgXml.includes('#1B4679'), 'Adaptive background should match blueprint navy hex');
+  assert.ok(fs.existsSync('app/src/main/res/drawable/barkitect_blueprint_icon.jpg'), 'Missing new blueprint drawable');
+  assert.ok(!fs.existsSync('app/src/main/res/drawable/barkitect_icon_1795553126921.jpg'), 'Old launcher drawable should be removed');
 
   // Unused Android dependencies are commented out and activity-ktx is active
   assert.ok(gradleKts.includes('implementation(libs.androidx.activity.ktx)'), 'Missing lean activity-ktx dependency');
