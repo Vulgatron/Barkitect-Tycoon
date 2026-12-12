@@ -519,6 +519,136 @@
     return paddocks;
   }
 
+  /**
+   * Evaluates whether a park satisfies the Fence-Before-Gate prerequisite:
+   * - Already has at least one active enclosed paddock, OR
+   * - Has a complete closed loop of solid fences enclosing >= 4 owned tiles, OR
+   * - Has a 1-gap solid fence perimeter where placing a single gate closes >= 4 owned tiles.
+   */
+  function evaluateGatePrerequisite(park) {
+    if (!park || !park.ownedPlots) {
+      return { unlocked: false, reason: 'no_park', solidFenceCount: 0, suggestedGateEdges: [] };
+    }
+    const fences = park.fences || {};
+    const solidFenceKeys = new Set();
+    for (const [ek, seg] of Object.entries(fences)) {
+      if (seg && !seg.isGate) solidFenceKeys.add(ek);
+    }
+    const solidFenceCount = solidFenceKeys.size;
+
+    if (Array.isArray(park.paddocks) && park.paddocks.length > 0) {
+      return { unlocked: true, reason: 'existing_paddock', solidFenceCount, suggestedGateEdges: [] };
+    }
+
+    // Minimum perimeter for a >= 4-tile enclosed paddock is 8 edges (so >= 7 solid fences for a 1-gap perimeter)
+    if (solidFenceCount < 7) {
+      return { unlocked: false, reason: 'insufficient_fences', solidFenceCount, suggestedGateEdges: [] };
+    }
+
+    const owned = new Set();
+    for (const p of park.ownedPlots) {
+      const bx = p.px * PLOT_SIZE;
+      const by = p.py * PLOT_SIZE;
+      for (let dx = 0; dx < PLOT_SIZE; dx++) {
+        for (let dy = 0; dy < PLOT_SIZE; dy++) {
+          owned.add(tileKey(bx + dx, by + dy));
+        }
+      }
+    }
+
+    const edgeBetween = (x1, y1, x2, y2) => {
+      if (x2 === x1 && y2 === y1 + 1) return edgeKey(x1, y1 + 1, true);
+      if (x2 === x1 && y2 === y1 - 1) return edgeKey(x1, y1, true);
+      if (x2 === x1 + 1 && y2 === y1) return edgeKey(x1 + 1, y1, false);
+      if (x2 === x1 - 1 && y2 === y1) return edgeKey(x1, y1, false);
+      return null;
+    };
+
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const hasEnclosedRegion = (wallSet, extraWallKey) => {
+      const visited = new Set();
+      for (const tk of owned) {
+        if (visited.has(tk)) continue;
+        const [sx, sy] = tk.split(',').map(Number);
+        let compSize = 0;
+        let touchesExterior = false;
+        const q = [[sx, sy]];
+        visited.add(tk);
+        let head = 0;
+        while (head < q.length) {
+          const [cx, cy] = q[head++];
+          compSize += 1;
+          for (const [dx, dy] of dirs) {
+            const nx = cx + dx;
+            const ny = cy + dy;
+            const ek = edgeBetween(cx, cy, nx, ny);
+            if (wallSet.has(ek) || (extraWallKey && ek === extraWallKey)) {
+              continue;
+            }
+            const nk = tileKey(nx, ny);
+            if (!owned.has(nk)) {
+              touchesExterior = true;
+              continue;
+            }
+            if (!visited.has(nk)) {
+              visited.add(nk);
+              q.push([nx, ny]);
+            }
+          }
+        }
+        if (!touchesExterior && compSize >= 4 && compSize <= 220) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // 1. Complete enclosed loop of solid fences
+    if (hasEnclosedRegion(solidFenceKeys, null)) {
+      return { unlocked: true, reason: 'closed_loop', solidFenceCount, suggestedGateEdges: [] };
+    }
+
+    // 2. 1-gap perimeter: any open edge bridging two vertices already touched by solid fences
+    const touchedVertices = new Set();
+    for (const ek of solidFenceKeys) {
+      const seg = fences[ek];
+      if (!seg) continue;
+      const x = seg.x;
+      const y = seg.y;
+      touchedVertices.add(`${x},${y}`);
+      if (seg.horizontal) {
+        touchedVertices.add(`${x + 1},${y}`);
+      } else {
+        touchedVertices.add(`${x},${y + 1}`);
+      }
+    }
+
+    const candidateEdges = new Set();
+    for (const vk of touchedVertices) {
+      const [vx, vy] = vk.split(',').map(Number);
+      if (touchedVertices.has(`${vx + 1},${vy}`)) {
+        const hk = edgeKey(vx, vy, true);
+        if (!solidFenceKeys.has(hk)) candidateEdges.add(hk);
+      }
+      if (touchedVertices.has(`${vx},${vy + 1}`)) {
+        const vkEdge = edgeKey(vx, vy, false);
+        if (!solidFenceKeys.has(vkEdge)) candidateEdges.add(vkEdge);
+      }
+    }
+
+    const suggestedGateEdges = [];
+    for (const cand of candidateEdges) {
+      if (hasEnclosedRegion(solidFenceKeys, cand)) {
+        suggestedGateEdges.push(cand);
+      }
+    }
+    if (suggestedGateEdges.length > 0) {
+      return { unlocked: true, reason: 'one_gap_perimeter', solidFenceCount, suggestedGateEdges };
+    }
+
+    return { unlocked: false, reason: 'incomplete_enclosure', solidFenceCount, suggestedGateEdges: [] };
+  }
+
   const SEATED_RIDES = new Set(['PUPPY_SLIDE', 'BARK_CAROUSEL', 'SPLASH_FLUME', 'PAW_COASTER']);
   const AGILITY_ATTRACTIONS = new Set(['AGILITY_RAMP', 'WEAVE_POLES', 'BALL_LAUNCHER', 'SPLASH_PAD']);
 
@@ -658,6 +788,7 @@
     buildNavCache,
     findPath,
     findNearestReachable,
-    computePaddocks
+    computePaddocks,
+    evaluateGatePrerequisite
   };
 })();

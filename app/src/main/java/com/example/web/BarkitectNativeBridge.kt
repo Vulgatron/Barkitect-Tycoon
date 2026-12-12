@@ -8,13 +8,27 @@ import android.view.View
 import android.webkit.JavascriptInterface
 
 /**
+ * Callbacks implemented by the host Activity to launch zero-permission Storage Access Framework
+ * (SAF) Save/Open file pickers for portable JSON save export and import.
+ */
+interface SaveFilePickerHost {
+    fun launchExportSavePicker(suggestedFilename: String, jsonPayload: String)
+    fun launchImportSavePicker()
+}
+
+/**
  * Narrow, strictly typed Android-to-JS bridge exposed as `window.BarkitectNative`.
- * Provides atomic disk persistence, legacy save auto-migration, native haptics, and share intents.
+ * Provides atomic disk persistence, legacy save auto-migration, clean reset,
+ * SAF file export/import, native haptics, and share intents.
  */
 class BarkitectNativeBridge(
     private val activity: Activity,
-    private val webView: View
+    private val webView: View,
+    private val filePickerHost: SaveFilePickerHost? = null
 ) {
+    @JavascriptInterface
+    fun isNativeBridgeReady(): Boolean = true
+
     @JavascriptInterface
     fun loadInitialSaveJson(): String {
         val result = UnifiedSaveStore.loadOrMigrate(activity.applicationContext)
@@ -22,8 +36,49 @@ class BarkitectNativeBridge(
     }
 
     @JavascriptInterface
+    fun loadInitialSaveEnvelope(): String {
+        val result = UnifiedSaveStore.loadOrMigrate(activity.applicationContext)
+        return JsonObj()
+            .put("hasSave", result.json != null)
+            .put("json", result.json)
+            .put("migratedFromLegacy", result.migratedFromLegacy)
+            .put("recoveredFromBackup", result.recoveredFromBackup)
+            .toString()
+    }
+
+    @JavascriptInterface
     fun saveUnifiedJson(json: String): Boolean {
-        return UnifiedSaveStore.save(activity.applicationContext, json)
+        return UnifiedSaveStore.save(activity.applicationContext, json, force = false)
+    }
+
+    @JavascriptInterface
+    fun saveUnifiedJsonWithForce(json: String, force: Boolean): Boolean {
+        return UnifiedSaveStore.save(activity.applicationContext, json, force = force)
+    }
+
+    @JavascriptInterface
+    fun resetUnifiedSave(freshJson: String): Boolean {
+        return UnifiedSaveStore.resetToCleanSave(activity.applicationContext, freshJson)
+    }
+
+    @JavascriptInterface
+    fun exportSaveFile(suggestedFilename: String, jsonPayload: String): Boolean {
+        val host = filePickerHost ?: return false
+        if (jsonPayload.isBlank()) return false
+        val safeName = sanitizeExportFilename(suggestedFilename)
+        activity.runOnUiThread {
+            host.launchExportSavePicker(safeName, jsonPayload)
+        }
+        return true
+    }
+
+    @JavascriptInterface
+    fun requestImportSaveFile(): Boolean {
+        val host = filePickerHost ?: return false
+        activity.runOnUiThread {
+            host.launchImportSavePicker()
+        }
+        return true
     }
 
     @JavascriptInterface
@@ -59,6 +114,19 @@ class BarkitectNativeBridge(
                 }
                 activity.startActivity(Intent.createChooser(sendIntent, title))
             }
+        }
+    }
+
+    companion object {
+        internal fun sanitizeExportFilename(raw: String): String {
+            val cleaned = raw
+                .trim()
+                .replace("..", "")
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .replace(Regex("_+"), "_")
+                .trim('_', '.')
+            val base = if (cleaned.isEmpty()) "BarkitectTycoon_Save" else cleaned
+            return if (base.endsWith(".json", ignoreCase = true)) base else "$base.json"
         }
     }
 }

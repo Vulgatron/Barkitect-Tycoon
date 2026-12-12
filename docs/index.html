@@ -209,6 +209,10 @@
           <div class="tutorial-progress-track"><div id="tutorial-progress-fill" class="tutorial-progress-fill" style="width:0%"></div></div>
           <span id="tutorial-progress-lbl" class="tutorial-progress-lbl">$0 / $10</span>
         </div>
+        <div id="tutorial-confirm-row" class="tutorial-confirm-row hidden">
+          <span class="tutorial-paused-pill">⏸ Paused</span>
+          <button id="tutorial-confirm-btn" class="tutorial-confirm-btn" type="button">Let's Go</button>
+        </div>
       </div>
       <div id="toast-banner" class="banner banner-toast hidden"></div>
     </header>
@@ -336,9 +340,11 @@
         <div id="modal-body" class="modal-body"></div>
       </div>
     </div>
+    <input id="save-import-file-input" type="file" accept=".json,application/json" class="hidden" aria-hidden="true" />
   </div>
 
   <script src="./nav.js"></script>
+  <script src="./save_system.js"></script>
   <script src="./vendor/three.min.js"></script>
   <script src="./three_characters.js"></script>
   <script src="./render3d.js"></script>

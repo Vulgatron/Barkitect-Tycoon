@@ -1,0 +1,1033 @@
+(function () {
+  const rootGlobal = typeof window !== 'undefined' ? window : globalThis;
+  const B = (rootGlobal.Barkitect = rootGlobal.Barkitect || {});
+
+  const FORMAT_ID = 'barkitect-tycoon-save';
+  const SCHEMA_VERSION = 2;
+  const MAX_SUPPORTED_SCHEMA_VERSION = 2;
+  const SAVE_KEY = 'barkitect_tycoon_pwa_v1';
+  const SAVE_BACKUP_KEY = 'barkitect_tycoon_pwa_v1_bak';
+  const ALL_PARK_IDS = ['NEIGHBORHOOD_MEADOW', 'LAKESIDE_RETREAT', 'DOWNTOWN_ROOFTOP'];
+
+  const PARK_NAMES = {
+    NEIGHBORHOOD_MEADOW: 'Neighborhood Meadow',
+    LAKESIDE_RETREAT: 'Lakeside Retreat',
+    DOWNTOWN_ROOFTOP: 'Downtown Rooftop Run'
+  };
+
+  const LEGACY_PARK_MAP = {
+    meadow: 'NEIGHBORHOOD_MEADOW',
+    NEIGHBORHOOD_MEADOW: 'NEIGHBORHOOD_MEADOW',
+    lakeside: 'LAKESIDE_RETREAT',
+    LAKESIDE_RETREAT: 'LAKESIDE_RETREAT',
+    rooftop: 'DOWNTOWN_ROOFTOP',
+    DOWNTOWN_ROOFTOP: 'DOWNTOWN_ROOFTOP'
+  };
+
+  const LEGACY_STRUCT_MAP = {
+    water_bowl: 'WATER_BOWL',
+    waste_station: 'WASTE_STATION',
+    bench: 'BENCH',
+    puppuccino_stand: 'TREAT_STAND',
+    treat_bakery: 'TREAT_STAND',
+    treat_stand: 'TREAT_STAND',
+    coffee_cart: 'COFFEE_CART',
+    collar_shop: 'COFFEE_CART',
+    dog_wash: 'DOG_WASH',
+    grooming_spa: 'DOG_WASH',
+    ball_pit: 'BALL_LAUNCHER',
+    ball_launcher: 'BALL_LAUNCHER',
+    agility_ramp: 'AGILITY_RAMP',
+    weave_poles: 'WEAVE_POLES',
+    tunnel_run: 'AGILITY_RAMP',
+    splash_pad: 'SPLASH_PAD',
+    puppy_slide: 'PUPPY_SLIDE',
+    bark_carousel: 'BARK_CAROUSEL',
+    splash_flume: 'SPLASH_FLUME',
+    doggie_coaster: 'PAW_COASTER',
+    paw_coaster: 'PAW_COASTER'
+  };
+
+  const LEGACY_STAFF_ROLE_MAP = {
+    cleaner: 'CLEANER',
+    ranger: 'CLEANER',
+    scooper: 'SCOOPER',
+    attendant: 'ATTENDANT',
+    trainer: 'TRAINER'
+  };
+
+  const LEGACY_DUTY_MAP = {
+    floating: 'FLOATING',
+    repairs: 'REPAIRS',
+    cleaning: 'CLEANING'
+  };
+
+  const LEGACY_WEATHER_MAP = {
+    sunny: 'SUNNY',
+    cloudy: 'CLOUDY',
+    breezy: 'BREEZY',
+    rainy: 'RAINY',
+    heatwave: 'HEATWAVE'
+  };
+
+  function isPlainObject(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function safeNum(v, fallback) {
+    return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+  }
+
+  function safeInt(v, fallback) {
+    const n = safeNum(v, fallback);
+    return Math.round(n);
+  }
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function buildExportFilename(date) {
+    const d = date instanceof Date ? date : new Date();
+    const yyyy = String(d.getFullYear());
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `BarkitectTycoon_Save_${yyyy}-${mm}-${dd}.json`;
+  }
+
+  function sanitizeVisitor(v) {
+    if (!isPlainObject(v)) return null;
+    return {
+      id: String(v.id || ''),
+      profileId: String(v.profileId || ''),
+      ownerPersona: String(v.ownerPersona || 'WEEKEND_EXPLORER'),
+      dogName: String(v.dogName || 'Astro'),
+      breed: String(v.breed || 'Golden Retriever'),
+      ownerName: String(v.ownerName || 'Guest'),
+      dogSize: v.dogSize === 'SMALL' ? 'SMALL' : 'LARGE',
+      coatIdx: safeInt(v.coatIdx, 0),
+      shirtIdx: safeInt(v.shirtIdx, 0),
+      skinToneIndex: safeInt(v.skinToneIndex, 0),
+      hairStyleIndex: safeInt(v.hairStyleIndex, 0),
+      perkedEars: !!v.perkedEars,
+      fx: safeNum(v.fx, 17.5),
+      fy: safeNum(v.fy, 22.5),
+      ownerFx: safeNum(v.ownerFx, 17.2),
+      ownerFy: safeNum(v.ownerFy, 22.7),
+      activity: String(v.activity || 'ROAMING'),
+      targetStructId: v.targetStructId || null,
+      activeRideStructureId: v.activeRideStructureId || null,
+      queueStructureId: v.queueStructureId || null,
+      queueSlotIndex: safeInt(v.queueSlotIndex, -1),
+      returnTile: isPlainObject(v.returnTile) ? { x: safeInt(v.returnTile.x, 17), y: safeInt(v.returnTile.y, 22) } : null,
+      path: Array.isArray(v.path)
+        ? v.path.filter((p) => isPlainObject(p)).map((p) => ({ x: safeInt(p.x, 17), y: safeInt(p.y, 22) }))
+        : [],
+      actionTimer: safeNum(v.actionTimer, 0.4),
+      stayTimer: safeNum(v.stayTimer, 60),
+      happiness: safeNum(v.happiness, 80),
+      dogFun: safeNum(v.dogFun, 75),
+      thirst: safeNum(v.thirst, 20),
+      dogBladder: safeNum(v.dogBladder, 20),
+      wallet: safeNum(v.wallet, 40),
+      weeklyFineCount: safeInt(v.weeklyFineCount, 0),
+      scoopDiligence: safeNum(v.scoopDiligence, 0.65),
+      hasReviewed: !!v.hasReviewed,
+      animPhase: safeNum(v.animPhase, 0)
+    };
+  }
+
+  function sanitizeStaff(st) {
+    if (!isPlainObject(st)) return null;
+    const out = {
+      id: String(st.id || ''),
+      name: String(st.name || 'Staff'),
+      role: String(st.role || 'SCOOPER'),
+      level: clamp(safeInt(st.level, 1), 1, 5),
+      duty: String(st.duty || 'FLOATING'),
+      morale: clamp(safeNum(st.morale, 80), 0, 100),
+      lastFeedbackDay: Math.max(0, safeInt(st.lastFeedbackDay, 0)),
+      fx: safeNum(st.fx, 17.5),
+      fy: safeNum(st.fy, 21.5),
+      path: Array.isArray(st.path)
+        ? st.path.filter((p) => isPlainObject(p)).map((p) => ({ x: safeInt(p.x, 17), y: safeInt(p.y, 21) }))
+        : [],
+      animPhase: safeNum(st.animPhase, 0),
+      assignedStructureId: st.assignedStructureId || null,
+      skinToneIndex: safeInt(st.skinToneIndex, 0),
+      hairStyleIndex: safeInt(st.hairStyleIndex, 0)
+    };
+    if (typeof st.customWage === 'number' && Number.isFinite(st.customWage)) {
+      out.customWage = Math.max(1, Math.round(st.customWage));
+    }
+    return out;
+  }
+
+  function sanitizePark(park, parkId) {
+    if (!isPlainObject(park)) return null;
+    const pathTiles = {};
+    if (isPlainObject(park.pathTiles)) {
+      for (const [k, tier] of Object.entries(park.pathTiles)) {
+        if (/^-?\d+,-?\d+$/.test(k)) {
+          pathTiles[k] = clamp(safeInt(tier, 1), 1, 5);
+        }
+      }
+    }
+
+    const fences = {};
+    if (isPlainObject(park.fences)) {
+      for (const [k, seg] of Object.entries(park.fences)) {
+        if (!isPlainObject(seg)) continue;
+        fences[k] = {
+          x: safeInt(seg.x, 0),
+          y: safeInt(seg.y, 0),
+          horizontal: !!seg.horizontal,
+          tier: clamp(safeInt(seg.tier, 1), 1, 5),
+          isGate: !!seg.isGate
+        };
+      }
+    }
+
+    const structures = Array.isArray(park.structures)
+      ? park.structures
+        .filter((s) => isPlainObject(s) && typeof s.type === 'string' && s.type.length > 0)
+        .map((s) => ({
+          id: String(s.id || ''),
+          type: String(s.type),
+          x: safeInt(s.x, 17),
+          y: safeInt(s.y, 17),
+          rotation: ((safeInt(s.rotation, 0) % 4) + 4) % 4,
+          tier: clamp(safeInt(s.tier, 1), 1, 5),
+          condition: clamp(safeNum(s.condition, 100), 0, 100),
+          isBroken: !!s.isBroken,
+          price: Math.max(0, safeInt(s.price, 0)),
+          assignedAttendantId: s.assignedAttendantId || null,
+          usesToday: Math.max(0, safeInt(s.usesToday, 0)),
+          revToday: Math.max(0, safeInt(s.revToday, 0)),
+          totalUses: Math.max(0, safeInt(s.totalUses, safeInt(s.usesToday, 0))),
+          totalRevenue: Math.max(0, safeInt(s.totalRevenue, safeInt(s.revToday, 0)))
+        }))
+      : [];
+
+    const ownedPlots = Array.isArray(park.ownedPlots) && park.ownedPlots.length > 0
+      ? park.ownedPlots
+        .filter((p) => isPlainObject(p))
+        .map((p) => ({ px: clamp(safeInt(p.px, 1), 0, 2), py: clamp(safeInt(p.py, 1), 0, 2) }))
+      : [{ px: 1, py: 1 }];
+
+    const cam = isPlainObject(park.camera) ? park.camera : {};
+    const ent = isPlainObject(park.entranceTile) ? park.entranceTile : {};
+
+    return {
+      parkId: String(park.parkId || parkId),
+      unlocked: typeof park.unlocked === 'boolean' ? park.unlocked : parkId === 'NEIGHBORHOOD_MEADOW',
+      admissionFee: clamp(safeInt(park.admissionFee, 8), 0, 100),
+      rating: clamp(safeNum(park.rating, 1.0), 0.5, 5.0),
+      entranceTile: { x: safeInt(ent.x, 17), y: safeInt(ent.y, 23) },
+      ownedPlots,
+      pathTiles,
+      fences,
+      paddocks: Array.isArray(park.paddocks)
+        ? park.paddocks.filter((p) => isPlainObject(p)).map((p) => ({
+          id: String(p.id || 'pad'),
+          tiles: Array.isArray(p.tiles) ? p.tiles.map(String) : [],
+          gateEdges: Array.isArray(p.gateEdges) ? p.gateEdges.map(String) : [],
+          rule: String(p.rule || 'ALL_DOGS')
+        }))
+        : [],
+      structures,
+      ridePricePolicies: isPlainObject(park.ridePricePolicies) ? JSON.parse(JSON.stringify(park.ridePricePolicies)) : {},
+      concessionPricePolicies: isPlainObject(park.concessionPricePolicies) ? JSON.parse(JSON.stringify(park.concessionPricePolicies)) : {},
+      staff: Array.isArray(park.staff) ? park.staff.map(sanitizeStaff).filter(Boolean) : [],
+      visitors: Array.isArray(park.visitors) ? park.visitors.map(sanitizeVisitor).filter(Boolean) : [],
+      guestProfiles: Array.isArray(park.guestProfiles) ? JSON.parse(JSON.stringify(park.guestProfiles)) : [],
+      bannedGuests: Array.isArray(park.bannedGuests) ? JSON.parse(JSON.stringify(park.bannedGuests)) : [],
+      totalFinesCollected: Math.max(0, safeInt(park.totalFinesCollected, 0)),
+      totalBanFeesCollected: Math.max(0, safeInt(park.totalBanFeesCollected, 0)),
+      litter: Array.isArray(park.litter)
+        ? park.litter.filter((l) => isPlainObject(l)).map((l) => ({
+          id: String(l.id || ''),
+          fx: safeNum(l.fx, 17.5),
+          fy: safeNum(l.fy, 20.5)
+        }))
+        : [],
+      popups: [],
+      socialFeed: Array.isArray(park.socialFeed) ? JSON.parse(JSON.stringify(park.socialFeed)) : [],
+      unreadSocial: Math.max(0, safeInt(park.unreadSocial, 0)),
+      unreadStaffFeedback: Math.max(0, safeInt(park.unreadStaffFeedback, 0)),
+      payrollQuartersPaidToday: clamp(safeInt(park.payrollQuartersPaidToday, 0), 0, 4),
+      blockedStructureIds: Array.isArray(park.blockedStructureIds) ? park.blockedStructureIds.map(String) : [],
+      todayIncome: {
+        admission: safeInt(park.todayIncome && park.todayIncome.admission, 0),
+        rides: safeInt(park.todayIncome && park.todayIncome.rides, 0),
+        shops: safeInt(park.todayIncome && park.todayIncome.shops, 0),
+        fines: safeInt(park.todayIncome && park.todayIncome.fines, 0)
+      },
+      todayExpense: {
+        wages: safeInt(park.todayExpense && park.todayExpense.wages, 0),
+        upkeep: safeInt(park.todayExpense && park.todayExpense.upkeep, 0),
+        builds: safeInt(park.todayExpense && park.todayExpense.builds, 0)
+      },
+      payrollLog: Array.isArray(park.payrollLog) ? JSON.parse(JSON.stringify(park.payrollLog)) : [],
+      staffFeedbackLog: Array.isArray(park.staffFeedbackLog) ? JSON.parse(JSON.stringify(park.staffFeedbackLog)) : [],
+      pendingMonthlySummary: isPlainObject(park.pendingMonthlySummary) ? JSON.parse(JSON.stringify(park.pendingMonthlySummary)) : null,
+      monthlySummaryHistory: Array.isArray(park.monthlySummaryHistory) ? JSON.parse(JSON.stringify(park.monthlySummaryHistory)) : [],
+      pendingBanEscalationProfileId: park.pendingBanEscalationProfileId || null,
+      history: Array.isArray(park.history) ? JSON.parse(JSON.stringify(park.history)) : [],
+      weather: String(park.weather || 'SUNNY'),
+      forecast: Array.isArray(park.forecast) && park.forecast.length > 0 ? park.forecast.map(String) : ['SUNNY', 'CLOUDY', 'BREEZY'],
+      spawnAccumulator: safeNum(park.spawnAccumulator, 0),
+      camera: {
+        centerIsoX: safeNum(cam.centerIsoX, 0),
+        centerIsoY: safeNum(cam.centerIsoY, 0),
+        zoom: clamp(safeNum(cam.zoom, 1.05), 0.5, 3.5),
+        rotationDegrees: safeNum(cam.rotationDegrees, 0),
+        pitchDegrees: clamp(safeNum(cam.pitchDegrees, 38), 14, 58)
+      }
+    };
+  }
+
+  /**
+   * Produces a clean, deterministic, portable snapshot of gameplay state with all
+   * transient rendering, modal, hover-ghost, and viewport runtime fields stripped.
+   */
+  function sanitizeGameState(state) {
+    if (!isPlainObject(state) || !isPlainObject(state.parks)) {
+      throw new Error('Cannot serialize invalid game state.');
+    }
+    const parks = {};
+    for (const pid of ALL_PARK_IDS) {
+      if (isPlainObject(state.parks[pid])) {
+        parks[pid] = sanitizePark(state.parks[pid], pid);
+      }
+    }
+    if (!parks.NEIGHBORHOOD_MEADOW) {
+      throw new Error('Missing Neighborhood Meadow park in game state.');
+    }
+
+    const activeParkId = ALL_PARK_IDS.includes(state.activeParkId) ? state.activeParkId : 'NEIGHBORHOOD_MEADOW';
+    const rawProgress = isPlainObject(state.tutorialProgress) ? state.tutorialProgress : {};
+
+    return {
+      cash: safeInt(state.cash, 0),
+      dayNumber: Math.max(1, safeInt(state.dayNumber, 1)),
+      dayProgress: clamp(safeNum(state.dayProgress, 0), 0, 1),
+      simSpeed: clamp(safeInt(state.simSpeed, 1), 0, 3),
+      elapsedSec: Math.max(0, safeNum(state.elapsedSec, 0)),
+      activeParkId,
+      goldenHour: !!state.goldenHour,
+      invertRotation: typeof state.invertRotation === 'boolean' ? state.invertRotation : true,
+      oneFingerMode: state.oneFingerMode === 'PAN' ? 'PAN' : 'ROTATE',
+      muted: !!state.muted,
+      activeTab: typeof state.activeTab === 'string' ? state.activeTab : 'paths',
+      dockExpanded: !!state.dockExpanded,
+      railCollapsed: !!state.railCollapsed,
+      tutorialStep: clamp(safeInt(state.tutorialStep, 0), 0, 12),
+      tutorialV2: true,
+      tutorialIntroConfirmed: typeof state.tutorialIntroConfirmed === 'boolean'
+        ? state.tutorialIntroConfirmed
+        : safeInt(state.tutorialStep, 0) > 0,
+      tutorialProgress: {
+        pathsPlaced: Math.max(0, safeInt(rawProgress.pathsPlaced, 0)),
+        fencesPlaced: Math.max(0, safeInt(rawProgress.fencesPlaced, 0)),
+        cameraMoved: !!rawProgress.cameraMoved,
+        demoBrokenId: rawProgress.demoBrokenId || null,
+        priceAdjusted: !!rawProgress.priceAdjusted
+      },
+      itemRotation: ((safeInt(state.itemRotation, 0) % 4) + 4) % 4,
+      photoFilter: typeof state.photoFilter === 'string' ? state.photoFilter : 'none',
+      photoGrid: !!state.photoGrid,
+      photoStamp: typeof state.photoStamp === 'boolean' ? state.photoStamp : true,
+      savedPhotos: Array.isArray(state.savedPhotos) ? JSON.parse(JSON.stringify(state.savedPhotos)) : [],
+      unreadPhotos: Math.max(0, safeInt(state.unreadPhotos, 0)),
+      migratedFromLegacyAndroid: !!state.migratedFromLegacyAndroid,
+      parks
+    };
+  }
+
+  function createCanonicalEnvelope(state, saveSeq, savedAtIso) {
+    const sanitized = sanitizeGameState(state);
+    return {
+      format: FORMAT_ID,
+      schemaVersion: SCHEMA_VERSION,
+      app: 'Barkitect Tycoon',
+      saveSeq: Math.max(1, safeInt(saveSeq, 1)),
+      savedAt: typeof savedAtIso === 'string' && savedAtIso ? savedAtIso : new Date().toISOString(),
+      data: sanitized
+    };
+  }
+
+  function migrateLegacyAndroidArraySave(root) {
+    const legacyParks = root.parks;
+    if (!Array.isArray(legacyParks) || legacyParks.length === 0) return null;
+
+    const mapParkId = (raw) => LEGACY_PARK_MAP[raw] || LEGACY_PARK_MAP[String(raw || '').toLowerCase()] || 'NEIGHBORHOOD_MEADOW';
+    const mapStructType = (raw) => {
+      const key = String(raw || '').toLowerCase();
+      if (LEGACY_STRUCT_MAP[key]) return LEGACY_STRUCT_MAP[key];
+      const upper = String(raw || '').toUpperCase();
+      return Object.values(LEGACY_STRUCT_MAP).includes(upper) ? upper : null;
+    };
+
+    const parks = {};
+    let anyStructures = false;
+    for (let i = 0; i < legacyParks.length; i++) {
+      const lp = legacyParks[i];
+      if (!isPlainObject(lp)) continue;
+      const pid = mapParkId(lp.parkId || 'meadow');
+      const pathTiles = {};
+      if (Array.isArray(lp.paths)) {
+        for (const p of lp.paths) {
+          if (isPlainObject(p)) {
+            pathTiles[`${safeInt(p.x, 0)},${safeInt(p.y, 0)}`] = clamp(safeInt(p.t, 1), 1, 5);
+          }
+        }
+      }
+      const fences = {};
+      if (Array.isArray(lp.fences)) {
+        for (const f of lp.fences) {
+          if (!isPlainObject(f)) continue;
+          const x = safeInt(f.x, 0);
+          const y = safeInt(f.y, 0);
+          const horizontal = String(f.a || 'H').toUpperCase() === 'H';
+          fences[`${x},${y},${horizontal ? 'H' : 'V'}`] = {
+            x,
+            y,
+            horizontal,
+            tier: clamp(safeInt(f.t, 1), 1, 5),
+            isGate: !!f.g
+          };
+        }
+      }
+      const structures = [];
+      if (Array.isArray(lp.structures)) {
+        for (let si = 0; si < lp.structures.length; si++) {
+          const s = lp.structures[si];
+          if (!isPlainObject(s)) continue;
+          const mappedType = mapStructType(s.type);
+          if (!mappedType) continue;
+          anyStructures = true;
+          structures.push({
+            id: String(s.id || `st_${si}`),
+            type: mappedType,
+            x: safeInt(s.x, 17),
+            y: safeInt(s.y, 17),
+            rotation: ((safeInt(s.rot, 0) % 4) + 4) % 4,
+            tier: clamp(safeInt(s.tier, 1), 1, 5),
+            condition: clamp(safeNum(s.cond, 100), 0, 100),
+            isBroken: !!s.broken,
+            price: Math.max(0, safeInt(s.price, 0)),
+            assignedAttendantId: null,
+            usesToday: 0,
+            revToday: 0,
+            totalUses: Math.max(0, safeInt(s.uses, 0)),
+            totalRevenue: Math.max(0, safeInt(s.rev, 0))
+          });
+        }
+      }
+      const staff = [];
+      if (Array.isArray(lp.staff)) {
+        for (let ei = 0; ei < lp.staff.length; ei++) {
+          const st = lp.staff[ei];
+          if (!isPlainObject(st)) continue;
+          const role = LEGACY_STAFF_ROLE_MAP[String(st.role || 'scooper').toLowerCase()] || 'SCOOPER';
+          const duty = LEGACY_DUTY_MAP[String(st.duty || 'floating').toLowerCase()] || 'FLOATING';
+          const emp = {
+            id: String(st.id || `emp_${ei}`),
+            name: String(st.name || 'Staff'),
+            role,
+            level: clamp(safeInt(st.level, 1), 1, 5),
+            duty,
+            morale: clamp(safeNum(st.morale, 80), 10, 100),
+            lastFeedbackDay: Math.max(0, safeInt(st.lastFbDay, 0)),
+            fx: safeNum(st.fx, 17.5),
+            fy: safeNum(st.fy, 20.5),
+            path: [],
+            animPhase: 0,
+            assignedStructureId: null,
+            skinToneIndex: safeInt(st.skin, 0),
+            hairStyleIndex: safeInt(st.hair, 0)
+          };
+          if (typeof st.customWage === 'number' && Number.isFinite(st.customWage)) {
+            emp.customWage = Math.round(st.customWage);
+          }
+          staff.push(emp);
+        }
+      }
+      const cam = isPlainObject(lp.camera) ? lp.camera : {};
+      const rotDeg = typeof cam.rotationDeg === 'number'
+        ? cam.rotationDeg
+        : (((safeInt(cam.rotation, 0) % 4) + 4) % 4) * 90;
+      const fin = isPlainObject(lp.finances) ? lp.finances : {};
+      const wObj = isPlainObject(lp.weather) ? lp.weather : {};
+      const weather = LEGACY_WEATHER_MAP[String(wObj.current || 'sunny').toLowerCase()] || 'SUNNY';
+
+      parks[pid] = sanitizePark({
+        parkId: pid,
+        unlocked: typeof lp.unlocked === 'boolean' ? lp.unlocked : pid === 'NEIGHBORHOOD_MEADOW',
+        admissionFee: safeInt(lp.admissionFee, 8),
+        rating: safeNum(lp.rating, 1.0),
+        entranceTile: { x: safeInt(lp.entranceX, 17), y: safeInt(lp.entranceY, 23) },
+        ownedPlots: Array.isArray(lp.ownedPlots) && lp.ownedPlots.length > 0 ? lp.ownedPlots : [{ px: 1, py: 1 }],
+        pathTiles,
+        fences,
+        paddocks: Array.isArray(lp.paddockRules)
+          ? lp.paddockRules.map((p, idx) => ({
+            id: String(p.id || `pad_${idx}`),
+            tiles: [`${safeInt(p.cx, 15)},${safeInt(p.cy, 15)}`],
+            gateEdges: [],
+            rule: String(p.rule || 'ALL_DOGS').toUpperCase()
+          }))
+          : [],
+        structures,
+        staff,
+        litter: Array.isArray(lp.litter) ? lp.litter : [],
+        weather,
+        forecast: Array.isArray(wObj.forecast) && wObj.forecast.length > 0
+          ? wObj.forecast.map((f) => LEGACY_WEATHER_MAP[String(f && f.w || 'sunny').toLowerCase()] || 'SUNNY')
+          : ['SUNNY', 'CLOUDY', 'BREEZY'],
+        todayIncome: {
+          admission: safeInt(fin.tAdm, 0),
+          rides: safeInt(fin.tRide, 0),
+          shops: safeInt(fin.tCon, 0),
+          fines: safeInt(fin.tFin, 0)
+        },
+        todayExpense: {
+          wages: safeInt(fin.tWag, 0),
+          upkeep: safeInt(fin.tMnt, 0),
+          builds: safeInt(fin.tCns, 0)
+        },
+        payrollQuartersPaidToday: safeInt(lp.payrollQuartersPaidToday, 0),
+        totalFinesCollected: safeInt(lp.totalFinesCollected, 0),
+        totalBanFeesCollected: safeInt(lp.totalBanFeesCollected, 0),
+        camera: {
+          centerIsoX: safeNum(cam.panX, 0),
+          centerIsoY: safeNum(cam.panY, 0),
+          zoom: clamp(safeNum(cam.zoom, 1.05), 0.5, 3.5),
+          rotationDegrees: ((rotDeg % 360) + 360) % 360,
+          pitchDegrees: clamp(safeNum(cam.pitchDeg, 38), 14, 58)
+        }
+      }, pid);
+    }
+
+    if (!parks.NEIGHBORHOOD_MEADOW) return null;
+
+    const dayNumber = Math.max(1, safeInt(root.dayNumber, 1));
+    const onboardingStep = safeInt(root.onboardingStep, 0);
+    const tutorialStep = (onboardingStep >= 6 || dayNumber > 1 || anyStructures) ? 12 : clamp(onboardingStep, 0, 12);
+
+    return {
+      cash: safeInt(root.cash, 0),
+      dayNumber,
+      dayProgress: clamp(safeNum(root.dayProgress, 0.25), 0, 1),
+      simSpeed: clamp(safeInt(root.simSpeed, 1), 0, 3),
+      elapsedSec: Math.max(0, safeNum(root.totalElapsedSec, 0)),
+      activeParkId: mapParkId(root.activeParkId || 'meadow'),
+      goldenHour: !!root.goldenHour,
+      muted: !!root.muted,
+      invertRotation: !!root.invertRotation,
+      oneFingerMode: String(root.oneFingerMode || 'rotate').toLowerCase() === 'pan' ? 'PAN' : 'ROTATE',
+      tutorialStep,
+      tutorialV2: true,
+      tutorialIntroConfirmed: tutorialStep > 0 || dayNumber > 1 || anyStructures,
+      migratedFromLegacyAndroid: true,
+      parks
+    };
+  }
+
+  function summarizeStateData(data, meta) {
+    const activeId = ALL_PARK_IDS.includes(data.activeParkId) ? data.activeParkId : 'NEIGHBORHOOD_MEADOW';
+    const active = data.parks[activeId] || data.parks.NEIGHBORHOOD_MEADOW;
+    let totalStructures = 0;
+    let totalStaff = 0;
+    let unlockedParks = 0;
+    for (const pid of ALL_PARK_IDS) {
+      const p = data.parks[pid];
+      if (!p) continue;
+      if (p.unlocked) unlockedParks += 1;
+      totalStructures += Array.isArray(p.structures) ? p.structures.length : 0;
+      totalStaff += Array.isArray(p.staff) ? p.staff.length : 0;
+    }
+    const tutDone = data.tutorialStep >= 12;
+    return {
+      activeParkId: activeId,
+      activeParkName: PARK_NAMES[activeId] || activeId,
+      dayNumber: data.dayNumber,
+      cash: data.cash,
+      rating: active ? Number(active.rating || 1).toFixed(1) : '1.0',
+      structureCount: totalStructures,
+      staffCount: totalStaff,
+      visitorCount: active && Array.isArray(active.visitors) ? active.visitors.length : 0,
+      unlockedParks,
+      tutorialLabel: tutDone ? 'Completed' : `Step ${data.tutorialStep + 1}/12`,
+      savedAt: meta && meta.savedAt ? meta.savedAt : null,
+      migratedFrom: meta && meta.migratedFrom ? meta.migratedFrom : null
+    };
+  }
+
+  /**
+   * Strictly parses, migrates (if v1 or legacy Android), and validates a save payload
+   * WITHOUT touching live gameplay state.
+   */
+  function validateAndMigrateSavePayload(rawOrObj) {
+    let parsed = rawOrObj;
+    if (typeof rawOrObj === 'string') {
+      const trimmed = rawOrObj.trim();
+      if (!trimmed) {
+        return { ok: false, error: 'Save file is empty.' };
+      }
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (_) {
+        return { ok: false, error: 'File is not valid JSON (possibly corrupted or truncated).' };
+      }
+    }
+
+    if (!isPlainObject(parsed)) {
+      return { ok: false, error: 'Save file root must be a JSON object.' };
+    }
+
+    // Check explicit schemaVersion if provided
+    if (typeof parsed.schemaVersion !== 'undefined') {
+      if (typeof parsed.schemaVersion !== 'number' || !Number.isInteger(parsed.schemaVersion)) {
+        return { ok: false, error: 'Save file has an invalid schema version.' };
+      }
+      if (parsed.schemaVersion > MAX_SUPPORTED_SCHEMA_VERSION) {
+        return {
+          ok: false,
+          error: `Save file uses a newer version (v${parsed.schemaVersion}) not supported by this build.`
+        };
+      }
+      if (parsed.schemaVersion < 1) {
+        return { ok: false, error: 'Save file schema version is invalid.' };
+      }
+    }
+
+    // Check explicit format tag if provided
+    if (typeof parsed.format !== 'undefined' && parsed.format !== FORMAT_ID) {
+      return { ok: false, error: 'Selected file is not a Barkitect Tycoon save.' };
+    }
+
+    let rawData = null;
+    let migratedFrom = null;
+    let saveSeq = 0;
+    let savedAt = null;
+
+    if (isPlainObject(parsed.data)) {
+      // Canonical v2 envelope
+      rawData = parsed.data;
+      saveSeq = typeof parsed.saveSeq === 'number' && Number.isFinite(parsed.saveSeq) && parsed.saveSeq >= 0
+        ? Math.floor(parsed.saveSeq)
+        : 0;
+      savedAt = typeof parsed.savedAt === 'string' ? parsed.savedAt : null;
+    } else if (Array.isArray(parsed.parks)) {
+      // Legacy native Android franchise array save
+      rawData = migrateLegacyAndroidArraySave(parsed);
+      if (!rawData) {
+        return { ok: false, error: 'Legacy Android save could not be migrated (missing Meadow park).' };
+      }
+      migratedFrom = 'legacy-android';
+    } else if (isPlainObject(parsed.parks)) {
+      // Schema v1 flat unified JS save
+      rawData = parsed;
+      migratedFrom = 'v1-unified';
+    } else {
+      return { ok: false, error: 'Save file is missing required park data.' };
+    }
+
+    if (!isPlainObject(rawData.parks) || !isPlainObject(rawData.parks.NEIGHBORHOOD_MEADOW)) {
+      return { ok: false, error: 'Save file is missing Neighborhood Meadow park data.' };
+    }
+
+    // Strict structural checks on core fields
+    if (typeof rawData.cash !== 'undefined' && (typeof rawData.cash !== 'number' || !Number.isFinite(rawData.cash))) {
+      return { ok: false, error: 'Save file has corrupted cash data.' };
+    }
+    if (typeof rawData.dayNumber !== 'undefined' && (typeof rawData.dayNumber !== 'number' || !Number.isFinite(rawData.dayNumber) || rawData.dayNumber < 1)) {
+      return { ok: false, error: 'Save file has an invalid game day.' };
+    }
+    const meadow = rawData.parks.NEIGHBORHOOD_MEADOW;
+    if (meadow.structures && !Array.isArray(meadow.structures)) {
+      return { ok: false, error: 'Save file has corrupted structure list.' };
+    }
+    if (meadow.staff && !Array.isArray(meadow.staff)) {
+      return { ok: false, error: 'Save file has corrupted staff list.' };
+    }
+    if (meadow.fences && !isPlainObject(meadow.fences)) {
+      return { ok: false, error: 'Save file has corrupted fence data.' };
+    }
+    if (meadow.pathTiles && !isPlainObject(meadow.pathTiles)) {
+      return { ok: false, error: 'Save file has corrupted path data.' };
+    }
+
+    // Infer tutorialIntroConfirmed for older v1 saves cleanly
+    const clone = Object.assign({}, rawData);
+    if (typeof clone.tutorialIntroConfirmed !== 'boolean') {
+      const hasProgress = safeInt(clone.dayNumber, 1) > 1 ||
+        safeInt(clone.cash, 0) > 0 ||
+        (Array.isArray(meadow.structures) && meadow.structures.length > 0) ||
+        safeInt(clone.tutorialStep, 0) > 0;
+      clone.tutorialIntroConfirmed = hasProgress;
+    }
+
+    // Preserve v1 completed tutorial migration (old 7-step completed -> 12-step completed)
+    if (typeof clone.tutorialStep !== 'number') {
+      clone.tutorialStep = 12;
+      clone.tutorialV2 = true;
+      clone.tutorialIntroConfirmed = true;
+    } else if (!clone.tutorialV2 && clone.tutorialStep >= 7) {
+      clone.tutorialStep = 12;
+      clone.tutorialV2 = true;
+      clone.tutorialIntroConfirmed = true;
+    } else {
+      clone.tutorialV2 = true;
+    }
+
+    let sanitizedData;
+    try {
+      sanitizedData = sanitizeGameState(clone);
+    } catch (e) {
+      return { ok: false, error: e && e.message ? e.message : 'Save data failed integrity validation.' };
+    }
+
+    const envelope = {
+      format: FORMAT_ID,
+      schemaVersion: SCHEMA_VERSION,
+      app: 'Barkitect Tycoon',
+      saveSeq: Math.max(1, saveSeq),
+      savedAt: savedAt || new Date().toISOString(),
+      data: sanitizedData
+    };
+
+    return {
+      ok: true,
+      envelope,
+      stateData: sanitizedData,
+      saveSeq,
+      savedAt,
+      migratedFrom,
+      summary: summarizeStateData(sanitizedData, { savedAt, migratedFrom })
+    };
+  }
+
+  /**
+   * Creates the single authoritative persistence controller coordinating:
+   * - Android native bridge (`window.BarkitectNative`) when present
+   * - Browser `localStorage` primary + backup fallback
+   * - Monotonic save sequence numbers & serialized write lock
+   */
+  function createPersistenceController(opts) {
+    const options = opts || {};
+    const getNative = () => (options.nativeBridge !== undefined
+      ? options.nativeBridge
+      : (typeof window !== 'undefined' ? window.BarkitectNative : null));
+    const getStorage = () => (options.storage !== undefined
+      ? options.storage
+      : (typeof localStorage !== 'undefined' ? localStorage : null));
+
+    let currentSeq = 0;
+    let writeInFlight = false;
+    let queuedSave = null;
+
+    function hasNativeBridge() {
+      const n = getNative();
+      return !!(n && typeof n.saveUnifiedJson === 'function');
+    }
+
+    function readStorageKey(key) {
+      const st = getStorage();
+      if (!st) return null;
+      try {
+        return st.getItem(key);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function writeBrowserWithBackup(json) {
+      const st = getStorage();
+      if (!st) return false;
+      try {
+        const prev = st.getItem(SAVE_KEY);
+        if (prev && prev !== json) {
+          const checkPrev = validateAndMigrateSavePayload(prev);
+          if (checkPrev.ok) {
+            try { st.setItem(SAVE_BACKUP_KEY, prev); } catch (_) {}
+          }
+        }
+        st.setItem(SAVE_KEY, json);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function clearBrowserStorage() {
+      const st = getStorage();
+      if (!st) return;
+      try { st.removeItem(SAVE_KEY); } catch (_) {}
+      try { st.removeItem(SAVE_BACKUP_KEY); } catch (_) {}
+    }
+
+    function loadInitial() {
+      const native = getNative();
+
+      // 1. Prefer Android native store when running inside Android app
+      if (native) {
+        let nativeJson = null;
+        let migratedFromLegacy = false;
+        let recoveredFromBackup = false;
+
+        if (typeof native.loadInitialSaveEnvelope === 'function') {
+          try {
+            const envRaw = native.loadInitialSaveEnvelope();
+            const env = envRaw ? JSON.parse(envRaw) : null;
+            if (env && env.hasSave && env.json) {
+              nativeJson = env.json;
+              migratedFromLegacy = !!env.migratedFromLegacy;
+              recoveredFromBackup = !!env.recoveredFromBackup;
+            }
+          } catch (_) {}
+        } else if (typeof native.loadInitialSaveJson === 'function') {
+          try {
+            const raw = native.loadInitialSaveJson();
+            if (raw && raw.trim()) nativeJson = raw;
+          } catch (_) {}
+        }
+
+        if (nativeJson) {
+          const parsed = validateAndMigrateSavePayload(nativeJson);
+          if (parsed.ok) {
+            currentSeq = Math.max(currentSeq, parsed.saveSeq || 1);
+            // Upgrade v1/legacy to canonical v2 envelope in native + browser mirror
+            if (parsed.migratedFrom || migratedFromLegacy) {
+              const upgradedJson = JSON.stringify(createCanonicalEnvelope(parsed.stateData, currentSeq));
+              try {
+                if (typeof native.saveUnifiedJsonWithForce === 'function') {
+                  native.saveUnifiedJsonWithForce(upgradedJson, true);
+                } else if (typeof native.saveUnifiedJson === 'function') {
+                  native.saveUnifiedJson(upgradedJson);
+                }
+              } catch (_) {}
+              writeBrowserWithBackup(upgradedJson);
+            }
+            return {
+              found: true,
+              source: 'android-native',
+              stateData: parsed.stateData,
+              migratedFrom: migratedFromLegacy ? 'legacy-android' : parsed.migratedFrom,
+              recoveredFromBackup,
+              summary: parsed.summary
+            };
+          }
+        }
+      }
+
+      // 2. Browser primary storage (also upgrades legacy WebView localStorage into Android native store)
+      const primaryRaw = readStorageKey(SAVE_KEY);
+      if (primaryRaw) {
+        const parsed = validateAndMigrateSavePayload(primaryRaw);
+        if (parsed.ok) {
+          currentSeq = Math.max(currentSeq, parsed.saveSeq || 1);
+          if (hasNativeBridge()) {
+            // Promote existing WebView localStorage save to Android native disk automatically
+            const upgradedJson = JSON.stringify(createCanonicalEnvelope(parsed.stateData, currentSeq));
+            try {
+              const n = getNative();
+              if (typeof n.saveUnifiedJsonWithForce === 'function') {
+                n.saveUnifiedJsonWithForce(upgradedJson, true);
+              } else {
+                n.saveUnifiedJson(upgradedJson);
+              }
+            } catch (_) {}
+          }
+          return {
+            found: true,
+            source: 'browser-primary',
+            stateData: parsed.stateData,
+            migratedFrom: parsed.migratedFrom,
+            recoveredFromBackup: false,
+            summary: parsed.summary
+          };
+        }
+      }
+
+      // 3. Browser backup recovery if primary was corrupt or truncated
+      const backupRaw = readStorageKey(SAVE_BACKUP_KEY);
+      if (backupRaw) {
+        const parsedBak = validateAndMigrateSavePayload(backupRaw);
+        if (parsedBak.ok) {
+          currentSeq = Math.max(currentSeq, parsedBak.saveSeq || 1);
+          const repairedJson = JSON.stringify(createCanonicalEnvelope(parsedBak.stateData, currentSeq));
+          writeBrowserWithBackup(repairedJson);
+          if (hasNativeBridge()) {
+            try {
+              const n = getNative();
+              if (typeof n.saveUnifiedJsonWithForce === 'function') {
+                n.saveUnifiedJsonWithForce(repairedJson, true);
+              } else {
+                n.saveUnifiedJson(repairedJson);
+              }
+            } catch (_) {}
+          }
+          return {
+            found: true,
+            source: 'browser-backup',
+            stateData: parsedBak.stateData,
+            migratedFrom: parsedBak.migratedFrom,
+            recoveredFromBackup: true,
+            summary: parsedBak.summary
+          };
+        }
+      }
+
+      return {
+        found: false,
+        source: 'fresh',
+        stateData: null,
+        migratedFrom: null,
+        recoveredFromBackup: false,
+        summary: null
+      };
+    }
+
+    function performSaveNow(stateObj, saveOpts) {
+      const cfg = saveOpts || {};
+      const force = !!cfg.force;
+      currentSeq += 1;
+      const envelope = createCanonicalEnvelope(stateObj, currentSeq);
+      const json = JSON.stringify(envelope);
+
+      let nativeOk = false;
+      let browserOk = false;
+      const isNative = hasNativeBridge();
+
+      if (isNative) {
+        try {
+          const n = getNative();
+          if (typeof n.saveUnifiedJsonWithForce === 'function') {
+            nativeOk = !!n.saveUnifiedJsonWithForce(json, force);
+          } else {
+            nativeOk = !!n.saveUnifiedJson(json);
+          }
+        } catch (_) {
+          nativeOk = false;
+        }
+        // Keep browser mirror synced cleanly as secondary resilience
+        browserOk = writeBrowserWithBackup(json);
+      } else {
+        browserOk = writeBrowserWithBackup(json);
+      }
+
+      const ok = isNative ? nativeOk : browserOk;
+      return {
+        ok,
+        saveSeq: currentSeq,
+        savedAt: envelope.savedAt,
+        target: isNative ? 'android-native' : 'browser-local',
+        error: ok ? null : (isNative ? 'Failed to write save to Android storage.' : 'Failed to write save to browser storage (storage may be full or restricted).')
+      };
+    }
+
+    function save(stateObj, saveOpts) {
+      if (writeInFlight) {
+        queuedSave = { stateObj, saveOpts };
+        return { ok: true, queued: true, saveSeq: currentSeq };
+      }
+      writeInFlight = true;
+      let result;
+      try {
+        result = performSaveNow(stateObj, saveOpts);
+      } catch (e) {
+        result = { ok: false, error: e && e.message ? e.message : 'Unexpected save error.' };
+      } finally {
+        writeInFlight = false;
+      }
+
+      // Flush latest queued state if another save arrived mid-write
+      if (queuedSave) {
+        const next = queuedSave;
+        queuedSave = null;
+        return save(next.stateObj, next.saveOpts);
+      }
+      return result;
+    }
+
+    function resetAllAndSaveFresh(freshStateObj) {
+      currentSeq = 1;
+      const envelope = createCanonicalEnvelope(freshStateObj, currentSeq);
+      const json = JSON.stringify(envelope);
+
+      // Always clear browser primary & backup keys first
+      clearBrowserStorage();
+
+      let nativeOk = true;
+      const isNative = hasNativeBridge();
+      if (isNative) {
+        try {
+          const n = getNative();
+          if (typeof n.resetUnifiedSave === 'function') {
+            nativeOk = !!n.resetUnifiedSave(json);
+          } else if (typeof n.saveUnifiedJsonWithForce === 'function') {
+            nativeOk = !!n.saveUnifiedJsonWithForce(json, true);
+          } else {
+            nativeOk = !!n.saveUnifiedJson(json);
+          }
+        } catch (_) {
+          nativeOk = false;
+        }
+      }
+
+      const st = getStorage();
+      let browserOk = false;
+      if (st) {
+        try {
+          st.setItem(SAVE_KEY, json);
+          browserOk = true;
+        } catch (_) {
+          browserOk = false;
+        }
+      }
+
+      return {
+        ok: isNative ? nativeOk : browserOk,
+        saveSeq: currentSeq,
+        target: isNative ? 'android-native' : 'browser-local'
+      };
+    }
+
+    function buildPortableExport(stateObj) {
+      // Does NOT mutate stateObj or bump persisted saveSeq
+      const exportSeq = Math.max(1, currentSeq);
+      const envelope = createCanonicalEnvelope(stateObj, exportSeq);
+      return {
+        filename: buildExportFilename(new Date()),
+        json: JSON.stringify(envelope, null, 2),
+        envelope
+      };
+    }
+
+    return {
+      hasNativeBridge,
+      getCurrentSeq: () => currentSeq,
+      loadInitial,
+      save,
+      resetAllAndSaveFresh,
+      buildPortableExport
+    };
+  }
+
+  B.SaveCore = {
+    FORMAT_ID,
+    SCHEMA_VERSION,
+    MAX_SUPPORTED_SCHEMA_VERSION,
+    SAVE_KEY,
+    SAVE_BACKUP_KEY,
+    buildExportFilename,
+    sanitizeGameState,
+    createCanonicalEnvelope,
+    validateAndMigrateSavePayload,
+    summarizeStateData,
+    createPersistenceController
+  };
+})();

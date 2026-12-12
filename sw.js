@@ -1,10 +1,11 @@
-const CACHE_NAME = 'barkitect-pwa-v17';
+const CACHE_NAME = 'barkitect-pwa-v18';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './docs/styles.css',
   './docs/nav.js',
+  './docs/save_system.js',
   './docs/vendor/three.min.js',
   './docs/three_characters.js',
   './docs/render3d.js',

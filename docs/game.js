@@ -1,8 +1,13 @@
 (function () {
   const B = (window.Barkitect = window.Barkitect || {});
-  const { IsoMath, ParkNav, ParkRenderer } = B;
+  const { IsoMath, ParkNav, ParkRenderer, SaveCore } = B;
 
-  const SAVE_KEY = 'barkitect_tycoon_pwa_v1';
+  const SAVE_KEY = SaveCore ? SaveCore.SAVE_KEY : 'barkitect_tycoon_pwa_v1';
+  const GATE_LOCKED_MESSAGE = 'Build your park fence before placing the entrance gate.';
+  const saveController = SaveCore.createPersistenceController();
+  let initialLoadStatus = null;
+  let pendingImportCandidate = null;
+  let lastSavedAtIso = null;
 
   const CATALOG = {
     PARKS: {
@@ -852,7 +857,7 @@
       cash: 0,
       dayNumber: 1,
       dayProgress: 0,
-      simSpeed: 1,
+      simSpeed: 0,
       preMoveSpeed: null,
       preDecisionSpeed: null,
       elapsedSec: 0,
@@ -866,6 +871,7 @@
       railCollapsed: false,
       tutorialStep: 0,
       tutorialV2: true,
+      tutorialIntroConfirmed: false,
       tutorialProgress: {
         pathsPlaced: 0,
         fencesPlaced: 0,
@@ -993,11 +999,24 @@
     if (typeof loaded.tutorialStep !== 'number') {
       loaded.tutorialStep = 12;
       loaded.tutorialV2 = true;
+      loaded.tutorialIntroConfirmed = true;
     } else if (!loaded.tutorialV2 && loaded.tutorialStep >= 7) {
       loaded.tutorialStep = 12;
       loaded.tutorialV2 = true;
+      loaded.tutorialIntroConfirmed = true;
     } else {
       loaded.tutorialV2 = true;
+    }
+    if (typeof loaded.tutorialIntroConfirmed !== 'boolean') {
+      const m = loaded.parks.NEIGHBORHOOD_MEADOW;
+      loaded.tutorialIntroConfirmed =
+        loaded.tutorialStep > 0 ||
+        (loaded.dayNumber || 1) > 1 ||
+        (loaded.cash || 0) > 0 ||
+        (m && Array.isArray(m.structures) && m.structures.length > 0);
+    }
+    if (loaded.tutorialStep === 0 && !loaded.tutorialIntroConfirmed) {
+      loaded.simSpeed = 0;
     }
     if (!loaded.tutorialProgress || typeof loaded.tutorialProgress !== 'object') {
       loaded.tutorialProgress = { pathsPlaced: 0, fencesPlaced: 0, cameraMoved: false, demoBrokenId: null, priceAdjusted: false };
@@ -1018,31 +1037,149 @@
     return loaded;
   }
 
+  function hydrateStateFromData(stateData) {
+    const base = createInitialState();
+    const mergedParks = {
+      NEIGHBORHOOD_MEADOW: Object.assign(createPark('NEIGHBORHOOD_MEADOW', true), (stateData.parks && stateData.parks.NEIGHBORHOOD_MEADOW) || {}),
+      LAKESIDE_RETREAT: Object.assign(createPark('LAKESIDE_RETREAT', false), (stateData.parks && stateData.parks.LAKESIDE_RETREAT) || {}),
+      DOWNTOWN_ROOFTOP: Object.assign(createPark('DOWNTOWN_ROOFTOP', false), (stateData.parks && stateData.parks.DOWNTOWN_ROOFTOP) || {})
+    };
+    return normalizeLoadedState(Object.assign(base, stateData, {
+      parks: mergedParks,
+      tool: { kind: 'inspect' },
+      ghost: null,
+      inspector: null,
+      activeModal: null,
+      isPhotoMode: false,
+      preMoveSpeed: null,
+      preDecisionSpeed: null
+    }));
+  }
+
   function loadState() {
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.parks && parsed.parks.NEIGHBORHOOD_MEADOW) {
-          return normalizeLoadedState(Object.assign(createInitialState(), parsed, {
-            tool: { kind: 'inspect' },
-            ghost: null,
-            activeModal: null,
-            isPhotoMode: false
-          }));
-        }
+      const res = saveController.loadInitial();
+      initialLoadStatus = res;
+      if (res && res.found && res.stateData) {
+        if (res.summary && res.summary.savedAt) lastSavedAtIso = res.summary.savedAt;
+        return hydrateStateFromData(res.stateData);
       }
     } catch (_) {}
+    initialLoadStatus = { found: false, source: 'fresh', migratedFrom: null, recoveredFromBackup: false };
     return createInitialState();
   }
 
-  function saveState(silent = true) {
+  function saveState(silent = true, options = {}) {
     try {
-      const copy = { ...state, ghost: null, activeModal: null, isPhotoMode: false };
-      const json = JSON.stringify(copy);
-      try { localStorage.setItem(SAVE_KEY, json); } catch (_) {}
-      if (!silent) showToast('Game saved to browser storage!');
-    } catch (_) {}
+      const res = saveController.save(state, { force: !!(options && options.force) });
+      if (res && res.ok) {
+        if (res.savedAt) lastSavedAtIso = res.savedAt;
+        if (!silent) {
+          showToast(res.target === 'android-native' ? 'Game saved to device!' : 'Game saved!');
+        }
+        return res;
+      }
+      const errMsg = (res && res.error) || 'Could not save game progress!';
+      showToast(errMsg);
+      return res || { ok: false, error: errMsg };
+    } catch (_) {
+      showToast('Could not save game progress!');
+      return { ok: false, error: 'Unexpected error while saving.' };
+    }
+  }
+
+  function exportCurrentSave() {
+    try {
+      const exported = saveController.buildPortableExport(state);
+      const native = window.BarkitectNative;
+      if (native && typeof native.exportSaveFile === 'function') {
+        const started = native.exportSaveFile(exported.filename, exported.json);
+        if (!started) {
+          showToast('Could not start save export on this device.');
+        }
+        return;
+      }
+      const blob = new Blob([exported.json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = exported.filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`Exported ${exported.filename}!`);
+    } catch (_) {
+      showToast('Failed to export save file.');
+    }
+  }
+
+  function requestImportSave() {
+    const native = window.BarkitectNative;
+    if (native && typeof native.requestImportSaveFile === 'function') {
+      const started = native.requestImportSaveFile();
+      if (!started) {
+        showToast('Could not open file picker for import.');
+      }
+      return;
+    }
+    const input = document.getElementById('save-import-file-input');
+    if (!input) {
+      showToast('File import is unavailable in this browser.');
+      return;
+    }
+    input.value = '';
+    input.click();
+  }
+
+  function handleRawImportedSave(rawJson, displayName) {
+    const validated = SaveCore.validateAndMigrateSavePayload(rawJson);
+    if (!validated.ok) {
+      triggerHaptic('warning');
+      showToast(`Import failed: ${validated.error}`);
+      return false;
+    }
+    pendingImportCandidate = {
+      ...validated,
+      displayName: displayName || 'Imported Save (.json)'
+    };
+    openModal('importConfirm');
+    return true;
+  }
+
+  function applyConfirmedImport() {
+    if (!pendingImportCandidate || !pendingImportCandidate.stateData) {
+      closeModal();
+      return;
+    }
+    const candidate = pendingImportCandidate;
+    pendingImportCandidate = null;
+    state = hydrateStateFromData(candidate.stateData);
+    rebuildNav();
+    const saveRes = saveState(true, { force: true });
+    closeModal();
+    renderInspector();
+    updateHud();
+    if (saveRes && saveRes.ok) {
+      const migNote = candidate.migratedFrom ? ' (migrated to current format)' : '';
+      showToast(`Save imported successfully${migNote}!`);
+    }
+  }
+
+  function executeConfirmedReset() {
+    pendingImportCandidate = null;
+    state = createInitialState();
+    rebuildNav();
+    const res = saveController.resetAllAndSaveFresh(state);
+    lastSavedAtIso = new Date().toISOString();
+    closeModal();
+    renderInspector();
+    updateHud();
+    if (res && res.ok) {
+      showToast('Park reset — welcome to your fresh meadow!');
+    } else {
+      showToast('Park reset locally, but storage could not be updated.');
+    }
   }
 
   function activePark() {
@@ -1129,7 +1266,7 @@
     state.cash += fee;
     park.todayIncome.admission += fee;
     addPopup(park, ex, ey, `+$${fee}`, '#86efac');
-    if (state.tutorialStep === 0 && state.cash >= CATALOG.PATH_TIERS[0].cost) {
+    if (state.tutorialStep === 0 && state.tutorialIntroConfirmed && state.cash >= CATALOG.PATH_TIERS[0].cost) {
       completeTutorialStep(0);
     }
 
@@ -1337,6 +1474,7 @@
   }
 
   function simulateTick(dt) {
+    if (isTutorialIntroPaused()) return;
     state.elapsedSec += dt;
     const park = activePark();
 
@@ -2204,7 +2342,16 @@
   }
 
   // ---------- BUILDING & INTERACTION ----------
+  function getGatePrerequisite(park) {
+    return ParkNav.evaluateGatePrerequisite(park || activePark());
+  }
+
   function setTool(tool) {
+    if (tool && tool.kind === 'fence' && tool.isGate && !getGatePrerequisite(activePark()).unlocked) {
+      triggerHaptic('warning');
+      showToast(GATE_LOCKED_MESSAGE);
+      return;
+    }
     if (isTutorialActive() && !TutorialGate.isToolAllowed(tool)) {
       tutorialLockNotice();
       return;
@@ -2215,7 +2362,7 @@
       state.preMoveSpeed = state.simSpeed;
       state.simSpeed = 0;
     } else if (wasMove && !isMove && state.preMoveSpeed !== null) {
-      state.simSpeed = state.preMoveSpeed;
+      state.simSpeed = isTutorialIntroPaused() ? 0 : state.preMoveSpeed;
       state.preMoveSpeed = null;
     }
     state.tool = tool;
@@ -2327,10 +2474,20 @@
         }
       }
       updateHud();
+      saveState(true);
       return;
     }
 
     if (tool.kind === 'fence') {
+      if (tool.isGate && !getGatePrerequisite(park).unlocked) {
+        triggerHaptic('warning');
+        state.tool = { kind: 'inspect' };
+        state.ghost = null;
+        showToast(GATE_LOCKED_MESSAGE);
+        updateHud();
+        return;
+      }
+      const wasGateUnlocked = getGatePrerequisite(park).unlocked;
       const edge = IsoMath.nearestEdge(world.x, world.y);
       const spec = CATALOG.FENCE_TIERS[tool.tier - 1];
       const cost = tool.isGate ? spec.gateCost : spec.cost;
@@ -2340,6 +2497,7 @@
       park.todayExpense.builds += cost;
       park.fences[ek] = { ...edge, tier: tool.tier, isGate: tool.isGate };
       rebuildNav();
+      const nowGateUnlocked = getGatePrerequisite(park).unlocked;
       if (state.tutorialStep === 3) {
         state.tutorialProgress.fencesPlaced = (state.tutorialProgress.fencesPlaced || 0) + 1;
         if (park.paddocks && park.paddocks.length > 0) {
@@ -2347,8 +2505,14 @@
           return;
         }
       }
-      showToast(tool.isGate ? 'Placed Fence Gate!' : 'Placed Fence!');
+      if (!tool.isGate && !wasGateUnlocked && nowGateUnlocked) {
+        triggerHaptic('medium');
+        showToast('Fence complete — Fence Gate unlocked!');
+      } else {
+        showToast(tool.isGate ? 'Placed Fence Gate!' : 'Placed Fence!');
+      }
       updateHud();
+      saveState(true);
       return;
     }
 
@@ -2636,19 +2800,25 @@
       grant: 50,
       body: (park) => {
         const pathCost = CATALOG.PATH_TIERS[0].cost;
+        if (isTutorialIntroPaused()) {
+          return `Welcome to your meadow! Simulation is paused while you get oriented (you can open the Menu anytime). Tap Let's Go to open the gates and earn $${park.admissionFee} per visitor toward your first $${pathCost} Dirt Trail!`;
+        }
         return `Welcome to your meadow! Visiting dog owners pay $${park.admissionFee} at the gate. Use 2x or 3x speed until you earn $${pathCost} for your first Dirt Trail!`;
       },
       progress: () => {
+        if (isTutorialIntroPaused()) return null;
         const goal = CATALOG.PATH_TIERS[0].cost;
         return { cur: state.cash, max: goal, label: state.cash >= goal ? `Ready ($${state.cash})` : `$${state.cash} / $${goal}` };
       },
       allowedTabs: [],
-      allowedModals: [],
+      allowedModals: ['settings'],
       allowPause: false,
       allowTool: (t) => t.kind === 'inspect',
       allowDockAction: () => false,
       allowCanvasTap: () => false,
-      targets: () => ['#hud-cash', '#hud-speed-group']
+      targets: () => isTutorialIntroPaused()
+        ? ['#tutorial-confirm-btn']
+        : ['#hud-cash', '#hud-speed-group']
     },
     {
       id: 'camera_3d',
@@ -2692,24 +2862,41 @@
       id: 'fences',
       title: 'Fence a Dog Paddock',
       grant: 130,
-      body: () => {
+      body: (park) => {
         const f = CATALOG.FENCE_TIERS[0];
-        return `Open Fences to enclose a grassy yard using ${f.name} ($${f.cost}/edge) and snap a ${f.name} Gate ($${f.gateCost}) onto one edge to form an off-leash Dog Paddock!`;
+        const gateStatus = getGatePrerequisite(park);
+        if (!gateStatus.unlocked) {
+          return `Open Fences and place ${f.name} ($${f.cost}/edge) to enclose a grassy yard (a closed loop or 1-gap perimeter). The Entrance Gate unlocks once your fence is built!`;
+        }
+        return `Your fence enclosure is ready — Fence Gates are unlocked! Select ${f.name} Gate ($${f.gateCost}) and place it on one fence edge to finish your off-leash Dog Paddock!`;
       },
       progress: (park) => {
         const done = (park.paddocks || []).length > 0;
-        const placed = state.tutorialProgress.fencesPlaced || 0;
-        return { cur: done ? 4 : Math.min(3, placed), max: 4, label: done ? 'Paddock Ready!' : `${placed} edges placed • enclose + add Gate` };
+        const gateStatus = getGatePrerequisite(park);
+        const solidCount = gateStatus.solidFenceCount || 0;
+        if (done) {
+          return { cur: 8, max: 8, label: 'Paddock Ready!' };
+        }
+        if (gateStatus.unlocked) {
+          return { cur: 7, max: 8, label: 'Fence built • Now place a Fence Gate!' };
+        }
+        return { cur: Math.min(6, solidCount), max: 8, label: `${solidCount} fence edges • Enclose yard first` };
       },
       allowedTabs: ['fences'],
       allowedModals: [],
       allowPause: true,
-      allowTool: (t) => t.kind === 'inspect' || (t.kind === 'fence' && t.tier === 1),
-      allowDockAction: (act, ds) => act === 'fence' && Number(ds.tier) === 1,
-      allowCanvasTap: (t) => t.kind === 'fence' && t.tier === 1,
-      targets: () => (state.dockExpanded && state.activeTab === 'fences')
-        ? ['#dock-items-strip [data-act="fence"][data-tier="1"]']
-        : ['#side-rail [data-tab="fences"]', '#dock-expand-pill', '[data-compact-tab="fences"]']
+      allowTool: (t) => t.kind === 'inspect' || (t.kind === 'fence' && t.tier === 1 && (!t.isGate || getGatePrerequisite(activePark()).unlocked)),
+      allowDockAction: (act, ds) => act === 'fence' && Number(ds.tier) === 1 && (ds.gate !== '1' || getGatePrerequisite(activePark()).unlocked),
+      allowCanvasTap: (t) => t.kind === 'fence' && t.tier === 1 && (!t.isGate || getGatePrerequisite(activePark()).unlocked),
+      targets: (park) => {
+        if (state.dockExpanded && state.activeTab === 'fences') {
+          const gateReady = getGatePrerequisite(park).unlocked;
+          return gateReady
+            ? ['#dock-items-strip [data-act="fence"][data-tier="1"][data-gate="1"]']
+            : ['#dock-items-strip [data-act="fence"][data-tier="1"][data-gate="0"]'];
+        }
+        return ['#side-rail [data-tab="fences"]', '#dock-expand-pill', '[data-compact-tab="fences"]'];
+      }
     },
     {
       id: 'amenities',
@@ -2916,6 +3103,20 @@
     return typeof state.tutorialStep === 'number' && state.tutorialStep >= 0 && state.tutorialStep < TUTORIAL_STEPS.length;
   }
 
+  function isTutorialIntroPaused() {
+    return state.tutorialStep === 0 && !state.tutorialIntroConfirmed;
+  }
+
+  function confirmTutorialIntro() {
+    if (!isTutorialIntroPaused()) return;
+    state.tutorialIntroConfirmed = true;
+    state.simSpeed = 1;
+    triggerHaptic('medium');
+    saveState(true);
+    updateHud();
+    showToast('Park gates open — dog owners are arriving!');
+  }
+
   function currentTutorialSpec() {
     return isTutorialActive() ? TUTORIAL_STEPS[state.tutorialStep] : null;
   }
@@ -2924,38 +3125,50 @@
     const spec = currentTutorialSpec();
     if (!spec) return;
     triggerHaptic('warning');
+    if (isTutorialIntroPaused() && !customMsg) {
+      showToast('Tap "Let\'s Go" on the tutorial card to start your park!');
+      return;
+    }
     showToast(customMsg || `Tutorial Step ${state.tutorialStep + 1}/${TUTORIAL_STEPS.length}: ${spec.title} (or tap Skip)`);
   }
 
   const TutorialGate = {
     isTabAllowed(tab) {
+      if (isTutorialIntroPaused()) return false;
       const spec = currentTutorialSpec();
       return !spec || spec.allowedTabs.includes(tab);
     },
     isModalAllowed(kind) {
+      if (kind === 'settings' || kind === 'importConfirm' || kind === 'resetConfirm') return true;
+      if (kind === 'fourthBanEscalation' || kind === 'monthlySummary') return true;
+      if (isTutorialIntroPaused()) return false;
       const spec = currentTutorialSpec();
       if (!spec) return true;
-      if (kind === 'fourthBanEscalation' || kind === 'monthlySummary') return true;
       return spec.allowedModals.includes(kind);
     },
     isToolAllowed(tool) {
+      if (isTutorialIntroPaused()) return tool && tool.kind === 'inspect';
       const spec = currentTutorialSpec();
       return !spec || spec.allowTool(tool);
     },
     isDockActionAllowed(act, dataset) {
+      if (isTutorialIntroPaused()) return false;
       const spec = currentTutorialSpec();
       return !spec || spec.allowDockAction(act, dataset || {});
     },
     isCanvasTapAllowed(tool) {
+      if (isTutorialIntroPaused()) return false;
       const spec = currentTutorialSpec();
       return !spec || spec.allowCanvasTap(tool);
     },
     isSpeedAllowed(spd) {
+      if (isTutorialIntroPaused()) return false;
       const spec = currentTutorialSpec();
       if (!spec) return true;
       return spd !== 0 || spec.allowPause;
     },
     isInspectorActionAllowed(action) {
+      if (isTutorialIntroPaused()) return false;
       const spec = currentTutorialSpec();
       if (!spec) return true;
       return state.tutorialStep === 10 && action === 'repair';
@@ -3061,11 +3274,13 @@
       b.classList.toggle('tutorial-locked', active && !TutorialGate.isSpeedAllowed(Number(b.dataset.speed)));
     });
 
-    // Secondary top/rail buttons locked during tutorial
-    ['rail-photo-mode-btn', 'rail-install-btn', 'compact-install-btn', 'compact-hub-btn', 'park-switcher-btn', 'weather-pill-btn'].forEach((id) => {
+    // Secondary top/rail buttons locked during tutorial (compact-hub-btn / Menu stays ALWAYS unlocked!)
+    ['rail-photo-mode-btn', 'rail-install-btn', 'compact-install-btn', 'park-switcher-btn', 'weather-pill-btn'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.classList.toggle('tutorial-locked', active);
     });
+    const hubBtn = document.getElementById('compact-hub-btn');
+    if (hubBtn) hubBtn.classList.remove('tutorial-locked');
 
     // Dock expand pill on narrow screens
     const expandPill = document.getElementById('dock-expand-pill');
@@ -3132,6 +3347,11 @@
       progRow.classList.add('hidden');
     }
 
+    const confirmRow = document.getElementById('tutorial-confirm-row');
+    if (confirmRow) {
+      confirmRow.classList.toggle('hidden', !isTutorialIntroPaused());
+    }
+
     const targetSelectors = typeof spec.targets === 'function' ? spec.targets(park) : (spec.targets || []);
     for (const sel of targetSelectors) {
       document.querySelectorAll(sel).forEach((el) => {
@@ -3173,18 +3393,23 @@
         </button>`;
       }).join('');
     } else if (state.activeTab === 'fences') {
+      const gateStatus = getGatePrerequisite(park);
       html = CATALOG.FENCE_TIERS.map((f) => {
         const locked = park.rating < f.minStars;
+        const gateFenceLocked = !gateStatus.unlocked;
+        const gateCardLocked = locked || gateFenceLocked;
         const selF = state.tool.kind === 'fence' && state.tool.tier === f.tier && !state.tool.isGate;
         const selG = state.tool.kind === 'fence' && state.tool.tier === f.tier && state.tool.isGate;
+        const gateSub = gateFenceLocked ? GATE_LOCKED_MESSAGE : 'Walkable Entry Gate';
+        const gatePrice = locked ? `Locked • ${f.minStars}★` : gateFenceLocked ? '🔒 Fence Required' : `$${f.gateCost}`;
         return `<button class="build-card ${selF ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="fence" data-tier="${f.tier}" data-gate="0">
           <div class="build-card-top"><span class="build-swatch" style="background:${f.post}"></span><span class="build-title">${f.name}</span></div>
           <div class="build-sub">Solid Fence Edge</div>
           <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${f.minStars}★` : `$${f.cost}`}</div>
-        </button><button class="build-card ${selG ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="fence" data-tier="${f.tier}" data-gate="1">
-          <div class="build-card-top"><span class="build-swatch" style="background:#4ade80"></span><span class="build-title">${f.name} Gate</span></div>
-          <div class="build-sub">Walkable Entry Gate</div>
-          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${f.minStars}★` : `$${f.gateCost}`}</div>
+        </button><button class="build-card ${selG ? 'selected' : ''} ${gateCardLocked ? 'locked' : ''}" data-act="fence" data-tier="${f.tier}" data-gate="1" title="${gateFenceLocked ? GATE_LOCKED_MESSAGE : ''}">
+          <div class="build-card-top"><span class="build-swatch" style="background:${gateFenceLocked ? '#64748b' : '#4ade80'}"></span><span class="build-title">${f.name} Gate</span></div>
+          <div class="build-sub">${gateSub}</div>
+          <div class="build-price ${gateCardLocked ? 'locked-tag' : ''}">${gatePrice}</div>
         </button>`;
       }).join('');
     } else if (state.activeTab === 'attractions' || state.activeTab === 'amenities') {
@@ -3247,6 +3472,10 @@
     strip.querySelectorAll('[data-act]').forEach((btn) => {
       btn.onclick = () => {
         const act = btn.dataset.act;
+        if (act === 'fence' && btn.dataset.gate === '1' && !getGatePrerequisite(park).unlocked) {
+          triggerHaptic('warning');
+          return showToast(GATE_LOCKED_MESSAGE);
+        }
         if (!TutorialGate.isDockActionAllowed(act, btn.dataset)) {
           return tutorialLockNotice();
         }
@@ -4498,23 +4727,33 @@
     } else if (kind === 'settings') {
       const pendingAppeals = (park.bannedGuests || []).filter((r) => !!r.activeAppeal).length;
       const bannedTotal = (park.bannedGuests || []).length;
+      const tutActive = isTutorialActive();
+      const storageLabel = saveController.hasNativeBridge()
+        ? 'Unified Android Device Storage (Atomic + Backup)'
+        : 'Unified Browser Storage (Primary + Backup)';
+      const lastSaveText = lastSavedAtIso
+        ? `Last saved: ${new Date(lastSavedAtIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Save #${saveController.getCurrentSeq()}`
+        : `Autosave active • Schema v${SaveCore.SCHEMA_VERSION}`;
+      const subBtnCls = (sub) => (tutActive && !TutorialGate.isModalAllowed(sub) ? ' tutorial-locked' : '');
+      const extraBtnCls = tutActive ? ' tutorial-locked' : '';
       setHeader('⚙', 'green', 'Park Hub, Camera & Save', `${theme.name} • Day ${state.dayNumber}`);
       body.innerHTML = `
+        ${tutActive ? `<div class="ui-card" style="border-color:rgba(244,185,66,0.45)"><div class="ui-row"><strong style="color:#f4b942">Guided Tutorial Active (Step ${state.tutorialStep + 1}/${TUTORIAL_STEPS.length})</strong><span class="pill-badge gold">${isTutorialIntroPaused() ? 'Paused' : 'In Progress'}</span></div><div style="font-size:11px;color:#a7c4b5">Touch Controls, Camera, Save Export/Import, and Reset remain unlocked. Closing this menu resumes right where you left off.</div></div>` : ''}
         <div class="ui-row">
-          <button class="ui-btn" data-open-sub="inventory">📦 Inventory</button>
-          <button class="ui-btn gold" data-open-sub="prices">🏷 Prices</button>
-          <button class="ui-btn" data-open-sub="staffRoster">🪪 Staff</button>
-          <button class="ui-btn" data-open-sub="ledger">📒 Ledger</button>
-          <button class="ui-btn" data-open-sub="social">💬 Feed</button>
-          <button class="ui-btn" data-open-sub="visitors">🐕 Guests</button>
-          <button class="ui-btn ${pendingAppeals > 0 ? 'coral' : ''}" data-open-sub="banned">⚖ Banned${pendingAppeals > 0 ? ` (${pendingAppeals}!)` : bannedTotal > 0 ? ` (${bannedTotal})` : ''}</button>
-          <button class="ui-btn" data-open-sub="gallery">🖼 Photos</button>
-          <button class="ui-btn" data-open-sub="analytics">📊 Stats</button>
-          <button class="ui-btn gold" id="hub-photo-mode">📷 BarkCam</button>
-          <button class="ui-btn gold" data-open-sub="install">📲 Install App</button>
+          <button class="ui-btn${subBtnCls('inventory')}" data-open-sub="inventory">📦 Inventory</button>
+          <button class="ui-btn gold${subBtnCls('prices')}" data-open-sub="prices">🏷 Prices</button>
+          <button class="ui-btn${subBtnCls('staffRoster')}" data-open-sub="staffRoster">🪪 Staff</button>
+          <button class="ui-btn${subBtnCls('ledger')}" data-open-sub="ledger">📒 Ledger</button>
+          <button class="ui-btn${subBtnCls('social')}" data-open-sub="social">💬 Feed</button>
+          <button class="ui-btn${subBtnCls('visitors')}" data-open-sub="visitors">🐕 Guests</button>
+          <button class="ui-btn ${pendingAppeals > 0 ? 'coral' : ''}${subBtnCls('banned')}" data-open-sub="banned">⚖ Banned${pendingAppeals > 0 ? ` (${pendingAppeals}!)` : bannedTotal > 0 ? ` (${bannedTotal})` : ''}</button>
+          <button class="ui-btn${subBtnCls('gallery')}" data-open-sub="gallery">🖼 Photos</button>
+          <button class="ui-btn${subBtnCls('analytics')}" data-open-sub="analytics">📊 Stats</button>
+          <button class="ui-btn gold${extraBtnCls}" id="hub-photo-mode">📷 BarkCam</button>
+          <button class="ui-btn gold${extraBtnCls}" data-open-sub="install">📲 Install App</button>
         </div>
         <div class="ui-card">
-          <strong>Camera & Atmosphere</strong>
+          <strong>Camera &amp; Touch Controls</strong>
           <div class="ui-row">
             <button class="ui-btn ${state.oneFingerMode === 'ROTATE' ? 'primary' : ''}" id="set-1f-rot">1-Finger Rotate / 2-Finger Pan</button>
             <button class="ui-btn ${state.oneFingerMode === 'PAN' ? 'primary' : ''}" id="set-1f-pan">1-Finger Pan / 2-Finger Rotate</button>
@@ -4524,18 +4763,37 @@
           <div style="font-size:11px;color:#a7c4b5">Pinch with 2 fingers to zoom in either mode.</div>
         </div>
         <div class="ui-card">
-          <strong>Tutorial &amp; Save Backup (JSON)</strong>
           <div class="ui-row">
+            <strong>Unified Save, Export &amp; Import</strong>
+            <span class="pill-badge green">Schema v${SaveCore.SCHEMA_VERSION}</span>
+          </div>
+          <div style="font-size:11px;color:#a7c4b5;margin-top:2px">${storageLabel}<br/>${lastSaveText}</div>
+          <div class="ui-row" style="margin-top:8px">
+            <button class="ui-btn primary" id="btn-save-now">💾 Save Now</button>
+            <button class="ui-btn gold" id="btn-export-save">⬇ Export Save (.json)</button>
+            <button class="ui-btn" id="btn-import-save">⬆ Import Save (.json)</button>
+          </div>
+        </div>
+        <div class="ui-card">
+          <strong>Tutorial &amp; Park Reset</strong>
+          <div class="ui-row" style="margin-top:6px">
             <button class="ui-btn gold" id="btn-replay-tutorial">Replay Interactive Tutorial</button>
-            <button class="ui-btn primary" id="btn-save-now">Save Now</button>
-            <button class="ui-btn" id="btn-export-json">Export JSON</button>
-            <button class="ui-btn" id="btn-import-json">Import JSON</button>
             <button class="ui-btn coral" id="btn-reset-game">Reset New Park ($0)</button>
           </div>
-          <textarea id="save-json-box" class="textarea-json" placeholder="Click Export JSON or paste a backup here..."></textarea>
         </div>`;
-      body.querySelectorAll('[data-open-sub]').forEach((b) => { b.onclick = () => openModal(b.dataset.openSub); });
-      document.getElementById('hub-photo-mode').onclick = () => { closeModal(); enterPhotoMode(); };
+      body.querySelectorAll('[data-open-sub]').forEach((b) => {
+        b.onclick = () => {
+          const sub = b.dataset.openSub;
+          if (sub === 'install' && isTutorialActive()) return tutorialLockNotice();
+          if (!TutorialGate.isModalAllowed(sub)) return tutorialLockNotice();
+          openModal(sub);
+        };
+      });
+      document.getElementById('hub-photo-mode').onclick = () => {
+        if (!TutorialGate.isExtraButtonAllowed()) return tutorialLockNotice();
+        closeModal();
+        enterPhotoMode();
+      };
       document.getElementById('set-1f-rot').onclick = () => { state.oneFingerMode = 'ROTATE'; saveState(true); openModal('settings'); };
       document.getElementById('set-1f-pan').onclick = () => { state.oneFingerMode = 'PAN'; saveState(true); openModal('settings'); };
       document.getElementById('set-inv-rot').onclick = () => { state.invertRotation = !state.invertRotation; saveState(true); openModal('settings'); };
@@ -4543,34 +4801,76 @@
       document.getElementById('btn-replay-tutorial').onclick = () => {
         state.tutorialStep = 0;
         state.tutorialV2 = true;
+        state.tutorialIntroConfirmed = false;
+        state.simSpeed = 0;
         state.tutorialProgress = createFreshTutorialProgress();
         state.dockExpanded = false;
         state.inspector = null;
         state.tool = { kind: 'inspect' };
+        saveState(true);
         closeModal();
         renderInspector();
         updateHud();
-        showToast('12-step guided tutorial restarted!');
+        showToast('Tutorial restarted — tap Let\'s Go when ready!');
       };
-      document.getElementById('btn-save-now').onclick = () => saveState(false);
-      document.getElementById('btn-export-json').onclick = () => {
-        document.getElementById('save-json-box').value = JSON.stringify({ ...state, ghost: null, activeModal: null });
-        showToast('Exported save JSON below!');
+      document.getElementById('btn-save-now').onclick = () => {
+        saveState(false);
+        openModal('settings');
       };
-      document.getElementById('btn-import-json').onclick = () => {
-        try {
-          const parsed = JSON.parse(document.getElementById('save-json-box').value);
-          if (parsed && parsed.parks) {
-            state = Object.assign(createInitialState(), parsed, { tool: { kind: 'inspect' }, activeModal: null });
-            rebuildNav(); saveState(true); closeModal(); updateHud(); showToast('Save imported!');
-          }
-        } catch (_) { showToast('Invalid JSON save!'); }
+      document.getElementById('btn-export-save').onclick = () => exportCurrentSave();
+      document.getElementById('btn-import-save').onclick = () => requestImportSave();
+      document.getElementById('btn-reset-game').onclick = () => openModal('resetConfirm');
+    } else if (kind === 'importConfirm') {
+      const cand = pendingImportCandidate;
+      if (!cand || !cand.summary) {
+        closeModal();
+        return;
+      }
+      const sum = cand.summary;
+      setHeader('⬆', 'gold', 'Confirm Save Import', cand.displayName || 'Portable Save (.json)');
+      body.innerHTML = `
+        <div class="ui-card warn">
+          <strong>Replace Current Park Progress?</strong>
+          <div style="font-size:12px;margin-top:4px;line-height:1.45">
+            Importing this save file will <strong>overwrite your current game</strong> immediately. Export your current save first if you want to keep it.
+          </div>
+        </div>
+        <div class="ui-card">
+          <div class="ui-row"><strong>${sum.activeParkName}</strong><span class="pill-badge green">Day ${sum.dayNumber}</span></div>
+          <div class="ui-row" style="margin-top:6px;font-size:12px;color:#d6ebe0">
+            <span>Cash: <strong>$${Number(sum.cash || 0).toLocaleString()}</strong></span>
+            <span>Rating: <strong>★ ${sum.rating}</strong></span>
+            <span>Structures: <strong>${sum.structureCount}</strong></span>
+            <span>Staff: <strong>${sum.staffCount}</strong></span>
+          </div>
+          <div style="font-size:11px;color:#a7c4b5;margin-top:6px">
+            Parks unlocked: ${sum.unlockedParks}/3 • Tutorial: ${sum.tutorialLabel}${sum.migratedFrom ? ` • Auto-migrated (${sum.migratedFrom})` : ''}
+          </div>
+        </div>
+        <div class="ui-row" style="justify-content:flex-end;margin-top:8px">
+          <button type="button" class="ui-btn" id="btn-cancel-import">Cancel</button>
+          <button type="button" class="ui-btn primary" id="btn-confirm-import">Confirm &amp; Load Save</button>
+        </div>`;
+      document.getElementById('btn-cancel-import').onclick = () => {
+        pendingImportCandidate = null;
+        openModal('settings');
       };
-      document.getElementById('btn-reset-game').onclick = () => {
-        localStorage.removeItem(SAVE_KEY);
-        state = createInitialState();
-        rebuildNav(); closeModal(); updateHud(); showToast('Started fresh empty park at $0!');
-      };
+      document.getElementById('btn-confirm-import').onclick = () => applyConfirmedImport();
+    } else if (kind === 'resetConfirm') {
+      setHeader('⚠', 'coral', 'Reset Park & Start Fresh?', `${theme.name} • Day ${state.dayNumber}`);
+      body.innerHTML = `
+        <div class="ui-card warn">
+          <strong>Discard Current Progress?</strong>
+          <div style="font-size:12px;margin-top:4px;line-height:1.45">
+            Resetting clears your current park, saved progress, and local backup files, then starts a brand-new meadow at Day 1 ($0) with the guided tutorial.
+          </div>
+        </div>
+        <div class="ui-row" style="justify-content:flex-end;margin-top:8px">
+          <button type="button" class="ui-btn" id="btn-cancel-reset">Cancel</button>
+          <button type="button" class="ui-btn coral" id="btn-confirm-reset">Confirm Reset Game</button>
+        </div>`;
+      document.getElementById('btn-cancel-reset').onclick = () => openModal('settings');
+      document.getElementById('btn-confirm-reset').onclick = () => executeConfirmedReset();
     } else if (kind === 'fourthBanEscalation') {
       const rec = (park.bannedGuests || []).find((r) => r.profileId === park.pendingBanEscalationProfileId);
       if (!rec) {
@@ -4677,6 +4977,9 @@
     if (state.activeModal === 'monthlySummary') {
       activePark().pendingMonthlySummary = null;
       resumeFromDecisionModal();
+    }
+    if (state.activeModal === 'importConfirm') {
+      pendingImportCandidate = null;
     }
     state.activeModal = null;
     document.getElementById('modal-backdrop').classList.add('hidden');
@@ -4944,14 +5247,17 @@
       openModal('install');
     };
     document.getElementById('compact-hub-btn').onclick = () => {
-      if (!TutorialGate.isExtraButtonAllowed()) return tutorialLockNotice();
       openModal('settings');
     };
 
     document.querySelectorAll('.speed-btn').forEach((b) => {
       b.onclick = () => {
         const spd = Number(b.dataset.speed);
-        if (!TutorialGate.isSpeedAllowed(spd)) return tutorialLockNotice('Keep time running so guests pay gate admission!');
+        if (!TutorialGate.isSpeedAllowed(spd)) {
+          return tutorialLockNotice(isTutorialIntroPaused()
+            ? 'Tap "Let\'s Go" on the tutorial card to start your park!'
+            : 'Keep time running so guests pay gate admission!');
+        }
         state.simSpeed = spd;
         updateHud();
       };
@@ -5022,14 +5328,35 @@
       if (state.tutorialStep === 1) completeTutorialStep(1);
       updateHud();
     };
+    const tutorialConfirmBtn = document.getElementById('tutorial-confirm-btn');
+    if (tutorialConfirmBtn) {
+      tutorialConfirmBtn.onclick = () => confirmTutorialIntro();
+    }
     document.getElementById('tutorial-skip-btn').onclick = () => {
       state.tutorialStep = TUTORIAL_COMPLETE_STEP;
       state.tutorialV2 = true;
+      state.tutorialIntroConfirmed = true;
+      if (state.simSpeed === 0) state.simSpeed = 1;
       state.tool = { kind: 'inspect' };
       showToast('Tutorial skipped — full park controls unlocked!');
       saveState(true);
       updateHud();
     };
+    const importFileInput = document.getElementById('save-import-file-input');
+    if (importFileInput) {
+      importFileInput.addEventListener('change', (e) => {
+        const file = e.target && e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          handleRawImportedSave(String(reader.result || ''), file.name);
+        };
+        reader.onerror = () => {
+          showToast('Could not read the selected save file.');
+        };
+        reader.readAsText(file);
+      });
+    }
     document.getElementById('cam-zoom-in').onclick = () => {
       activePark().camera.zoom = Math.min(3.5, activePark().camera.zoom * 1.2);
       if (state.tutorialStep === 1) completeTutorialStep(1);
@@ -5200,12 +5527,77 @@
     wireControls();
     updateHud();
 
+    window.BarkitectSaveBridge = {
+      onExportResult: (ok, cancelled, message) => {
+        if (cancelled) {
+          showToast(message || 'Export cancelled.');
+        } else if (ok) {
+          triggerHaptic('medium');
+          showToast(message || 'Save exported successfully!');
+        } else {
+          triggerHaptic('warning');
+          showToast(message || 'Save export failed.');
+        }
+      },
+      onImportResult: (ok, cancelled, rawJson, displayName, errorMessage) => {
+        if (cancelled) {
+          showToast(errorMessage || 'Import cancelled.');
+          return;
+        }
+        if (!ok) {
+          triggerHaptic('warning');
+          showToast(errorMessage || 'Could not read selected save file.');
+          return;
+        }
+        handleRawImportedSave(rawJson, displayName);
+      }
+    };
+
     window.BarkitectApp = {
       flushSave: () => saveState(true),
       setPaused: (paused) => {
         if (paused) saveState(true);
+      },
+      handleAndroidBack: () => {
+        if (state.activeModal) {
+          if (state.activeModal === 'importConfirm') {
+            pendingImportCandidate = null;
+          }
+          closeModal();
+          return true;
+        }
+        if (state.isPhotoMode) {
+          exitPhotoMode();
+          return true;
+        }
+        if (state.tool && state.tool.kind !== 'inspect') {
+          setTool({ kind: 'inspect' });
+          return true;
+        }
+        if (state.inspector) {
+          state.inspector = null;
+          renderInspector();
+          updateTutorialUI();
+          return true;
+        }
+        return false;
       }
     };
+
+    if (initialLoadStatus) {
+      if (initialLoadStatus.recoveredFromBackup) {
+        showToast('Recovered your park from automatic backup save!');
+      } else if (initialLoadStatus.migratedFrom === 'legacy-android') {
+        showToast('Imported your existing park into the unified save system!');
+      }
+    }
+
+    // Periodic unified autosave every 20 seconds (same pipeline as manual save & lifecycle flush)
+    setInterval(() => {
+      if (!state.isPhotoMode && state.activeModal !== 'importConfirm' && state.activeModal !== 'resetConfirm') {
+        saveState(true);
+      }
+    }, 20000);
 
     window.addEventListener('pagehide', () => saveState(true));
     document.addEventListener('visibilitychange', () => {

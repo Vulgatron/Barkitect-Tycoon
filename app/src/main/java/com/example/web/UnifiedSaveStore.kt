@@ -11,11 +11,20 @@ data class UnifiedLoadResult(
 )
 
 /**
- * Crash-safe atomic disk persistence for the unified Barkitect Tycoon engine (`barkitect_unified_save.json`).
- * On first launch after upgrading from the legacy native engine, automatically reads and migrates
- * `barkitect_franchise_save.json` (or `.bak`) without deleting or modifying the legacy backup file.
+ * Crash-safe, thread-safe atomic disk persistence for the unified Barkitect Tycoon engine
+ * (`barkitect_unified_save.json`).
+ *
+ * Supports:
+ * - Canonical Schema v2 envelope (`format: "barkitect-tycoon-save"`, `schemaVersion: 2`, `saveSeq`, `savedAt`, `data`)
+ * - Legacy Schema v1 flat unified saves (`parks.NEIGHBORHOOD_MEADOW`)
+ * - Automatic first-launch migration from legacy native Android saves (`barkitect_franchise_save.json`)
+ * - Monotonic `saveSeq` protection preventing stale async writes from overwriting newer saves
+ * - Atomic temp + fsync + `.bak` rotation and clean reset clearing old backups
  */
 object UnifiedSaveStore {
+    const val CANONICAL_FORMAT = "barkitect-tycoon-save"
+    const val MAX_SUPPORTED_SCHEMA_VERSION = 2
+
     const val UNIFIED_SAVE_FILE = "barkitect_unified_save.json"
     const val UNIFIED_BACKUP_FILE = "barkitect_unified_save.json.bak"
     private const val UNIFIED_TEMP_FILE = "barkitect_unified_save.json.tmp"
@@ -24,13 +33,18 @@ object UnifiedSaveStore {
     const val LEGACY_SAVE_FILE = "barkitect_franchise_save.json"
     const val LEGACY_BACKUP_FILE = "barkitect_franchise_save.json.bak"
 
+    private val ioLock = Any()
+
     fun loadOrMigrate(context: Context): UnifiedLoadResult =
         loadOrMigrateFromDirectory(context.filesDir)
 
-    fun save(context: Context, rawJson: String): Boolean =
-        saveToDirectory(context.filesDir, rawJson)
+    fun save(context: Context, rawJson: String, force: Boolean = false): Boolean =
+        saveToDirectory(context.filesDir, rawJson, force)
 
-    fun loadOrMigrateFromDirectory(dir: File): UnifiedLoadResult {
+    fun resetToCleanSave(context: Context, freshJson: String): Boolean =
+        resetDirectoryToCleanSave(context.filesDir, freshJson)
+
+    fun loadOrMigrateFromDirectory(dir: File): UnifiedLoadResult = synchronized(ioLock) {
         // 1. Primary unified save
         val primary = File(dir, UNIFIED_SAVE_FILE)
         readValidUnifiedJson(primary)?.let { valid ->
@@ -49,7 +63,7 @@ object UnifiedSaveStore {
             val rawLegacy = runCatching { legacyPrimary.readText(Charsets.UTF_8) }.getOrNull()
             val migrated = rawLegacy?.let { LegacyAndroidSaveMigrator.migrateLegacyFranchiseJson(it) }
             if (migrated != null) {
-                saveToDirectory(dir, migrated)
+                saveToDirectoryInternal(dir, migrated, force = true)
                 return UnifiedLoadResult(json = migrated, migratedFromLegacy = true, recoveredFromBackup = false)
             }
         }
@@ -59,7 +73,7 @@ object UnifiedSaveStore {
             val rawLegacyBak = runCatching { legacyBackup.readText(Charsets.UTF_8) }.getOrNull()
             val migrated = rawLegacyBak?.let { LegacyAndroidSaveMigrator.migrateLegacyFranchiseJson(it) }
             if (migrated != null) {
-                saveToDirectory(dir, migrated)
+                saveToDirectoryInternal(dir, migrated, force = true)
                 return UnifiedLoadResult(json = migrated, migratedFromLegacy = true, recoveredFromBackup = true)
             }
         }
@@ -67,7 +81,37 @@ object UnifiedSaveStore {
         return UnifiedLoadResult(json = null)
     }
 
-    fun saveToDirectory(dir: File, rawJson: String): Boolean = runCatching {
+    fun saveToDirectory(dir: File, rawJson: String, force: Boolean = false): Boolean = synchronized(ioLock) {
+        saveToDirectoryInternal(dir, rawJson, force)
+    }
+
+    /**
+     * Atomically replaces primary save with [freshJson] and deletes any previous unified `.bak`
+     * or temp files so pre-reset progress cannot be resurrected on restart.
+     */
+    fun resetDirectoryToCleanSave(dir: File, freshJson: String): Boolean = synchronized(ioLock) {
+        runCatching {
+            if (!isValidUnifiedJson(freshJson)) return false
+            if (!dir.exists()) dir.mkdirs()
+
+            val primary = File(dir, UNIFIED_SAVE_FILE)
+            val temp = File(dir, UNIFIED_TEMP_FILE)
+            val backup = File(dir, UNIFIED_BACKUP_FILE)
+            val backupTemp = File(dir, UNIFIED_BACKUP_TEMP_FILE)
+
+            // Remove old backups and temp files first so recovery cannot restore pre-reset data
+            if (backup.exists()) backup.delete()
+            if (backupTemp.exists()) backupTemp.delete()
+            if (temp.exists()) temp.delete()
+
+            // Write clean fresh state atomically to primary
+            writeAtomicFile(temp, freshJson)
+            replaceFile(temp, primary)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun saveToDirectoryInternal(dir: File, rawJson: String, force: Boolean): Boolean = runCatching {
         if (!isValidUnifiedJson(rawJson)) return false
         if (!dir.exists()) dir.mkdirs()
 
@@ -76,16 +120,28 @@ object UnifiedSaveStore {
         val backup = File(dir, UNIFIED_BACKUP_FILE)
         val backupTemp = File(dir, UNIFIED_BACKUP_TEMP_FILE)
 
+        val existingRaw = if (primary.exists() && primary.length() > 0L) {
+            runCatching { primary.readText(Charsets.UTF_8) }.getOrNull()
+        } else {
+            null
+        }
+
+        // Guard against stale/out-of-order writes when both payloads carry a monotonic saveSeq
+        if (!force && existingRaw != null && isValidUnifiedJson(existingRaw)) {
+            val existingSeq = extractSaveSeq(existingRaw)
+            val incomingSeq = extractSaveSeq(rawJson)
+            if (existingSeq != null && incomingSeq != null && incomingSeq < existingSeq) {
+                return false
+            }
+        }
+
         // 1. Write new payload to temp and fsync
         writeAtomicFile(temp, rawJson)
 
         // 2. Rotate verified existing primary into backup before replacing primary
-        if (primary.exists() && primary.length() > 0L) {
-            val existingRaw = runCatching { primary.readText(Charsets.UTF_8) }.getOrNull()
-            if (existingRaw != null && isValidUnifiedJson(existingRaw)) {
-                writeAtomicFile(backupTemp, existingRaw)
-                replaceFile(backupTemp, backup)
-            }
+        if (existingRaw != null && isValidUnifiedJson(existingRaw)) {
+            writeAtomicFile(backupTemp, existingRaw)
+            replaceFile(backupTemp, backup)
         }
 
         // 3. Atomically replace primary save
@@ -99,11 +155,35 @@ object UnifiedSaveStore {
         return if (isValidUnifiedJson(raw)) raw else null
     }
 
+    internal fun extractSaveSeq(raw: String): Long? = runCatching {
+        val root = SaveJson.parseObject(raw.trim())
+        if (!root.has("saveSeq") || root.isNull("saveSeq")) return null
+        val seq = root.optLong("saveSeq", -1L)
+        if (seq >= 0L) seq else null
+    }.getOrNull()
+
     internal fun isValidUnifiedJson(raw: String): Boolean {
         val trimmed = raw.trim()
         if (trimmed.length < 16) return false
         return runCatching {
             val root = SaveJson.parseObject(trimmed)
+
+            // Reject unsupported future schema versions explicitly
+            if (root.has("schemaVersion")) {
+                val ver = root.optInt("schemaVersion", -1)
+                if (ver < 1 || ver > MAX_SUPPORTED_SCHEMA_VERSION) return false
+            }
+
+            // Canonical v2 envelope: { format, schemaVersion, saveSeq, savedAt, data: { parks: { NEIGHBORHOOD_MEADOW: ... } } }
+            val dataObj = root.optJSONObject("data")
+            if (dataObj != null) {
+                val format = root.optString("format", "")
+                if (format.isNotEmpty() && format != CANONICAL_FORMAT) return false
+                val dataParks = dataObj.optJSONObject("parks")
+                return dataParks != null && dataParks.has("NEIGHBORHOOD_MEADOW")
+            }
+
+            // Legacy v1 flat unified save: { parks: { NEIGHBORHOOD_MEADOW: ... } }
             val parks = root.optJSONObject("parks")
             parks != null && parks.has("NEIGHBORHOOD_MEADOW")
         }.getOrDefault(false)

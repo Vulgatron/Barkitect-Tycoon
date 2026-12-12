@@ -381,4 +381,115 @@ class LegacySaveMigrationUnitTest {
         assertEquals("image/jpeg", BarkitectAssetInterceptor.mimeTypeFor("photo.jpg"))
         assertEquals("application/manifest+json", BarkitectAssetInterceptor.mimeTypeFor("manifest.webmanifest"))
     }
+
+    @Test
+    fun `UnifiedSaveStore supports canonical v2 envelope, enforces saveSeq, and rejects unsupported versions`() {
+        val tempDir = Files.createTempDirectory("barkitect_v2_seq_test").toFile()
+        try {
+            fun v2Payload(seq: Int, cash: Int, schemaVersion: Int = 2): String = """
+                {
+                  "format": "barkitect-tycoon-save",
+                  "schemaVersion": $schemaVersion,
+                  "saveSeq": $seq,
+                  "savedAt": "2026-12-12T10:30:00.000Z",
+                  "data": {
+                    "cash": $cash,
+                    "dayNumber": 5,
+                    "tutorialStep": 4,
+                    "tutorialIntroConfirmed": true,
+                    "parks": {
+                      "NEIGHBORHOOD_MEADOW": { "parkId": "NEIGHBORHOOD_MEADOW", "unlocked": true }
+                    }
+                  }
+                }
+            """.trimIndent()
+
+            // Save seq 5
+            assertTrue(UnifiedSaveStore.saveToDirectory(tempDir, v2Payload(seq = 5, cash = 500)))
+            // Save seq 6 succeeds and rotates seq 5 into .bak
+            assertTrue(UnifiedSaveStore.saveToDirectory(tempDir, v2Payload(seq = 6, cash = 650)))
+
+            // Stale write (seq 4 < 6) must be rejected without overwriting newer primary!
+            assertFalse(UnifiedSaveStore.saveToDirectory(tempDir, v2Payload(seq = 4, cash = 100)))
+            val loadedAfterStale = UnifiedSaveStore.loadOrMigrateFromDirectory(tempDir)
+            assertEquals(650, SaveJson.parseObject(loadedAfterStale.json!!).getJSONObject("data").optInt("cash"))
+
+            // Forced write (explicit import) is permitted even with lower seq
+            assertTrue(UnifiedSaveStore.saveToDirectory(tempDir, v2Payload(seq = 2, cash = 999), force = true))
+            val loadedAfterImport = UnifiedSaveStore.loadOrMigrateFromDirectory(tempDir)
+            assertEquals(999, SaveJson.parseObject(loadedAfterImport.json!!).getJSONObject("data").optInt("cash"))
+
+            // Unsupported future schema version must be rejected safely
+            assertFalse(UnifiedSaveStore.saveToDirectory(tempDir, v2Payload(seq = 99, cash = 1234, schemaVersion = 99)))
+            val loadedAfterFuture = UnifiedSaveStore.loadOrMigrateFromDirectory(tempDir)
+            assertEquals(999, SaveJson.parseObject(loadedAfterFuture.json!!).getJSONObject("data").optInt("cash"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `UnifiedSaveStore clean reset wipes backup and prevents legacy file resurrection`() {
+        val tempDir = Files.createTempDirectory("barkitect_reset_test").toFile()
+        try {
+            // Seed legacy file AND active unified save + .bak
+            File(tempDir, UnifiedSaveStore.LEGACY_SAVE_FILE).writeText(sampleDay288LegacySaveJson(), Charsets.UTF_8)
+            val first = UnifiedSaveStore.loadOrMigrateFromDirectory(tempDir)
+            assertTrue(first.migratedFromLegacy)
+            val secondJson = first.json!!.replace("\"cash\":1422", "\"cash\":3200")
+            assertTrue(UnifiedSaveStore.saveToDirectory(tempDir, secondJson))
+            assertTrue(File(tempDir, UnifiedSaveStore.UNIFIED_BACKUP_FILE).exists())
+
+            // Execute clean reset
+            val freshClean = """
+                {
+                  "format": "barkitect-tycoon-save",
+                  "schemaVersion": 2,
+                  "saveSeq": 1,
+                  "savedAt": "2026-12-12T10:35:00.000Z",
+                  "data": {
+                    "cash": 0,
+                    "dayNumber": 1,
+                    "simSpeed": 0,
+                    "tutorialStep": 0,
+                    "tutorialIntroConfirmed": false,
+                    "parks": {
+                      "NEIGHBORHOOD_MEADOW": { "parkId": "NEIGHBORHOOD_MEADOW", "unlocked": true }
+                    }
+                  }
+                }
+            """.trimIndent()
+            assertTrue(UnifiedSaveStore.resetDirectoryToCleanSave(tempDir, freshClean))
+            assertFalse("Old .bak must be removed on reset", File(tempDir, UnifiedSaveStore.UNIFIED_BACKUP_FILE).exists())
+
+            // Subsequent load must return clean fresh state (cash=0, Day 1) and NOT re-migrate legacy file
+            val reloaded = UnifiedSaveStore.loadOrMigrateFromDirectory(tempDir)
+            assertFalse(reloaded.migratedFromLegacy)
+            assertFalse(reloaded.recoveredFromBackup)
+            val data = SaveJson.parseObject(reloaded.json!!).getJSONObject("data")
+            assertEquals(0, data.optInt("cash"))
+            assertEquals(1, data.optInt("dayNumber"))
+            assertEquals(0, data.optInt("tutorialStep"))
+            assertFalse(data.optBoolean("tutorialIntroConfirmed"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `BarkitectNativeBridge sanitizes export filenames safely`() {
+        assertEquals(
+            "BarkitectTycoon_Save_2026-12-12.json",
+            com.example.web.BarkitectNativeBridge.sanitizeExportFilename("BarkitectTycoon_Save_2026-12-12.json")
+        )
+        assertEquals(
+            "BarkitectTycoon_Save.json",
+            com.example.web.BarkitectNativeBridge.sanitizeExportFilename("   ")
+        )
+        assertEquals(
+            "my_save_file.json",
+            com.example.web.BarkitectNativeBridge.sanitizeExportFilename("../my/save file")
+        )
+    }
 }
+
