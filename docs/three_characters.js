@@ -1,74 +1,74 @@
 (function () {
   const B = (window.Barkitect = window.Barkitect || {});
 
-  // Realistic, muted outdoor park wardrobe palettes (warm natural textiles, zero neon plastic)
+  // Warm storybook park wardrobe palettes inspired by the Barkitect Blueprint app icon
   const NATURAL_SHIRTS = [
-    '#a34e3e', // Terracotta Rust
-    '#3d5f7d', // Slate Denim Blue
-    '#4c705b', // Sage Forest
-    '#6c577d', // Dusty Plum
-    '#ba8c40', // Ochre Mustard
-    '#8f4e5c', // Muted Berry
-    '#406f78', // Deep Coastal Teal
-    '#ccc1ae', // Oatmeal Knit
-    '#526147', // Olive Field
-    '#434c59'  // Charcoal Fleece
+    '#2c67a8', // Blueprint Cobalt
+    '#d95f47', // Warm Terracotta
+    '#3e8c5e', // Meadow Emerald
+    '#efb738', // Hardhat Gold
+    '#82548e', // Storybook Plum
+    '#2d878f', // Coastal Teal
+    '#c95367', // Berry Rose
+    '#f2e5ce', // Warm Cream Knit
+    '#5e8048', // Park Olive
+    '#3b5170'  // Blueprint Navy
   ];
 
   const NATURAL_JACKETS = [
-    '#42523d', // Olive Field Jacket
-    '#304257', // Navy Parka
-    '#614736', // Waxed Canvas Brown
-    '#3f454e', // Graphite Windbreaker
-    '#703c3c', // Barn Red Chore Coat
-    '#506470', // Slate Softshell
-    '#7e6c52'  // Khaki Utility Jacket
+    '#28568c', // Blueprint Parka
+    '#3c7550', // Ranger Forest Jacket
+    '#8c5534', // Warm Canvas Caramel
+    '#3c4a5e', // Slate Windbreaker
+    '#b3473d', // Barn Red Chore Coat
+    '#337480', // Harbor Softshell
+    '#c78c38'  // Ochre Field Jacket
   ];
 
   const NATURAL_PANTS = [
-    '#324359', // Indigo Denim
-    '#444b54', // Charcoal Chino
-    '#82745e', // Warm Khaki
-    '#424f3f', // Olive Utility
-    '#293342'  // Dark Selvedge
+    '#2f4868', // Blueprint Denim
+    '#434d5c', // Charcoal Chino
+    '#9a835e', // Warm Khaki
+    '#3f5c45', // Park Utility Green
+    '#28364a'  // Deep Indigo
   ];
 
   const SKIN_TONES = [
-    '#4e2d1d', // Deep Espresso
-    '#6d3e28', // Rich Mahogany
-    '#8f5830', // Warm Chestnut
-    '#aa7148', // Caramel Bronze
-    '#c48a54', // Golden Olive
-    '#d9a67d', // Warm Sand
-    '#e8bc96', // Light Peach
-    '#f2cfb4'  // Fair Ivory
+    '#56311f', // Deep Espresso
+    '#75442b', // Rich Mahogany
+    '#995e36', // Warm Chestnut
+    '#b87a4e', // Caramel Bronze
+    '#d1945c', // Golden Olive
+    '#e3af82', // Warm Sand
+    '#f0c39b', // Soft Peach
+    '#f8d8bc'  // Warm Ivory
   ];
 
   const HAIR_COLORS = [
-    '#1b1a1e', // Natural Black
-    '#302018', // Dark Espresso
-    '#563722', // Chestnut Brown
-    '#7a3d22', // Auburn
-    '#b89256', // Sandy Blonde
-    '#8d9299'  // Salt & Pepper Silver
+    '#241a18', // Espresso Black
+    '#3c2519', // Warm Dark Brown
+    '#6b3f22', // Rich Chestnut
+    '#9c4724', // Warm Auburn
+    '#d4a254', // Golden Blonde
+    '#9ba3ad'  // Silver Mist
   ];
 
   const NATURAL_DOG_COATS = [
-    '#b87434', // Warm Golden Amber
-    '#dfd0b0', // Cream Retriever
-    '#663a1e', // Chocolate Brown
-    '#ebe6dc', // Warm Off-White
-    '#4c545e', // Blue-Gray Merle
-    '#945224', // Chestnut Red
-    '#c8bfb2', // Silver Fawn
-    '#754725'  // Mahogany Brindle
+    '#ea9d38', // App Icon Golden Retriever Honey
+    '#f5e1b8', // Warm Cream Retriever
+    '#8c4f28', // Storybook Cocoa
+    '#f7f1e3', // Warm Cloud White
+    '#61748a', // Blueprint Blue-Gray Merle
+    '#c96432', // Warm Copper Chestnut
+    '#dec094', // Honey Biscuit Fawn
+    '#a35c2a'  // Toasted Caramel
   ];
 
   const NATURAL_DOG_ACCENTS = [
-    '#efe7d8', // Soft Cream
-    '#382214', // Dark Espresso
-    '#cbbba2', // Warm Tan
-    '#2e343d'  // Slate Charcoal
+    '#fcefd4', // Soft Buttercream
+    '#472816', // Warm Espresso
+    '#ebd2aa', // Golden Cream
+    '#333c4a'  // Blueprint Slate
   ];
 
   function hashStr(str) {
@@ -127,7 +127,7 @@
     nrm.needsUpdate = true;
   }
 
-  // ---------- PROCEDURAL PBR TEXTURES (MATTE FABRIC, FUR, HAIR, & REALISTIC HUMAN FACES) ----------
+  // ---------- PROCEDURAL TOON TEXTURES, CEL GRADIENT MAP & CARTOON INK OUTLINES ----------
   function createSharedAssets(THREE) {
     const cache = {
       faceTextures: new Map(),
@@ -136,6 +136,25 @@
       materials: new Map(),
       geometries: {}
     };
+
+    // 4-band warm cel-shading gradient map matching the storybook app icon
+    const gradData = new Uint8Array([
+      132, 122, 114, 255,
+      180, 174, 168, 255,
+      226, 224, 220, 255,
+      255, 254, 250, 255
+    ]);
+    const toonGradient = new THREE.DataTexture(gradData, 4, 1, THREE.RGBAFormat);
+    toonGradient.minFilter = THREE.NearestFilter;
+    toonGradient.magFilter = THREE.NearestFilter;
+    toonGradient.generateMipmaps = false;
+    toonGradient.needsUpdate = true;
+
+    // Shared warm dark-espresso cartoon ink outline material (inverted hull)
+    const inkOutlineMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#2b170b'),
+      side: THREE.BackSide
+    });
 
     // 1. Matte Woven Fabric Bump Map (fine cotton/linen/twill grain)
     const fabCanvas = document.createElement('canvas');
@@ -290,7 +309,7 @@
       return tex;
     }
 
-    // 5. Realistic Painted Human Face Texture (ZERO bulging white eyeballs, warm natural features)
+    // 5. Expressive Storybook Cartoon Human Face Texture (matching app icon illustration style)
     function getFaceTexture(skinHex, hairHex, hasBeard, seed) {
       const key = `${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}`;
       if (cache.faceTextures.has(key)) return cache.faceTextures.get(key);
@@ -300,129 +319,114 @@
       c.height = 256;
       const g = c.getContext('2d');
 
-      // Base warm matte skin
+      // Warm cel-friendly base skin
       g.fillStyle = skinHex;
       g.fillRect(0, 0, 256, 256);
 
-      // Subtle vertical skin warmth gradient (soft warm brow/cheeks, gentle jaw shadow)
+      // Soft warm sunlit forehead + gentle chin contour
       const grad = g.createLinearGradient(0, 44, 0, 220);
-      grad.addColorStop(0, 'rgba(255,245,235,0.06)');
-      grad.addColorStop(0.55, 'rgba(0,0,0,0.0)');
-      grad.addColorStop(1, 'rgba(35,18,12,0.11)');
+      grad.addColorStop(0, 'rgba(255,248,236,0.12)');
+      grad.addColorStop(0.60, 'rgba(0,0,0,0.0)');
+      grad.addColorStop(1, 'rgba(43,23,11,0.10)');
       g.fillStyle = grad;
       g.fillRect(0, 0, 256, 256);
 
-      // On buildHumanHeadGeo (rotated -90deg Y so u=0.5 faces +Z):
-      // u = 0.5 (x = 128) is exact nose centerline; y = 126 is eye midline.
+      // u = 0.5 (x = 128) is nose centerline; y = 124 is eye midline
       const cx = 128;
-      const eyeY = 124;
-      const eyeSep = 15.5;
+      const eyeY = 123;
+      const eyeSep = 16.5;
 
-      // Subtle soft orbital/brow shading
-      const browShade = mixHex(skinHex, '#2b160d', 0.22);
+      // Cheerful rosy cartoon cheeks
+      const cheekCol = mixHex(skinHex, '#e86f68', 0.42);
       for (const s of [-1, 1]) {
-        const ex = cx + s * eyeSep;
-        const rg = g.createRadialGradient(ex, eyeY - 2, 1, ex, eyeY - 1, 11);
-        rg.addColorStop(0, browShade + '38');
-        rg.addColorStop(1, browShade + '00');
-        g.fillStyle = rg;
-        g.beginPath();
-        g.arc(ex, eyeY - 1, 11, 0, Math.PI * 2);
-        g.fill();
-      }
-
-      // Soft warm cheek blush
-      const cheekCol = mixHex(skinHex, '#c96256', 0.26);
-      for (const s of [-1, 1]) {
-        const chx = cx + s * 22;
+        const chx = cx + s * 24;
         const chy = eyeY + 17;
-        const rg = g.createRadialGradient(chx, chy, 1, chx, chy, 12);
-        rg.addColorStop(0, cheekCol + '36');
+        const rg = g.createRadialGradient(chx, chy, 1, chx, chy, 12.5);
+        rg.addColorStop(0, cheekCol + '78');
+        rg.addColorStop(0.65, cheekCol + '38');
         rg.addColorStop(1, cheekCol + '00');
         g.fillStyle = rg;
         g.beginPath();
-        g.arc(chx, chy, 12, 0, Math.PI * 2);
+        g.ellipse(chx, chy, 12.5, 8.5, 0, 0, Math.PI * 2);
         g.fill();
       }
 
-      // Natural eyebrows (soft arch matched to hair color)
-      g.strokeStyle = mixHex(hairHex, '#211712', 0.32);
-      g.lineWidth = 2.8;
+      // Expressive illustrated eyebrows with clean dark-ink contour
+      g.strokeStyle = mixHex(hairHex, '#2b170b', 0.35);
+      g.lineWidth = 3.4;
       g.lineCap = 'round';
       for (const s of [-1, 1]) {
         const ex = cx + s * eyeSep;
         g.beginPath();
-        g.moveTo(ex - s * 7.0, eyeY - 8.5);
-        g.quadraticCurveTo(ex + s * 0.5, eyeY - 11.2, ex + s * 7.0, eyeY - 8.0);
+        g.moveTo(ex - s * 7.5, eyeY - 10.5);
+        g.quadraticCurveTo(ex + s * 0.5, eyeY - 14.0, ex + s * 7.5, eyeY - 9.8);
         g.stroke();
       }
 
-      // Natural, realistic understated eyes (soft eyelid crease + warm iris + muted off-white almond sclera)
-      const irisPalette = ['#3b2718', '#4d3a24', '#394b54'];
+      // Expressive illustrated cartoon eyes (warm dark-espresso irises + crisp white catchlights)
+      const irisPalette = ['#382012', '#4c3018', '#2a4654'];
       const irisCol = irisPalette[seed % irisPalette.length];
       for (const s of [-1, 1]) {
         const ex = cx + s * eyeSep;
 
-        // Soft warm off-white almond sclera (toned down so it NEVER stares stark white)
-        g.fillStyle = mixHex('#ede5dc', skinHex, 0.22);
+        // Clean warm cream eye base
+        g.fillStyle = '#fff9f0';
         g.beginPath();
-        g.ellipse(ex, eyeY, 5.2, 2.8, 0, 0, Math.PI * 2);
+        g.ellipse(ex, eyeY, 6.2, 5.4, 0, 0, Math.PI * 2);
         g.fill();
 
-        // Warm iris
+        // Rich cartoon iris
         g.fillStyle = irisCol;
         g.beginPath();
-        g.arc(ex, eyeY + 0.1, 2.6, 0, Math.PI * 2);
+        g.ellipse(ex, eyeY + 0.2, 4.3, 4.6, 0, 0, Math.PI * 2);
         g.fill();
 
-        // Soft dark pupil
-        g.fillStyle = '#181210';
+        // Dark pupil center
+        g.fillStyle = '#231309';
         g.beginPath();
-        g.arc(ex, eyeY + 0.1, 1.35, 0, Math.PI * 2);
+        g.arc(ex, eyeY + 0.3, 2.5, 0, Math.PI * 2);
         g.fill();
 
-        // Tiny natural catchlight
-        g.fillStyle = 'rgba(255,252,245,0.68)';
+        // Sparkling app-icon style catchlight + secondary twinkle
+        g.fillStyle = '#ffffff';
         g.beginPath();
-        g.arc(ex - 0.8, eyeY - 0.7, 0.65, 0, Math.PI * 2);
+        g.arc(ex - 1.5, eyeY - 1.6, 1.65, 0, Math.PI * 2);
+        g.fill();
+        g.beginPath();
+        g.arc(ex + 1.4, eyeY + 1.5, 0.75, 0, Math.PI * 2);
         g.fill();
 
-        // Relaxed upper lash/eyelid line
-        g.strokeStyle = '#241a16';
-        g.lineWidth = 1.7;
+        // Crisp dark-espresso cartoon upper lash arc
+        g.strokeStyle = '#2b170b';
+        g.lineWidth = 2.4;
         g.beginPath();
-        g.moveTo(ex - 5.4, eyeY + 0.2);
-        g.quadraticCurveTo(ex, eyeY - 3.9, ex + 5.4, eyeY + 0.3);
+        g.moveTo(ex - 6.6, eyeY - 0.5);
+        g.quadraticCurveTo(ex, eyeY - 6.8, ex + 6.6, eyeY - 0.3);
         g.stroke();
       }
 
-      // Subtle nose underside shadow (pairs with sculpted 3D nose bridge)
-      g.fillStyle = mixHex(skinHex, '#2e160d', 0.26) + '55';
+      // Soft warm nose shadow matching cartoon nose tip
+      g.fillStyle = mixHex(skinHex, '#3b1e10', 0.28) + '66';
       g.beginPath();
-      g.ellipse(cx, eyeY + 17, 3.8, 1.7, 0, 0, Math.PI * 2);
+      g.ellipse(cx, eyeY + 16.5, 4.2, 2.0, 0, 0, Math.PI * 2);
       g.fill();
 
-      // Subtle groomed beard/stubble (feathered translucent shading — never a harsh dark blob!)
+      // Friendly cartoon groomed beard
       if (hasBeard) {
-        const beardCol = mixHex(hairHex, skinHex, 0.26);
-        const beardGrad = g.createRadialGradient(cx, eyeY + 37, 4, cx, eyeY + 34, 28);
-        beardGrad.addColorStop(0, beardCol + 'a6');
-        beardGrad.addColorStop(0.68, beardCol + '70');
-        beardGrad.addColorStop(1, beardCol + '00');
-        g.fillStyle = beardGrad;
+        const beardCol = mixHex(hairHex, '#2b170b', 0.14);
+        g.fillStyle = beardCol + 'cc';
         g.beginPath();
-        g.ellipse(cx, eyeY + 35, 25, 19, 0, 0, Math.PI * 2);
+        g.ellipse(cx, eyeY + 37, 23, 16, 0, 0, Math.PI * 2);
         g.fill();
       }
 
-      // Subtle natural relaxed mouth (soft muted lip tone, gentle smile)
-      const lipCol = mixHex(skinHex, '#8f4747', 0.40);
-      g.strokeStyle = lipCol;
-      g.lineWidth = 1.9;
+      // Warm cheerful storybook smile
+      g.strokeStyle = '#3b1c12';
+      g.lineWidth = 2.5;
       g.lineCap = 'round';
       g.beginPath();
-      g.moveTo(cx - 7.0, eyeY + 28);
-      g.quadraticCurveTo(cx, eyeY + 31.2, cx + 7.0, eyeY + 28);
+      g.moveTo(cx - 8.5, eyeY + 26.5);
+      g.quadraticCurveTo(cx, eyeY + 34.5, cx + 8.5, eyeY + 26.5);
       g.stroke();
 
       const tex = new THREE.CanvasTexture(c);
@@ -511,91 +515,94 @@
       return m;
     }
 
-    function getClothMat(hex, roughness = 0.90) {
-      return getMat(`cloth_${hex}_${roughness}`, () => new THREE.MeshStandardMaterial({
+    function getClothMat(hex) {
+      return getMat(`cloth_${hex}`, () => new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
-        roughness,
-        metalness: 0.0,
-        bumpMap: fabricBump,
-        bumpScale: 0.005
+        gradientMap: toonGradient
       }));
     }
 
     function getTorsoMat(outerHex, innerHex, hasJacket, isStaff) {
-      return getMat(`torso_${outerHex}_${innerHex}_${hasJacket ? 1 : 0}_${isStaff ? 1 : 0}`, () => new THREE.MeshStandardMaterial({
+      return getMat(`torso_${outerHex}_${innerHex}_${hasJacket ? 1 : 0}_${isStaff ? 1 : 0}`, () => new THREE.MeshToonMaterial({
         map: getTorsoTexture(outerHex, innerHex, hasJacket, isStaff),
-        roughness: 0.90,
-        metalness: 0.0,
-        bumpMap: fabricBump,
-        bumpScale: 0.005
+        gradientMap: toonGradient
       }));
     }
 
     function getSkinMat(hex) {
-      return getMat(`skin_${hex}`, () => new THREE.MeshStandardMaterial({
+      return getMat(`skin_${hex}`, () => new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
-        roughness: 0.78,
-        metalness: 0.0
+        gradientMap: toonGradient
       }));
     }
 
     function getFaceMat(skinHex, hairHex, hasBeard, seed) {
-      return getMat(`face_${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}`, () => new THREE.MeshStandardMaterial({
+      return getMat(`face_${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}`, () => new THREE.MeshToonMaterial({
         map: getFaceTexture(skinHex, hairHex, hasBeard, seed),
-        roughness: 0.78,
-        metalness: 0.0
+        gradientMap: toonGradient
       }));
     }
 
     function getHairMat(hex) {
-      return getMat(`hair_${hex}`, () => new THREE.MeshStandardMaterial({
+      return getMat(`hair_${hex}`, () => new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
-        roughness: 0.84,
-        metalness: 0.02,
-        bumpMap: hairBump,
-        bumpScale: 0.009
+        gradientMap: toonGradient
       }));
     }
 
     function getFurMat(coatHex, accentHex, pattern) {
-      return getMat(`fur_${coatHex}_${accentHex}_${pattern}`, () => new THREE.MeshStandardMaterial({
+      return getMat(`fur_${coatHex}_${accentHex}_${pattern}`, () => new THREE.MeshToonMaterial({
         map: getDogCoatTexture(coatHex, accentHex, pattern),
-        roughness: 0.92,
-        metalness: 0.0,
-        bumpMap: furBump,
-        bumpScale: 0.011
+        gradientMap: toonGradient
       }));
     }
 
     function getLeatherMat(hex) {
-      return getMat(`leather_${hex}`, () => new THREE.MeshStandardMaterial({
+      return getMat(`leather_${hex}`, () => new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
-        roughness: 0.56,
-        metalness: 0.04
+        gradientMap: toonGradient
       }));
     }
 
     function getWetNoseMat() {
       return getMat('wet_nose', () => new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#1a1514'),
-        roughness: 0.18,
+        color: new THREE.Color('#2b170b'),
+        roughness: 0.16,
         metalness: 0.08
       }));
     }
 
     function getDogEyeMat() {
       return getMat('dog_eye', () => new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#1d130d'),
-        roughness: 0.14,
-        metalness: 0.06
+        color: new THREE.Color('#231208'),
+        roughness: 0.12,
+        metalness: 0.05
+      }));
+    }
+
+    function getCatchlightMat() {
+      return getMat('catchlight_white', () => new THREE.MeshBasicMaterial({
+        color: new THREE.Color('#ffffff')
+      }));
+    }
+
+    function getTongueMat() {
+      return getMat('dog_tongue', () => new THREE.MeshToonMaterial({
+        color: new THREE.Color('#f07d8b'),
+        gradientMap: toonGradient
+      }));
+    }
+
+    function getMouthDarkMat() {
+      return getMat('dog_mouth_dark', () => new THREE.MeshBasicMaterial({
+        color: new THREE.Color('#2b140c')
       }));
     }
 
     function getBrassMat() {
-      return getMat('brass_tag', () => new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#d4af37'),
-        roughness: 0.34,
-        metalness: 0.76
+      return getMat('brass_tag', () => new THREE.MeshToonMaterial({
+        color: new THREE.Color('#f7c531'),
+        gradientMap: toonGradient
       }));
     }
 
@@ -605,6 +612,17 @@
         roughness: 0.15,
         metalness: 0.35
       }));
+    }
+
+    // Inverted-hull dark-espresso toon ink outline helper
+    function addToonOutline(mesh, sx = 1.07, sy = sx, sz = sx) {
+      const outline = new THREE.Mesh(mesh.geometry, inkOutlineMat);
+      outline.scale.set(sx, sy, sz);
+      outline.castShadow = false;
+      outline.receiveShadow = false;
+      outline.userData.isToonOutline = true;
+      mesh.add(outline);
+      return outline;
     }
 
     // ---------- OUTWARD-WINDING LOFT BUILDERS (VERIFIED CCW OUTWARD NORMALS!) ----------
@@ -967,14 +985,14 @@
       return geo;
     }
 
-    // N. Smooth Volumetric Long Hair Drape (replaces boxy back panel!)
+    // N. Smooth Volumetric Long Hair Drape (generous upper skull clearance -> ZERO bald-spot clipping!)
     function buildLongHairBackGeo() {
       const rings = [
-        { y: -0.135, wx: 0.088, dz: 0.036, zOff: -0.068 }, // Soft tapered ends
-        { y: -0.065, wx: 0.094, dz: 0.056, zOff: -0.048 }, // Mid shoulder drape
-        { y:  0.005, wx: 0.088, dz: 0.072, zOff: -0.022 }, // Crown wrap
-        { y:  0.068, wx: 0.076, dz: 0.078, zOff: -0.008 }, // Upper skull wrap
-        { y:  0.104, wx: 0.038, dz: 0.042, zOff: -0.006 }  // Crown top
+        { y: -0.142, wx: 0.098, dz: 0.042, zOff: -0.068 }, // Soft tapered ends
+        { y: -0.065, wx: 0.104, dz: 0.062, zOff: -0.048 }, // Mid shoulder drape
+        { y:  0.008, wx: 0.098, dz: 0.082, zOff: -0.020 }, // Full side & temple wrap
+        { y:  0.072, wx: 0.090, dz: 0.088, zOff: -0.006 }, // High crown wrap (> head rx 0.072, rz 0.081)
+        { y:  0.114, wx: 0.048, dz: 0.052, zOff: -0.004 }  // Crown top (> head ry 0.094)
       ];
       return buildLoftedTube(rings, 16, true, true, 0.90);
     }
@@ -1040,17 +1058,20 @@
     cache.geometries.dogPerkedEar = buildPerkedEarGeo();
     cache.geometries.dogDropEar = buildDropEarGeo();
     cache.geometries.dogPaw = buildPawGeo();
-    cache.geometries.dogCollar = new THREE.TorusGeometry(0.062, 0.011, 8, 18);
-    cache.geometries.dogTag = new THREE.CylinderGeometry(0.013, 0.013, 0.004, 10);
+    cache.geometries.dogCollar = new THREE.TorusGeometry(0.066, 0.013, 8, 18);
+    cache.geometries.dogTag = new THREE.CylinderGeometry(0.017, 0.017, 0.005, 12);
     // Seamless muscular canine limbs with rounded shoulder/hip/knee caps!
-    cache.geometries.dogUpperLeg = buildTaperedLimbGeo(0.040, 0.026, 0.100, 10);
-    cache.geometries.dogLowerLeg = buildTaperedLimbGeo(0.024, 0.018, 0.106, 10);
-    cache.geometries.dogHindThigh = buildTaperedLimbGeo(0.052, 0.031, 0.108, 10);
-    cache.geometries.dogHindHock = buildTaperedLimbGeo(0.025, 0.018, 0.104, 10);
-    cache.geometries.dogTailSeg = buildTaperedLimbGeo(0.016, 0.024, 0.082, 8);
-    cache.geometries.dogTailTip = buildTaperedLimbGeo(0.008, 0.018, 0.084, 8);
+    cache.geometries.dogUpperLeg = buildTaperedLimbGeo(0.042, 0.027, 0.100, 10);
+    cache.geometries.dogLowerLeg = buildTaperedLimbGeo(0.025, 0.019, 0.106, 10);
+    cache.geometries.dogHindThigh = buildTaperedLimbGeo(0.054, 0.032, 0.108, 10);
+    cache.geometries.dogHindHock = buildTaperedLimbGeo(0.026, 0.019, 0.104, 10);
+    cache.geometries.dogTailSeg = buildTaperedLimbGeo(0.020, 0.030, 0.086, 10);
+    cache.geometries.dogTailTip = buildTaperedLimbGeo(0.011, 0.024, 0.088, 10);
     cache.geometries.dogNose = buildDogNoseGeo();
-    cache.geometries.dogEye = new THREE.SphereGeometry(0.0125, 10, 8);
+    cache.geometries.dogEye = new THREE.SphereGeometry(0.0155, 12, 10);
+    cache.geometries.dogEyeCatchlight = new THREE.SphereGeometry(0.0048, 8, 6);
+    cache.geometries.dogTongue = new THREE.SphereGeometry(0.016, 10, 8);
+    cache.geometries.dogRuff = new THREE.SphereGeometry(0.064, 12, 10);
 
     const torsoGeoCache = new Map();
     const headGeoCache = new Map();
@@ -1081,15 +1102,21 @@
     cache.getLeatherMat = getLeatherMat;
     cache.getWetNoseMat = getWetNoseMat;
     cache.getDogEyeMat = getDogEyeMat;
+    cache.getCatchlightMat = getCatchlightMat;
+    cache.getTongueMat = getTongueMat;
+    cache.getMouthDarkMat = getMouthDarkMat;
     cache.getBrassMat = getBrassMat;
     cache.getSunglassLensMat = getSunglassLensMat;
+    cache.addToonOutline = addToonOutline;
+    cache.inkOutlineMat = inkOutlineMat;
+    cache.toonGradient = toonGradient;
 
     return cache;
   }
 
   function enableShadows(obj) {
     obj.traverse((child) => {
-      if (child.isMesh) {
+      if (child.isMesh && !child.userData.isToonOutline) {
         child.castShadow = true;
         child.receiveShadow = true;
       }
@@ -1136,9 +1163,10 @@
 
     const G = assets.geometries;
 
-    // 1. Pelvis + Flush Fitted Waistband (tucked cleanly under torso hem — NO floating saucer!)
+    // 1. Pelvis + Flush Fitted Waistband (tucked cleanly under torso hem)
     const pelvis = new THREE.Mesh(G.humanPelvis, pantsMat);
     pelvis.position.set(0, 0.435, 0);
+    assets.addToonOutline(pelvis, 1.06, 1.04, 1.08);
     bodyPivot.add(pelvis);
 
     if (!hasJacket) {
@@ -1156,6 +1184,7 @@
 
       const thigh = new THREE.Mesh(G.thigh, pantsMat);
       thigh.position.set(0, -0.095, 0);
+      assets.addToonOutline(thigh, 1.08, 1.02, 1.08);
       hip.add(thigh);
 
       const knee = new THREE.Group();
@@ -1164,10 +1193,12 @@
 
       const calf = new THREE.Mesh(G.calf, pantsMat);
       calf.position.set(0, -0.098, 0);
+      assets.addToonOutline(calf, 1.09, 1.02, 1.09);
       knee.add(calf);
 
       const shoe = new THREE.Mesh(G.shoe, shoeMat);
       shoe.position.set(0, -0.214, 0.008);
+      assets.addToonOutline(shoe, 1.08, 1.08, 1.06);
       knee.add(shoe);
 
       const sole = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.011, 0.132), soleMat);
@@ -1179,12 +1210,13 @@
     const legL = makeLeg(-0.052);
     const legR = makeLeg(0.052);
 
-    // 3. Upper Body Pivot (Solid Outward-Normal Sculpted Torso + Organic Textured Jacket/Shirt + Optional Rucksack)
+    // 3. Upper Body Pivot (Cel-Shaded Sculpted Torso + Dark Ink Outline + Optional Rucksack)
     const upperPivot = new THREE.Group();
     upperPivot.position.set(0, 0.482, 0);
     bodyPivot.add(upperPivot);
 
     const torso = new THREE.Mesh(G.humanTorso, torsoMat);
+    assets.addToonOutline(torso, 1.055, 1.03, 1.08);
     upperPivot.add(torso);
 
     // Subtle sculpted collar ring at top of shirt/jacket
@@ -1235,6 +1267,7 @@
 
       const uArm = new THREE.Mesh(G.upperArm, upperMat);
       uArm.position.set(0, -0.076, 0);
+      assets.addToonOutline(uArm, 1.10, 1.03, 1.10);
       shoulder.add(uArm);
 
       const elbow = new THREE.Group();
@@ -1243,6 +1276,7 @@
 
       const fArm = new THREE.Mesh(G.forearm, lowerMat);
       fArm.position.set(0, -0.074, 0);
+      assets.addToonOutline(fArm, 1.11, 1.03, 1.11);
       elbow.add(fArm);
 
       const hand = new THREE.Mesh(G.hand, skinMat);
@@ -1258,21 +1292,23 @@
     const armL = makeArm(-0.132);
     const armR = makeArm(0.132);
 
-    // 5. Neck & Sculpted Realistic Head Pivot (UV Face Texture + Sculpted Nose + Ears + Volumetric Hair)
+    // 5. Neck & Expressive Cartoon Head Pivot (Slightly Larger Charismatic Proportions + Non-Clipping Hair + Ink Outlines)
     const neck = new THREE.Mesh(G.neck, skinMat);
     neck.position.set(0, 0.330, 0);
     upperPivot.add(neck);
 
     const headPivot = new THREE.Group();
-    headPivot.position.set(0, 0.420, 0.004);
+    headPivot.position.set(0, 0.428, 0.004);
+    headPivot.scale.setScalar(1.10);
     upperPivot.add(headPivot);
 
     const cranium = new THREE.Mesh(G.humanHead, faceMat);
+    assets.addToonOutline(cranium, 1.055, 1.045, 1.055);
     headPivot.add(cranium);
 
-    // Subtle sculpted nose bridge
+    // Subtle sculpted cartoon nose tip
     const nose = new THREE.Mesh(G.noseBridge, skinMat);
-    nose.position.set(0, -0.004, 0.079);
+    nose.position.set(0, -0.004, 0.080);
     nose.rotation.x = Math.PI * 0.43;
     nose.rotation.y = Math.PI * 0.25;
     headPivot.add(nose);
@@ -1280,7 +1316,7 @@
     // Subtle anatomical ears
     for (const s of [-1, 1]) {
       const ear = new THREE.Mesh(G.earFlat, skinMat);
-      ear.position.set(s * 0.071, -0.004, -0.004);
+      ear.position.set(s * 0.072, -0.004, -0.004);
       headPivot.add(ear);
     }
 
@@ -1288,132 +1324,154 @@
     let sunglassesGroup = null;
     if (hasSunglasses) {
       sunglassesGroup = new THREE.Group();
-      const frameMat = assets.getLeatherMat('#1f2329');
+      const frameMat = assets.getLeatherMat('#2b170b');
       const lensMat = assets.getSunglassLensMat();
       for (const s of [-1, 1]) {
         const lens = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.018, 0.005), lensMat);
-        lens.position.set(s * 0.023, 0.009, 0.080);
+        lens.position.set(s * 0.023, 0.009, 0.082);
         sunglassesGroup.add(lens);
       }
       const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.004, 0.005), frameMat);
-      bridge.position.set(0, 0.011, 0.081);
+      bridge.position.set(0, 0.011, 0.083);
       sunglassesGroup.add(bridge);
       headPivot.add(sunglassesGroup);
     }
 
-    // 6. Staff Headwear OR 8 Natural Volumetric Hairstyles (properly seated on temples & nape — NO swim caps!)
+    // 6. Full-Coverage Cartoon Hair Crown Builder (guaranteed > +15mm radial/crown clearance over cranium -> ZERO bald spots!)
+    const buildHairCrown = (scaleY = 1.12, yOff = 0.016, backExtend = true) => {
+      const grp = new THREE.Group();
+      // Cranium is rx=0.072, ry=0.094, rz=0.081. Outer hair dome radius=0.088 -> rx=0.090, top>=0.111, frontZ>=0.092
+      const cap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.088, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.65),
+        hairMat
+      );
+      cap.scale.set(1.02, scaleY, 1.08);
+      cap.position.set(0, yOff, -0.003);
+      assets.addToonOutline(cap, 1.055, 1.045, 1.055);
+      grp.add(cap);
+
+      // Soft front hairline tuft / temple frame so top-front never exposes skull
+      const hairline = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 8), hairMat);
+      hairline.scale.set(1.36, 0.56, 0.88);
+      hairline.position.set(0, 0.076, 0.036);
+      grp.add(hairline);
+
+      if (backExtend) {
+        // Full sculpted nape covering rear skull seamlessly
+        const nape = new THREE.Mesh(new THREE.SphereGeometry(0.080, 14, 10), hairMat);
+        nape.scale.set(1.03, 0.94, 0.78);
+        nape.position.set(0, -0.014, -0.042);
+        assets.addToonOutline(nape, 1.05, 1.05, 1.06);
+        grp.add(nape);
+      }
+      return grp;
+    };
+
     if (cfg.staffRole === 'CLEANER') {
-      // Crisp Park Ranger campaign hat (wide brim + tapered crown + leather band)
-      const hatMat = assets.getClothMat('#345238', 0.90);
-      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.140, 0.145, 0.010, 18), hatMat);
-      brim.position.set(0, 0.052, 0);
+      // Hair peeks naturally under the crisp Park Ranger campaign hat
+      headPivot.add(buildHairCrown(1.08, 0.012, true));
+      const hatMat = assets.getClothMat('#346842');
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.144, 0.150, 0.012, 18), hatMat);
+      brim.position.set(0, 0.062, 0);
+      assets.addToonOutline(brim, 1.04, 1.25, 1.04);
       headPivot.add(brim);
-      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.080, 0.068, 14), hatMat);
-      crown.position.set(0, 0.088, 0);
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.088, 0.074, 14), hatMat);
+      crown.position.set(0, 0.098, 0);
+      assets.addToonOutline(crown, 1.06, 1.05, 1.06);
       headPivot.add(crown);
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.081, 0.082, 0.013, 14), assets.getLeatherMat('#4a2e19'));
-      band.position.set(0, 0.061, 0);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.089, 0.090, 0.014, 14), assets.getLeatherMat('#4f2e17'));
+      band.position.set(0, 0.070, 0);
       headPivot.add(band);
     } else if (isStaff) {
-      // Structured staff baseball cap with curved visor
-      const capMat = assets.getClothMat(outerCol, 0.88);
-      const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.079, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), capMat);
-      capDome.scale.set(0.98, 1.04, 1.08);
-      capDome.position.set(0, 0.020, -0.003);
+      // Structured cartoon staff cap with hair underneath & ink outline
+      headPivot.add(buildHairCrown(1.08, 0.012, true));
+      const capMat = assets.getClothMat(outerCol);
+      const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.092, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), capMat);
+      capDome.scale.set(1.02, 1.08, 1.10);
+      capDome.position.set(0, 0.022, -0.002);
+      assets.addToonOutline(capDome, 1.05, 1.05, 1.05);
       headPivot.add(capDome);
       const visor = new THREE.Mesh(G.capVisor, capMat);
-      visor.position.set(0, 0.044, 0.044);
+      visor.position.set(0, 0.048, 0.052);
+      assets.addToonOutline(visor, 1.06, 1.25, 1.06);
       headPivot.add(visor);
     } else {
-      // Natural fitted hair crown wrapping temples & back of skull cleanly
-      const buildHairCrown = (scaleY = 1.06, yOff = 0.010, backExtend = true) => {
-        const grp = new THREE.Group();
-        const cap = new THREE.Mesh(
-          new THREE.SphereGeometry(0.078, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.64),
-          hairMat
-        );
-        cap.scale.set(1.01, scaleY, 1.09);
-        cap.position.set(0, yOff, -0.007);
-        grp.add(cap);
-        if (backExtend) {
-          // Covers nape cleanly so the back of the head looks full and natural
-          const nape = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), hairMat);
-          nape.scale.set(1.02, 0.92, 0.74);
-          nape.position.set(0, -0.018, -0.044);
-          grp.add(nape);
-        }
-        return grp;
-      };
-
       if (style === 0) {
-        // Textured natural side-parted crop
-        headPivot.add(buildHairCrown(1.08, 0.012, true));
-        const sweep = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 8), hairMat);
-        sweep.scale.set(1.25, 0.44, 0.78);
-        sweep.position.set(0.012, 0.074, 0.030);
+        // Textured storybook side-parted crop
+        headPivot.add(buildHairCrown(1.13, 0.018, true));
+        const sweep = new THREE.Mesh(new THREE.SphereGeometry(0.060, 12, 8), hairMat);
+        sweep.scale.set(1.28, 0.48, 0.84);
+        sweep.position.set(0.012, 0.086, 0.036);
         sweep.rotation.z = -0.12;
+        assets.addToonOutline(sweep, 1.06, 1.10, 1.06);
         headPivot.add(sweep);
       } else if (style === 1) {
-        // Soft sculpted shoulder-length layered hair (smooth lofted drape, ZERO flat box!)
+        // Full shoulder-length layered cartoon hair (crown + volumetric drape, ZERO skull bleed!)
+        headPivot.add(buildHairCrown(1.14, 0.018, true));
         const drape = new THREE.Mesh(G.longHairBack, hairMat);
+        assets.addToonOutline(drape, 1.05, 1.03, 1.06);
         headPivot.add(drape);
-        const top = new THREE.Mesh(new THREE.SphereGeometry(0.079, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
-        top.scale.set(1.02, 1.08, 1.10);
-        top.position.set(0, 0.014, -0.006);
-        headPivot.add(top);
       } else if (style === 2) {
-        // Neat low bun / chignon
-        headPivot.add(buildHairCrown(1.05, 0.010, true));
-        const bun = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), hairMat);
-        bun.scale.set(1.05, 0.92, 0.88);
-        bun.position.set(0, 0.008, -0.095);
+        // Neat plush bun / chignon
+        headPivot.add(buildHairCrown(1.12, 0.016, true));
+        const bun = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), hairMat);
+        bun.scale.set(1.06, 0.94, 0.90);
+        bun.position.set(0, 0.010, -0.104);
+        assets.addToonOutline(bun, 1.08, 1.08, 1.08);
         headPivot.add(bun);
       } else if (style === 3) {
-        // Clean tapered short fade
-        headPivot.add(buildHairCrown(1.00, 0.016, false));
+        // Clean full tapered short crop (generous crown height — zero bald spots!)
+        headPivot.add(buildHairCrown(1.10, 0.018, true));
       } else if (style === 4) {
-        // Fitted crown + sculpted curved ponytail
-        headPivot.add(buildHairCrown(1.06, 0.010, true));
+        // Full cartoon crown + bouncy curved ponytail
+        headPivot.add(buildHairCrown(1.12, 0.016, true));
         const tail = new THREE.Mesh(G.ponytail, hairMat);
-        tail.position.set(0, 0.012, -0.088);
+        tail.position.set(0, 0.014, -0.098);
+        assets.addToonOutline(tail, 1.08, 1.03, 1.08);
         headPivot.add(tail);
       } else if (style === 5) {
-        // Draped matte headscarf / hijab
-        const hijabCols = ['#8a6168', '#6b2f38', '#2f455c', '#4a6152', '#baa890'];
-        const hMat = assets.getClothMat(hijabCols[seed % hijabCols.length], 0.92);
-        const wrap = new THREE.Mesh(new THREE.SphereGeometry(0.084, 16, 12), hMat);
-        wrap.scale.set(1.03, 1.10, 1.07);
-        wrap.position.set(0, 0.006, -0.014);
+        // Full draped storybook headscarf / hijab (clears skull cleanly from all angles)
+        const hijabCols = ['#b06578', '#873848', '#2f5e8c', '#3d7a5c', '#d4b483'];
+        const hMat = assets.getClothMat(hijabCols[seed % hijabCols.length]);
+        const wrap = new THREE.Mesh(new THREE.SphereGeometry(0.094, 18, 14), hMat);
+        wrap.scale.set(1.04, 1.12, 1.08);
+        wrap.position.set(0, 0.008, -0.010);
+        assets.addToonOutline(wrap, 1.05, 1.04, 1.05);
         headPivot.add(wrap);
-        const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.106, 0.095, 14), hMat);
-        drape.scale.set(1.0, 1.0, 0.80);
+        const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.114, 0.098, 14), hMat);
+        drape.scale.set(1.0, 1.0, 0.82);
         drape.position.set(0, -0.090, -0.008);
+        assets.addToonOutline(drape, 1.05, 1.04, 1.05);
         headPivot.add(drape);
       } else if (style === 6) {
-        // Soft knit beanie with folded cuff + hair peeking underneath
-        headPivot.add(buildHairCrown(0.98, 0.004, true));
-        const beanieCols = ['#6e3535', '#2f4254', '#4d5c45', '#6b5c49'];
-        const bMat = assets.getClothMat(beanieCols[seed % beanieCols.length], 0.94);
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.082, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), bMat);
-        dome.scale.set(1.01, 1.16, 1.09);
-        dome.position.set(0, 0.024, -0.005);
+        // Plush knit beanie with folded cuff + non-clipping hair underneath
+        headPivot.add(buildHairCrown(1.08, 0.012, true));
+        const beanieCols = ['#c24b44', '#2c67a8', '#3e8c5e', '#d99838'];
+        const bMat = assets.getClothMat(beanieCols[seed % beanieCols.length]);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.094, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), bMat);
+        dome.scale.set(1.02, 1.16, 1.09);
+        dome.position.set(0, 0.024, -0.003);
+        assets.addToonOutline(dome, 1.05, 1.04, 1.05);
         headPivot.add(dome);
-        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.077, 0.014, 8, 18), bMat);
+        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.089, 0.016, 10, 20), bMat);
         cuff.rotation.x = Math.PI * 0.5;
         cuff.scale.set(1.0, 1.08, 1.0);
-        cuff.position.set(0, 0.042, -0.005);
+        cuff.position.set(0, 0.044, -0.003);
+        assets.addToonOutline(cuff, 1.05, 1.05, 1.08);
         headPivot.add(cuff);
       } else {
-        // Casual baseball cap with curved visor + hair underneath
-        const capCols = ['#2f4863', '#47614c', '#7a4538', '#3c424a'];
-        const capMat = assets.getClothMat(capCols[seed % capCols.length], 0.90);
-        headPivot.add(buildHairCrown(0.98, 0.006, true));
-        const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.081, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), capMat);
-        capDome.scale.set(1.0, 1.05, 1.09);
-        capDome.position.set(0, 0.022, -0.003);
+        // Casual storybook baseball cap with curved visor + full hair underneath
+        const capCols = ['#2c67a8', '#3e8c5e', '#d95f47', '#efb738'];
+        const capMat = assets.getClothMat(capCols[seed % capCols.length]);
+        headPivot.add(buildHairCrown(1.08, 0.012, true));
+        const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.092, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), capMat);
+        capDome.scale.set(1.02, 1.08, 1.10);
+        capDome.position.set(0, 0.022, -0.002);
+        assets.addToonOutline(capDome, 1.05, 1.05, 1.05);
         headPivot.add(capDome);
         const visor = new THREE.Mesh(G.capVisor, capMat);
-        visor.position.set(0, 0.045, 0.044);
+        visor.position.set(0, 0.048, 0.052);
+        assets.addToonOutline(visor, 1.06, 1.25, 1.06);
         headPivot.add(visor);
       }
     }
@@ -1606,9 +1664,18 @@
 
     const torsoGeo = assets.getDogTorsoGeo(bp.lenMul, bp.widMul, bp.chestDepth);
     const torsoMesh = new THREE.Mesh(torsoGeo, furMat);
+    assets.addToonOutline(torsoMesh, 1.075, 1.075, 1.045);
     torsoPivot.add(torsoMesh);
 
-    // 2. Seamless Muscular Front Legs (tucked cleanly inside brisket/shoulders — ZERO stick gaps!)
+    // Fluffy storybook chest fur ruff (matching the golden retriever icon's plush chest!)
+    const ruffMat = assets.getFurMat(mixHex(coatHex, '#fcefd4', 0.52), accentHex, 'solid');
+    const chestRuff = new THREE.Mesh(G.dogRuff, ruffMat);
+    chestRuff.scale.set(1.18 * bp.widMul, 1.06, 1.05);
+    chestRuff.position.set(0, -0.004, 0.192 * bp.lenMul);
+    assets.addToonOutline(chestRuff, 1.07, 1.07, 1.07);
+    torsoPivot.add(chestRuff);
+
+    // 2. Seamless Muscular Front Legs (cel-shaded with dark ink outlines)
     const frontZ = 0.135 * bp.lenMul;
     const rearZ = -0.148 * bp.lenMul;
     const legHalfX = 0.060 * bp.widMul;
@@ -1621,6 +1688,7 @@
       const upper = new THREE.Mesh(G.dogUpperLeg, solidFurMat);
       upper.scale.set(1, bp.legMul, 1);
       upper.position.set(0, -0.056 * bp.legMul, 0);
+      assets.addToonOutline(upper, 1.11, 1.04, 1.11);
       sh.add(upper);
 
       const elbow = new THREE.Group();
@@ -1630,10 +1698,12 @@
       const lower = new THREE.Mesh(G.dogLowerLeg, solidFurMat);
       lower.scale.set(1, bp.legMul, 1);
       lower.position.set(0, -0.058 * bp.legMul, 0);
+      assets.addToonOutline(lower, 1.12, 1.04, 1.12);
       elbow.add(lower);
 
       const paw = new THREE.Mesh(G.dogPaw, pawMat);
       paw.position.set(0, -0.122 * bp.legMul, 0.008);
+      assets.addToonOutline(paw, 1.10, 1.14, 1.09);
       elbow.add(paw);
 
       return { sh, elbow };
@@ -1649,6 +1719,7 @@
       thigh.scale.set(1, bp.legMul, 1.12);
       thigh.position.set(0, -0.056 * bp.legMul, 0.014);
       thigh.rotation.x = -0.22;
+      assets.addToonOutline(thigh, 1.09, 1.04, 1.09);
       hip.add(thigh);
 
       const hock = new THREE.Group();
@@ -1659,10 +1730,12 @@
       met.scale.set(1, bp.legMul, 1);
       met.position.set(0, -0.058 * bp.legMul, 0.014);
       met.rotation.x = 0.18;
+      assets.addToonOutline(met, 1.12, 1.04, 1.12);
       hock.add(met);
 
       const paw = new THREE.Mesh(G.dogPaw, pawMat);
       paw.position.set(0, -0.120 * bp.legMul, 0.026);
+      assets.addToonOutline(paw, 1.10, 1.14, 1.09);
       hock.add(paw);
 
       return { hip, hock };
@@ -1673,7 +1746,7 @@
     const legBL = makeHindLeg(-legHalfX * 1.02);
     const legBR = makeHindLeg(legHalfX * 1.02);
 
-    // 4. Sculpted Muscular Canine Neck + Snug Leather Collar + Brass ID Tag + Leash Anchor
+    // 4. Sculpted Canine Neck + Vibrant Icon-Matched Collar + Bright Gold Medallion Tag + Leash Anchor
     const neckPivot = new THREE.Group();
     neckPivot.position.set(0, 0.036, 0.176 * bp.lenMul);
     torsoPivot.add(neckPivot);
@@ -1681,69 +1754,104 @@
     const neckMesh = new THREE.Mesh(G.dogNeck, solidFurMat);
     neckMesh.position.set(0, 0.005, 0.005);
     neckMesh.rotation.x = 0.42;
+    assets.addToonOutline(neckMesh, 1.08, 1.04, 1.08);
     neckPivot.add(neckMesh);
 
-    const collarPalette = ['#9e3a48', '#2c6b8e', '#587842', '#9c4c2c', '#8c6e2c'];
+    // Blueprint cobalt blue featured first to match the iconic collar + gold tag!
+    const collarPalette = ['#265fa3', '#d4464b', '#3a8c56', '#d6782d', '#7c4c94'];
     const collarMat = assets.getLeatherMat(collarPalette[seed % collarPalette.length]);
     const collar = new THREE.Mesh(G.dogCollar, collarMat);
     collar.position.set(0, 0.054, 0.032);
     collar.rotation.x = Math.PI * 0.5 + 0.42;
     collar.scale.set(0.98, 1.04, 1.0);
+    assets.addToonOutline(collar, 1.08, 1.08, 1.12);
     neckPivot.add(collar);
 
     const tag = new THREE.Mesh(G.dogTag, assets.getBrassMat());
-    tag.position.set(0, 0.018, 0.088);
+    tag.position.set(0, 0.016, 0.094);
     tag.rotation.x = Math.PI * 0.5;
+    assets.addToonOutline(tag, 1.14, 1.40, 1.14);
     neckPivot.add(tag);
 
     const collarAnchor = new THREE.Object3D();
     collarAnchor.position.set(0, 0.088, 0.006);
     neckPivot.add(collarAnchor);
 
-    // 5. Sculpted Canine Head (Outward-Normal Skull + Blended Wedge Muzzle + Wet Nose + Recessed Soulful Eyes + Natural Ears)
+    // 5. Expressive Storybook Cartoon Canine Head (Slightly Larger Friendly Head + Catchlight Eyes + Happy Smile & Pink Tongue)
     const headPivot = new THREE.Group();
-    headPivot.position.set(0, 0.118, 0.064);
+    headPivot.position.set(0, 0.122, 0.064);
+    headPivot.scale.setScalar(1.16);
     neckPivot.add(headPivot);
 
     const skull = new THREE.Mesh(assets.getDogHeadGeo(bp.widMul), solidFurMat);
+    assets.addToonOutline(skull, 1.075, 1.075, 1.065);
     headPivot.add(skull);
 
-    // Matte curly topknot for Poodles
+    // Fluffy curly topknot for Poodles
     if (bp.isPoodle) {
-      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.060, 1), solidFurMat);
-      crown.scale.set(1.04, 0.72, 1.0);
+      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.062, 1), solidFurMat);
+      crown.scale.set(1.04, 0.74, 1.0);
       crown.position.set(0, 0.064, -0.005);
+      assets.addToonOutline(crown, 1.07, 1.08, 1.07);
       headPivot.add(crown);
     }
 
     const muzzle = new THREE.Mesh(assets.getDogMuzzleGeo(bp.snoutMul, bp.widMul), muzzleMat);
-    muzzle.position.set(0, -0.014, 0.060);
-    muzzle.rotation.x = 0.08;
+    muzzle.position.set(0, -0.012, 0.060);
+    muzzle.rotation.x = 0.06;
+    assets.addToonOutline(muzzle, 1.08, 1.08, 1.06);
     headPivot.add(muzzle);
 
-    // Glossy wet rounded nose pad
+    // Happy cartoon open-mouth smile + cheerful pink tongue (signature golden retriever expression!)
+    const mouthBack = new THREE.Mesh(G.dogTongue, assets.getMouthDarkMat());
+    mouthBack.scale.set(1.48 * bp.widMul, 0.62, 1.05);
+    mouthBack.position.set(0, -0.036, 0.066 + 0.038 * bp.snoutMul);
+    headPivot.add(mouthBack);
+
+    const tongue = new THREE.Mesh(G.dogTongue, assets.getTongueMat());
+    tongue.scale.set(0.94, 0.42, 1.24);
+    tongue.position.set(0, -0.044, 0.072 + 0.052 * bp.snoutMul);
+    tongue.rotation.x = 0.45;
+    assets.addToonOutline(tongue, 1.09, 1.15, 1.08);
+    headPivot.add(tongue);
+
+    // Glossy cartoon wet nose pad + subtle highlight
     const nose = new THREE.Mesh(G.dogNose, assets.getWetNoseMat());
-    nose.position.set(0, -0.010, 0.060 + 0.112 * bp.snoutMul);
+    nose.position.set(0, -0.008, 0.062 + 0.112 * bp.snoutMul);
     headPivot.add(nose);
 
-    // Recessed warm dark-amber dog eyes nestled cleanly under the brow stop
+    const noseShine = new THREE.Mesh(G.dogEyeCatchlight, assets.getCatchlightMat());
+    noseShine.scale.set(0.95, 0.65, 0.65);
+    noseShine.position.set(-0.006, 0.000, 0.072 + 0.114 * bp.snoutMul);
+    headPivot.add(noseShine);
+
+    // Expressive sparkling cartoon dog eyes with bright white catchlight dots
     const eyeMeshes = [];
     for (const s of [-1, 1]) {
+      const eyeGroup = new THREE.Group();
+      eyeGroup.position.set(s * 0.042 * bp.widMul, 0.025, 0.058);
+
       const eye = new THREE.Mesh(G.dogEye, assets.getDogEyeMat());
-      eye.position.set(s * 0.042 * bp.widMul, 0.022, 0.058);
-      eye.scale.set(0.92, 0.96, 0.72);
-      headPivot.add(eye);
-      eyeMeshes.push(eye);
+      eye.scale.set(0.96, 1.02, 0.78);
+      eyeGroup.add(eye);
+
+      const catchlight = new THREE.Mesh(G.dogEyeCatchlight, assets.getCatchlightMat());
+      catchlight.position.set(-0.0045, 0.0048, 0.0098);
+      eyeGroup.add(catchlight);
+
+      headPivot.add(eyeGroup);
+      eyeMeshes.push(eyeGroup);
     }
 
-    // Well-proportioned Natural Perked Ears OR Soft Folded Drop Ears (seated deeply into skull)
+    // Well-proportioned Cartoon Perked Ears OR Soft Folded Drop Ears with dark ink outlines
     const earL = new THREE.Group();
     const earR = new THREE.Group();
     for (const [grp, s] of [[earL, -1], [earR, 1]]) {
       if (bp.perked) {
         grp.position.set(s * 0.048 * bp.widMul, 0.050, -0.014);
         const outer = new THREE.Mesh(G.dogPerkedEar, earMat);
-        outer.scale.set(bp.isCorgi ? 1.12 : 0.96, bp.isCorgi ? 1.15 : 0.96, 1.0);
+        outer.scale.set(bp.isCorgi ? 1.14 : 1.00, bp.isCorgi ? 1.16 : 1.00, 1.0);
+        assets.addToonOutline(outer, 1.09, 1.06, 1.18);
         grp.add(outer);
         const inner = new THREE.Mesh(G.dogPerkedEar, innerEarMat);
         inner.scale.set(0.56, 0.68, 0.50);
@@ -1752,9 +1860,10 @@
         grp.rotation.z = -s * 0.22;
         grp.rotation.y = s * 0.18;
       } else {
-        grp.position.set(s * 0.060 * bp.widMul, 0.042, -0.008);
+        grp.position.set(s * 0.060 * bp.widMul, 0.044, -0.008);
         const flap = new THREE.Mesh(G.dogDropEar, earMat);
-        flap.scale.set(1.0, bp.isBeagle || bp.isDachshund ? 1.12 : 0.94, 1.0);
+        flap.scale.set(1.06, bp.isBeagle || bp.isDachshund ? 1.14 : 1.00, 1.0);
+        assets.addToonOutline(flap, 1.09, 1.06, 1.18);
         grp.add(flap);
         grp.rotation.y = s * (Math.PI * 0.44);
         grp.rotation.z = -s * 0.14;
@@ -1762,26 +1871,28 @@
       headPivot.add(grp);
     }
 
-    // 6. Smooth Tapered Articulated Tail (rounded seamless joints!)
+    // 6. Plush Curved Bushy Cartoon Tail with dark ink outlines
     const tailBase = new THREE.Group();
     tailBase.position.set(0, 0.036, -0.214 * bp.lenMul);
     torsoPivot.add(tailBase);
 
-    const tailLen = (bp.isBulldog || bp.isCorgi) ? 0.44 : 1.0;
+    const tailLen = (bp.isBulldog || bp.isCorgi) ? 0.46 : 1.04;
     const tailSeg1 = new THREE.Mesh(G.dogTailSeg, solidFurMat);
-    tailSeg1.scale.set(bp.isHusky ? 1.22 : 1.0, tailLen, bp.isHusky ? 1.22 : 1.0);
-    tailSeg1.position.set(0, 0.042 * tailLen, -0.024 * tailLen);
-    tailSeg1.rotation.x = bp.isHusky ? -0.35 : -0.66;
+    tailSeg1.scale.set(bp.isHusky ? 1.24 : 1.08, tailLen, bp.isHusky ? 1.24 : 1.08);
+    tailSeg1.position.set(0, 0.044 * tailLen, -0.024 * tailLen);
+    tailSeg1.rotation.x = bp.isHusky ? -0.35 : -0.62;
+    assets.addToonOutline(tailSeg1, 1.11, 1.05, 1.11);
     tailBase.add(tailSeg1);
 
     const tailMid = new THREE.Group();
-    tailMid.position.set(0, 0.074 * tailLen, -0.052 * tailLen);
+    tailMid.position.set(0, 0.076 * tailLen, -0.052 * tailLen);
     tailBase.add(tailMid);
     if (!bp.isBulldog && !bp.isCorgi) {
-      const tailSeg2 = new THREE.Mesh(G.dogTailTip, bp.isHusky ? muzzleMat : solidFurMat);
-      tailSeg2.scale.set(bp.isHusky ? 1.15 : 0.92, 0.95, bp.isHusky ? 1.15 : 0.92);
-      tailSeg2.position.set(0, 0.038, -0.022);
-      tailSeg2.rotation.x = bp.isHusky ? 0.34 : -0.46;
+      const tailSeg2 = new THREE.Mesh(G.dogTailTip, bp.isHusky ? muzzleMat : ruffMat);
+      tailSeg2.scale.set(bp.isHusky ? 1.18 : 1.02, 1.02, bp.isHusky ? 1.18 : 1.02);
+      tailSeg2.position.set(0, 0.040, -0.022);
+      tailSeg2.rotation.x = bp.isHusky ? 0.34 : -0.36;
+      assets.addToonOutline(tailSeg2, 1.12, 1.06, 1.12);
       tailMid.add(tailSeg2);
     }
 
@@ -1849,7 +1960,7 @@
 
         // Natural blinking every ~3.8s
         const blinkT = (elapsed + (seed % 19) * 0.37) % 3.8;
-        const blinkScaleY = blinkT > 3.66 ? 0.12 : 0.96;
+        const blinkScaleY = blinkT > 3.66 ? 0.12 : 1.0;
         eyeMeshes[0].scale.y = blinkScaleY;
         eyeMeshes[1].scale.y = blinkScaleY;
 

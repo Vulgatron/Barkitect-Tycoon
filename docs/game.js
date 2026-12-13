@@ -210,6 +210,11 @@
     BAN_STRIKE_THRESHOLD: 4,
     BAN_WINDOW_DAYS: 7,
     MIN_BAN_DURATION_DAYS: 7,
+    DOUBLE_ENTRY_BAN_THRESHOLD: 3,
+    DOUBLE_ENTRY_MIN_ODDS: 0.35,
+    DOUBLE_ENTRY_MAX_ODDS: 0.70,
+    DOUBLE_ENTRY_REJECT_WAIT_DAYS: 2,
+    DOUBLE_ENTRY_CLEANUP_BONUS: 0.20,
     ONE_YEAR_BAN_DAYS: 365,
     FOURTH_BAN_THRESHOLD: 4,
     STAFF_FEEDBACK_INTERVAL_DAYS: 7,
@@ -745,31 +750,80 @@
     return Math.max(ENFORCEMENT.MIN_ACCEPTANCE_ODDS, Math.min(1.0, raw));
   }
 
-  function resolveAppealOffer(park, profileId, requestedFee) {
+  function calculateDoubleEntryOdds(parkRating, personaId) {
+    const pInfo = getPersonaInfo(personaId);
+    const personaDelta = (pInfo.factor - 0.80) * 0.36;
+    const ratingDelta = Math.max(0, Math.min(4.0, (parkRating || 1.0) - 1.0)) * 0.035;
+    const raw = 0.36 + personaDelta + ratingDelta;
+    return Math.max(ENFORCEMENT.DOUBLE_ENTRY_MIN_ODDS, Math.min(ENFORCEMENT.DOUBLE_ENTRY_MAX_ODDS, raw));
+  }
+
+  function calculateCombinedAppealOdds(baseOffer, requestedFee, parkRating, personaId, requireDoubleEntry = false) {
+    const feeOdds = calculateAcceptanceOdds(baseOffer, requestedFee, parkRating, personaId);
+    if (!requireDoubleEntry) return feeOdds;
+    const doubleOdds = calculateDoubleEntryOdds(parkRating, personaId);
+    return Math.max(ENFORCEMENT.MIN_ACCEPTANCE_ODDS, Math.min(ENFORCEMENT.DOUBLE_ENTRY_MAX_ODDS, feeOdds * doubleOdds));
+  }
+
+  function resolveAppealOffer(park, profileId, requestedFee, requireDoubleEntry = false) {
     const idx = (park.bannedGuests || []).findIndex((r) => r.profileId === profileId);
     if (idx < 0) return { accepted: false, feeCollected: 0, message: 'Appeal no longer available.' };
     const rec = park.bannedGuests[idx];
     const appeal = rec.activeAppeal;
     if (!appeal) return { accepted: false, feeCollected: 0, message: `No active appeal for ${rec.ownerName}.` };
 
+    const prof = (park.guestProfiles || []).find((gp) => gp.profileId === profileId);
+    const bans = Math.max(rec.timesBanned || 1, prof ? (prof.timesBanned || 0) : 1);
+    const applyDouble = !!requireDoubleEntry && bans >= ENFORCEMENT.DOUBLE_ENTRY_BAN_THRESHOLD && !(prof && prof.permanentDoubleEntry);
+
     const fee = Math.max(appeal.baseOffer, Math.min(appeal.baseOffer + ENFORCEMENT.MAX_EXTRA_REQUEST, Math.round(requestedFee)));
-    const odds = calculateAcceptanceOdds(appeal.baseOffer, fee, park.rating, rec.ownerPersona);
-    const accepted = fee <= appeal.baseOffer || Math.random() <= odds;
+    const odds = calculateCombinedAppealOdds(appeal.baseOffer, fee, park.rating, rec.ownerPersona, applyDouble);
+    const accepted = (!applyDouble && fee <= appeal.baseOffer) || Math.random() <= odds;
     if (accepted) {
       park.bannedGuests.splice(idx, 1);
-      const prof = (park.guestProfiles || []).find((gp) => gp.profileId === profileId);
       if (prof) {
         prof.fineDays = [];
-        prof.scoopDiligence = Math.min(0.92, (prof.scoopDiligence || 0.4) + 0.14);
+        if (applyDouble) {
+          prof.permanentDoubleEntry = true;
+          prof.scoopDiligence = Math.min(1.0, (prof.scoopDiligence ?? 0.4) + ENFORCEMENT.DOUBLE_ENTRY_CLEANUP_BONUS);
+        } else {
+          prof.scoopDiligence = Math.min(0.92, (prof.scoopDiligence || 0.4) + 0.14);
+        }
       }
       state.cash += fee;
       park.todayIncome.fines = (park.todayIncome.fines || 0) + fee;
       park.totalBanFeesCollected = (park.totalBanFeesCollected || 0) + fee;
-      addPopup(park, park.entranceTile.x + 0.5, park.entranceTile.y + 0.5, `+$${fee} Ban Lifted`, '#4ade80');
-      return { accepted: true, feeCollected: fee, message: `${rec.ownerName} agreed to $${fee}! ${rec.dogName} is welcome back.` };
+      addPopup(
+        park,
+        park.entranceTile.x + 0.5,
+        park.entranceTile.y + 0.5,
+        applyDouble ? `+$${fee} • 2× Entry Deal` : `+$${fee} Ban Lifted`,
+        applyDouble ? '#f4b942' : '#4ade80'
+      );
+      return {
+        accepted: true,
+        feeCollected: fee,
+        appliedDoubleEntry: applyDouble,
+        message: applyDouble
+          ? `${rec.ownerName} accepted $${fee} & permanent 2× entry! (+20% pet cleanup diligence)`
+          : `${rec.ownerName} agreed to $${fee}! ${rec.dogName} is welcome back.`
+      };
     } else {
       rec.activeAppeal = null;
+      if (applyDouble) {
+        rec.minAppealEligibleDay = state.dayNumber + ENFORCEMENT.DOUBLE_ENTRY_REJECT_WAIT_DAYS;
+        rec.appealCooldownSec = 10;
+        rec.lastRejectionReason = 'DOUBLE_ENTRY';
+        return {
+          accepted: false,
+          feeCollected: 0,
+          rejectedDoubleEntry: true,
+          retryDay: rec.minAppealEligibleDay,
+          message: `${rec.ownerName} refused permanent 2× entry — they can appeal again in ${ENFORCEMENT.DOUBLE_ENTRY_REJECT_WAIT_DAYS} days (Day ${rec.minAppealEligibleDay}).`
+        };
+      }
       rec.appealCooldownSec = 70 + Math.random() * 45;
+      rec.lastRejectionReason = 'FEE';
       return { accepted: false, feeCollected: 0, message: `${rec.ownerName} balked at $${fee} and walked away—still banned!` };
     }
   }
@@ -1118,6 +1172,8 @@
 
   function exportCurrentSave() {
     try {
+      saveState(true);
+      if (state.activeModal === 'settings') openModal('settings');
       const exported = saveController.buildPortableExport(state);
       const native = window.BarkitectNative;
       if (native && typeof native.exportSaveFile === 'function') {
@@ -1273,9 +1329,10 @@
     const dogName = profile.dogName;
     const breed = profile.breed;
     const ownerName = profile.ownerName;
-    const fee = park.admissionFee;
+    const isDoublePenalty = !!profile.permanentDoubleEntry;
+    const fee = isDoublePenalty ? park.admissionFee * 2 : park.admissionFee;
     const admEval = evaluateAdmissionFeedback(park);
-    if (admEval.isOverpriced && fee > admEval.fairFee + 18 && Math.random() < 0.45) {
+    if (!isDoublePenalty && admEval.isOverpriced && fee > admEval.fairFee + 18 && Math.random() < 0.45) {
       addPopup(park, ex, ey, `Too pricey! ($${fee})`, '#e85d56');
       if (Math.random() < 0.25) {
         postRichSocialReview(park, {
@@ -1293,7 +1350,7 @@
     }
     state.cash += fee;
     park.todayIncome.admission += fee;
-    addPopup(park, ex, ey, `+$${fee}`, '#86efac');
+    addPopup(park, ex, ey, isDoublePenalty ? `+$${fee} (2× Entry)` : `+$${fee}`, isDoublePenalty ? '#f4b942' : '#86efac');
     if (state.tutorialStep === 0 && state.tutorialIntroConfirmed && state.cash >= CATALOG.PATH_TIERS[0].cost) {
       completeTutorialStep(0);
     }
@@ -1302,6 +1359,7 @@
       id: uid('vis'),
       profileId: profile.profileId,
       ownerPersona: profile.ownerPersona || 'WEEKEND_EXPLORER',
+      permanentDoubleEntry: isDoublePenalty,
       dogName,
       breed,
       ownerName,
@@ -1503,17 +1561,16 @@
 
   function simulateTick(dt) {
     if (isTutorialIntroPaused()) return;
-    state.elapsedSec += dt;
+    if (state.simSpeed === 0) return;
+    const simDt = dt * state.simSpeed;
+    // Freeze all 3D scene motion (attractions, riding dogs, tail wags, guests, ambient sway) while paused
+    state.elapsedSec += dt * Math.min(2.0, state.simSpeed);
     const park = activePark();
 
-    // Update popups even when paused? Only when running
     for (let i = park.popups.length - 1; i >= 0; i--) {
       park.popups[i].age += dt;
       if (park.popups[i].age >= park.popups[i].maxAge) park.popups.splice(i, 1);
     }
-
-    if (state.simSpeed === 0) return;
-    const simDt = dt * state.simSpeed;
 
     // Advance Day (150s full day with 4 quarter-day payroll installments matching native ParkEconomy)
     state.dayProgress += simDt / ENFORCEMENT.DAY_DURATION_SECONDS;
@@ -2611,7 +2668,7 @@
     state.inspector = { kind: 'structure', id: s.id };
     renderInspector();
     triggerHaptic('medium');
-    showToast(`Rotated ${CATALOG.STRUCTURES[s.type]?.short || s.type} to ${rotationLabel(s.rotation)}`);
+    showToast(`Rotated ${CATALOG.STRUCTURES[s.type]?.short || s.type}!`);
     return true;
   }
 
@@ -2657,6 +2714,22 @@
     }
 
     const nextRot = ((((state.itemRotation || 0) + delta) % 4) + 4) % 4;
+    if (tool.kind === 'relocate') {
+      state.itemRotation = nextRot;
+      if (anchorTile) {
+        const check = evaluateStructurePlacement(park, type, anchorTile.x, anchorTile.y, nextRot, ignoreId);
+        state.ghost = {
+          tile: { x: anchorTile.x, y: anchorTile.y },
+          edge: state.ghost ? state.ghost.edge : null,
+          valid: check.valid,
+          reason: check.reason
+        };
+      }
+      triggerHaptic('light');
+      updateHud();
+      return true;
+    }
+
     if (anchorTile) {
       const check = evaluateStructurePlacement(park, type, anchorTile.x, anchorTile.y, nextRot, ignoreId);
       if (!check.valid) {
@@ -3065,7 +3138,7 @@
       b.classList.toggle('active', state.dockExpanded && b.dataset.tab === state.activeTab);
     });
 
-    // Top action banner: rotation menu appears ONLY when the user selects Rotate on an item
+    // Top action banner: rotation buttons appear when rotating an item OR moving a selected structure (direction-free)
     const moveBanner = document.getElementById('move-banner');
     const bannerText = document.getElementById('move-banner-text');
     const rotCcw = document.getElementById('rotate-ccw-btn');
@@ -3081,8 +3154,8 @@
       moveBanner.classList.toggle('blocked', !rotValid);
       if (bannerText) {
         bannerText.textContent = rotValid
-          ? `ROTATE: ${itemLabel} • Facing ${rotationLabel(state.itemRotation)} — Tap Object or Arrows`
-          : `BLOCKED: ${itemLabel} (${rotationLabel(state.itemRotation)}) collides — rotate to a clear angle`;
+          ? `ROTATE: ${itemLabel} — Tap Object or Arrows`
+          : `BLOCKED: ${itemLabel} collides — rotate to a clear spot`;
       }
       if (rotCcw) rotCcw.classList.remove('hidden');
       if (rotCw) rotCw.classList.remove('hidden');
@@ -3097,6 +3170,7 @@
       moveBanner.classList.remove('hidden');
       moveBanner.classList.remove('blocked');
       const s = state.tool.structureId ? park.structures.find((x) => x.id === state.tool.structureId) : null;
+      const showMoveRotate = !!(s && !state.tool.movingGate);
       if (bannerText) {
         bannerText.textContent = state.tool.movingGate
           ? 'MOVING: Park Entrance Gate — Tap Green Outer Edge'
@@ -3104,8 +3178,8 @@
             ? `MOVING: ${CATALOG.STRUCTURES[s.type]?.short || s.type} — Tap Destination`
             : 'MOVE MODE (Auto-Paused) — Tap Structure or Entrance Gate';
       }
-      if (rotCcw) rotCcw.classList.add('hidden');
-      if (rotCw) rotCw.classList.add('hidden');
+      if (rotCcw) rotCcw.classList.toggle('hidden', !showMoveRotate);
+      if (rotCw) rotCw.classList.toggle('hidden', !showMoveRotate);
       if (rotCancel) rotCancel.classList.add('hidden');
       if (moveDone) {
         moveDone.textContent = 'Done';
@@ -4332,11 +4406,13 @@
       const strikes = prof ? recentFinesCount(prof, state.dayNumber) : (v.weeklyFineCount || 0);
       const strikeBadgeCls = strikes >= 3 ? 'coral' : strikes > 0 ? 'gold' : 'green';
       const strikeLabel = strikes === 0 ? '0/4 • Clean' : strikes >= 3 ? `${strikes}/4 • 1 more = Ban!` : `${strikes}/4 fines`;
+      const hasDoubleEntry = !!(v.permanentDoubleEntry || (prof && prof.permanentDoubleEntry));
       title.textContent = `${v.dogName} (${v.breed})`;
       sub.textContent = `Owner: ${v.ownerName} • ${v.dogSize} Dog`;
       body.innerHTML = `
         <div class="ui-card">
           <div class="ui-row"><span>Activity</span><span class="pill-badge sky">${v.activity}</span></div>
+          ${hasDoubleEntry ? `<div class="ui-row"><span>Entry Status</span><span class="pill-badge gold">2× Entry Penalty ($${park.admissionFee * 2}/visit)</span></div>` : ''}
           <div class="ui-row"><span>Litter Fines (7d)</span><span class="pill-badge ${strikeBadgeCls}">${strikeLabel}</span></div>
           <div class="ui-row"><span>Fun</span><strong>${Math.round(v.fun)}%</strong></div>
           <div class="stat-bar"><div class="stat-bar-fill" style="width:${v.fun}%"></div></div>
@@ -5039,10 +5115,11 @@
         : park.visitors.map((v) => {
           const prof = (park.guestProfiles || []).find((gp) => gp.profileId === v.profileId);
           const strikes = prof ? recentFinesCount(prof, state.dayNumber) : (v.weeklyFineCount || 0);
+          const hasDoubleEntry = !!(v.permanentDoubleEntry || (prof && prof.permanentDoubleEntry));
           return `
           <div class="fg-card">
             <div class="fg-row"><strong>🐾 ${v.dogName} (${v.breed})</strong>
-              <div>${strikes > 0 ? `<span class="pill-badge ${strikes >= 3 ? 'coral' : 'gold'}">${strikes}/4 fines</span> ` : ''}<span class="pill-badge sky">${v.activity}</span></div>
+              <div>${hasDoubleEntry ? '<span class="pill-badge gold">2× Entry</span> ' : ''}${strikes > 0 ? `<span class="pill-badge ${strikes >= 3 ? 'coral' : 'gold'}">${strikes}/4 fines</span> ` : ''}<span class="pill-badge sky">${v.activity}</span></div>
             </div>
             <div class="fg-row"><span>Owner: ${v.ownerName} • Fun ${Math.round(v.fun)}%</span><button class="ui-btn" data-jump-v="${v.id}">🎯 Find</button></div>
           </div>`;
@@ -5130,6 +5207,8 @@
             const lifetime = Math.max(rec.lifetimeOffensesCount || rec.offensesCount || 4, prof ? (prof.totalFinesCount || 0) : 0);
             const days = (rec.offenseDays && rec.offenseDays.length > 0) ? rec.offenseDays : (prof ? prof.offenseDays : []);
             const bans = Math.max(rec.timesBanned || 1, prof ? (prof.timesBanned || 0) : 1);
+            const canDoubleEntry = bans >= ENFORCEMENT.DOUBLE_ENTRY_BAN_THRESHOLD && !(prof && prof.permanentDoubleEntry);
+            const doubleOddsPct = Math.round(calculateDoubleEntryOdds(park.rating, rec.ownerPersona) * 100);
             const col = colorForName(rec.ownerName);
             html += `
               <div class="appeal-card" data-appeal-card="${rec.profileId}" data-base="${app.baseOffer}" data-max="${maxReq}" data-persona="${rec.ownerPersona}">
@@ -5156,6 +5235,14 @@
                     <input type="range" class="neg-slider" min="${app.baseOffer}" max="${maxReq}" step="${ENFORCEMENT.COUNTER_OFFER_STEP}" value="${app.baseOffer}" aria-label="Requested re-entry fee for ${rec.ownerName}">
                     <button type="button" class="neg-step-btn neg-plus">+$5</button>
                   </div>
+                  ${canDoubleEntry ? `
+                  <label class="neg-double-row">
+                    <input type="checkbox" class="neg-double-entry" aria-label="Permanently double entry fee for ${rec.ownerName}">
+                    <div class="neg-double-copy">
+                      <strong>3-Ban Penalty: Permanently Double Entry Fee (2×)</strong>
+                      <span>Charges $${park.admissionFee * 2}/visit forever • +20% pet cleanup diligence • ~${doubleOddsPct}% base odds • Refusal = 2-day wait</span>
+                    </div>
+                  </label>` : ''}
                   <div class="neg-actions-row">
                     <button type="button" class="ui-btn primary neg-submit">Accept $${app.baseOffer} (100%)</button>
                     <button type="button" class="ui-btn coral neg-decline">Decline</button>
@@ -5190,6 +5277,10 @@
               const remYear = Math.max(1, (rec.banExpiresDay || (rec.bannedDay + 365)) - state.dayNumber);
               badgeText = `1-YEAR (${remYear}d left)`;
               statusLine = `1-Year Ban active — no appeals allowed (${remYear} days left).`;
+              statusCls = 'gold';
+            } else if (waitDays > 0 && rec.lastRejectionReason === 'DOUBLE_ENTRY') {
+              badgeText = `2× REFUSED • ${waitDays}D`;
+              statusLine = `Refused 2× Entry • Appeal eligible in ${waitDays} day${waitDays === 1 ? '' : 's'}.`;
               statusCls = 'gold';
             } else if (waitDays > 0) {
               badgeText = `1-WK MIN • ${waitDays}D`;
@@ -5270,11 +5361,13 @@
         const oddsFill = card.querySelector('.neg-odds-fill');
         const submitBtn = card.querySelector('.neg-submit');
         const declineBtn = card.querySelector('.neg-decline');
+        const doubleCheck = card.querySelector('.neg-double-entry');
 
         const syncNegotiation = (val) => {
           const clamped = Math.max(baseOffer, Math.min(maxReq, Math.round(val / 5) * 5));
           slider.value = String(clamped);
-          const odds = calculateAcceptanceOdds(baseOffer, clamped, park.rating, persona);
+          const reqDouble = !!(doubleCheck && doubleCheck.checked);
+          const odds = calculateCombinedAppealOdds(baseOffer, clamped, park.rating, persona, reqDouble);
           const pct = Math.round(odds * 100);
           feeVal.textContent = `$${clamped}`;
           minusBtn.disabled = clamped <= baseOffer;
@@ -5291,17 +5384,24 @@
             oddsPill.classList.add('low');
             oddsFill.style.background = '#e85d56';
           }
-          oddsPill.textContent = clamped === baseOffer ? '100% Guaranteed' : `${pct}% Odds`;
-          submitBtn.textContent = clamped === baseOffer
-            ? `Accept $${clamped} (100%)`
-            : `Request $${clamped} (${pct}% odds)`;
+          if (!reqDouble && clamped === baseOffer) {
+            oddsPill.textContent = '100% Guaranteed';
+            submitBtn.textContent = `Accept $${clamped} (100%)`;
+          } else if (reqDouble) {
+            oddsPill.textContent = `${pct}% Odds (2× Entry)`;
+            submitBtn.textContent = `Propose $${clamped} + 2× Entry (${pct}%)`;
+          } else {
+            oddsPill.textContent = `${pct}% Odds`;
+            submitBtn.textContent = `Request $${clamped} (${pct}% odds)`;
+          }
         };
 
         slider.oninput = () => syncNegotiation(Number(slider.value));
         minusBtn.onclick = () => syncNegotiation(Number(slider.value) - ENFORCEMENT.COUNTER_OFFER_STEP);
         plusBtn.onclick = () => syncNegotiation(Number(slider.value) + ENFORCEMENT.COUNTER_OFFER_STEP);
+        if (doubleCheck) doubleCheck.onchange = () => syncNegotiation(Number(slider.value));
         submitBtn.onclick = () => {
-          const res = resolveAppealOffer(park, profileId, Number(slider.value));
+          const res = resolveAppealOffer(park, profileId, Number(slider.value), !!(doubleCheck && doubleCheck.checked));
           showToast(res.message);
           saveState(true);
           updateHud();
@@ -5448,8 +5548,7 @@
           </div>
           <div style="font-size:11px;color:#a7c4b5;margin-top:2px">${storageLabel}<br/>${lastSaveText}</div>
           <div class="ui-row" style="margin-top:8px">
-            <button class="ui-btn primary" id="btn-save-now">💾 Save Now</button>
-            <button class="ui-btn gold" id="btn-export-save">⬇ Export Save (.json)</button>
+            <button class="ui-btn gold" id="btn-export-save">⬇ Save &amp; Export (.json)</button>
             <button class="ui-btn" id="btn-import-save">⬆ Import Save (.json)</button>
           </div>
         </div>
@@ -5497,10 +5596,6 @@
         renderInspector();
         updateHud();
         showToast('Tutorial restarted — tap Let\'s Go when ready!');
-      };
-      document.getElementById('btn-save-now').onclick = () => {
-        saveState(false);
-        openModal('settings');
       };
       document.getElementById('btn-export-save').onclick = () => exportCurrentSave();
       document.getElementById('btn-import-save').onclick = () => requestImportSave();

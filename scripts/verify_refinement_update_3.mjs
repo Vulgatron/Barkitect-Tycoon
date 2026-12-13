@@ -481,3 +481,82 @@ test('8. Unified top rotation bar replaces duplicate right-side controls and unu
   assert.ok(fs.existsSync('docs/textures/tex_park_grass.jpg'), 'docs/textures/tex_park_grass.jpg must remain intact');
 });
 
+test('9. Move+Rotate (direction-free), Save-before-Export, Pause freeze, 3-ban 2x entry (+20% cleanup & 2-day retry), non-clipping hair, and icon toon styling', () => {
+  const gameSrc = fs.readFileSync('docs/game.js', 'utf8');
+  const charSrc = fs.readFileSync('docs/three_characters.js', 'utf8');
+  const docsSw = fs.readFileSync('docs/sw.js', 'utf8');
+  const rootSw = fs.readFileSync('sw.js', 'utf8');
+  const { SaveCore } = loadModules();
+
+  // 1. Move automatically shows rotate buttons; NO direction/degrees in rotation banner or toast
+  assert.ok(gameSrc.includes('const showMoveRotate = !!(s && !state.tool.movingGate);'), 'Move mode must auto-show rotate buttons when a structure is selected');
+  assert.ok(gameSrc.includes("if (rotCcw) rotCcw.classList.toggle('hidden', !showMoveRotate);"), 'Move mode must toggle rotCcw visibility');
+  assert.ok(gameSrc.includes("if (rotCw) rotCw.classList.toggle('hidden', !showMoveRotate);"), 'Move mode must toggle rotCw visibility');
+  assert.ok(!gameSrc.includes('Facing ${rotationLabel('), 'Rotation banner must not show cardinal direction or degrees');
+  assert.ok(!gameSrc.includes('to ${rotationLabel('), 'Rotation confirmation toast must not show cardinal direction or degrees');
+
+  // 2. Save Now removed from Settings menu and Export calls saveState(true) before exporting
+  assert.ok(!gameSrc.includes('id="btn-save-now"'), 'Save Now button must be removed from Settings menu');
+  assert.ok(!gameSrc.includes("getElementById('btn-save-now')"), 'Save Now handler must be removed');
+  const exportIdx = gameSrc.indexOf('function exportCurrentSave()');
+  assert.ok(exportIdx > 0, 'Missing exportCurrentSave');
+  const exportBody = gameSrc.slice(exportIdx, exportIdx + 420);
+  const saveIdx = exportBody.indexOf('saveState(true)');
+  const buildIdx = exportBody.indexOf('saveController.buildPortableExport(state)');
+  assert.ok(saveIdx > 0 && buildIdx > saveIdx, 'exportCurrentSave must call saveState(true) before buildPortableExport');
+
+  // 3. Complete pause freeze: simSpeed === 0 return happens BEFORE state.elapsedSec advances
+  const simIdx = gameSrc.indexOf('function simulateTick(dt)');
+  assert.ok(simIdx > 0, 'Missing simulateTick');
+  const simHead = gameSrc.slice(simIdx, simIdx + 400);
+  const pauseRetIdx = simHead.indexOf('if (state.simSpeed === 0) return;');
+  const elapsedIdx = simHead.indexOf('state.elapsedSec +=');
+  assert.ok(pauseRetIdx > 0 && elapsedIdx > pauseRetIdx, 'state.elapsedSec must not advance while simSpeed === 0 (freezes rides and tail wags)');
+
+  // 4. 3-ban permanent 2x entry option, persona/rating RNG (35-70%), +20% pet cleanup diligence, 2-day retry wait, 2x admission charge
+  assert.ok(gameSrc.includes('DOUBLE_ENTRY_BAN_THRESHOLD: 3'), 'Missing 3-ban threshold');
+  assert.ok(gameSrc.includes('DOUBLE_ENTRY_MIN_ODDS: 0.35') && gameSrc.includes('DOUBLE_ENTRY_MAX_ODDS: 0.70'), 'Missing 35%-70% double entry RNG bounds');
+  assert.ok(gameSrc.includes('DOUBLE_ENTRY_REJECT_WAIT_DAYS: 2'), 'Missing 2-day retry wait on rejection');
+  assert.ok(gameSrc.includes('DOUBLE_ENTRY_CLEANUP_BONUS: 0.20'), 'Missing +20% pet cleanup bonus');
+  assert.ok(gameSrc.includes('function calculateDoubleEntryOdds('), 'Missing calculateDoubleEntryOdds');
+  assert.ok(gameSrc.includes('class="neg-double-entry"'), 'Missing toggleable 2x entry checkbox in Banned appeals UI');
+  assert.ok(gameSrc.includes('prof.permanentDoubleEntry = true;'), 'Missing permanentDoubleEntry persistence on acceptance');
+  assert.ok(gameSrc.includes('prof.scoopDiligence = Math.min(1.0, (prof.scoopDiligence ?? 0.4) + ENFORCEMENT.DOUBLE_ENTRY_CLEANUP_BONUS);'), 'Missing +20% scoopDiligence boost on 2x acceptance');
+  assert.ok(gameSrc.includes('rec.minAppealEligibleDay = state.dayNumber + ENFORCEMENT.DOUBLE_ENTRY_REJECT_WAIT_DAYS;'), 'Missing 2-day cooldown on 2x refusal');
+  assert.ok(gameSrc.includes('const fee = isDoublePenalty ? park.admissionFee * 2 : park.admissionFee;'), 'Missing 2x admission charge in spawnVisitor');
+
+  // Verify SaveCore v2 round-trips permanentDoubleEntry on both guestProfiles and active visitors
+  const sampleState = {
+    cash: 900,
+    dayNumber: 15,
+    dayProgress: 0.2,
+    simSpeed: 1,
+    elapsedSec: 50,
+    activeParkId: 'NEIGHBORHOOD_MEADOW',
+    parks: {
+      NEIGHBORHOOD_MEADOW: makePark({
+        guestProfiles: [{ profileId: 'gp_3ban', ownerName: 'Alex', dogName: 'Biscuit', timesBanned: 3, permanentDoubleEntry: true, scoopDiligence: 0.65 }],
+        visitors: [{ id: 'v_3ban', profileId: 'gp_3ban', ownerName: 'Alex', dogName: 'Biscuit', permanentDoubleEntry: true }]
+      })
+    }
+  };
+  const saved = SaveCore.validateAndMigrateSavePayload(JSON.stringify(SaveCore.createCanonicalEnvelope(sampleState, 1)));
+  assert.equal(saved.ok, true);
+  assert.equal(saved.stateData.parks.NEIGHBORHOOD_MEADOW.guestProfiles[0].permanentDoubleEntry, true);
+  assert.equal(saved.stateData.parks.NEIGHBORHOOD_MEADOW.guestProfiles[0].scoopDiligence, 0.65);
+  assert.equal(saved.stateData.parks.NEIGHBORHOOD_MEADOW.visitors[0].permanentDoubleEntry, true);
+
+  // 5. Icon-matched cel-shaded toon look, dark ink outlines, expressive dog smile/tongue, and non-clipping guest hair clearance
+  assert.ok(charSrc.includes('new THREE.MeshToonMaterial('), 'Characters must use MeshToonMaterial cel shading');
+  assert.ok(charSrc.includes('new THREE.DataTexture(gradData, 4, 1'), 'Missing 4-band cel gradientMap');
+  assert.ok(charSrc.includes("color: new THREE.Color('#2b170b')"), 'Missing warm dark-espresso toon ink outline color');
+  assert.ok(charSrc.includes('function addToonOutline('), 'Missing inverted-hull toon outline helper');
+  assert.ok(charSrc.includes('dogEyeCatchlight') && charSrc.includes('dogTongue') && charSrc.includes('dogRuff'), 'Missing expressive icon-matched dog features');
+  assert.ok(charSrc.includes('new THREE.SphereGeometry(0.088, 18, 14'), 'Hair crown radius must clear human skull rx=0.072/ry=0.094/rz=0.081 without bald spots');
+
+  // 6. Service Worker caches synced at v23
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v23';"), 'docs/sw.js must be bumped to v23');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v23';"), 'sw.js must be bumped to v23');
+});
+
+

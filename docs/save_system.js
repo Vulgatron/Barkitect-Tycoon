@@ -173,6 +173,7 @@
       id: String(v.id || ''),
       profileId: String(v.profileId || ''),
       ownerPersona: String(v.ownerPersona || 'WEEKEND_EXPLORER'),
+      permanentDoubleEntry: !!v.permanentDoubleEntry,
       dogName: String(v.dogName || 'Astro'),
       breed: String(v.breed || 'Golden Retriever'),
       ownerName: String(v.ownerName || 'Guest'),
