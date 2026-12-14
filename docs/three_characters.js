@@ -419,125 +419,198 @@
       return tex;
     }
 
-    // 5. Expressive Storybook Cartoon Human Face Texture (matching app icon illustration style)
-    function getFaceTexture(skinHex, hairHex, hasBeard, seed) {
-      const key = `${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}`;
+    // 5. Expressive Storybook Cartoon Human Face Texture (2:1 equirectangular UV ratio -> crisp, undistorted eyes, brows & mood smiles)
+    function getFaceTexture(skinHex, hairHex, hasBeard, seed, mood = 'happy') {
+      const m = (mood === 'upset' || mood === 'neutral') ? mood : 'happy';
+      const key = `${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}_${m}`;
       if (cache.faceTextures.has(key)) return cache.faceTextures.get(key);
 
+      // 512x256 matches SphereGeometry's 360deg x 180deg UV span 1:1 so eyes, cheeks & smiles have zero horizontal distortion!
       const c = document.createElement('canvas');
-      c.width = 256;
+      c.width = 512;
       c.height = 256;
       const g = c.getContext('2d');
 
       // Warm cel-friendly base skin
       g.fillStyle = skinHex;
-      g.fillRect(0, 0, 256, 256);
+      g.fillRect(0, 0, 512, 256);
 
-      // Soft warm sunlit forehead + gentle chin contour
-      const grad = g.createLinearGradient(0, 44, 0, 220);
+      // Soft sunlit forehead lift + subtle chin depth
+      const grad = g.createLinearGradient(0, 44, 0, 224);
       grad.addColorStop(0, 'rgba(255,248,236,0.12)');
-      grad.addColorStop(0.60, 'rgba(0,0,0,0.0)');
-      grad.addColorStop(1, 'rgba(43,23,11,0.10)');
+      grad.addColorStop(0.58, 'rgba(0,0,0,0.0)');
+      grad.addColorStop(1, 'rgba(43,23,11,0.12)');
       g.fillStyle = grad;
-      g.fillRect(0, 0, 256, 256);
+      g.fillRect(0, 0, 512, 256);
 
-      // u = 0.5 (x = 128) is nose centerline; y = 124 is eye midline
-      const cx = 128;
-      const eyeY = 123;
-      const eyeSep = 16.5;
+      // Verified SphereGeometry mapping after rotateY(-PI/2): u=0.5 (x=256) is exact front (+Z), v=0.525 (y=122) is eye midline
+      const cx = 256;
+      const eyeY = 122;
+      const eyeSep = 30;
 
-      // Cheerful rosy cartoon cheeks
-      const cheekCol = mixHex(skinHex, '#e86f68', 0.42);
+      // Rosy storybook cartoon cheeks (brightest when happy, softer when neutral/upset)
+      const cheekCol = mixHex(skinHex, '#e86660', 0.48);
+      const cheekAlpha = m === 'happy' ? '96' : (m === 'neutral' ? '58' : '30');
+      const cheekMidAlpha = m === 'happy' ? '4a' : (m === 'neutral' ? '26' : '12');
       for (const s of [-1, 1]) {
-        const chx = cx + s * 24;
-        const chy = eyeY + 17;
-        const rg = g.createRadialGradient(chx, chy, 1, chx, chy, 12.5);
-        rg.addColorStop(0, cheekCol + '78');
-        rg.addColorStop(0.65, cheekCol + '38');
+        const chx = cx + s * 46;
+        const chy = eyeY + 18;
+        const rg = g.createRadialGradient(chx, chy, 2, chx, chy, 18);
+        rg.addColorStop(0, cheekCol + cheekAlpha);
+        rg.addColorStop(0.62, cheekCol + cheekMidAlpha);
         rg.addColorStop(1, cheekCol + '00');
         g.fillStyle = rg;
         g.beginPath();
-        g.ellipse(chx, chy, 12.5, 8.5, 0, 0, Math.PI * 2);
+        g.ellipse(chx, chy, 18, 10.5, 0, 0, Math.PI * 2);
         g.fill();
       }
 
-      // Expressive illustrated eyebrows with clean dark-ink contour
-      g.strokeStyle = mixHex(hairHex, '#2b170b', 0.35);
-      g.lineWidth = 3.4;
+      // Expressive illustrated eyebrows (mood-driven arch & angle)
+      g.strokeStyle = mixHex(hairHex, '#2b170b', 0.42);
+      g.lineWidth = 4.8;
       g.lineCap = 'round';
       for (const s of [-1, 1]) {
         const ex = cx + s * eyeSep;
         g.beginPath();
-        g.moveTo(ex - s * 7.5, eyeY - 10.5);
-        g.quadraticCurveTo(ex + s * 0.5, eyeY - 14.0, ex + s * 7.5, eyeY - 9.8);
+        if (m === 'happy') {
+          g.moveTo(ex - s * 11, eyeY - 15.5);
+          g.quadraticCurveTo(ex + s * 1, eyeY - 22.5, ex + s * 12, eyeY - 15.0);
+        } else if (m === 'upset') {
+          // Furrowed inward brow angle toward nose bridge
+          g.moveTo(ex - s * 12, eyeY - 10.5);
+          g.quadraticCurveTo(ex, eyeY - 14.5, ex + s * 11, eyeY - 19.5);
+        } else {
+          g.moveTo(ex - s * 11, eyeY - 15.0);
+          g.quadraticCurveTo(ex, eyeY - 18.0, ex + s * 11, eyeY - 15.0);
+        }
         g.stroke();
       }
 
-      // Expressive illustrated cartoon eyes (warm dark-espresso irises + crisp white catchlights)
-      const irisPalette = ['#382012', '#4c3018', '#2a4654'];
+      // Expressive illustrated storybook cartoon eyes (warm dark-espresso irises + crisp white catchlights)
+      const irisPalette = ['#382012', '#523218', '#294c5c'];
       const irisCol = irisPalette[seed % irisPalette.length];
       for (const s of [-1, 1]) {
         const ex = cx + s * eyeSep;
+        const eyeRy = m === 'upset' ? 7.6 : 9.4;
 
-        // Clean warm cream eye base
-        g.fillStyle = '#fff9f0';
+        // Clean warm cream sclera
+        g.fillStyle = '#fffaf2';
         g.beginPath();
-        g.ellipse(ex, eyeY, 6.2, 5.4, 0, 0, Math.PI * 2);
+        g.ellipse(ex, eyeY, 11.2, eyeRy, 0, 0, Math.PI * 2);
         g.fill();
 
         // Rich cartoon iris
         g.fillStyle = irisCol;
         g.beginPath();
-        g.ellipse(ex, eyeY + 0.2, 4.3, 4.6, 0, 0, Math.PI * 2);
+        g.ellipse(ex, eyeY + 0.4, 7.6, Math.min(eyeRy - 1.0, 7.8), 0, 0, Math.PI * 2);
         g.fill();
 
-        // Dark pupil center
-        g.fillStyle = '#231309';
+        // Deep espresso pupil
+        g.fillStyle = '#211108';
         g.beginPath();
-        g.arc(ex, eyeY + 0.3, 2.5, 0, Math.PI * 2);
+        g.arc(ex, eyeY + 0.6, 4.4, 0, Math.PI * 2);
         g.fill();
 
-        // Sparkling app-icon style catchlight + secondary twinkle
+        // Sparkling app-icon style catchlight + subtle secondary twinkle
         g.fillStyle = '#ffffff';
         g.beginPath();
-        g.arc(ex - 1.5, eyeY - 1.6, 1.65, 0, Math.PI * 2);
+        g.arc(ex - 2.8, eyeY - 2.6, 2.7, 0, Math.PI * 2);
         g.fill();
         g.beginPath();
-        g.arc(ex + 1.4, eyeY + 1.5, 0.75, 0, Math.PI * 2);
+        g.arc(ex + 2.5, eyeY + 2.4, 1.25, 0, Math.PI * 2);
         g.fill();
 
-        // Crisp dark-espresso cartoon upper lash arc
-        g.strokeStyle = '#2b170b';
-        g.lineWidth = 2.4;
-        g.beginPath();
-        g.moveTo(ex - 6.6, eyeY - 0.5);
-        g.quadraticCurveTo(ex, eyeY - 6.8, ex + 6.6, eyeY - 0.3);
-        g.stroke();
+        // Upper cartoon lash / mood eyelid contour
+        if (m === 'upset') {
+          // Slightly lowered skin eyelid angled inward
+          g.fillStyle = skinHex;
+          g.beginPath();
+          g.moveTo(ex - s * 13, eyeY - 3.0);
+          g.lineTo(ex + s * 13, eyeY - 9.0);
+          g.lineTo(ex + s * 13, eyeY - 14.0);
+          g.lineTo(ex - s * 13, eyeY - 14.0);
+          g.closePath();
+          g.fill();
+
+          g.strokeStyle = '#2b170b';
+          g.lineWidth = 3.8;
+          g.beginPath();
+          g.moveTo(ex - s * 12, eyeY - 2.6);
+          g.lineTo(ex + s * 12, eyeY - 8.4);
+          g.stroke();
+        } else {
+          g.strokeStyle = '#2b170b';
+          g.lineWidth = 3.8;
+          g.beginPath();
+          g.moveTo(ex - 11.8, eyeY - 0.8);
+          g.quadraticCurveTo(ex, eyeY - (m === 'happy' ? 12.2 : 11.0), ex + 11.8, eyeY - 0.6);
+          g.stroke();
+        }
+
+        // Subtle joyful lower lid crinkle when happy
+        if (m === 'happy') {
+          g.strokeStyle = mixHex(skinHex, '#3b1e10', 0.30) + '99';
+          g.lineWidth = 1.8;
+          g.beginPath();
+          g.moveTo(ex - 8.5, eyeY + 8.8);
+          g.quadraticCurveTo(ex, eyeY + 11.0, ex + 8.5, eyeY + 8.8);
+          g.stroke();
+        }
       }
 
-      // Soft warm nose shadow matching cartoon nose tip
-      g.fillStyle = mixHex(skinHex, '#3b1e10', 0.28) + '66';
+      // Soft warm nose underside shadow matching 3D cartoon nose tip
+      g.fillStyle = mixHex(skinHex, '#3b1e10', 0.32) + '75';
       g.beginPath();
-      g.ellipse(cx, eyeY + 16.5, 4.2, 2.0, 0, 0, Math.PI * 2);
+      g.ellipse(cx, eyeY + 17.5, 6.8, 2.8, 0, 0, Math.PI * 2);
       g.fill();
 
-      // Friendly cartoon groomed beard
+      // Friendly cartoon groomed beard (frames jawline cleanly below mouth!)
       if (hasBeard) {
-        const beardCol = mixHex(hairHex, '#2b170b', 0.14);
-        g.fillStyle = beardCol + 'cc';
+        const beardCol = mixHex(hairHex, '#2b170b', 0.16);
+        g.fillStyle = beardCol + 'd4';
         g.beginPath();
-        g.ellipse(cx, eyeY + 37, 23, 16, 0, 0, Math.PI * 2);
+        g.ellipse(cx, eyeY + 41, 34, 17, 0, 0, Math.PI * 2);
+        g.fill();
+        // Keep clean mouth cutout on beard so smile/frown stays crystal clear
+        g.fillStyle = skinHex;
+        g.beginPath();
+        g.ellipse(cx, eyeY + 30.5, 19, 8.5, 0, 0, Math.PI * 2);
         g.fill();
       }
 
-      // Warm cheerful storybook smile
-      g.strokeStyle = '#3b1c12';
-      g.lineWidth = 2.5;
+      // Expressive storybook mouth driven by live mood (Happy / Neutral / Upset)
+      g.strokeStyle = '#2f160d';
       g.lineCap = 'round';
-      g.beginPath();
-      g.moveTo(cx - 8.5, eyeY + 26.5);
-      g.quadraticCurveTo(cx, eyeY + 34.5, cx + 8.5, eyeY + 26.5);
-      g.stroke();
+      if (m === 'happy') {
+        // Warm cheerful open storybook smile with subtle rosy tongue/grin warmth
+        g.fillStyle = '#cf5a5a';
+        g.beginPath();
+        g.moveTo(cx - 16.5, eyeY + 26.5);
+        g.quadraticCurveTo(cx, eyeY + 39.5, cx + 16.5, eyeY + 26.5);
+        g.quadraticCurveTo(cx, eyeY + 29.0, cx - 16.5, eyeY + 26.5);
+        g.closePath();
+        g.fill();
+
+        g.lineWidth = 3.4;
+        g.beginPath();
+        g.moveTo(cx - 17.5, eyeY + 26.2);
+        g.quadraticCurveTo(cx, eyeY + 39.5, cx + 17.5, eyeY + 26.2);
+        g.stroke();
+      } else if (m === 'upset') {
+        // Clear downturned frown
+        g.lineWidth = 3.6;
+        g.beginPath();
+        g.moveTo(cx - 14.5, eyeY + 34.5);
+        g.quadraticCurveTo(cx, eyeY + 24.5, cx + 14.5, eyeY + 34.5);
+        g.stroke();
+      } else {
+        // Calm friendly neutral smile
+        g.lineWidth = 3.2;
+        g.beginPath();
+        g.moveTo(cx - 12.5, eyeY + 29.5);
+        g.quadraticCurveTo(cx, eyeY + 33.8, cx + 12.5, eyeY + 29.5);
+        g.stroke();
+      }
 
       const tex = new THREE.CanvasTexture(c);
       tex.encoding = THREE.sRGBEncoding;
@@ -646,9 +719,10 @@
       }), 0.04, 0.88, 1.05));
     }
 
-    function getFaceMat(skinHex, hairHex, hasBeard, seed) {
-      return getMat(`face_${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
-        map: getFaceTexture(skinHex, hairHex, hasBeard, seed),
+    function getFaceMat(skinHex, hairHex, hasBeard, seed, mood = 'happy') {
+      const m = (mood === 'upset' || mood === 'neutral') ? mood : 'happy';
+      return getMat(`face_${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}_${m}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
+        map: getFaceTexture(skinHex, hairHex, hasBeard, seed, m),
         gradientMap: toonGradient
       }), 0.03, 0.88, 0.90));
     }
@@ -1092,14 +1166,90 @@
       return geo;
     }
 
-    // N. Smooth Volumetric Long Hair Drape (generous upper skull clearance -> ZERO bald-spot clipping!)
+    // N. Open-Face Sculpted Hair & Headscarf Shell Builder
+    // Angle-dependent hemline keeps the entire front face (eyebrows, eyes, nose, cheeks, mouth) 100% open
+    // while giving generous radial clearance (+14mm..+18mm) over crown, temples & nape -> ZERO bald spots!
+    function buildOpenFaceShellGeo(opts = {}) {
+      const rx = opts.rx || 0.088;
+      const ry = opts.ry || 0.109;
+      const rz = opts.rz || 0.094;
+      const yOff = opts.yOff !== undefined ? opts.yOff : 0.002;
+      const zOff = opts.zOff !== undefined ? opts.zOff : -0.005;
+      const frontTheta = opts.frontTheta || (Math.PI * 0.29); // ~52 deg -> front hairline cleanly above brows (y >= +0.056)
+      const backTheta = opts.backTheta || (Math.PI * 0.72);   // ~130 deg -> full rear nape coverage (y <= -0.064)
+      const curvePow = opts.curvePow || 0.92;
+      const faceSideFrame = !!opts.faceSideFrame;
+      const azSegs = 24;
+      const latSegs = 12;
+
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+      const stride = azSegs + 1;
+
+      for (let r = 0; r <= latSegs; r++) {
+        const t = r / latSegs; // 0 = crown north pole, 1 = hairline/nape hemline
+        // Gently tuck the final rim ring toward the cranium so hairline & nape hug naturally without floating
+        const rimTuck = t > 0.86 ? (1.0 - ((t - 0.86) / 0.14) * 0.11) : 1.0;
+
+        for (let s = 0; s <= azSegs; s++) {
+          const u = s / azSegs;
+          const a = u * Math.PI * 2; // 0 = +Z (front center), PI/2 = +X (left temple), PI = -Z (back nape)
+          const sinA = Math.sin(a);
+          const cosA = Math.cos(a);
+          const backT = 0.5 * (1.0 - cosA); // 0 at front forehead, 0.5 at ears/temples, 1 at back nape
+
+          let maxTheta;
+          if (faceSideFrame) {
+            // Headscarf framing: high over forehead (|a| < 45 deg), then sweeping gracefully behind outer cheeks & around neck
+            const cheekT = Math.max(0, Math.min(1, (backT - 0.14) / 0.36));
+            const smoothCheek = cheekT * cheekT * (3 - 2 * cheekT);
+            maxTheta = frontTheta + (backTheta - frontTheta) * smoothCheek;
+          } else {
+            maxTheta = frontTheta + (backTheta - frontTheta) * Math.pow(backT, curvePow);
+          }
+
+          const theta = Math.max(0.002, t * maxTheta);
+          const sinT = Math.sin(theta);
+          const cosT = Math.cos(theta);
+
+          const x = sinA * sinT * rx * rimTuck;
+          const y = yOff + cosT * ry * (t > 0.86 ? (1.0 - ((t - 0.86) / 0.14) * 0.03) : 1.0);
+          const z = zOff + cosA * sinT * rz * rimTuck;
+
+          positions.push(x, y, z);
+          uvs.push(u, 1.0 - t);
+        }
+      }
+
+      for (let r = 0; r < latSegs; r++) {
+        for (let s = 0; s < azSegs; s++) {
+          const i0 = r * stride + s;
+          const i1 = i0 + 1;
+          const i2 = (r + 1) * stride + s;
+          const i3 = i2 + 1;
+          // Outward CCW winding: (i2 - i0) points south (-Y), (i1 - i0) points +X at +Z -> cross = +Z (outward!)
+          indices.push(i0, i2, i1, i1, i2, i3);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      weldLoftSeamNormals(geo, latSegs + 1, azSegs);
+      return geo;
+    }
+
+    // N2. Smooth Volumetric Long Hair Drape (frames behind cheeks & shoulders -> ZERO face overlap & ZERO bald-spot clipping!)
     function buildLongHairBackGeo() {
       const rings = [
         { y: -0.142, wx: 0.098, dz: 0.042, zOff: -0.068 }, // Soft tapered ends
-        { y: -0.065, wx: 0.104, dz: 0.062, zOff: -0.048 }, // Mid shoulder drape
-        { y:  0.008, wx: 0.098, dz: 0.082, zOff: -0.020 }, // Full side & temple wrap
-        { y:  0.072, wx: 0.090, dz: 0.088, zOff: -0.006 }, // High crown wrap (> head rx 0.072, rz 0.081)
-        { y:  0.114, wx: 0.048, dz: 0.052, zOff: -0.004 }  // Crown top (> head ry 0.094)
+        { y: -0.065, wx: 0.104, dz: 0.058, zOff: -0.050 }, // Mid shoulder drape
+        { y:  0.008, wx: 0.096, dz: 0.066, zOff: -0.034 }, // Rear/side framing strictly behind face plane (front Z <= +0.032)
+        { y:  0.068, wx: 0.088, dz: 0.072, zOff: -0.018 }, // High crown blend inside open-face hair cap
+        { y:  0.106, wx: 0.044, dz: 0.046, zOff: -0.008 }  // Crown top
       ];
       return buildLoftedTube(rings, 16, true, true, 0.90);
     }
@@ -1118,10 +1268,10 @@
     // P. Sculpted Curved Cap Visor (replaces flat plank!)
     function buildCapVisorGeo() {
       const shape = new THREE.Shape();
-      shape.moveTo(-0.062, 0.0);
-      shape.quadraticCurveTo(-0.056, 0.064, 0.0, 0.076);
-      shape.quadraticCurveTo(0.056, 0.064, 0.062, 0.0);
-      shape.quadraticCurveTo(0.0, 0.014, -0.062, 0.0);
+      shape.moveTo(-0.060, 0.0);
+      shape.quadraticCurveTo(-0.054, 0.056, 0.0, 0.066);
+      shape.quadraticCurveTo(0.054, 0.056, 0.060, 0.0);
+      shape.quadraticCurveTo(0.0, 0.014, -0.060, 0.0);
       const geo = new THREE.ExtrudeGeometry(shape, {
         depth: 0.006,
         bevelEnabled: true,
@@ -1136,7 +1286,7 @@
         const x = pos.getX(i);
         const y = pos.getY(i);
         const z = pos.getZ(i);
-        pos.setY(i, y - x * x * 1.4 - z * 0.10);
+        pos.setY(i, y - x * x * 1.2 - z * 0.06);
       }
       geo.computeVertexNormals();
       return geo;
@@ -1153,9 +1303,25 @@
     cache.geometries.upperArm = buildTaperedLimbGeo(0.039, 0.031, 0.132, 12);
     cache.geometries.forearm = buildTaperedLimbGeo(0.030, 0.023, 0.130, 12);
     cache.geometries.hand = buildHandGeo();
-    cache.geometries.noseBridge = new THREE.ConeGeometry(0.011, 0.028, 6);
+    cache.geometries.noseBridge = new THREE.ConeGeometry(0.0095, 0.022, 6);
     cache.geometries.earFlat = new THREE.SphereGeometry(0.015, 8, 6);
     cache.geometries.earFlat.scale(0.45, 1.0, 0.72);
+    cache.geometries.hairCrownFull = buildOpenFaceShellGeo({
+      rx: 0.088, ry: 0.110, rz: 0.094, yOff: 0.002, zOff: -0.005,
+      frontTheta: Math.PI * 0.28, backTheta: Math.PI * 0.73, curvePow: 0.90
+    });
+    cache.geometries.hairCrownShort = buildOpenFaceShellGeo({
+      rx: 0.086, ry: 0.108, rz: 0.092, yOff: 0.002, zOff: -0.005,
+      frontTheta: Math.PI * 0.27, backTheta: Math.PI * 0.67, curvePow: 0.92
+    });
+    cache.geometries.hairCrownUnderHat = buildOpenFaceShellGeo({
+      rx: 0.083, ry: 0.104, rz: 0.089, yOff: 0.001, zOff: -0.006,
+      frontTheta: Math.PI * 0.24, backTheta: Math.PI * 0.71, curvePow: 0.96
+    });
+    cache.geometries.hijabWrap = buildOpenFaceShellGeo({
+      rx: 0.094, ry: 0.113, rz: 0.099, yOff: 0.002, zOff: -0.008,
+      frontTheta: Math.PI * 0.29, backTheta: Math.PI * 0.88, faceSideFrame: true
+    });
     cache.geometries.longHairBack = buildLongHairBackGeo();
     cache.geometries.ponytail = buildPonytailGeo();
     cache.geometries.capVisor = buildCapVisorGeo();
@@ -1409,14 +1575,22 @@
     headPivot.scale.setScalar(1.10);
     upperPivot.add(headPivot);
 
-    const cranium = new THREE.Mesh(G.humanHead, faceMat);
+    // Cached mood-driven face materials (zero allocations per frame when mood switches)
+    const faceMatByMood = {
+      happy: faceMat,
+      neutral: assets.getFaceMat(skinHex, hairHex, hasBeard, seed, 'neutral'),
+      upset: assets.getFaceMat(skinHex, hairHex, hasBeard, seed, 'upset')
+    };
+    let activeMood = 'happy';
+
+    const cranium = new THREE.Mesh(G.humanHead, faceMatByMood.happy);
     assets.addToonOutline(cranium, 1.055, 1.045, 1.055);
     headPivot.add(cranium);
 
-    // Subtle sculpted cartoon nose tip
+    // Subtle sculpted cartoon nose tip positioned cleanly below eye line & above smile
     const nose = new THREE.Mesh(G.noseBridge, skinMat);
-    nose.position.set(0, -0.004, 0.080);
-    nose.rotation.x = Math.PI * 0.43;
+    nose.position.set(0, -0.008, 0.080);
+    nose.rotation.x = Math.PI * 0.44;
     nose.rotation.y = Math.PI * 0.25;
     headPivot.add(nose);
 
@@ -1427,159 +1601,146 @@
       headPivot.add(ear);
     }
 
-    // Optional stylish flat-lens outdoor sunglasses
+    // Optional stylish flat-lens outdoor sunglasses (neatly centered on eye line)
     let sunglassesGroup = null;
     if (hasSunglasses) {
       sunglassesGroup = new THREE.Group();
       const frameMat = assets.getLeatherMat('#2b170b');
       const lensMat = assets.getSunglassLensMat();
       for (const s of [-1, 1]) {
-        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.018, 0.005), lensMat);
-        lens.position.set(s * 0.023, 0.009, 0.082);
+        const lens = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.016, 0.004), lensMat);
+        lens.position.set(s * 0.024, 0.008, 0.082);
         sunglassesGroup.add(lens);
       }
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.004, 0.005), frameMat);
-      bridge.position.set(0, 0.011, 0.083);
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.004, 0.004), frameMat);
+      bridge.position.set(0, 0.010, 0.083);
       sunglassesGroup.add(bridge);
       headPivot.add(sunglassesGroup);
     }
 
-    // 6. Full-Coverage Cartoon Hair Crown Builder (guaranteed > +15mm radial/crown clearance over cranium -> ZERO bald spots!)
-    const buildHairCrown = (scaleY = 1.12, yOff = 0.016, backExtend = true) => {
+    // 6. Open-Face Cartoon Hair Crown & Tilted-Back Headwear (100% unobstructed face + ZERO bald spots!)
+    const buildHairCrown = (variant = 'full') => {
       const grp = new THREE.Group();
-      // Cranium is rx=0.072, ry=0.094, rz=0.081. Outer hair dome radius=0.088 -> rx=0.090, top>=0.111, frontZ>=0.092
-      const cap = new THREE.Mesh(
-        new THREE.SphereGeometry(0.088, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.65),
-        hairMat
-      );
-      cap.scale.set(1.02, scaleY, 1.08);
-      cap.position.set(0, yOff, -0.003);
-      assets.addToonOutline(cap, 1.055, 1.045, 1.055);
+      const geo = variant === 'underHat'
+        ? G.hairCrownUnderHat
+        : (variant === 'short' ? G.hairCrownShort : G.hairCrownFull);
+      const cap = new THREE.Mesh(geo, hairMat);
+      assets.addToonOutline(cap, 1.05, 1.04, 1.05);
       grp.add(cap);
-
-      // Soft front hairline tuft / temple frame so top-front never exposes skull
-      const hairline = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 8), hairMat);
-      hairline.scale.set(1.36, 0.56, 0.88);
-      hairline.position.set(0, 0.076, 0.036);
-      grp.add(hairline);
-
-      if (backExtend) {
-        // Full sculpted nape covering rear skull seamlessly
-        const nape = new THREE.Mesh(new THREE.SphereGeometry(0.080, 14, 10), hairMat);
-        nape.scale.set(1.03, 0.94, 0.78);
-        nape.position.set(0, -0.014, -0.042);
-        assets.addToonOutline(nape, 1.05, 1.05, 1.06);
-        grp.add(nape);
-      }
       return grp;
     };
 
-    if (cfg.staffRole === 'CLEANER') {
-      // Hair peeks naturally under the crisp Park Ranger campaign hat
-      headPivot.add(buildHairCrown(1.08, 0.012, true));
-      const hatMat = assets.getClothMat('#346842');
-      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.144, 0.150, 0.012, 18), hatMat);
-      brim.position.set(0, 0.062, 0);
-      assets.addToonOutline(brim, 1.04, 1.25, 1.04);
-      headPivot.add(brim);
-      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.088, 0.074, 14), hatMat);
-      crown.position.set(0, 0.098, 0);
-      assets.addToonOutline(crown, 1.06, 1.05, 1.06);
-      headPivot.add(crown);
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.089, 0.090, 0.014, 14), assets.getLeatherMat('#4f2e17'));
-      band.position.set(0, 0.070, 0);
-      headPivot.add(band);
-    } else if (isStaff) {
-      // Structured cartoon staff cap with hair underneath & ink outline
-      headPivot.add(buildHairCrown(1.08, 0.012, true));
-      const capMat = assets.getClothMat(outerCol);
-      const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.092, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), capMat);
-      capDome.scale.set(1.02, 1.08, 1.10);
-      capDome.position.set(0, 0.022, -0.002);
+    const buildTiltedCap = (capMat) => {
+      const hatGrp = new THREE.Group();
+      // Tilt slightly back (-0.21 rad ≈ -12 deg) so visor & brim stay high above brows from overhead camera!
+      hatGrp.position.set(0, 0.028, -0.008);
+      hatGrp.rotation.x = -0.21;
+
+      const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.090, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.46), capMat);
+      capDome.scale.set(1.01, 1.04, 1.08);
       assets.addToonOutline(capDome, 1.05, 1.05, 1.05);
-      headPivot.add(capDome);
+      hatGrp.add(capDome);
+
       const visor = new THREE.Mesh(G.capVisor, capMat);
-      visor.position.set(0, 0.048, 0.052);
+      visor.position.set(0, 0.016, 0.068);
       assets.addToonOutline(visor, 1.06, 1.25, 1.06);
-      headPivot.add(visor);
+      hatGrp.add(visor);
+      return hatGrp;
+    };
+
+    if (cfg.staffRole === 'CLEANER') {
+      // Hair peeks naturally at temples & nape under tilted-back Park Ranger campaign hat
+      headPivot.add(buildHairCrown('underHat'));
+      const rangerHat = new THREE.Group();
+      rangerHat.position.set(0, 0.020, -0.008);
+      rangerHat.rotation.x = -0.17;
+      const hatMat = assets.getClothMat('#346842');
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.136, 0.142, 0.012, 18), hatMat);
+      brim.position.set(0, 0.056, 0);
+      assets.addToonOutline(brim, 1.04, 1.25, 1.04);
+      rangerHat.add(brim);
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.086, 0.072, 14), hatMat);
+      crown.position.set(0, 0.092, 0);
+      assets.addToonOutline(crown, 1.06, 1.05, 1.06);
+      rangerHat.add(crown);
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.087, 0.088, 0.014, 14), assets.getLeatherMat('#4f2e17'));
+      band.position.set(0, 0.064, 0);
+      rangerHat.add(band);
+      headPivot.add(rangerHat);
+    } else if (isStaff) {
+      // Tilted-back cartoon staff cap with clean open-face under-hair
+      headPivot.add(buildHairCrown('underHat'));
+      headPivot.add(buildTiltedCap(assets.getClothMat(outerCol)));
     } else {
       if (style === 0) {
-        // Textured storybook side-parted crop
-        headPivot.add(buildHairCrown(1.13, 0.018, true));
-        const sweep = new THREE.Mesh(new THREE.SphereGeometry(0.060, 12, 8), hairMat);
-        sweep.scale.set(1.28, 0.48, 0.84);
-        sweep.position.set(0.012, 0.086, 0.036);
-        sweep.rotation.z = -0.12;
+        // Textured storybook side-parted crop (styled tuft high on forehead, eyes 100% open)
+        headPivot.add(buildHairCrown('full'));
+        const sweep = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 8), hairMat);
+        sweep.scale.set(1.24, 0.44, 0.72);
+        sweep.position.set(0.012, 0.088, 0.026);
+        sweep.rotation.z = -0.14;
         assets.addToonOutline(sweep, 1.06, 1.10, 1.06);
         headPivot.add(sweep);
       } else if (style === 1) {
-        // Full shoulder-length layered cartoon hair (crown + volumetric drape, ZERO skull bleed!)
-        headPivot.add(buildHairCrown(1.14, 0.018, true));
+        // Full shoulder-length layered cartoon hair (open face + volumetric rear/side drape)
+        headPivot.add(buildHairCrown('full'));
         const drape = new THREE.Mesh(G.longHairBack, hairMat);
         assets.addToonOutline(drape, 1.05, 1.03, 1.06);
         headPivot.add(drape);
       } else if (style === 2) {
         // Neat plush bun / chignon
-        headPivot.add(buildHairCrown(1.12, 0.016, true));
+        headPivot.add(buildHairCrown('full'));
         const bun = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), hairMat);
         bun.scale.set(1.06, 0.94, 0.90);
-        bun.position.set(0, 0.010, -0.104);
+        bun.position.set(0, 0.012, -0.104);
         assets.addToonOutline(bun, 1.08, 1.08, 1.08);
         headPivot.add(bun);
       } else if (style === 3) {
-        // Clean full tapered short crop (generous crown height — zero bald spots!)
-        headPivot.add(buildHairCrown(1.10, 0.018, true));
+        // Clean full tapered short crop (open face + full back/crown coverage)
+        headPivot.add(buildHairCrown('short'));
       } else if (style === 4) {
         // Full cartoon crown + bouncy curved ponytail
-        headPivot.add(buildHairCrown(1.12, 0.016, true));
+        headPivot.add(buildHairCrown('full'));
         const tail = new THREE.Mesh(G.ponytail, hairMat);
         tail.position.set(0, 0.014, -0.098);
         assets.addToonOutline(tail, 1.08, 1.03, 1.08);
         headPivot.add(tail);
       } else if (style === 5) {
-        // Full draped storybook headscarf / hijab (clears skull cleanly from all angles)
+        // Open-face draped storybook headscarf / hijab (frames face cleanly with zero obstruction & zero skull clipping)
         const hijabCols = ['#b06578', '#873848', '#2f5e8c', '#3d7a5c', '#d4b483'];
         const hMat = assets.getClothMat(hijabCols[seed % hijabCols.length]);
-        const wrap = new THREE.Mesh(new THREE.SphereGeometry(0.094, 18, 14), hMat);
-        wrap.scale.set(1.04, 1.12, 1.08);
-        wrap.position.set(0, 0.008, -0.010);
+        const wrap = new THREE.Mesh(G.hijabWrap, hMat);
         assets.addToonOutline(wrap, 1.05, 1.04, 1.05);
         headPivot.add(wrap);
-        const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.114, 0.098, 14), hMat);
-        drape.scale.set(1.0, 1.0, 0.82);
-        drape.position.set(0, -0.090, -0.008);
+        const drape = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.112, 0.092, 14), hMat);
+        drape.scale.set(1.0, 1.0, 0.80);
+        drape.position.set(0, -0.096, -0.012);
         assets.addToonOutline(drape, 1.05, 1.04, 1.05);
         headPivot.add(drape);
       } else if (style === 6) {
-        // Plush knit beanie with folded cuff + non-clipping hair underneath
-        headPivot.add(buildHairCrown(1.08, 0.012, true));
+        // Slouchy tilted-back knit beanie with folded cuff (brows & eyes 100% visible)
+        headPivot.add(buildHairCrown('underHat'));
         const beanieCols = ['#c24b44', '#2c67a8', '#3e8c5e', '#d99838'];
         const bMat = assets.getClothMat(beanieCols[seed % beanieCols.length]);
-        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.094, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), bMat);
-        dome.scale.set(1.02, 1.16, 1.09);
-        dome.position.set(0, 0.024, -0.003);
+        const beanieGrp = new THREE.Group();
+        beanieGrp.position.set(0, 0.022, -0.008);
+        beanieGrp.rotation.x = -0.22;
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.092, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.48), bMat);
+        dome.scale.set(1.01, 1.14, 1.08);
         assets.addToonOutline(dome, 1.05, 1.04, 1.05);
-        headPivot.add(dome);
-        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.089, 0.016, 10, 20), bMat);
+        beanieGrp.add(dome);
+        const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.015, 10, 20), bMat);
         cuff.rotation.x = Math.PI * 0.5;
-        cuff.scale.set(1.0, 1.08, 1.0);
-        cuff.position.set(0, 0.044, -0.003);
+        cuff.scale.set(1.0, 1.07, 1.0);
+        cuff.position.set(0, 0.012, 0);
         assets.addToonOutline(cuff, 1.05, 1.05, 1.08);
-        headPivot.add(cuff);
+        beanieGrp.add(cuff);
+        headPivot.add(beanieGrp);
       } else {
-        // Casual storybook baseball cap with curved visor + full hair underneath
+        // Casual tilted-back storybook baseball cap with curved visor + clean open-face under-hair
         const capCols = ['#2c67a8', '#3e8c5e', '#d95f47', '#efb738'];
-        const capMat = assets.getClothMat(capCols[seed % capCols.length]);
-        headPivot.add(buildHairCrown(1.08, 0.012, true));
-        const capDome = new THREE.Mesh(new THREE.SphereGeometry(0.092, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), capMat);
-        capDome.scale.set(1.02, 1.08, 1.10);
-        capDome.position.set(0, 0.022, -0.002);
-        assets.addToonOutline(capDome, 1.05, 1.05, 1.05);
-        headPivot.add(capDome);
-        const visor = new THREE.Mesh(G.capVisor, capMat);
-        visor.position.set(0, 0.048, 0.052);
-        assets.addToonOutline(visor, 1.06, 1.25, 1.06);
-        headPivot.add(visor);
+        headPivot.add(buildHairCrown('underHat'));
+        headPivot.add(buildTiltedCap(assets.getClothMat(capCols[seed % capCols.length])));
       }
     }
 
@@ -1589,10 +1750,17 @@
 
     return {
       root,
-      update(fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather) {
+      update(fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather, mood = 'happy') {
         // Barkitect (fx, fy, z=0) -> Three.js Y-up (X=fx, Y=0, Z=fy)
         root.position.set(fx, 0, fy);
         root.rotation.y = Math.PI * 0.5 - yaw;
+
+        // Swap cached facial expression material only when mood tier changes
+        const nextMood = (mood === 'upset' || mood === 'neutral') ? mood : 'happy';
+        if (nextMood !== activeMood) {
+          activeMood = nextMood;
+          cranium.material = faceMatByMood[nextMood];
+        }
 
         if (sunglassesGroup) {
           sunglassesGroup.visible = (weather === 'SUNNY' || weather === 'BREEZY' || weather === 'HEATWAVE');
@@ -1652,11 +1820,13 @@
           }
         }
 
-        // Gentle natural head glance
+        // Gentle natural head glance + subtle upward tilt so smiles read clearly from angled camera
         headPivot.rotation.y = isCheering
           ? Math.sin(elapsed * 2.2 + seed) * 0.12
           : (!walking ? Math.sin(elapsed * 0.7 + seed * 1.3) * 0.18 : s * 0.04);
-        headPivot.rotation.x = isCheering ? -0.04 : 0.02;
+        headPivot.rotation.x = isCheering
+          ? -0.07
+          : (nextMood === 'upset' ? 0.05 : (nextMood === 'happy' ? -0.04 : -0.01));
 
         // Compute accurate world right-hand position for leash attachment
         root.updateMatrixWorld(true);
@@ -2165,7 +2335,7 @@
       this.usedLeashes.clear();
     }
 
-    syncHuman(id, cfg, fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather) {
+    syncHuman(id, cfg, fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather, mood = 'happy') {
       let rig = this.humans.get(id);
       if (!rig) {
         rig = createHumanRig(this.THREE, this.assets, cfg);
@@ -2174,7 +2344,7 @@
       }
       rig.root.visible = true;
       this.usedHumans.add(id);
-      return rig.update(fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather);
+      return rig.update(fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather, mood);
     }
 
     syncDog(id, cfg, fx, fy, zBase, yaw, scale, animPhase, elapsed, isMoving, isRiding, isDrinking, isSitting) {

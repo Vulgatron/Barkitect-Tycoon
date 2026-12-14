@@ -3941,11 +3941,20 @@
         const ownerMoving = typeof v.ownerMovingNow === 'boolean' ? v.ownerMovingNow : dogMoving;
 
         if (this.useThree && this.charSys) {
+          const vFun = typeof v.fun === 'number' ? v.fun : 60;
+          const vThirst = typeof v.thirst === 'number' ? v.thirst : 30;
+          const vEnergy = typeof v.energy === 'number' ? v.energy : 80;
+          const finedThought = !!(v.thoughtBubble && /fine|banned|steep/i.test(String(v.thoughtBubble.text || '')));
+          const guestMood = isRiding
+            ? 'happy'
+            : ((finedThought || vFun < 34 || vThirst >= 78 || vEnergy <= 22)
+              ? 'upset'
+              : ((vFun >= 62 && vThirst < 70 && vEnergy > 28) ? 'happy' : 'neutral'));
           const handPt = this.charSys.syncHuman(
             `vis_${v.id}`,
             { seed: h, skinIdx, hairColIdx: hairColorIdx, hairStyleIdx, shirtIdx: v.shirtIdx || 0, staffRole: null },
             v.ownerFx, v.ownerFy, ownerYaw,
-            v.animPhase || 0, elapsed, ownerMoving, isRiding, isLeashed, park.weather || 'SUNNY'
+            v.animPhase || 0, elapsed, ownerMoving, isRiding, isLeashed, park.weather || 'SUNNY', guestMood
           );
           if (!isRiding) {
             const dogScale = v.dogSize === 'SMALL' ? 0.84 : 1.14;
@@ -4001,11 +4010,13 @@
         const yaw = typeof st.yaw === 'number' ? st.yaw : (wp ? Math.atan2(wp.y + 0.5 - st.fy, wp.x + 0.5 - st.fx) : 0.4);
         const staffMoving = typeof st.isMovingNow === 'boolean' ? st.isMovingNow : !!wp;
         if (this.useThree && this.charSys) {
+          const stMorale = typeof st.morale === 'number' ? st.morale : 80;
+          const staffMood = stMorale < 35 ? 'upset' : (stMorale >= 65 ? 'happy' : 'neutral');
           this.charSys.syncHuman(
             `staff_${st.id}`,
             { seed: h, skinIdx, hairColIdx: hairColorIdx, hairStyleIdx, staffRole: st.role, staffColor: roleDef ? roleDef.color : '#22c55e' },
             st.fx, st.fy, yaw,
-            st.animPhase || 0, elapsed, staffMoving, false, false, park.weather || 'SUNNY'
+            st.animPhase || 0, elapsed, staffMoving, false, false, park.weather || 'SUNNY', staffMood
           );
         } else {
           batch.addPerson(

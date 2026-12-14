@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import vm from 'node:vm';
 import test from 'node:test';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
 
 function loadModules() {
   const sandbox = {
@@ -552,11 +555,11 @@ test('9. Move+Rotate (direction-free), Save-before-Export, Pause freeze, 3-ban 2
   assert.ok(charSrc.includes("color: new THREE.Color('#2b170b')"), 'Missing warm dark-espresso toon ink outline color');
   assert.ok(charSrc.includes('function addToonOutline('), 'Missing inverted-hull toon outline helper');
   assert.ok(charSrc.includes('dogEyeCatchlight') && charSrc.includes('dogTongue') && charSrc.includes('dogRuff'), 'Missing expressive icon-matched dog features');
-  assert.ok(charSrc.includes('new THREE.SphereGeometry(0.088, 18, 14'), 'Hair crown radius must clear human skull rx=0.072/ry=0.094/rz=0.081 without bald spots');
+  assert.ok(charSrc.includes('function buildOpenFaceShellGeo('), 'Hair crown must use open-face sculpted shell clearing skull rx=0.072/ry=0.094/rz=0.081 without obstructing the face');
 
-  // 6. Service Worker caches synced at v25
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v25';"), 'docs/sw.js must be bumped to v25');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v25';"), 'sw.js must be bumped to v25');
+  // 6. Service Worker caches synced at v26
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v26';"), 'docs/sw.js must be bumped to v26');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v26';"), 'sw.js must be bumped to v26');
 });
 
 test('10. Two-pass high-quality cel-shading revamp + matte terrain, normalized specular, and far-horizon fog calibration', () => {
@@ -597,10 +600,154 @@ test('10. Two-pass high-quality cel-shading revamp + matte terrain, normalized s
   assert.ok(render2dSrc.includes('Cel-Shaded Storybook Cumulus Clouds'), 'Missing cel-shaded 2D sky clouds');
   assert.ok(render2dSrc.includes('const ridgeInk ='), 'Missing crisp cel ridge contours on 2D distant horizon vistas');
 
-  // 5. Service Workers synced at v25
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v25';"), 'docs/sw.js must be at v25');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v25';"), 'sw.js must be at v25');
+  // 5. Service Workers synced at v26
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v26';"), 'docs/sw.js must be at v26');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v26';"), 'sw.js must be at v26');
 });
+
+test('11. Unobstructed guest & staff faces, zero bald-spot crown clearance, tilted-back hats, and live mood expressions', () => {
+  const THREE = require(path.resolve('docs/vendor/three.min.js'));
+  const charSrc = fs.readFileSync('docs/three_characters.js', 'utf8');
+  const render3dSrc = fs.readFileSync('docs/render3d.js', 'utf8');
+
+  // Stub minimal 2D canvas context so ThreeCharacterSystem builds real Three.js geometries & textures in Node
+  const createdCanvases = [];
+  const fakeCtx = () => ({
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+    fillRect() {},
+    strokeRect() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    quadraticCurveTo() {},
+    arc() {},
+    ellipse() {},
+    fill() {},
+    stroke() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+    createRadialGradient() { return { addColorStop() {} }; }
+  });
+
+  const sandbox = {
+    window: { Barkitect: {} },
+    document: {
+      createElement(tag) {
+        if (tag === 'canvas') {
+          const cv = { width: 0, height: 0, getContext: fakeCtx };
+          createdCanvases.push(cv);
+          return cv;
+        }
+        return {};
+      }
+    },
+    Math,
+    Map,
+    Set,
+    Uint8Array,
+    Float32Array,
+    console
+  };
+  vm.runInNewContext(charSrc, sandbox);
+  const { ThreeCharacterSystem } = sandbox.window.Barkitect;
+  assert.ok(ThreeCharacterSystem, 'ThreeCharacterSystem must export cleanly');
+
+  const scene = new THREE.Scene();
+  const sys = new ThreeCharacterSystem(THREE, scene);
+
+  // 1. Verify open-face hair crown & hijab geometries have outward normals, generous top/back clearance, and ZERO front-face intrusion
+  const G = sys.assets.geometries;
+  for (const key of ['hairCrownFull', 'hairCrownShort', 'hairCrownUnderHat', 'hijabWrap']) {
+    const geo = G[key];
+    assert.ok(geo, `Missing geometry ${key}`);
+    const pos = geo.attributes.position;
+    const nrm = geo.attributes.normal;
+    let maxCrownY = -99;
+    let minBackZ = 99;
+    let outwardCount = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const nx = nrm.getX(i), ny = nrm.getY(i), nz = nrm.getZ(i);
+      if (y > maxCrownY) maxCrownY = y;
+      if (z < minBackZ) minBackZ = z;
+      if (x * nx + y * ny + z * nz > 0) outwardCount++;
+      // Front face window (brows to chin: |x| < 0.048, -0.045 < y < 0.042, z > 0.055) MUST be 100% clear!
+      const blocksFace = Math.abs(x) < 0.048 && y > -0.045 && y < 0.042 && z > 0.055;
+      assert.equal(blocksFace, false, `${key} vertex (${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}) must not intrude into front face!`);
+    }
+    assert.ok(maxCrownY >= 0.102, `${key} crown top (${maxCrownY.toFixed(3)}) must clear cranium ry=0.094 (zero bald spots)`);
+    assert.ok(minBackZ <= -0.088, `${key} back (${minBackZ.toFixed(3)}) must clear cranium -rz=-0.081 (zero rear bald spots)`);
+    assert.ok(outwardCount / pos.count > 0.95, `${key} vertex normals must face outward`);
+  }
+
+  // 2. Verify all 8 guest styles AND staff roles (CLEANER & capped staff) keep front eyes/nose/mouth 100% unobstructed in headPivot local space
+  const testCases = [
+    ...Array.from({ length: 8 }, (_, style) => ({ id: `g_${style}`, cfg: { seed: 2 + style * 3, skinIdx: style % 5, hairColIdx: style % 4, hairStyleIdx: style, shirtIdx: style, staffRole: null } })),
+    { id: 'st_cleaner', cfg: { seed: 4, skinIdx: 2, hairColIdx: 1, hairStyleIdx: 0, staffRole: 'CLEANER', staffColor: '#22c55e' } },
+    { id: 'st_trainer', cfg: { seed: 7, skinIdx: 3, hairColIdx: 2, hairStyleIdx: 1, staffRole: 'TRAINER', staffColor: '#3b82f6' } }
+  ];
+
+  const vTmp = new THREE.Vector3();
+  const invHead = new THREE.Matrix4();
+  for (const tc of testCases) {
+    sys.beginFrame();
+    sys.syncHuman(tc.id, tc.cfg, 0, 0, 0, 0, 0, false, false, false, 'CLOUDY', 'happy');
+    const rig = sys.humans.get(tc.id);
+    const bodyPivot = rig.root.children[0];
+    // Find headPivot (child of upperPivot holding cranium mesh with G.humanHead)
+    let headPivot = null;
+    let craniumMesh = null;
+    bodyPivot.traverse((obj) => {
+      if (obj.isMesh && !obj.userData.isToonOutline && obj.geometry === G.humanHead) {
+        craniumMesh = obj;
+        headPivot = obj.parent;
+      }
+    });
+    assert.ok(headPivot && craniumMesh, `Missing headPivot/cranium for ${tc.id}`);
+
+    // Verify dynamic Happy / Neutral / Upset mood switching swaps cached face materials cleanly
+    const happyMat = craniumMesh.material;
+    assert.equal(happyMat.map.image.width, 512, 'Face texture must use 512x256 (2:1 equirectangular ratio)');
+    assert.equal(happyMat.map.image.height, 256, 'Face texture must use 512x256 (2:1 equirectangular ratio)');
+
+    sys.syncHuman(tc.id, tc.cfg, 0, 0, 0, 0, 0, false, false, false, 'CLOUDY', 'neutral');
+    const neutralMat = craniumMesh.material;
+    assert.notEqual(neutralMat, happyMat, 'Neutral mood must switch to distinct face material');
+
+    sys.syncHuman(tc.id, tc.cfg, 0, 0, 0, 0, 0, false, false, false, 'CLOUDY', 'upset');
+    const upsetMat = craniumMesh.material;
+    assert.notEqual(upsetMat, happyMat, 'Upset mood must switch to distinct face material');
+    assert.notEqual(upsetMat, neutralMat, 'Upset mood must differ from neutral face material');
+
+    // Check every non-cranium, non-nose, non-ear, non-outline mesh under headPivot for face-window intrusion
+    rig.root.updateMatrixWorld(true);
+    invHead.copy(headPivot.matrixWorld).invert();
+    headPivot.traverse((obj) => {
+      if (!obj.isMesh || obj.userData.isToonOutline) return;
+      if (obj.geometry === G.humanHead || obj.geometry === G.noseBridge || obj.geometry === G.earFlat) return;
+      const pAttr = obj.geometry.attributes.position;
+      for (let i = 0; i < pAttr.count; i++) {
+        vTmp.fromBufferAttribute(pAttr, i).applyMatrix4(obj.matrixWorld).applyMatrix4(invHead);
+        const blocksFace = Math.abs(vTmp.x) < 0.044 && vTmp.y > -0.040 && vTmp.y < 0.032 && vTmp.z > 0.062;
+        assert.equal(
+          blocksFace,
+          false,
+          `${tc.id} headwear/hair mesh intruded into face at (${vTmp.x.toFixed(3)}, ${vTmp.y.toFixed(3)}, ${vTmp.z.toFixed(3)})`
+        );
+      }
+    });
+  }
+
+  // 3. Verify render3d.js wires live guestMood and staffMood into syncHuman
+  assert.ok(render3dSrc.includes('const guestMood = isRiding'), 'render3d.js must compute live guestMood');
+  assert.ok(render3dSrc.includes('const staffMood = stMorale < 35'), 'render3d.js must compute live staffMood');
+  assert.ok(render3dSrc.includes("park.weather || 'SUNNY', guestMood"), 'render3d.js must pass guestMood to syncHuman');
+  assert.ok(render3dSrc.includes("park.weather || 'SUNNY', staffMood"), 'render3d.js must pass staffMood to syncHuman');
+});
+
 
 
 
