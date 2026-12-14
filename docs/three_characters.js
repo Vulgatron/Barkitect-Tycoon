@@ -177,24 +177,24 @@
 
     // Live shared cel-shader uniforms (synced every frame to Daylight / Golden Hour / Rainy / Heatwave)
     const sharedCelUniforms = {
-      uCelRimColor: { value: new THREE.Color('#fff5d6') },
-      uCelRimStrength: { value: 0.24 },
-      uCelShadowTint: { value: new THREE.Color('#7a8fb5') },
-      uCelShadowLift: { value: 0.11 }
+      uCelRimColor: { value: new THREE.Color('#fff2cc') },
+      uCelRimStrength: { value: 0.11 },
+      uCelShadowTint: { value: new THREE.Color('#5c7299') },
+      uCelShadowLift: { value: 0.05 }
     };
     cache.sharedCelUniforms = sharedCelUniforms;
 
-    function enhanceCharToonMat(mat, specStrength = 0.14, specThreshold = 0.84, rimMul = 1.0) {
+    function enhanceCharToonMat(mat, specStrength = 0.06, specThreshold = 0.84, rimMul = 1.0) {
       if (B.CelShading && B.CelShading.applyToonShader) {
         return B.CelShading.applyToonShader(mat, THREE, null, {
-          cacheKey: `barkitect_char_cel_${Math.round(specStrength * 100)}_${Math.round(rimMul * 100)}_v3`,
+          cacheKey: `barkitect_char_cel_${Math.round(specStrength * 100)}_${Math.round(rimMul * 100)}_v4`,
           sharedUniforms: sharedCelUniforms,
           rimMultiplier: rimMul,
           specStrength,
           specThreshold
         });
       }
-      mat.customProgramCacheKey = () => `barkitect_char_cel_fb_${Math.round(specStrength * 100)}_v3`;
+      mat.customProgramCacheKey = () => `barkitect_char_cel_fb_${Math.round(specStrength * 100)}_v4`;
       mat.onBeforeCompile = (shader) => {
         shader.uniforms.uCelRimColor = sharedCelUniforms.uCelRimColor;
         shader.uniforms.uCelRimStrength = sharedCelUniforms.uCelRimStrength;
@@ -230,15 +230,17 @@
             void RE_Direct_Toon( const in IncidentLight directLight, const in GeometricContext geometry, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
               vec3 gradRgb = getGradientIrradiance( geometry.normal, directLight.direction );
               reflectedLight.directDiffuse += gradRgb * directLight.color * BRDF_Lambert( material.diffuseColor );
+              vec3 normLight = directLight.color * RECIPROCAL_PI;
+              float lightWeight = clamp( max( normLight.r, max( normLight.g, normLight.b ) ), 0.0, 1.0 );
               vec3 viewDir = normalize( geometry.viewDir );
               vec3 halfVec = normalize( directLight.direction + viewDir );
               float ndh = max( dot( geometry.normal, halfVec ), 0.0 );
               float specBand = smoothstep( ${specThreshold.toFixed(3)}, ${(specThreshold + 0.045).toFixed(3)}, ndh );
-              float ndlSun = smoothstep( 0.06, 0.44, dot( geometry.normal, directLight.direction ) );
-              reflectedLight.directSpecular += directLight.color * ( specBand * ${specStrength.toFixed(3)} * ndlSun );
+              float ndlSun = smoothstep( 0.10, 0.46, dot( geometry.normal, directLight.direction ) );
+              reflectedLight.directSpecular += normLight * ( specBand * ${specStrength.toFixed(3)} * ndlSun );
               float fresnel = 1.0 - max( dot( geometry.normal, viewDir ), 0.0 );
-              float rimBand = smoothstep( 0.54, 0.76, fresnel ) * smoothstep( -0.06, 0.40, dot( geometry.normal, directLight.direction ) );
-              reflectedLight.directSpecular += uCelRimColor * ( rimBand * uCelRimStrength * ${rimMul.toFixed(2)} );
+              float rimBand = smoothstep( 0.58, 0.78, fresnel ) * smoothstep( 0.00, 0.42, dot( geometry.normal, directLight.direction ) );
+              reflectedLight.directSpecular += uCelRimColor * ( rimBand * uCelRimStrength * ${rimMul.toFixed(2)} * lightWeight );
             }
             void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in GeometricContext geometry, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
               vec3 tintedIrr = mix( irradiance, irradiance * uCelShadowTint + uCelShadowTint * uCelShadowLift, 0.22 );
@@ -627,49 +629,49 @@
       return getMat(`cloth_${hex}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
         gradientMap: toonGradient
-      }), 0.08, 0.88, 0.92));
+      }), 0.0, 0.90, 0.95));
     }
 
     function getTorsoMat(outerHex, innerHex, hasJacket, isStaff) {
       return getMat(`torso_${outerHex}_${innerHex}_${hasJacket ? 1 : 0}_${isStaff ? 1 : 0}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         map: getTorsoTexture(outerHex, innerHex, hasJacket, isStaff),
         gradientMap: toonGradient
-      }), 0.08, 0.88, 0.95));
+      }), 0.0, 0.90, 1.0));
     }
 
     function getSkinMat(hex) {
       return getMat(`skin_${hex}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
         gradientMap: toonGradient
-      }), 0.10, 0.86, 1.05));
+      }), 0.04, 0.88, 1.05));
     }
 
     function getFaceMat(skinHex, hairHex, hasBeard, seed) {
       return getMat(`face_${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         map: getFaceTexture(skinHex, hairHex, hasBeard, seed),
         gradientMap: toonGradient
-      }), 0.09, 0.88, 0.90));
+      }), 0.03, 0.88, 0.90));
     }
 
     function getHairMat(hex) {
       return getMat(`hair_${hex}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
         gradientMap: toonGradient
-      }), 0.22, 0.80, 1.15));
+      }), 0.16, 0.82, 1.15));
     }
 
     function getFurMat(coatHex, accentHex, pattern) {
       return getMat(`fur_${coatHex}_${accentHex}_${pattern}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         map: getDogCoatTexture(coatHex, accentHex, pattern),
         gradientMap: toonGradient
-      }), 0.14, 0.83, 1.25));
+      }), 0.06, 0.85, 1.25));
     }
 
     function getLeatherMat(hex) {
       return getMat(`leather_${hex}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
         gradientMap: toonGradient
-      }), 0.20, 0.81, 1.0));
+      }), 0.18, 0.82, 1.0));
     }
 
     function getWetNoseMat() {

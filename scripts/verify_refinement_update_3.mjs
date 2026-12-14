@@ -554,25 +554,29 @@ test('9. Move+Rotate (direction-free), Save-before-Export, Pause freeze, 3-ban 2
   assert.ok(charSrc.includes('dogEyeCatchlight') && charSrc.includes('dogTongue') && charSrc.includes('dogRuff'), 'Missing expressive icon-matched dog features');
   assert.ok(charSrc.includes('new THREE.SphereGeometry(0.088, 18, 14'), 'Hair crown radius must clear human skull rx=0.072/ry=0.094/rz=0.081 without bald spots');
 
-  // 6. Service Worker caches synced at v24
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v24';"), 'docs/sw.js must be bumped to v24');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v24';"), 'sw.js must be bumped to v24');
+  // 6. Service Worker caches synced at v25
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v25';"), 'docs/sw.js must be bumped to v25');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v25';"), 'sw.js must be bumped to v25');
 });
 
-test('10. Two-pass high-quality cel-shading revamp across shaders, outlines, attractions, paths, borders, out-of-bounds worlds, characters, and sky', () => {
+test('10. Two-pass high-quality cel-shading revamp + matte terrain, normalized specular, and far-horizon fog calibration', () => {
   const render3dSrc = fs.readFileSync('docs/render3d.js', 'utf8');
   const charSrc = fs.readFileSync('docs/three_characters.js', 'utf8');
   const render2dSrc = fs.readFileSync('docs/render.js', 'utf8');
   const docsSw = fs.readFileSync('docs/sw.js', 'utf8');
   const rootSw = fs.readFileSync('sw.js', 'utf8');
 
-  // 1. High-resolution 256x1 RGB cel ramp, outgoingLight directSpecular fix, painterly bounce & shared B.CelShading export
+  // 1. High-resolution 256x1 RGB cel ramp, outgoingLight directSpecular fix, RECIPROCAL_PI normalization & B.CelShading export
   assert.ok(render3dSrc.includes('function createHighQualityCelGradientMap('), 'Missing 256x1 cel gradient generator');
   assert.ok(render3dSrc.includes('function applyHighQualityCelShader('), 'Missing cel toon shader enhancer');
   assert.ok(
     render3dSrc.includes('vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.directSpecular + reflectedLight.indirectDiffuse + totalEmissiveRadiance;'),
     'Three.js meshtoon_frag outgoingLight must include reflectedLight.directSpecular for cel specular and Fresnel rim highlights'
   );
+  assert.ok(render3dSrc.includes('vec3 normLight = directLight.color * RECIPROCAL_PI;'), 'Cel specular/rim must normalize PI-scaled directLight.color to prevent glare blowout');
+  assert.ok(render3dSrc.includes('specStrength: 0.0,') && render3dSrc.includes('verticalRimOnly: true,'), 'Matte worldOpaqueMat must disable flat-ground specular glare and gate rim to vertical silhouettes');
+  assert.ok(render3dSrc.includes('new THREE.Fog(0xbfe4dc, 58, 128)'), 'Scene fog must start far beyond playable park (58..128) so zoomed-out views stay crisp');
+  assert.ok(render3dSrc.includes('renderer.toneMappingExposure = 0.94;'), 'ACES exposure must stay balanced to preserve rich storybook saturation');
   assert.ok(render3dSrc.includes('B.CelShading = {'), 'render3d.js must export B.CelShading for shared character cel shading');
   assert.ok(!render3dSrc.includes('function loadPhotorealisticTextures('), 'Unused photorealistic texture loader should be removed');
 
@@ -583,7 +587,7 @@ test('10. Two-pass high-quality cel-shading revamp across shaders, outlines, att
   assert.ok(render3dSrc.includes('this.syncBatchToThreeSlot(foliage, this.dynFoliageSlot)'), 'dynFoliage must sync to dynFoliageSlot each frame');
 
   // 3. Live weather/Golden Hour cel mood syncing across world, translucent water/glass & 3D characters + toon leashes
-  assert.ok(render3dSrc.includes('this.charSys.setCelLightingMood(celRimHex, celRimStr + 0.03, celShadowHex, celInkHex)'), 'World renderer must sync character cel lighting mood every frame');
+  assert.ok(render3dSrc.includes('this.charSys.setCelLightingMood(celRimHex, celRimStr + 0.035, celShadowHex, celInkHex)'), 'World renderer must sync character cel lighting mood every frame');
   assert.ok(charSrc.includes('setCelLightingMood(rimColorHex, rimStrength, shadowTintHex, inkColorHex)'), 'ThreeCharacterSystem must implement setCelLightingMood');
   assert.ok(!charSrc.includes('new THREE.MeshStandardMaterial('), 'three_characters.js must use cel-shaded MeshToonMaterial rather than MeshStandardMaterial');
 
@@ -593,9 +597,9 @@ test('10. Two-pass high-quality cel-shading revamp across shaders, outlines, att
   assert.ok(render2dSrc.includes('Cel-Shaded Storybook Cumulus Clouds'), 'Missing cel-shaded 2D sky clouds');
   assert.ok(render2dSrc.includes('const ridgeInk ='), 'Missing crisp cel ridge contours on 2D distant horizon vistas');
 
-  // 5. Service Workers synced at v24
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v24';"), 'docs/sw.js must be at v24');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v24';"), 'sw.js must be at v24');
+  // 5. Service Workers synced at v25
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v25';"), 'docs/sw.js must be at v25');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v25';"), 'sw.js must be at v25');
 });
 
 

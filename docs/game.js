@@ -18,7 +18,7 @@
         id: 'NEIGHBORHOOD_MEADOW', name: 'Neighborhood Meadow', short: 'Meadow',
         unlockStars: 0, unlockCost: 0,
         thirstRateMultiplier: 1.0, admissionToleranceMultiplier: 1.0, landCostMultiplier: 1.0, litterRateMultiplier: 1.0, drinkRevenueBonus: 1.0,
-        grassLight: '#6db95b', grassDark: '#63ae52',
+        grassLight: '#56aa4b', grassDark: '#4c9c42',
         skyDayTop: '#5ca9e6', skyDayBottom: '#cde9f9',
         skyGoldenTop: '#4a325c', skyGoldenBottom: '#f2994a'
       },
@@ -26,7 +26,7 @@
         id: 'LAKESIDE_RETREAT', name: 'Lakeside Retreat', short: 'Lakeside',
         unlockStars: 3.0, unlockCost: 18000,
         thirstRateMultiplier: 1.35, admissionToleranceMultiplier: 1.25, landCostMultiplier: 1.35, litterRateMultiplier: 1.05, drinkRevenueBonus: 1.30,
-        grassLight: '#58b37b', grassDark: '#4da36d',
+        grassLight: '#469e6a', grassDark: '#3c8f5e',
         skyDayTop: '#3a91d6', skyDayBottom: '#bce7f5',
         skyGoldenTop: '#3e2c59', skyGoldenBottom: '#e88b52'
       },
@@ -34,7 +34,7 @@
         id: 'DOWNTOWN_ROOFTOP', name: 'Downtown Rooftop Run', short: 'Rooftop',
         unlockStars: 4.5, unlockCost: 65000,
         thirstRateMultiplier: 1.15, admissionToleranceMultiplier: 2.0, landCostMultiplier: 2.0, litterRateMultiplier: 1.60, drinkRevenueBonus: 1.45,
-        grassLight: '#4fa96e', grassDark: '#449962',
+        grassLight: '#429660', grassDark: '#388554',
         skyDayTop: '#4f7fc4', skyDayBottom: '#dbeafe',
         skyGoldenTop: '#2b1e42', skyGoldenBottom: '#d97746'
       }

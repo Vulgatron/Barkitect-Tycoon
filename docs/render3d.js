@@ -104,15 +104,15 @@
       ctx.fillRect(0, 0, S, S);
     });
 
-    // 1: GRASS_A (illustrated storybook cel-shaded sunlit lawn with painterly color patches & crisp blade clusters)
+    // 1: GRASS_A (rich illustrated storybook sunlit meadow with painterly patches & crisp blade clusters)
     fillCell(MAT.GRASS_A, (ctx, S) => {
-      ctx.fillStyle = '#f2fae9';
+      ctx.fillStyle = '#e2f0d2';
       ctx.fillRect(0, 0, S, S);
       const r = rng(101);
       // Clean stepped painterly cel patches (seamless wrap)
       for (let i = 0; i < 64; i++) {
         const x = r() * S, y = r() * S, rad = 14 + r() * 24;
-        ctx.fillStyle = r() > 0.45 ? 'rgba(255,255,228,0.22)' : 'rgba(46,120,52,0.09)';
+        ctx.fillStyle = r() > 0.48 ? 'rgba(248,252,210,0.20)' : 'rgba(34,104,40,0.14)';
         for (const ox of [-S, 0, S]) {
           for (const oy of [-S, 0, S]) {
             if (x + ox + rad >= 0 && x + ox - rad <= S && y + oy + rad >= 0 && y + oy - rad <= S) {
@@ -128,8 +128,8 @@
       for (let i = 0; i < 120; i++) {
         const x = r() * S, y = r() * S;
         const h = 6 + r() * 8;
-        ctx.strokeStyle = r() > 0.42 ? 'rgba(34,102,42,0.26)' : 'rgba(178,232,108,0.34)';
-        ctx.lineWidth = 2.0 + r() * 0.9;
+        ctx.strokeStyle = r() > 0.40 ? 'rgba(26,90,34,0.34)' : 'rgba(156,216,88,0.34)';
+        ctx.lineWidth = 2.1 + r() * 0.9;
         ctx.beginPath();
         ctx.moveTo(x, y);
         ctx.quadraticCurveTo(x - 3, y - h * 0.6, x - 5, y - h);
@@ -141,12 +141,12 @@
 
     // 2: GRASS_B (lush illustrated meadow with clover clusters & inked storybook daisies)
     fillCell(MAT.GRASS_B, (ctx, S) => {
-      ctx.fillStyle = '#ecf7e0';
+      ctx.fillStyle = '#d9eac4';
       ctx.fillRect(0, 0, S, S);
       const r = rng(202);
       for (let i = 0; i < 58; i++) {
         const x = r() * S, y = r() * S, rad = 14 + r() * 24;
-        ctx.fillStyle = r() > 0.48 ? 'rgba(255,255,226,0.20)' : 'rgba(36,104,44,0.11)';
+        ctx.fillStyle = r() > 0.50 ? 'rgba(246,250,206,0.18)' : 'rgba(28,94,36,0.15)';
         for (const ox of [-S, 0, S]) {
           for (const oy of [-S, 0, S]) {
             if (x + ox + rad >= 0 && x + ox - rad <= S && y + oy + rad >= 0 && y + oy - rad <= S) {
@@ -161,8 +161,8 @@
       for (let i = 0; i < 115; i++) {
         const x = r() * S, y = r() * S;
         const h = 6 + r() * 9;
-        ctx.strokeStyle = r() > 0.38 ? 'rgba(32,98,40,0.28)' : 'rgba(168,224,98,0.30)';
-        ctx.lineWidth = 2.0;
+        ctx.strokeStyle = r() > 0.38 ? 'rgba(24,86,32,0.35)' : 'rgba(148,208,82,0.32)';
+        ctx.lineWidth = 2.1;
         ctx.beginPath();
         ctx.moveTo(x, y);
         ctx.quadraticCurveTo(x - 2.5, y - h * 0.55, x - 5, y - h);
@@ -173,14 +173,14 @@
       // Crisp hand-inked clover & daisy blossoms
       for (let i = 0; i < 9; i++) {
         const x = 22 + r() * (S - 44), y = 22 + r() * (S - 44);
-        ctx.fillStyle = i % 2 === 0 ? '#ffffff' : '#fef08a';
-        ctx.strokeStyle = 'rgba(43,23,11,0.34)';
-        ctx.lineWidth = 1.4;
+        ctx.fillStyle = i % 2 === 0 ? '#fffdf5' : '#fde047';
+        ctx.strokeStyle = 'rgba(43,23,11,0.42)';
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(x, y, 4.4, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#f59e0b';
+        ctx.fillStyle = '#ea8a12';
         ctx.beginPath();
         ctx.arc(x, y, 1.9, 0, Math.PI * 2);
         ctx.fill();
@@ -189,12 +189,12 @@
 
     // 3: DIRT TRAIL (illustrated warm sandy park path with rounded inked pebbles & clean border)
     fillCell(MAT.DIRT, (ctx, S) => {
-      ctx.fillStyle = '#f8eedc';
+      ctx.fillStyle = '#ead6b8';
       ctx.fillRect(0, 0, S, S);
       const r = rng(303);
       for (let i = 0; i < 28; i++) {
         const x = r() * S, y = r() * S, rad = 10 + r() * 20;
-        ctx.fillStyle = r() > 0.5 ? 'rgba(255,250,235,0.36)' : 'rgba(148,100,52,0.12)';
+        ctx.fillStyle = r() > 0.5 ? 'rgba(255,246,222,0.28)' : 'rgba(132,84,38,0.16)';
         ctx.beginPath();
         ctx.ellipse(x, y, rad, rad * 0.68, r() * 3, 0, Math.PI * 2);
         ctx.fill();
@@ -202,30 +202,30 @@
       for (let i = 0; i < 42; i++) {
         const x = 10 + r() * (S - 20), y = 10 + r() * (S - 20);
         const rx = 3.2 + r() * 4.5, ry = 2.2 + r() * 3.0;
-        ctx.fillStyle = r() > 0.45 ? '#e8d4b4' : '#d8ba90';
-        ctx.strokeStyle = 'rgba(72,44,20,0.36)';
-        ctx.lineWidth = 1.4;
+        ctx.fillStyle = r() > 0.45 ? '#dcc29b' : '#c9a676';
+        ctx.strokeStyle = 'rgba(72,44,20,0.44)';
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.ellipse(x, y, rx, ry, r() * Math.PI, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
-      ctx.strokeStyle = 'rgba(92,56,26,0.32)';
+      ctx.strokeStyle = 'rgba(92,56,26,0.40)';
       ctx.lineWidth = 5;
       ctx.strokeRect(2.5, 2.5, S - 5, S - 5);
     });
 
     // 4: PEA GRAVEL (storybook cream-stone gravel pavers with crisp inked curb frame)
     fillCell(MAT.GRAVEL, (ctx, S) => {
-      ctx.fillStyle = '#f3f5f8';
+      ctx.fillStyle = '#e0e6ee';
       ctx.fillRect(0, 0, S, S);
       const r = rng(404);
       for (let i = 0; i < 95; i++) {
         const x = 14 + r() * (S - 28), y = 14 + r() * (S - 28);
         const rad = 2.5 + r() * 4.2;
-        ctx.fillStyle = r() > 0.5 ? '#dce3ec' : '#ffffff';
-        ctx.strokeStyle = 'rgba(51,65,85,0.30)';
-        ctx.lineWidth = 1.2;
+        ctx.fillStyle = r() > 0.5 ? '#c6d1de' : '#f2f5f9';
+        ctx.strokeStyle = 'rgba(51,65,85,0.38)';
+        ctx.lineWidth = 1.3;
         ctx.beginPath();
         ctx.arc(x, y, rad, 0, Math.PI * 2);
         ctx.fill();
@@ -234,14 +234,14 @@
       ctx.strokeStyle = INK_SOFT;
       ctx.lineWidth = 4;
       ctx.strokeRect(2, 2, S - 4, S - 4);
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.52)';
       ctx.lineWidth = 3;
       ctx.strokeRect(7, 7, S - 14, S - 14);
     });
 
     // 5: PARK BRICK (hand-inked storybook running-bond terracotta bricks with warm mortar & cel top highlights)
     fillCell(MAT.BRICK, (ctx, S) => {
-      ctx.fillStyle = '#c8b29b';
+      ctx.fillStyle = '#ad937a';
       ctx.fillRect(0, 0, S, S);
       const rows = 6, cols = 3;
       const rh = S / rows, cw = S / cols;
@@ -253,17 +253,17 @@
           const by = row * rh + 3.5;
           const bw = cw - 7;
           const bh = rh - 7;
-          const shade = 232 + Math.floor(r() * 22);
-          ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.92)},${Math.round(shade * 0.87)})`;
+          const shade = 212 + Math.floor(r() * 24);
+          ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.90)},${Math.round(shade * 0.84)})`;
           ctx.fillRect(bx, by, bw, bh);
           // Crisp cel top-edge highlight + bottom warm shadow strip
-          ctx.fillStyle = 'rgba(255,252,240,0.36)';
-          ctx.fillRect(bx + 1.5, by + 1.5, bw - 3, 5);
-          ctx.fillStyle = 'rgba(72,28,16,0.14)';
+          ctx.fillStyle = 'rgba(255,248,232,0.28)';
+          ctx.fillRect(bx + 1.5, by + 1.5, bw - 3, 4.5);
+          ctx.fillStyle = 'rgba(72,28,16,0.18)';
           ctx.fillRect(bx + 1.5, by + bh - 5, bw - 3, 4);
           // Warm dark-espresso comic ink brick outline
           ctx.strokeStyle = INK_SOFT;
-          ctx.lineWidth = 2.2;
+          ctx.lineWidth = 2.3;
           ctx.strokeRect(bx, by, bw, bh);
         }
       }
@@ -285,7 +285,7 @@
         ctx.quadraticCurveTo(x, y, x + rr, y);
         ctx.closePath();
       };
-      ctx.fillStyle = '#584e48';
+      ctx.fillStyle = '#4c433e';
       ctx.fillRect(0, 0, S, S);
       const rows = 4, cols = 4;
       const rh = S / rows, cw = S / cols;
@@ -294,15 +294,15 @@
         const off = (row % 2) * (cw * 0.48);
         for (let col = -1; col <= cols; col++) {
           const x = col * cw + off + 4, y = row * rh + 4, w = cw - 8, h = rh - 8;
-          const v = 220 + Math.floor(r() * 32);
-          ctx.fillStyle = `rgb(${v},${v},${Math.min(255, v + 5)})`;
+          const v = 198 + Math.floor(r() * 34);
+          ctx.fillStyle = `rgb(${v},${v},${Math.min(255, v + 6)})`;
           rrect(x, y, w, h, 12);
           ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,250,0.44)';
-          rrect(x + 4, y + 4, w - 8, h * 0.34, 7);
+          ctx.fillStyle = 'rgba(255,254,246,0.34)';
+          rrect(x + 4, y + 4, w - 8, h * 0.32, 7);
           ctx.fill();
           ctx.strokeStyle = INK_MED;
-          ctx.lineWidth = 2.4;
+          ctx.lineWidth = 2.5;
           rrect(x, y, w, h, 12);
           ctx.stroke();
         }
@@ -311,10 +311,10 @@
 
     // 7: MARBLE PLAZA (warm ivory royal stone slab with inked border, blueprint-gold inlay & corner diamonds)
     fillCell(MAT.MARBLE, (ctx, S) => {
-      ctx.fillStyle = '#fcf8ef';
+      ctx.fillStyle = '#f0e7d6';
       ctx.fillRect(0, 0, S, S);
       // Soft stylized cel marble ribbons
-      ctx.strokeStyle = 'rgba(196,178,148,0.28)';
+      ctx.strokeStyle = 'rgba(176,154,122,0.34)';
       ctx.lineWidth = 4;
       ctx.lineCap = 'round';
       ctx.beginPath();
@@ -326,11 +326,11 @@
       ctx.lineWidth = 5;
       ctx.strokeRect(2.5, 2.5, S - 5, S - 5);
       // Sunlit bevel inside border
-      ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+      ctx.strokeStyle = 'rgba(255,252,244,0.68)';
       ctx.lineWidth = 4;
       ctx.strokeRect(8, 8, S - 16, S - 16);
       // Signature hardhat-gold inlaid plaza frame
-      ctx.strokeStyle = '#e5b12c';
+      ctx.strokeStyle = '#d69c1c';
       ctx.lineWidth = 8;
       ctx.strokeRect(22, 22, S - 44, S - 44);
       ctx.strokeStyle = INK_SOFT;
@@ -339,7 +339,7 @@
       ctx.strokeRect(26, 26, S - 52, S - 52);
       // Corner gold medallions
       for (const [dx, dy] of [[22, 22], [S - 22, 22], [22, S - 22], [S - 22, S - 22]]) {
-        ctx.fillStyle = '#fde047';
+        ctx.fillStyle = '#f5c038';
         ctx.beginPath();
         ctx.arc(dx, dy, 6.5, 0, Math.PI * 2);
         ctx.fill();
@@ -387,20 +387,20 @@
 
     // 9: WOOD (illustrated warm storybook cedar planks with crisp dark-espresso ink seams, grain & nail pegs)
     fillCell(MAT.WOOD, (ctx, S) => {
-      ctx.fillStyle = '#f8ebd9';
+      ctx.fillStyle = '#ead7bd';
       ctx.fillRect(0, 0, S, S);
       const planks = 5;
       const ph = S / planks;
       const r = rng(909);
       for (let i = 0; i < planks; i++) {
-        const shade = 228 + Math.floor(r() * 24);
-        ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.94)},${Math.round(shade * 0.86)})`;
+        const shade = 208 + Math.floor(r() * 24);
+        ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.93)},${Math.round(shade * 0.84)})`;
         ctx.fillRect(0, i * ph + 2, S, ph - 4);
         // Sunlit top cel bevel
-        ctx.fillStyle = 'rgba(255,253,242,0.34)';
-        ctx.fillRect(0, i * ph + 3, S, 5);
+        ctx.fillStyle = 'rgba(255,248,232,0.24)';
+        ctx.fillRect(0, i * ph + 3, S, 4.5);
         // Stylized wood grain waves
-        ctx.strokeStyle = 'rgba(102,56,22,0.22)';
+        ctx.strokeStyle = 'rgba(92,48,18,0.28)';
         ctx.lineWidth = 2.0;
         for (let k = 0; k < 3; k++) {
           const gy = i * ph + 10 + k * (ph / 3.4);
@@ -503,7 +503,7 @@
 
     // 13: STONE (hand-inked storybook dressed limestone blocks with crisp bevel highlights)
     fillCell(MAT.STONE, (ctx, S) => {
-      ctx.fillStyle = '#cfc6b8';
+      ctx.fillStyle = '#b8ae9e';
       ctx.fillRect(0, 0, S, S);
       const rows = 4, cols = 2;
       const rh = S / rows, cw = S / cols;
@@ -515,12 +515,12 @@
           const by = row * rh + 4;
           const bw = cw - 8;
           const bh = rh - 8;
-          const v = 234 + Math.floor(r() * 19);
-          ctx.fillStyle = `rgb(${v},${v - 2},${v - 8})`;
+          const v = 214 + Math.floor(r() * 20);
+          ctx.fillStyle = `rgb(${v},${v - 3},${v - 9})`;
           ctx.fillRect(bx, by, bw, bh);
-          ctx.fillStyle = 'rgba(255,254,248,0.44)';
-          ctx.fillRect(bx + 2, by + 2, bw - 4, 6);
-          ctx.fillStyle = 'rgba(43,23,11,0.10)';
+          ctx.fillStyle = 'rgba(255,252,242,0.32)';
+          ctx.fillRect(bx + 2, by + 2, bw - 4, 5.5);
+          ctx.fillStyle = 'rgba(43,23,11,0.14)';
           ctx.fillRect(bx + 2, by + bh - 6, bw - 4, 4);
           ctx.strokeStyle = INK_SOFT;
           ctx.lineWidth = 2.6;
@@ -531,11 +531,11 @@
 
     // 14: ASPHALT (clean stylized slate park asphalt with soft cel flecks & curb trim)
     fillCell(MAT.ASPHALT, (ctx, S) => {
-      ctx.fillStyle = '#d5dde7';
+      ctx.fillStyle = '#c4cdd9';
       ctx.fillRect(0, 0, S, S);
       const r = rng(1414);
       for (let i = 0; i < 240; i++) {
-        ctx.fillStyle = r() > 0.5 ? 'rgba(30,41,59,0.18)' : 'rgba(255,255,255,0.28)';
+        ctx.fillStyle = r() > 0.5 ? 'rgba(30,41,59,0.22)' : 'rgba(255,255,255,0.22)';
         ctx.beginPath();
         ctx.arc(r() * S, r() * S, 1.5 + r() * 2.2, 0, Math.PI * 2);
         ctx.fill();
@@ -547,7 +547,7 @@
 
     // 15: ROOF (storybook scalloped architectural shingles with crisp ink outlines & sunlit edge)
     fillCell(MAT.ROOF, (ctx, S) => {
-      ctx.fillStyle = '#e8dfd5';
+      ctx.fillStyle = '#dcd0c2';
       ctx.fillRect(0, 0, S, S);
       const rows = 6, cols = 5;
       const rh = S / rows, cw = S / cols;
@@ -557,8 +557,8 @@
         for (let col = -1; col <= cols; col++) {
           const sx = col * cw + off;
           const sy = row * rh;
-          const v = 224 + Math.floor(r() * 28);
-          ctx.fillStyle = `rgb(${v},${Math.round(v * 0.96)},${Math.round(v * 0.92)})`;
+          const v = 204 + Math.floor(r() * 26);
+          ctx.fillStyle = `rgb(${v},${Math.round(v * 0.95)},${Math.round(v * 0.90)})`;
           ctx.beginPath();
           ctx.moveTo(sx + 2, sy);
           ctx.lineTo(sx + cw - 2, sy);
@@ -567,8 +567,8 @@
           ctx.closePath();
           ctx.fill();
           // Crisp top cel highlight
-          ctx.fillStyle = 'rgba(255,254,246,0.34)';
-          ctx.fillRect(sx + 4, sy + 2, cw - 8, 5);
+          ctx.fillStyle = 'rgba(255,250,240,0.26)';
+          ctx.fillRect(sx + 4, sy + 2, cw - 8, 4.5);
           // Warm dark-espresso scallop outline
           ctx.strokeStyle = INK_MED;
           ctx.lineWidth = 2.4;
@@ -1774,43 +1774,41 @@
     void main() {
       vec4 tex = texture2D(uAtlas, vUv);
       vec3 n = normalize(vNormal);
-      // Pass 2 refined smooth-stepped 4-band storybook cel shading
+      // Calibrated matte-ground storybook cel shading (zero specular glare on flat terrain)
       float rawNdotL = dot(n, uSunDir);
       float ndl = rawNdotL * 0.5 + 0.5;
       float band1 = smoothstep(0.26, 0.308, ndl);
       float band2 = smoothstep(0.49, 0.538, ndl);
       float band3 = smoothstep(0.75, 0.798, ndl);
-      // Cool indigo-teal shadow tint -> crisp midtone -> warm sunlit cream highlight
-      vec3 cDeep = vec3(0.50, 0.55, 0.67);
-      vec3 cMidS = vec3(0.74, 0.78, 0.85);
-      vec3 cMid  = vec3(0.95, 0.96, 0.95);
-      vec3 cHigh = vec3(1.09, 1.05, 0.95);
+      // Cool indigo-teal shadow tint -> crisp rich midtone -> warm sunlit highlight
+      vec3 cDeep = vec3(0.46, 0.52, 0.65);
+      vec3 cMidS = vec3(0.70, 0.75, 0.83);
+      vec3 cMid  = vec3(0.92, 0.94, 0.93);
+      vec3 cHigh = vec3(1.03, 1.00, 0.93);
       vec3 celShade = mix(cDeep, cMidS, band1);
       celShade = mix(celShade, cMid, band2);
       celShade = mix(celShade, cHigh, band3);
 
       // Painterly sky-to-meadow hemisphere bounce + soft ground AO
       float hemi = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
-      vec3 hemiCol = mix(vec3(0.92, 0.90, 0.85), vec3(0.98, 1.02, 1.06), hemi);
+      vec3 hemiCol = mix(vec3(0.90, 0.88, 0.83), vec3(0.96, 0.99, 1.02), hemi);
       float groundAo = mix(0.89, 1.0, clamp((vWorldPos.z + 0.02) * 1.9, 0.0, 1.0));
 
-      // Crisp stepped cel specular glint + warm sunlit Fresnel rim light
-      vec3 halfVec = normalize(uSunDir + uViewDir);
-      float specRaw = pow(max(dot(n, halfVec), 0.0), 30.0);
-      float celSpec = smoothstep(0.48, 0.56, specRaw) * 0.22;
+      // Keep horizontal terrain matte; apply subtle warm rim strictly on raised vertical silhouettes
       float viewDot = max(dot(n, uViewDir), 0.0);
-      float rimMask = smoothstep(0.54, 0.73, 1.0 - viewDot) * smoothstep(0.32, 0.60, ndl);
-      vec3 rimGlow = vec3(1.0, 0.97, 0.86) * rimMask * 0.19;
+      float verticalGate = smoothstep(0.20, 0.72, 1.0 - abs(n.z));
+      float rimMask = smoothstep(0.58, 0.78, 1.0 - viewDot) * smoothstep(0.35, 0.62, ndl) * verticalGate;
+      vec3 rimGlow = vec3(1.0, 0.95, 0.82) * rimMask * 0.09;
 
       // Subtle warm dark-espresso contour darkening near grazing silhouettes on raised geometry
       float raisedMask = smoothstep(0.08, 0.18, vWorldPos.z);
       float inkEdge = smoothstep(0.14, 0.26, viewDot);
       vec3 baseRgb = (tex.rgb * vCol.rgb) * celShade * hemiCol * groundAo * uWarmTint;
-      vec3 rgb = clamp(baseRgb + vec3(celSpec) * uWarmTint + rimGlow, 0.0, 1.0);
+      vec3 rgb = clamp(baseRgb + rimGlow, 0.0, 1.0);
       rgb = mix(vec3(0.17, 0.09, 0.04), rgb, mix(1.0, inkEdge, raisedMask * 0.65));
 
       float distFromFocus = length(vWorldPos.xy - uFocusPos);
-      float fogAmt = smoothstep(26.0, 70.0, distFromFocus) * 0.42;
+      float fogAmt = smoothstep(44.0, 96.0, distFromFocus) * 0.30;
       rgb = mix(rgb, uFogColor, fogAmt);
       gl_FragColor = vec4(rgb, vCol.a * tex.a);
     }
@@ -1827,8 +1825,8 @@
     return SRGB_TO_LIN[idx];
   }
 
-  // High-resolution 256x1 anti-aliased 4-band RGB cel-shading gradient map (Pass 2 crisp storybook bands)
-  // Encodes cool-indigo shadow bands and warm sunlit highlight bands with smooth 0.048 anti-aliased transitions
+  // High-resolution 256x1 anti-aliased 4-band RGB cel-shading gradient map (calibrated rich storybook contrast)
+  // Encodes cool-indigo shadow bands and warm sunlit highlight bands without highlight washout
   function createHighQualityCelGradientMap(THREE, opts = {}) {
     const width = 256;
     const data = new Uint8Array(width * 4);
@@ -1836,10 +1834,10 @@
       const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
       return t * t * (3 - 2 * t);
     };
-    const deep = opts.deep || [128, 140, 174];   // Rich cool indigo-teal storybook shadow
-    const midS = opts.midS || [184, 194, 212];   // Crisp mid-shadow step
-    const mid  = opts.mid  || [238, 241, 237];   // Clean luminous midtone
-    const high = opts.high || [255, 251, 234];   // Warm sunlit cream highlight
+    const deep = opts.deep || [108, 122, 162];   // Deep cool indigo-teal storybook shadow
+    const midS = opts.midS || [164, 176, 198];   // Crisp mid-shadow step
+    const mid  = opts.mid  || [224, 228, 224];   // Rich true-color midtone
+    const high = opts.high || [248, 242, 224];   // Warm sunlit cream highlight (never clips)
 
     for (let i = 0; i < width; i++) {
       const u = i / (width - 1);
@@ -1863,17 +1861,20 @@
     return tex;
   }
 
-  // Upgrade MeshToonMaterial with full RGB cel ramp, stepped cel specular highlight, sunlit Fresnel rim & painterly bounce
-  // Patches Three.js meshtoon_frag outgoingLight so directSpecular (cel spec + Fresnel rim) renders crisply on every mesh
+  // Upgrade MeshToonMaterial with full RGB cel ramp, RECIPROCAL_PI-normalized cel specular, and gated sunlit Fresnel rim
+  // Supports matte ground/wood (specStrength=0 + verticalRimOnly=true) and glossy water/glass/metal highlights
   function applyHighQualityCelShader(mat, THREE, uniformsOut, opts = {}) {
     const shared = opts.sharedUniforms || null;
-    const uCelRimColor = (shared && shared.uCelRimColor) || { value: new THREE.Color(opts.rimColor || '#fff5d6') };
-    const uCelRimStrength = (shared && shared.uCelRimStrength) || { value: opts.rimStrength ?? 0.20 };
-    const uCelSpecStrength = { value: opts.specStrength ?? 0.14 };
+    const uCelRimColor = (shared && shared.uCelRimColor) || { value: new THREE.Color(opts.rimColor || '#fff3cc') };
+    const uCelRimStrength = (shared && shared.uCelRimStrength) || { value: opts.rimStrength ?? 0.08 };
+    const uCelSpecStrength = { value: opts.specStrength ?? 0.0 };
     const uCelSpecThreshold = { value: opts.specThreshold ?? 0.84 };
-    const uCelShadowTint = (shared && shared.uCelShadowTint) || { value: new THREE.Color(opts.shadowTint || '#7b89a8') };
-    const uCelShadowLift = (shared && shared.uCelShadowLift) || { value: opts.shadowLift ?? 0.10 };
+    const uCelShadowTint = (shared && shared.uCelShadowTint) || { value: new THREE.Color(opts.shadowTint || '#5c7299') };
+    const uCelShadowLift = (shared && shared.uCelShadowLift) || { value: opts.shadowLift ?? 0.04 };
     const rimMulStr = (typeof opts.rimMultiplier === 'number' ? opts.rimMultiplier : 1.0).toFixed(3);
+    const verticalRimExpr = opts.verticalRimOnly
+      ? 'smoothstep( 0.22, 0.72, 1.0 - abs( geometry.normal.y ) )'
+      : '1.0';
 
     if (uniformsOut) {
       uniformsOut.uCelRimColor = uCelRimColor;
@@ -1884,7 +1885,7 @@
       uniformsOut.uCelShadowLift = uCelShadowLift;
     }
 
-    mat.customProgramCacheKey = () => opts.cacheKey || `barkitect_hq_cel_p2_${rimMulStr}`;
+    mat.customProgramCacheKey = () => opts.cacheKey || `barkitect_hq_cel_p3_${opts.verticalRimOnly ? 'v' : 'a'}_${rimMulStr}`;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uCelRimColor = uCelRimColor;
       shader.uniforms.uCelRimStrength = uCelRimStrength;
@@ -1927,22 +1928,31 @@
             vec3 irradiance = gradRgb * directLight.color;
             reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
 
-            // Crisp stepped cel specular highlight + warm sunlit Fresnel rim light
+            // Normalize Three.js PI-scaled directLight.color so specular & rim never blow out into white glare
+            vec3 normLight = directLight.color * RECIPROCAL_PI;
+            float lightWeight = clamp( max( normLight.r, max( normLight.g, normLight.b ) ), 0.0, 1.0 );
             vec3 viewDir = normalize( geometry.viewDir );
-            vec3 halfVec = normalize( directLight.direction + viewDir );
-            float ndh = max( dot( geometry.normal, halfVec ), 0.0 );
-            float specBand = smoothstep( uCelSpecThreshold, uCelSpecThreshold + 0.038, ndh );
-            float ndlSun = smoothstep( 0.08, 0.44, dot( geometry.normal, directLight.direction ) );
-            reflectedLight.directSpecular += directLight.color * ( specBand * uCelSpecStrength * ndlSun );
+            float ndlRaw = dot( geometry.normal, directLight.direction );
 
-            float fresnel = 1.0 - max( dot( geometry.normal, viewDir ), 0.0 );
-            float rimBand = smoothstep( 0.56, 0.74, fresnel ) * smoothstep( -0.04, 0.42, dot( geometry.normal, directLight.direction ) );
-            reflectedLight.directSpecular += uCelRimColor * ( rimBand * uCelRimStrength * ${rimMulStr} );
+            if ( uCelSpecStrength > 0.001 ) {
+              vec3 halfVec = normalize( directLight.direction + viewDir );
+              float ndh = max( dot( geometry.normal, halfVec ), 0.0 );
+              float specBand = smoothstep( uCelSpecThreshold, uCelSpecThreshold + 0.038, ndh );
+              float ndlSun = smoothstep( 0.12, 0.48, ndlRaw );
+              reflectedLight.directSpecular += normLight * ( specBand * uCelSpecStrength * ndlSun );
+            }
+
+            if ( uCelRimStrength > 0.001 ) {
+              float fresnel = 1.0 - max( dot( geometry.normal, viewDir ), 0.0 );
+              float verticalGate = ${verticalRimExpr};
+              float rimBand = smoothstep( 0.60, 0.78, fresnel ) * smoothstep( 0.02, 0.45, ndlRaw ) * verticalGate;
+              reflectedLight.directSpecular += uCelRimColor * ( rimBand * uCelRimStrength * ${rimMulStr} * lightWeight );
+            }
           }
           void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in GeometricContext geometry, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
             float upBounce = clamp( geometry.normal.y * 0.5 + 0.5, 0.0, 1.0 );
-            vec3 bounceTint = mix( uCelShadowTint, vec3( 1.02, 1.03, 1.05 ), upBounce * 0.62 );
-            vec3 tintedIrr = mix( irradiance, irradiance * bounceTint + uCelShadowTint * uCelShadowLift, 0.28 );
+            vec3 bounceTint = mix( uCelShadowTint, vec3( 1.0, 1.01, 1.03 ), upBounce * 0.65 );
+            vec3 tintedIrr = mix( irradiance, irradiance * bounceTint + uCelShadowTint * uCelShadowLift, 0.22 );
             reflectedLight.indirectDiffuse += tintedIrr * BRDF_Lambert( material.diffuseColor );
           }
           #define RE_Direct RE_Direct_Toon
@@ -1964,8 +1974,8 @@
         uOutlineWidth: { value: 0.0138 },
         uMinY: { value: 0.072 },
         uFogColor: { value: new THREE.Color(0xc9e5db) },
-        uFogNear: { value: 26.0 },
-        uFogFar: { value: 76.0 }
+        uFogNear: { value: 56.0 },
+        uFogFar: { value: 124.0 }
       },
       vertexShader: `
         uniform float uOutlineWidth;
@@ -2047,19 +2057,19 @@
         renderer.setClearColor(0x000000, 0);
         renderer.outputEncoding = THREE.sRGBEncoding;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.08;
+        renderer.toneMappingExposure = 0.94;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
         const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(35, 1, 1.0, 140.0);
+        const camera = new THREE.PerspectiveCamera(35, 1, 1.0, 160.0);
         camera.up.set(0, 1, 0);
 
-        // Storybook Cel-Shaded Daylight Lighting Rig (crisp warm sun + vibrant sky/meadow bounce + cool fill)
-        const hemiLight = new THREE.HemisphereLight(0xe4f3ff, 0x7c7258, 0.84);
+        // Balanced Storybook Cel Daylight Rig (rich saturated colors without ACES highlight blowout)
+        const hemiLight = new THREE.HemisphereLight(0xd4ecff, 0x564e3a, 0.50);
         scene.add(hemiLight);
 
-        const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.38);
+        const sunLight = new THREE.DirectionalLight(0xfff5e0, 1.02);
         sunLight.castShadow = true;
         sunLight.shadow.mapSize.width = 2048;
         sunLight.shadow.mapSize.height = 2048;
@@ -2075,11 +2085,12 @@
         scene.add(sunLight);
         scene.add(sunLight.target);
 
-        const fillLight = new THREE.DirectionalLight(0xbce0ff, 0.24);
+        const fillLight = new THREE.DirectionalLight(0xa8d4ff, 0.14);
         fillLight.position.set(16, 14, 18);
         scene.add(fillLight);
 
-        const fog = new THREE.Fog(0xc9e8e0, 28, 78);
+        // Far-horizon fog keeps all 9 park plots, rides & surrounding cottages 100% crisp even at 0.7x zoom
+        const fog = new THREE.Fog(0xbfe4dc, 58, 128);
         scene.fog = fog;
 
         // Hand-illustrated cel-shaded storybook material atlas (do NOT overwrite with gritty photo JPEGs!)
@@ -2098,7 +2109,7 @@
         const celGradientMap = createHighQualityCelGradientMap(THREE);
         this.celUniforms = {};
 
-        // High-Craft Cel-Shaded World Material (RGB 4-band anti-aliased toon ramp + cel spec + Fresnel rim)
+        // Matte Storybook Cel World Material: zero specular glare on grass/paths/wood + subtle vertical-only rim
         const worldOpaqueMat = applyHighQualityCelShader(
           new THREE.MeshToonMaterial({
             map: atlasTex,
@@ -2109,17 +2120,18 @@
           THREE,
           this.celUniforms,
           {
-            cacheKey: 'barkitect_world_cel_opaque_v2',
-            rimColor: '#fff4d4',
-            rimStrength: 0.20,
-            specStrength: 0.13,
-            specThreshold: 0.85,
-            shadowTint: '#7f92b5',
-            shadowLift: 0.11
+            cacheKey: 'barkitect_world_cel_matte_v3',
+            rimColor: '#fff2cc',
+            rimStrength: 0.075,
+            specStrength: 0.0,
+            specThreshold: 0.88,
+            verticalRimOnly: true,
+            shadowTint: '#5c7299',
+            shadowLift: 0.04
           }
         );
 
-        // Stylized Cel Translucent Water / Smart Glass / Spray Material
+        // Glossy Cel Translucent Water / Smart Glass / Spray Material (normalized specular sparkles + Fresnel shimmer)
         this.celTransUniforms = {};
         const worldTransMat = applyHighQualityCelShader(
           new THREE.MeshToonMaterial({
@@ -2133,13 +2145,14 @@
           THREE,
           this.celTransUniforms,
           {
-            cacheKey: 'barkitect_world_cel_trans_v2',
-            rimColor: '#e8faff',
-            rimStrength: 0.28,
-            specStrength: 0.26,
+            cacheKey: 'barkitect_world_cel_gloss_v3',
+            rimColor: '#dff8ff',
+            rimStrength: 0.14,
+            specStrength: 0.34,
             specThreshold: 0.78,
-            shadowTint: '#6fa4c4',
-            shadowLift: 0.14
+            verticalRimOnly: false,
+            shadowTint: '#4f8cb5',
+            shadowLift: 0.06
           }
         );
 
@@ -2291,7 +2304,7 @@
       camera.fov = (2 * Math.atan((H * 0.5) / focal) * 180) / Math.PI;
       camera.aspect = W / Math.max(1, H);
       camera.near = 1.0;
-      camera.far = 140.0;
+      camera.far = 160.0;
       camera.position.set(
         focusX + dist * cosP * vx,
         dist * sinP,
@@ -3353,8 +3366,8 @@
         }
       } else {
         // NEIGHBORHOOD_MEADOW: vibrant storybook suburban hills, sidewalk + curb + streetlamps, cozy cottages with porches & picket yards
-        const meadowOuter = goldenHour ? '#62854b' : '#5eab53';
-        const meadowBorder = goldenHour ? '#759c57' : '#73bf61';
+        const meadowOuter = goldenHour ? '#4d7339' : '#458f40';
+        const meadowBorder = goldenHour ? '#5c8744' : '#53a349';
         groundQuad(-24, -24, 60, 58, -0.24, meadowOuter, MAT.GRASS_B);
         // Clip meadowBorder strictly at y = 38.2 so it NEVER overlaps or Z-fights with the south sidewalk/asphalt road!
         groundQuad(-6, -6, 42, 38.2, -0.18, meadowBorder, MAT.GRASS_A);
@@ -3365,7 +3378,7 @@
           [-18, 12, 8.5, 12.5, 2.8], [54, 14, 8.8, 13.0, 2.9]
         ];
         for (const [hx, hy, hrx, hry, hrz] of hills) {
-          batch.addEllipsoid(hx, hy, -0.6, hrx, hry, hrz, 6, 12, goldenHour ? '#5d8448' : '#58a84f', { topColor: goldenHour ? '#8bb061' : '#85d66d' });
+          batch.addEllipsoid(hx, hy, -0.6, hrx, hry, hrz, 6, 12, goldenHour ? '#4d7339' : '#44913f', { topColor: goldenHour ? '#759c4e' : '#65ba52' });
         }
 
         // Crisp concrete sidewalk + raised stone curb + asphalt neighborhood lane + crosswalk & centerline stripes
@@ -3522,8 +3535,8 @@
       const isRoof = park.parkId === 'DOWNTOWN_ROOFTOP';
       const isRainy = park.weather === 'RAINY';
       const pathMats = [MAT.DIRT, MAT.GRAVEL, MAT.BRICK, MAT.COBBLE, MAT.MARBLE];
-      const pathTints = ['#dfb57f', '#e7edf4', '#dc6a4f', '#bcc6d2', '#fffbf0'];
-      const pathCurbCols = ['#a67946', '#9fb0c2', '#a84532', '#7e8999', '#e5b12c'];
+      const pathTints = ['#cfa062', '#cfdbe8', '#c85038', '#98a7b8', '#f4ebd8'];
+      const pathCurbCols = ['#8f6232', '#7c8fa3', '#8f3622', '#647282', '#d49a1a'];
       const occupiedTiles = new Set();
       for (const s of park.structures) {
         const sDef = catalog.STRUCTURES[s.type];
@@ -4036,56 +4049,56 @@
 
         const [focusX, focusY] = this.syncThreeCamera(cam, W, H);
 
-        // Update cel-shaded lighting, shadow tint, Fresnel rim & outline fog for weather / Golden Hour across world, water & characters
-        let celRimHex = '#fff5d6';
-        let celRimStr = 0.21;
-        let celShadowHex = '#7a90b5';
+        // Calibrated cel-shaded lighting, shadow tint, Fresnel rim & far fog across world, water & characters
+        let celRimHex = '#fff2cc';
+        let celRimStr = 0.075;
+        let celShadowHex = '#5c7299';
         let celInkHex = '#2b170b';
         if (goldenHour) {
-          this.fog.color.setRGB(0.96, 0.78, 0.60);
-          this.sunLight.color.setHex(0xffcb88);
-          this.sunLight.intensity = 1.50;
-          this.hemiLight.color.setHex(0xffe1c4);
-          this.hemiLight.groundColor.setHex(0x6e513e);
-          this.hemiLight.intensity = 0.78;
+          this.fog.color.setRGB(0.94, 0.74, 0.54);
+          this.sunLight.color.setHex(0xffc882);
+          this.sunLight.intensity = 1.12;
+          this.hemiLight.color.setHex(0xffd8b5);
+          this.hemiLight.groundColor.setHex(0x523b2c);
+          this.hemiLight.intensity = 0.48;
           this.sunLight.position.set(focusX - 18, 13, focusY - 11);
-          celRimHex = '#ffd28a';
-          celRimStr = 0.28;
-          celShadowHex = '#8f6988';
+          celRimHex = '#ffcb7a';
+          celRimStr = 0.11;
+          celShadowHex = '#755373';
           celInkHex = '#34190c';
         } else if (park.weather === 'RAINY') {
-          this.fog.color.setRGB(0.66, 0.76, 0.84);
-          this.sunLight.color.setHex(0xd8ebff);
-          this.sunLight.intensity = 0.96;
-          this.hemiLight.color.setHex(0xc4daf0);
-          this.hemiLight.groundColor.setHex(0x4d5d58);
-          this.hemiLight.intensity = 0.90;
+          this.fog.color.setRGB(0.62, 0.73, 0.82);
+          this.sunLight.color.setHex(0xcce4ff);
+          this.sunLight.intensity = 0.78;
+          this.hemiLight.color.setHex(0xb4cde6);
+          this.hemiLight.groundColor.setHex(0x3b4a46);
+          this.hemiLight.intensity = 0.58;
           this.sunLight.position.set(focusX - 12, 22, focusY - 10);
-          celRimHex = '#cceaff';
-          celRimStr = 0.16;
-          celShadowHex = '#637a99';
+          celRimHex = '#b8e0ff';
+          celRimStr = 0.06;
+          celShadowHex = '#4f6585';
           celInkHex = '#1f2633';
         } else if (park.weather === 'HEATWAVE') {
-          this.fog.color.setRGB(0.95, 0.89, 0.74);
-          this.sunLight.color.setHex(0xfff0c4);
-          this.sunLight.intensity = 1.52;
-          this.hemiLight.color.setHex(0xfff4d6);
-          this.hemiLight.groundColor.setHex(0x826d4e);
-          this.hemiLight.intensity = 0.80;
+          this.fog.color.setRGB(0.94, 0.86, 0.68);
+          this.sunLight.color.setHex(0xffecb8);
+          this.sunLight.intensity = 1.14;
+          this.hemiLight.color.setHex(0xffefc8);
+          this.hemiLight.groundColor.setHex(0x665238);
+          this.hemiLight.intensity = 0.48;
           this.sunLight.position.set(focusX - 12, 24, focusY - 10);
-          celRimHex = '#ffeaa6';
-          celRimStr = 0.26;
-          celShadowHex = '#967c62';
+          celRimHex = '#ffe294';
+          celRimStr = 0.10;
+          celShadowHex = '#7d644a';
           celInkHex = '#2e1a0c';
         } else {
-          if (park.parkId === 'LAKESIDE_RETREAT') this.fog.color.setRGB(0.76, 0.90, 0.97);
-          else if (park.parkId === 'DOWNTOWN_ROOFTOP') this.fog.color.setRGB(0.80, 0.88, 0.96);
-          else this.fog.color.setRGB(0.79, 0.92, 0.88);
-          this.sunLight.color.setHex(0xfff7e8);
-          this.sunLight.intensity = 1.38;
-          this.hemiLight.color.setHex(0xe2f2ff);
-          this.hemiLight.groundColor.setHex(0x746b54);
-          this.hemiLight.intensity = 0.84;
+          if (park.parkId === 'LAKESIDE_RETREAT') this.fog.color.setRGB(0.70, 0.88, 0.96);
+          else if (park.parkId === 'DOWNTOWN_ROOFTOP') this.fog.color.setRGB(0.75, 0.85, 0.94);
+          else this.fog.color.setRGB(0.75, 0.90, 0.86);
+          this.sunLight.color.setHex(0xfff5e0);
+          this.sunLight.intensity = 1.02;
+          this.hemiLight.color.setHex(0xd4ecff);
+          this.hemiLight.groundColor.setHex(0x564e3a);
+          this.hemiLight.intensity = 0.50;
           this.sunLight.position.set(focusX - 13, 22, focusY - 10);
         }
         if (this.celUniforms && this.celUniforms.uCelRimColor) {
@@ -4094,12 +4107,12 @@
           this.celUniforms.uCelShadowTint.value.set(celShadowHex);
         }
         if (this.celTransUniforms && this.celTransUniforms.uCelRimColor) {
-          this.celTransUniforms.uCelRimColor.value.set(goldenHour ? '#ffe6b8' : '#e8faff');
-          this.celTransUniforms.uCelRimStrength.value = celRimStr + 0.08;
-          this.celTransUniforms.uCelShadowTint.value.set(goldenHour ? '#9b7b92' : '#6fa4c4');
+          this.celTransUniforms.uCelRimColor.value.set(goldenHour ? '#ffe2ad' : '#dff8ff');
+          this.celTransUniforms.uCelRimStrength.value = celRimStr + 0.065;
+          this.celTransUniforms.uCelShadowTint.value.set(goldenHour ? '#85657d' : '#4f8cb5');
         }
         if (this.charSys && this.charSys.setCelLightingMood) {
-          this.charSys.setCelLightingMood(celRimHex, celRimStr + 0.03, celShadowHex, celInkHex);
+          this.charSys.setCelLightingMood(celRimHex, celRimStr + 0.035, celShadowHex, celInkHex);
         }
         if (this.worldOutlineMat && this.worldOutlineMat.uniforms) {
           this.worldOutlineMat.uniforms.uFogColor.value.copy(this.fog.color);
