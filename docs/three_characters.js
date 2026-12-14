@@ -137,24 +137,132 @@
       geometries: {}
     };
 
-    // 4-band warm cel-shading gradient map matching the storybook app icon
-    const gradData = new Uint8Array([
-      132, 122, 114, 255,
-      180, 174, 168, 255,
-      226, 224, 220, 255,
-      255, 254, 250, 255
-    ]);
-    const toonGradient = new THREE.DataTexture(gradData, 4, 1, THREE.RGBAFormat);
-    toonGradient.minFilter = THREE.NearestFilter;
-    toonGradient.magFilter = THREE.NearestFilter;
-    toonGradient.generateMipmaps = false;
-    toonGradient.needsUpdate = true;
+    // High-resolution 256x1 anti-aliased 4-band RGB cel-shading gradient map
+    // Matches the world cel shader for seamless storybook cohesion between characters, dogs & architecture
+    const toonGradient = (B.CelShading && B.CelShading.createGradientMap)
+      ? B.CelShading.createGradientMap(THREE, {
+          deep: [142, 146, 172],
+          midS: [192, 196, 210],
+          mid:  [240, 240, 236],
+          high: [255, 250, 236]
+        })
+      : (() => {
+          const width = 256;
+          const gradData = new Uint8Array(width * 4);
+          const smooth = (e0, e1, x) => {
+            const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+            return t * t * (3 - 2 * t);
+          };
+          const deep = [142, 146, 172], midS = [192, 196, 210], mid = [240, 240, 236], high = [255, 250, 236];
+          for (let i = 0; i < width; i++) {
+            const u = i / (width - 1);
+            const b1 = smooth(0.24, 0.30, u);
+            const b2 = smooth(0.48, 0.54, u);
+            const b3 = smooth(0.75, 0.81, u);
+            for (let c = 0; c < 3; c++) {
+              let v = deep[c] + (midS[c] - deep[c]) * b1;
+              v = v + (mid[c] - v) * b2;
+              v = v + (high[c] - v) * b3;
+              gradData[i * 4 + c] = Math.max(0, Math.min(255, Math.round(v)));
+            }
+            gradData[i * 4 + 3] = 255;
+          }
+          const tex = new THREE.DataTexture(gradData, width, 1, THREE.RGBAFormat);
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.generateMipmaps = false;
+          tex.needsUpdate = true;
+          return tex;
+        })();
 
-    // Shared warm dark-espresso cartoon ink outline material (inverted hull)
+    // Live shared cel-shader uniforms (synced every frame to Daylight / Golden Hour / Rainy / Heatwave)
+    const sharedCelUniforms = {
+      uCelRimColor: { value: new THREE.Color('#fff5d6') },
+      uCelRimStrength: { value: 0.24 },
+      uCelShadowTint: { value: new THREE.Color('#7a8fb5') },
+      uCelShadowLift: { value: 0.11 }
+    };
+    cache.sharedCelUniforms = sharedCelUniforms;
+
+    function enhanceCharToonMat(mat, specStrength = 0.14, specThreshold = 0.84, rimMul = 1.0) {
+      if (B.CelShading && B.CelShading.applyToonShader) {
+        return B.CelShading.applyToonShader(mat, THREE, null, {
+          cacheKey: `barkitect_char_cel_${Math.round(specStrength * 100)}_${Math.round(rimMul * 100)}_v3`,
+          sharedUniforms: sharedCelUniforms,
+          rimMultiplier: rimMul,
+          specStrength,
+          specThreshold
+        });
+      }
+      mat.customProgramCacheKey = () => `barkitect_char_cel_fb_${Math.round(specStrength * 100)}_v3`;
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uCelRimColor = sharedCelUniforms.uCelRimColor;
+        shader.uniforms.uCelRimStrength = sharedCelUniforms.uCelRimStrength;
+        shader.uniforms.uCelShadowTint = sharedCelUniforms.uCelShadowTint;
+        shader.uniforms.uCelShadowLift = sharedCelUniforms.uCelShadowLift;
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <gradientmap_pars_fragment>',
+            `#ifdef USE_GRADIENTMAP
+              uniform sampler2D gradientMap;
+            #endif
+            uniform vec3 uCelRimColor;
+            uniform float uCelRimStrength;
+            uniform vec3 uCelShadowTint;
+            uniform float uCelShadowLift;
+            vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
+              float dotNL = dot( normal, lightDirection );
+              vec2 coord = vec2( clamp( dotNL * 0.5 + 0.5, 0.004, 0.996 ), 0.5 );
+              #ifdef USE_GRADIENTMAP
+                return texture2D( gradientMap, coord ).rgb;
+              #else
+                vec2 fw = fwidth( coord ) * 0.5;
+                return mix( vec3( 0.65 ), vec3( 1.0 ), smoothstep( 0.68 - fw.x, 0.68 + fw.x, coord.x ) );
+              #endif
+            }`
+          )
+          .replace(
+            '#include <lights_toon_pars_fragment>',
+            `varying vec3 vViewPosition;
+            struct ToonMaterial {
+              vec3 diffuseColor;
+            };
+            void RE_Direct_Toon( const in IncidentLight directLight, const in GeometricContext geometry, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
+              vec3 gradRgb = getGradientIrradiance( geometry.normal, directLight.direction );
+              reflectedLight.directDiffuse += gradRgb * directLight.color * BRDF_Lambert( material.diffuseColor );
+              vec3 viewDir = normalize( geometry.viewDir );
+              vec3 halfVec = normalize( directLight.direction + viewDir );
+              float ndh = max( dot( geometry.normal, halfVec ), 0.0 );
+              float specBand = smoothstep( ${specThreshold.toFixed(3)}, ${(specThreshold + 0.045).toFixed(3)}, ndh );
+              float ndlSun = smoothstep( 0.06, 0.44, dot( geometry.normal, directLight.direction ) );
+              reflectedLight.directSpecular += directLight.color * ( specBand * ${specStrength.toFixed(3)} * ndlSun );
+              float fresnel = 1.0 - max( dot( geometry.normal, viewDir ), 0.0 );
+              float rimBand = smoothstep( 0.54, 0.76, fresnel ) * smoothstep( -0.06, 0.40, dot( geometry.normal, directLight.direction ) );
+              reflectedLight.directSpecular += uCelRimColor * ( rimBand * uCelRimStrength * ${rimMul.toFixed(2)} );
+            }
+            void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in GeometricContext geometry, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
+              vec3 tintedIrr = mix( irradiance, irradiance * uCelShadowTint + uCelShadowTint * uCelShadowLift, 0.22 );
+              reflectedLight.indirectDiffuse += tintedIrr * BRDF_Lambert( material.diffuseColor );
+            }
+            #define RE_Direct RE_Direct_Toon
+            #define RE_IndirectDiffuse RE_IndirectDiffuse_Toon`
+          )
+          .replace(
+            'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;',
+            'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.directSpecular + reflectedLight.indirectDiffuse + totalEmissiveRadiance;'
+          );
+      };
+      return mat;
+    }
+
+    // Shared warm dark-espresso cartoon ink outline material (inverted hull, fog-aware & weather-synced)
     const inkOutlineMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#2b170b'),
       side: THREE.BackSide
     });
+    cache.inkOutlineMat = inkOutlineMat;
+    cache.toonGradient = toonGradient;
+    cache.enhanceCharToonMat = enhanceCharToonMat;
 
     // 1. Matte Woven Fabric Bump Map (fine cotton/linen/twill grain)
     const fabCanvas = document.createElement('canvas');
@@ -516,68 +624,66 @@
     }
 
     function getClothMat(hex) {
-      return getMat(`cloth_${hex}`, () => new THREE.MeshToonMaterial({
+      return getMat(`cloth_${hex}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
         gradientMap: toonGradient
-      }));
+      }), 0.08, 0.88, 0.92));
     }
 
     function getTorsoMat(outerHex, innerHex, hasJacket, isStaff) {
-      return getMat(`torso_${outerHex}_${innerHex}_${hasJacket ? 1 : 0}_${isStaff ? 1 : 0}`, () => new THREE.MeshToonMaterial({
+      return getMat(`torso_${outerHex}_${innerHex}_${hasJacket ? 1 : 0}_${isStaff ? 1 : 0}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         map: getTorsoTexture(outerHex, innerHex, hasJacket, isStaff),
         gradientMap: toonGradient
-      }));
+      }), 0.08, 0.88, 0.95));
     }
 
     function getSkinMat(hex) {
-      return getMat(`skin_${hex}`, () => new THREE.MeshToonMaterial({
+      return getMat(`skin_${hex}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
         gradientMap: toonGradient
-      }));
+      }), 0.10, 0.86, 1.05));
     }
 
     function getFaceMat(skinHex, hairHex, hasBeard, seed) {
-      return getMat(`face_${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}`, () => new THREE.MeshToonMaterial({
+      return getMat(`face_${skinHex}_${hairHex}_${hasBeard ? 1 : 0}_${seed % 3}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         map: getFaceTexture(skinHex, hairHex, hasBeard, seed),
         gradientMap: toonGradient
-      }));
+      }), 0.09, 0.88, 0.90));
     }
 
     function getHairMat(hex) {
-      return getMat(`hair_${hex}`, () => new THREE.MeshToonMaterial({
+      return getMat(`hair_${hex}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
         gradientMap: toonGradient
-      }));
+      }), 0.22, 0.80, 1.15));
     }
 
     function getFurMat(coatHex, accentHex, pattern) {
-      return getMat(`fur_${coatHex}_${accentHex}_${pattern}`, () => new THREE.MeshToonMaterial({
+      return getMat(`fur_${coatHex}_${accentHex}_${pattern}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         map: getDogCoatTexture(coatHex, accentHex, pattern),
         gradientMap: toonGradient
-      }));
+      }), 0.14, 0.83, 1.25));
     }
 
     function getLeatherMat(hex) {
-      return getMat(`leather_${hex}`, () => new THREE.MeshToonMaterial({
+      return getMat(`leather_${hex}`, () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color(hex),
         gradientMap: toonGradient
-      }));
+      }), 0.20, 0.81, 1.0));
     }
 
     function getWetNoseMat() {
-      return getMat('wet_nose', () => new THREE.MeshStandardMaterial({
+      return getMat('wet_nose', () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color('#2b170b'),
-        roughness: 0.16,
-        metalness: 0.08
-      }));
+        gradientMap: toonGradient
+      }), 0.44, 0.74, 0.85));
     }
 
     function getDogEyeMat() {
-      return getMat('dog_eye', () => new THREE.MeshStandardMaterial({
+      return getMat('dog_eye', () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color('#231208'),
-        roughness: 0.12,
-        metalness: 0.05
-      }));
+        gradientMap: toonGradient
+      }), 0.40, 0.76, 0.55));
     }
 
     function getCatchlightMat() {
@@ -587,10 +693,10 @@
     }
 
     function getTongueMat() {
-      return getMat('dog_tongue', () => new THREE.MeshToonMaterial({
+      return getMat('dog_tongue', () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color('#f07d8b'),
         gradientMap: toonGradient
-      }));
+      }), 0.18, 0.80, 0.8));
     }
 
     function getMouthDarkMat() {
@@ -600,18 +706,17 @@
     }
 
     function getBrassMat() {
-      return getMat('brass_tag', () => new THREE.MeshToonMaterial({
+      return getMat('brass_tag', () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color('#f7c531'),
         gradientMap: toonGradient
-      }));
+      }), 0.34, 0.74, 1.3));
     }
 
     function getSunglassLensMat() {
-      return getMat('sunglass_lens', () => new THREE.MeshStandardMaterial({
+      return getMat('sunglass_lens', () => enhanceCharToonMat(new THREE.MeshToonMaterial({
         color: new THREE.Color('#17202b'),
-        roughness: 0.15,
-        metalness: 0.35
-      }));
+        gradientMap: toonGradient
+      }), 0.48, 0.70, 1.1));
     }
 
     // Inverted-hull dark-espresso toon ink outline helper
@@ -1978,7 +2083,7 @@
   }
 
   // ---------- 3D CATENARY LEASH POOL ----------
-  function createLeashMesh(THREE, colorHex) {
+  function createLeashMesh(THREE, colorHex, toonGradient) {
     const segs = 10;
     const geom = new THREE.BufferGeometry();
     const positions = new Float32Array((segs + 1) * 2 * 3);
@@ -1989,10 +2094,9 @@
     }
     geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geom.setIndex(indices);
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshToonMaterial({
       color: new THREE.Color(colorHex),
-      roughness: 0.72,
-      metalness: 0.05,
+      gradientMap: toonGradient || null,
       side: THREE.DoubleSide
     });
     const mesh = new THREE.Mesh(geom, mat);
@@ -2083,10 +2187,22 @@
       return rig.update(fx, fy, zBase, yaw, scale, animPhase, elapsed, isMoving, isRiding, isDrinking, isSitting);
     }
 
+    setCelLightingMood(rimColorHex, rimStrength, shadowTintHex, inkColorHex) {
+      const u = this.assets && this.assets.sharedCelUniforms;
+      if (u) {
+        if (rimColorHex) u.uCelRimColor.value.set(rimColorHex);
+        if (typeof rimStrength === 'number') u.uCelRimStrength.value = rimStrength;
+        if (shadowTintHex) u.uCelShadowTint.value.set(shadowTintHex);
+      }
+      if (inkColorHex && this.assets && this.assets.inkOutlineMat) {
+        this.assets.inkOutlineMat.color.set(inkColorHex);
+      }
+    }
+
     syncLeash(id, colorHex, handPt, collarPt, elapsed, seed) {
       let leash = this.leashes.get(id);
       if (!leash) {
-        leash = createLeashMesh(this.THREE, colorHex);
+        leash = createLeashMesh(this.THREE, colorHex, this.assets.toonGradient);
         this.group.add(leash.mesh);
         this.leashes.set(id, leash);
       }

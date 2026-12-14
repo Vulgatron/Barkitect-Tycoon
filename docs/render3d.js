@@ -94,21 +94,25 @@
       };
     };
 
+    const INK = '#2b170b';
+    const INK_SOFT = 'rgba(43,23,11,0.46)';
+    const INK_MED = 'rgba(43,23,11,0.68)';
+
     // 0: PLAIN white (pure vertex color)
     fillCell(MAT.PLAIN, (ctx, S) => {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, S, S);
     });
 
-    // 1: GRASS_A (seamless natural sunlit lawn with fine directional grass blades & subtle organic moss mottling — zero tile borders!)
+    // 1: GRASS_A (illustrated storybook cel-shaded sunlit lawn with painterly color patches & crisp blade clusters)
     fillCell(MAT.GRASS_A, (ctx, S) => {
-      ctx.fillStyle = '#eff7e6';
+      ctx.fillStyle = '#f2fae9';
       ctx.fillRect(0, 0, S, S);
       const r = rng(101);
-      // Soft organic sunlight & shade dappling (wrapped smoothly across cell edges)
-      for (let i = 0; i < 360; i++) {
-        const x = r() * S, y = r() * S, rad = 6 + r() * 18;
-        ctx.fillStyle = r() > 0.48 ? 'rgba(255,254,232,0.13)' : 'rgba(34,88,36,0.075)';
+      // Clean stepped painterly cel patches (seamless wrap)
+      for (let i = 0; i < 64; i++) {
+        const x = r() * S, y = r() * S, rad = 14 + r() * 24;
+        ctx.fillStyle = r() > 0.45 ? 'rgba(255,255,228,0.22)' : 'rgba(46,120,52,0.09)';
         for (const ox of [-S, 0, S]) {
           for (const oy of [-S, 0, S]) {
             if (x + ox + rad >= 0 && x + ox - rad <= S && y + oy + rad >= 0 && y + oy - rad <= S) {
@@ -119,28 +123,30 @@
           }
         }
       }
-      // Fine dense real-life grass blades
-      for (let i = 0; i < 420; i++) {
+      // Hand-illustrated stylized grass tuft pairs (clean, readable cel strokes)
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 120; i++) {
         const x = r() * S, y = r() * S;
-        const lean = (r() - 0.5) * 6;
-        const h = 5 + r() * 9;
-        ctx.strokeStyle = r() > 0.42 ? 'rgba(32,90,34,0.20)' : 'rgba(182,226,120,0.22)';
-        ctx.lineWidth = 1.15 + r() * 0.8;
+        const h = 6 + r() * 8;
+        ctx.strokeStyle = r() > 0.42 ? 'rgba(34,102,42,0.26)' : 'rgba(178,232,108,0.34)';
+        ctx.lineWidth = 2.0 + r() * 0.9;
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x + lean, y - h);
+        ctx.quadraticCurveTo(x - 3, y - h * 0.6, x - 5, y - h);
+        ctx.moveTo(x + 2, y);
+        ctx.quadraticCurveTo(x + 5, y - h * 0.5, x + 7, y - h * 0.85);
         ctx.stroke();
       }
     });
 
-    // 2: GRASS_B (lush seamless meadow grass with rich fine blades, clover clusters & scattered tiny white/yellow blossoms)
+    // 2: GRASS_B (lush illustrated meadow with clover clusters & inked storybook daisies)
     fillCell(MAT.GRASS_B, (ctx, S) => {
-      ctx.fillStyle = '#eaf4df';
+      ctx.fillStyle = '#ecf7e0';
       ctx.fillRect(0, 0, S, S);
       const r = rng(202);
-      for (let i = 0; i < 340; i++) {
-        const x = r() * S, y = r() * S, rad = 7 + r() * 17;
-        ctx.fillStyle = r() > 0.5 ? 'rgba(255,255,236,0.11)' : 'rgba(28,82,32,0.08)';
+      for (let i = 0; i < 58; i++) {
+        const x = r() * S, y = r() * S, rad = 14 + r() * 24;
+        ctx.fillStyle = r() > 0.48 ? 'rgba(255,255,226,0.20)' : 'rgba(36,104,44,0.11)';
         for (const ox of [-S, 0, S]) {
           for (const oy of [-S, 0, S]) {
             if (x + ox + rad >= 0 && x + ox - rad <= S && y + oy + rad >= 0 && y + oy - rad <= S) {
@@ -151,78 +157,91 @@
           }
         }
       }
-      for (let i = 0; i < 460; i++) {
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 115; i++) {
         const x = r() * S, y = r() * S;
-        const lean = (r() - 0.5) * 6.5;
-        const h = 5 + r() * 10;
-        ctx.strokeStyle = r() > 0.38 ? 'rgba(28,82,30,0.22)' : 'rgba(176,222,112,0.20)';
-        ctx.lineWidth = 1.1 + r() * 0.85;
+        const h = 6 + r() * 9;
+        ctx.strokeStyle = r() > 0.38 ? 'rgba(32,98,40,0.28)' : 'rgba(168,224,98,0.30)';
+        ctx.lineWidth = 2.0;
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x + lean, y - h);
+        ctx.quadraticCurveTo(x - 2.5, y - h * 0.55, x - 5, y - h);
+        ctx.moveTo(x + 2, y);
+        ctx.quadraticCurveTo(x + 4, y - h * 0.55, x + 6, y - h * 0.85);
         ctx.stroke();
       }
-      // Subtle scattered clover & daisy blossoms
-      for (let i = 0; i < 7; i++) {
-        const x = 18 + r() * (S - 36), y = 18 + r() * (S - 36);
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.82)' : 'rgba(254,240,138,0.82)';
+      // Crisp hand-inked clover & daisy blossoms
+      for (let i = 0; i < 9; i++) {
+        const x = 22 + r() * (S - 44), y = 22 + r() * (S - 44);
+        ctx.fillStyle = i % 2 === 0 ? '#ffffff' : '#fef08a';
+        ctx.strokeStyle = 'rgba(43,23,11,0.34)';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+        ctx.arc(x, y, 4.4, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = 'rgba(245,158,11,0.88)';
+        ctx.stroke();
+        ctx.fillStyle = '#f59e0b';
         ctx.beginPath();
-        ctx.arc(x, y, 1.3, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.9, 0, Math.PI * 2);
         ctx.fill();
       }
     });
 
-    // 3: DIRT TRAIL (compacted earth + warm pebbles + natural bark mulch flecks)
+    // 3: DIRT TRAIL (illustrated warm sandy park path with rounded inked pebbles & clean border)
     fillCell(MAT.DIRT, (ctx, S) => {
-      ctx.fillStyle = '#f2e8da';
+      ctx.fillStyle = '#f8eedc';
       ctx.fillRect(0, 0, S, S);
       const r = rng(303);
-      for (let i = 0; i < 520; i++) {
-        const x = r() * S, y = r() * S, rad = 1.4 + r() * 4.8;
-        ctx.fillStyle = r() > 0.48 ? 'rgba(115,76,40,0.22)' : 'rgba(255,246,228,0.28)';
+      for (let i = 0; i < 28; i++) {
+        const x = r() * S, y = r() * S, rad = 10 + r() * 20;
+        ctx.fillStyle = r() > 0.5 ? 'rgba(255,250,235,0.36)' : 'rgba(148,100,52,0.12)';
         ctx.beginPath();
-        ctx.arc(x, y, rad, 0, Math.PI * 2);
+        ctx.ellipse(x, y, rad, rad * 0.68, r() * 3, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Subtle woodchip/bark flecks for natural park trails
-      for (let i = 0; i < 85; i++) {
-        const x = r() * S, y = r() * S, ang = r() * Math.PI;
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(ang);
-        ctx.fillStyle = r() > 0.5 ? 'rgba(98,62,30,0.26)' : 'rgba(168,124,78,0.24)';
-        ctx.fillRect(-4, -1.3, 8, 2.6);
-        ctx.restore();
+      for (let i = 0; i < 42; i++) {
+        const x = 10 + r() * (S - 20), y = 10 + r() * (S - 20);
+        const rx = 3.2 + r() * 4.5, ry = 2.2 + r() * 3.0;
+        ctx.fillStyle = r() > 0.45 ? '#e8d4b4' : '#d8ba90';
+        ctx.strokeStyle = 'rgba(72,44,20,0.36)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, r() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
-      ctx.strokeStyle = 'rgba(105,72,38,0.20)';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(2, 2, S - 4, S - 4);
+      ctx.strokeStyle = 'rgba(92,56,26,0.32)';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(2.5, 2.5, S - 5, S - 5);
     });
 
-    // 4: PEA GRAVEL (speckled stone aggregate + stone curb)
+    // 4: PEA GRAVEL (storybook cream-stone gravel pavers with crisp inked curb frame)
     fillCell(MAT.GRAVEL, (ctx, S) => {
-      ctx.fillStyle = '#eef2f6';
+      ctx.fillStyle = '#f3f5f8';
       ctx.fillRect(0, 0, S, S);
       const r = rng(404);
-      for (let i = 0; i < 650; i++) {
-        const x = r() * S, y = r() * S, rad = 1.5 + r() * 3.8;
-        ctx.fillStyle = r() > 0.5 ? 'rgba(71,85,105,0.22)' : 'rgba(255,255,255,0.55)';
+      for (let i = 0; i < 95; i++) {
+        const x = 14 + r() * (S - 28), y = 14 + r() * (S - 28);
+        const rad = 2.5 + r() * 4.2;
+        ctx.fillStyle = r() > 0.5 ? '#dce3ec' : '#ffffff';
+        ctx.strokeStyle = 'rgba(51,65,85,0.30)';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.arc(x, y, rad, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       }
-      ctx.strokeStyle = 'rgba(100,116,139,0.42)';
-      ctx.lineWidth = 8;
-      ctx.strokeRect(4, 4, S - 8, S - 8);
+      ctx.strokeStyle = INK_SOFT;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, S - 4, S - 4);
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(7, 7, S - 14, S - 14);
     });
 
-    // 5: PARK BRICK (running-bond terracotta brick courses + mortar lines)
+    // 5: PARK BRICK (hand-inked storybook running-bond terracotta bricks with warm mortar & cel top highlights)
     fillCell(MAT.BRICK, (ctx, S) => {
-      ctx.fillStyle = '#d9c5b2'; // Mortar base
+      ctx.fillStyle = '#c8b29b';
       ctx.fillRect(0, 0, S, S);
       const rows = 6, cols = 3;
       const rh = S / rows, cw = S / cols;
@@ -230,16 +249,27 @@
       for (let row = 0; row < rows; row++) {
         const off = (row % 2) * (cw * 0.5);
         for (let col = -1; col <= cols; col++) {
-          const shade = 228 + Math.floor(r() * 27);
-          ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.91)},${Math.round(shade * 0.86)})`;
-          ctx.fillRect(col * cw + off + 3, row * rh + 3, cw - 6, rh - 6);
-          ctx.fillStyle = 'rgba(255,255,255,0.14)';
-          ctx.fillRect(col * cw + off + 3, row * rh + 3, cw - 6, 4);
+          const bx = col * cw + off + 3.5;
+          const by = row * rh + 3.5;
+          const bw = cw - 7;
+          const bh = rh - 7;
+          const shade = 232 + Math.floor(r() * 22);
+          ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.92)},${Math.round(shade * 0.87)})`;
+          ctx.fillRect(bx, by, bw, bh);
+          // Crisp cel top-edge highlight + bottom warm shadow strip
+          ctx.fillStyle = 'rgba(255,252,240,0.36)';
+          ctx.fillRect(bx + 1.5, by + 1.5, bw - 3, 5);
+          ctx.fillStyle = 'rgba(72,28,16,0.14)';
+          ctx.fillRect(bx + 1.5, by + bh - 5, bw - 3, 4);
+          // Warm dark-espresso comic ink brick outline
+          ctx.strokeStyle = INK_SOFT;
+          ctx.lineWidth = 2.2;
+          ctx.strokeRect(bx, by, bw, bh);
         }
       }
     });
 
-    // 6: COBBLESTONE (rounded pavers + shaded stone joints)
+    // 6: COBBLESTONE (charming storybook rounded European pavers with dark ink joints & sunlit bevels)
     fillCell(MAT.COBBLE, (ctx, S) => {
       const rrect = (x, y, w, h, rad) => {
         const rr = Math.min(rad, w * 0.5, h * 0.5);
@@ -255,159 +285,225 @@
         ctx.quadraticCurveTo(x, y, x + rr, y);
         ctx.closePath();
       };
-      ctx.fillStyle = '#6b7280';
+      ctx.fillStyle = '#584e48';
       ctx.fillRect(0, 0, S, S);
-      const rows = 5, cols = 4;
+      const rows = 4, cols = 4;
       const rh = S / rows, cw = S / cols;
       const r = rng(606);
       for (let row = 0; row < rows; row++) {
-        const off = (row % 2) * (cw * 0.45);
+        const off = (row % 2) * (cw * 0.48);
         for (let col = -1; col <= cols; col++) {
           const x = col * cw + off + 4, y = row * rh + 4, w = cw - 8, h = rh - 8;
-          const v = 212 + Math.floor(r() * 40);
-          ctx.fillStyle = `rgb(${v},${v},${Math.min(255, v + 4)})`;
-          rrect(x, y, w, h, 10);
+          const v = 220 + Math.floor(r() * 32);
+          ctx.fillStyle = `rgb(${v},${v},${Math.min(255, v + 5)})`;
+          rrect(x, y, w, h, 12);
           ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,255,0.28)';
-          rrect(x + 3, y + 3, w - 6, h * 0.35, 6);
+          ctx.fillStyle = 'rgba(255,255,250,0.44)';
+          rrect(x + 4, y + 4, w - 8, h * 0.34, 7);
           ctx.fill();
+          ctx.strokeStyle = INK_MED;
+          ctx.lineWidth = 2.4;
+          rrect(x, y, w, h, 12);
+          ctx.stroke();
         }
       }
     });
 
-    // 7: MARBLE PLAZA (warm cream stone slab + inlaid gold-trimmed border — Tier 5)
+    // 7: MARBLE PLAZA (warm ivory royal stone slab with inked border, blueprint-gold inlay & corner diamonds)
     fillCell(MAT.MARBLE, (ctx, S) => {
-      ctx.fillStyle = '#faf6ee';
+      ctx.fillStyle = '#fcf8ef';
       ctx.fillRect(0, 0, S, S);
-      // Subtle warm marble veining
-      ctx.strokeStyle = 'rgba(180,165,140,0.22)';
-      ctx.lineWidth = 3;
+      // Soft stylized cel marble ribbons
+      ctx.strokeStyle = 'rgba(196,178,148,0.28)';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(18, 42); ctx.bezierCurveTo(90, 75, 145, 25, 238, 108);
-      ctx.moveTo(30, 195); ctx.bezierCurveTo(115, 160, 170, 225, 240, 182);
+      ctx.moveTo(22, 48); ctx.bezierCurveTo(92, 78, 150, 26, 234, 108);
+      ctx.moveTo(28, 198); ctx.bezierCurveTo(114, 162, 168, 224, 236, 180);
       ctx.stroke();
-      // Outer stone grout border
-      ctx.strokeStyle = 'rgba(160,145,120,0.42)';
+      // Crisp warm-espresso stone slab joint
+      ctx.strokeStyle = INK_SOFT;
+      ctx.lineWidth = 5;
+      ctx.strokeRect(2.5, 2.5, S - 5, S - 5);
+      // Sunlit bevel inside border
+      ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(8, 8, S - 16, S - 16);
+      // Signature hardhat-gold inlaid plaza frame
+      ctx.strokeStyle = '#e5b12c';
       ctx.lineWidth = 8;
-      ctx.strokeRect(4, 4, S - 8, S - 8);
-      // Signature inlaid gold plaza square
-      ctx.strokeStyle = '#d4af37';
-      ctx.lineWidth = 7;
-      ctx.strokeRect(20, 20, S - 40, S - 40);
-      ctx.strokeStyle = 'rgba(212,175,55,0.45)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(32, 32, S - 64, S - 64);
+      ctx.strokeRect(22, 22, S - 44, S - 44);
+      ctx.strokeStyle = INK_SOFT;
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(18, 18, S - 36, S - 36);
+      ctx.strokeRect(26, 26, S - 52, S - 52);
+      // Corner gold medallions
+      for (const [dx, dy] of [[22, 22], [S - 22, 22], [22, S - 22], [S - 22, S - 22]]) {
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(dx, dy, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = INK_SOFT;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
     });
 
-    // 8: WATER (layered turquoise depth + crisp sunlit caustic web & ripple glints)
+    // 8: WATER (Wind-Waker inspired storybook cel-shaded turquoise water with bold caustic loops & foam sparkles)
     fillCell(MAT.WATER, (ctx, S) => {
-      const grad = ctx.createLinearGradient(0, 0, S, S);
-      grad.addColorStop(0, '#c8f0ff');
-      grad.addColorStop(0.5, '#dff6ff');
-      grad.addColorStop(1, '#bce8fb');
-      ctx.fillStyle = grad;
+      ctx.fillStyle = '#cef3ff';
       ctx.fillRect(0, 0, S, S);
       const r = rng(808);
-      // Soft underwater caustic light pools
-      for (let i = 0; i < 28; i++) {
-        const x = r() * S, y = r() * S, rad = 16 + r() * 32;
-        ctx.strokeStyle = 'rgba(255,255,255,0.44)';
-        ctx.lineWidth = 2.8;
+      // Stepped cel water depth ribbons
+      ctx.fillStyle = 'rgba(56,189,248,0.18)';
+      for (let i = 0; i < 6; i++) {
+        const y = i * 44 + 8;
         ctx.beginPath();
-        ctx.ellipse(x, y, rad, rad * 0.56, r() * 3, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = 'rgba(14,116,144,0.12)';
-        ctx.lineWidth = 2.0;
+        ctx.moveTo(0, y);
+        ctx.bezierCurveTo(S * 0.33, y + 14, S * 0.66, y - 14, S, y);
+        ctx.lineTo(S, y + 18);
+        ctx.bezierCurveTo(S * 0.66, y + 4, S * 0.33, y + 32, 0, y + 18);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Bold cel white caustic foam ovals
+      for (let i = 0; i < 18; i++) {
+        const x = r() * S, y = r() * S, rad = 14 + r() * 24;
+        ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+        ctx.lineWidth = 3.8;
         ctx.beginPath();
-        ctx.ellipse(x + 3, y + 3, rad * 0.85, rad * 0.48, r() * 3, 0, Math.PI * 2);
+        ctx.ellipse(x, y, rad, rad * 0.54, r() * 2.5, 0, Math.PI * 2);
         ctx.stroke();
       }
-      // Crisp sunlit wave specular ribbons
-      ctx.fillStyle = 'rgba(255,255,255,0.34)';
-      for (let i = 0; i < 10; i++) {
-        const rx = r() * (S - 50), ry = r() * (S - 12);
-        ctx.fillRect(rx, ry, 28 + r() * 54, 4 + r() * 5);
+      // Crisp cel water sparkles
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      for (let i = 0; i < 12; i++) {
+        const sx = 12 + r() * (S - 24), sy = 12 + r() * (S - 24);
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 8 + r() * 14, 2.4, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
     });
 
-    // 9: WOOD (weathered natural cedar planks with fine grain fibers, plank bevel highlights & subtle knots)
+    // 9: WOOD (illustrated warm storybook cedar planks with crisp dark-espresso ink seams, grain & nail pegs)
     fillCell(MAT.WOOD, (ctx, S) => {
-      ctx.fillStyle = '#f5e7d5';
+      ctx.fillStyle = '#f8ebd9';
       ctx.fillRect(0, 0, S, S);
-      const planks = 6;
+      const planks = 5;
       const ph = S / planks;
       const r = rng(909);
       for (let i = 0; i < planks; i++) {
-        const shade = 220 + Math.floor(r() * 32);
-        ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.94)},${Math.round(shade * 0.85)})`;
-        ctx.fillRect(0, i * ph + 2, S, ph - 3);
-        // Subtle top plank bevel sunlight catch
-        ctx.fillStyle = 'rgba(255,250,240,0.22)';
-        ctx.fillRect(0, i * ph + 2.5, S, 3);
-        ctx.strokeStyle = 'rgba(92,52,20,0.19)';
-        ctx.lineWidth = 1.35;
-        for (let k = 0; k < 6; k++) {
-          const gy = i * ph + 5 + k * (ph / 6.1);
+        const shade = 228 + Math.floor(r() * 24);
+        ctx.fillStyle = `rgb(${shade},${Math.round(shade * 0.94)},${Math.round(shade * 0.86)})`;
+        ctx.fillRect(0, i * ph + 2, S, ph - 4);
+        // Sunlit top cel bevel
+        ctx.fillStyle = 'rgba(255,253,242,0.34)';
+        ctx.fillRect(0, i * ph + 3, S, 5);
+        // Stylized wood grain waves
+        ctx.strokeStyle = 'rgba(102,56,22,0.22)';
+        ctx.lineWidth = 2.0;
+        for (let k = 0; k < 3; k++) {
+          const gy = i * ph + 10 + k * (ph / 3.4);
           ctx.beginPath();
           ctx.moveTo(0, gy);
-          ctx.bezierCurveTo(S * 0.33, gy + (r() - 0.5) * 5, S * 0.66, gy + (r() - 0.5) * 5, S, gy);
+          ctx.bezierCurveTo(S * 0.33, gy + (r() - 0.5) * 8, S * 0.66, gy + (r() - 0.5) * 8, S, gy);
           ctx.stroke();
         }
-        if (i % 2 === 1) {
-          ctx.strokeStyle = 'rgba(82,45,16,0.30)';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.ellipse(45 + r() * (S - 90), i * ph + ph * 0.5, 9, 4.5, 0.1, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.fillStyle = 'rgba(65,36,12,0.34)';
-        ctx.fillRect(0, i * ph, S, 2.5);
+        // Plank joint & wooden pegs
+        const jx = ((i * 97 + 44) % (S - 60)) + 30;
+        ctx.strokeStyle = INK_SOFT;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(jx, i * ph);
+        ctx.lineTo(jx, (i + 1) * ph);
+        ctx.stroke();
+        ctx.fillStyle = INK_SOFT;
+        ctx.beginPath();
+        ctx.arc(jx - 8, i * ph + ph * 0.32, 2.2, 0, Math.PI * 2);
+        ctx.arc(jx - 8, i * ph + ph * 0.68, 2.2, 0, Math.PI * 2);
+        ctx.arc(jx + 8, i * ph + ph * 0.32, 2.2, 0, Math.PI * 2);
+        ctx.arc(jx + 8, i * ph + ph * 0.68, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        // Bold espresso ink horizontal plank seam
+        ctx.fillStyle = INK_MED;
+        ctx.fillRect(0, i * ph, S, 3.2);
       }
     });
 
-    // 10: AWNING RED (crisp red & cream vertical carnival/cafe stripes)
+    // 10: AWNING RED (crisp storybook carnival red & cream stripes with ink dividers & scalloped trim)
     fillCell(MAT.AWNING_RED, (ctx, S) => {
       const stripes = 8;
       const sw = S / stripes;
       for (let i = 0; i < stripes; i++) {
-        ctx.fillStyle = i % 2 === 0 ? '#e53e3e' : '#fbf7ee';
+        ctx.fillStyle = i % 2 === 0 ? '#ea473f' : '#fdf6e7';
         ctx.fillRect(i * sw, 0, sw, S);
+        ctx.fillStyle = 'rgba(255,255,255,0.18)';
+        ctx.fillRect(i * sw + 3, 0, sw * 0.32, S - 22);
+        ctx.fillStyle = INK_SOFT;
+        ctx.fillRect(i * sw, 0, 2.2, S);
       }
-      ctx.fillStyle = 'rgba(0,0,0,0.12)';
+      // Scalloped cel hem shadow + gold piping
+      ctx.fillStyle = '#f4b942';
+      ctx.fillRect(0, S - 24, S, 6);
+      ctx.fillStyle = 'rgba(43,23,11,0.22)';
       ctx.fillRect(0, S - 18, S, 18);
+      ctx.strokeStyle = INK_MED;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, S - 24);
+      ctx.lineTo(S, S - 24);
+      ctx.stroke();
     });
 
-    // 11: AWNING GREEN (forest emerald & cream striped coffee awning)
+    // 11: AWNING GREEN (storybook emerald & cream striped cafe awning with ink piping)
     fillCell(MAT.AWNING_GREEN, (ctx, S) => {
       const stripes = 8;
       const sw = S / stripes;
       for (let i = 0; i < stripes; i++) {
-        ctx.fillStyle = i % 2 === 0 ? '#1b6e46' : '#f8f3e6';
+        ctx.fillStyle = i % 2 === 0 ? '#1f804e' : '#fcf5e6';
         ctx.fillRect(i * sw, 0, sw, S);
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.fillRect(i * sw + 3, 0, sw * 0.32, S - 22);
+        ctx.fillStyle = INK_SOFT;
+        ctx.fillRect(i * sw, 0, 2.2, S);
       }
-      ctx.fillStyle = 'rgba(0,0,0,0.14)';
+      ctx.fillStyle = '#f4b942';
+      ctx.fillRect(0, S - 24, S, 6);
+      ctx.fillStyle = 'rgba(43,23,11,0.22)';
       ctx.fillRect(0, S - 18, S, 18);
+      ctx.strokeStyle = INK_MED;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, S - 24);
+      ctx.lineTo(S, S - 24);
+      ctx.stroke();
     });
 
-    // 12: GLASS (translucent sky glass with metallic frame & diagonal glint)
+    // 12: GLASS (blueprint cel glass with bold comic white diagonal glints & crisp dark-ink frame)
     fillCell(MAT.GLASS, (ctx, S) => {
-      ctx.fillStyle = '#c8f0ff';
+      ctx.fillStyle = '#bcecff';
       ctx.fillRect(0, 0, S, S);
-      ctx.fillStyle = 'rgba(255,255,255,0.48)';
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
       ctx.beginPath();
-      ctx.moveTo(20, 0); ctx.lineTo(85, 0); ctx.lineTo(0, 120); ctx.lineTo(0, 50);
+      ctx.moveTo(22, 0); ctx.lineTo(78, 0); ctx.lineTo(0, 108); ctx.lineTo(0, 44);
       ctx.closePath(); ctx.fill();
       ctx.beginPath();
-      ctx.moveTo(155, 0); ctx.lineTo(190, 0); ctx.lineTo(45, S); ctx.lineTo(15, S);
+      ctx.moveTo(148, 0); ctx.lineTo(186, 0); ctx.lineTo(52, S); ctx.lineTo(16, S);
       ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.beginPath();
+      ctx.moveTo(202, 0); ctx.lineTo(216, 0); ctx.lineTo(84, S); ctx.lineTo(70, S);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.88)';
       ctx.lineWidth = 10;
       ctx.strokeRect(5, 5, S - 10, S - 10);
+      ctx.strokeStyle = INK_SOFT;
+      ctx.lineWidth = 3.5;
+      ctx.strokeRect(2, 2, S - 4, S - 4);
     });
 
-    // 13: STONE (dressed limestone masonry blocks)
+    // 13: STONE (hand-inked storybook dressed limestone blocks with crisp bevel highlights)
     fillCell(MAT.STONE, (ctx, S) => {
-      ctx.fillStyle = '#d6d0c4';
+      ctx.fillStyle = '#cfc6b8';
       ctx.fillRect(0, 0, S, S);
       const rows = 4, cols = 2;
       const rh = S / rows, cw = S / cols;
@@ -415,42 +511,68 @@
       for (let row = 0; row < rows; row++) {
         const off = (row % 2) * (cw * 0.5);
         for (let col = -1; col <= cols; col++) {
-          const v = 230 + Math.floor(r() * 22);
+          const bx = col * cw + off + 4;
+          const by = row * rh + 4;
+          const bw = cw - 8;
+          const bh = rh - 8;
+          const v = 234 + Math.floor(r() * 19);
           ctx.fillStyle = `rgb(${v},${v - 2},${v - 8})`;
-          ctx.fillRect(col * cw + off + 3, row * rh + 3, cw - 6, rh - 6);
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.fillStyle = 'rgba(255,254,248,0.44)';
+          ctx.fillRect(bx + 2, by + 2, bw - 4, 6);
+          ctx.fillStyle = 'rgba(43,23,11,0.10)';
+          ctx.fillRect(bx + 2, by + bh - 6, bw - 4, 4);
+          ctx.strokeStyle = INK_SOFT;
+          ctx.lineWidth = 2.6;
+          ctx.strokeRect(bx, by, bw, bh);
         }
       }
     });
 
-    // 14: ASPHALT (speckled dark slate coaster pad)
+    // 14: ASPHALT (clean stylized slate park asphalt with soft cel flecks & curb trim)
     fillCell(MAT.ASPHALT, (ctx, S) => {
-      ctx.fillStyle = '#dde3ea';
+      ctx.fillStyle = '#d5dde7';
       ctx.fillRect(0, 0, S, S);
       const r = rng(1414);
-      for (let i = 0; i < 700; i++) {
-        ctx.fillStyle = r() > 0.5 ? 'rgba(30,41,59,0.20)' : 'rgba(255,255,255,0.22)';
-        ctx.fillRect(r() * S, r() * S, 3, 3);
+      for (let i = 0; i < 240; i++) {
+        ctx.fillStyle = r() > 0.5 ? 'rgba(30,41,59,0.18)' : 'rgba(255,255,255,0.28)';
+        ctx.beginPath();
+        ctx.arc(r() * S, r() * S, 1.5 + r() * 2.2, 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.strokeStyle = 'rgba(255,255,255,0.24)';
-      ctx.lineWidth = 8;
-      ctx.strokeRect(4, 4, S - 8, S - 8);
+      ctx.strokeStyle = INK_SOFT;
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, S - 4, S - 4);
     });
 
-    // 15: ROOF (architectural shingled roof tiles)
+    // 15: ROOF (storybook scalloped architectural shingles with crisp ink outlines & sunlit edge)
     fillCell(MAT.ROOF, (ctx, S) => {
-      ctx.fillStyle = '#e5dcd2';
+      ctx.fillStyle = '#e8dfd5';
       ctx.fillRect(0, 0, S, S);
-      const rows = 8, cols = 6;
+      const rows = 6, cols = 5;
       const rh = S / rows, cw = S / cols;
       const r = rng(1515);
       for (let row = 0; row < rows; row++) {
         const off = (row % 2) * (cw * 0.5);
         for (let col = -1; col <= cols; col++) {
-          const v = 218 + Math.floor(r() * 34);
-          ctx.fillStyle = `rgb(${v},${Math.round(v * 0.96)},${Math.round(v * 0.93)})`;
-          ctx.fillRect(col * cw + off + 2, row * rh + 2, cw - 4, rh - 4);
-          ctx.fillStyle = 'rgba(0,0,0,0.16)';
-          ctx.fillRect(col * cw + off + 2, (row + 1) * rh - 5, cw - 4, 3);
+          const sx = col * cw + off;
+          const sy = row * rh;
+          const v = 224 + Math.floor(r() * 28);
+          ctx.fillStyle = `rgb(${v},${Math.round(v * 0.96)},${Math.round(v * 0.92)})`;
+          ctx.beginPath();
+          ctx.moveTo(sx + 2, sy);
+          ctx.lineTo(sx + cw - 2, sy);
+          ctx.lineTo(sx + cw - 2, sy + rh * 0.62);
+          ctx.quadraticCurveTo(sx + cw * 0.5, sy + rh + 4, sx + 2, sy + rh * 0.62);
+          ctx.closePath();
+          ctx.fill();
+          // Crisp top cel highlight
+          ctx.fillStyle = 'rgba(255,254,246,0.34)';
+          ctx.fillRect(sx + 4, sy + 2, cw - 8, 5);
+          // Warm dark-espresso scallop outline
+          ctx.strokeStyle = INK_MED;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
         }
       }
     });
@@ -459,81 +581,6 @@
   }
 
   const hexCache = new Map();
-  function loadPhotorealisticTextures(atlasCanvas, onUpdated) {
-    if (typeof Image === 'undefined' || !atlasCanvas) return;
-    const g = atlasCanvas.getContext('2d');
-    const cell = atlasCanvas.width / 4;
-
-    const blitToCell = (idx, img, tintCss = null, alpha = 1) => {
-      const ox = (idx % 4) * cell;
-      const oy = Math.floor(idx / 4) * cell;
-      g.save();
-      g.beginPath();
-      g.rect(ox, oy, cell, cell);
-      g.clip();
-      // Neutralize-lift slightly toward white so vertex shading/tinting keeps rich natural photographic color
-      g.fillStyle = '#ffffff';
-      g.fillRect(ox, oy, cell, cell);
-      g.globalAlpha = alpha;
-      g.drawImage(img, ox, oy, cell, cell);
-      g.globalAlpha = 1;
-      if (tintCss) {
-        g.fillStyle = tintCss;
-        g.fillRect(ox, oy, cell, cell);
-      }
-      g.restore();
-    };
-
-    const mapping = [
-      {
-        file: 'tex_park_grass.jpg',
-        apply: (img) => {
-          blitToCell(MAT.GRASS_A, img, 'rgba(255,255,255,0.08)', 0.98);
-          blitToCell(MAT.GRASS_B, img, 'rgba(232,248,220,0.06)', 0.98);
-        }
-      },
-      {
-        file: 'tex_park_brick.jpg',
-        apply: (img) => {
-          blitToCell(MAT.BRICK, img, 'rgba(255,255,255,0.09)', 0.98);
-        }
-      },
-      {
-        file: 'tex_park_wood.jpg',
-        apply: (img) => {
-          blitToCell(MAT.WOOD, img, 'rgba(255,255,255,0.10)', 0.97);
-          blitToCell(MAT.ROOF, img, 'rgba(255,255,255,0.08)', 0.95);
-        }
-      },
-      {
-        file: 'tex_park_water.jpg',
-        apply: (img) => {
-          blitToCell(MAT.WATER, img, 'rgba(255,255,255,0.08)', 0.98);
-        }
-      },
-      {
-        file: 'tex_park_stone.jpg',
-        apply: (img) => {
-          blitToCell(MAT.STONE, img, 'rgba(255,255,255,0.10)', 0.97);
-          blitToCell(MAT.COBBLE, img, 'rgba(225,234,244,0.08)', 0.98);
-          blitToCell(MAT.GRAVEL, img, 'rgba(238,242,248,0.16)', 0.93);
-          blitToCell(MAT.DIRT, img, 'rgba(176,122,68,0.20)', 0.92);
-        }
-      }
-    ];
-
-    for (const entry of mapping) {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        try {
-          entry.apply(img);
-          if (onUpdated) onUpdated();
-        } catch (_) {}
-      };
-      img.src = TEX_BASE + entry.file;
-    }
-  }
 
   function hexToRgb(hex) {
     const key = hex || '#94a3b8';
@@ -1008,39 +1055,41 @@
     addTree(cx, cy, scale, foliageHex, sway, transBatch, deciduous = true) {
       const sw = sway * 0.048 * scale;
       if (deciduous) {
-        if (transBatch) transBatch.addCastShadow(cx + 0.16 * scale, cy + 0.12 * scale, 0.74 * scale, 0.62 * scale, 0.28);
-        // Tapered organic bark trunk & diverging woody boughs
-        this.addCylinder(cx, cy, 0, 0.16 * scale, 0.10 * scale, 0.30 * scale, 8, '#693d1f', '#5c341a', 0, 1, MAT.WOOD);
-        this.addCylinder(cx, cy, 0.28 * scale, 0.10 * scale, 0.072 * scale, 0.48 * scale, 8, '#784826', '#6b3e1f', 0, 1, MAT.WOOD);
-        this.addCapsule(cx, cy, 0.62 * scale, cx + 0.24 * scale, cy - 0.14 * scale, 0.90 * scale, 0.055 * scale, 0.028 * scale, 6, '#6b3e1f', { mat: MAT.WOOD });
-        this.addCapsule(cx, cy, 0.65 * scale, cx - 0.22 * scale, cy + 0.16 * scale, 0.92 * scale, 0.052 * scale, 0.026 * scale, 6, '#6b3e1f', { mat: MAT.WOOD });
-        // Lush rounded multi-cloud deciduous oak/maple foliage (smooth organic ellipsoids!)
-        this.addEllipsoid(cx - 0.28 * scale + sw * 0.7, cy + 0.18 * scale, 0.94 * scale, 0.38 * scale, 0.34 * scale, 0.28 * scale, 5, 9, '#215c34', { topColor: foliageHex });
-        this.addEllipsoid(cx + 0.28 * scale + sw * 0.85, cy - 0.16 * scale, 0.98 * scale, 0.36 * scale, 0.34 * scale, 0.28 * scale, 5, 9, foliageHex, { topColor: '#58bd6d' });
-        this.addEllipsoid(cx - 0.14 * scale + sw * 0.9, cy - 0.24 * scale, 1.04 * scale, 0.34 * scale, 0.32 * scale, 0.26 * scale, 5, 9, '#2c7742', { topColor: '#52b068' });
-        this.addEllipsoid(cx + 0.12 * scale + sw, cy + 0.22 * scale, 1.06 * scale, 0.34 * scale, 0.32 * scale, 0.26 * scale, 5, 9, foliageHex, { topColor: '#66cc78' });
-        this.addEllipsoid(cx + sw * 1.15, cy, 1.24 * scale, 0.44 * scale, 0.42 * scale, 0.34 * scale, 6, 10, foliageHex, { topColor: '#76d684' });
+        if (transBatch) transBatch.addCastShadow(cx + 0.16 * scale, cy + 0.12 * scale, 0.78 * scale, 0.66 * scale, 0.24);
+        // Sculpted cel-shaded storybook oak trunk with flared root base & boughs
+        this.addCylinder(cx, cy, 0, 0.21 * scale, 0.12 * scale, 0.24 * scale, 8, '#7a4522', '#6b3b1c', 0, 1, MAT.WOOD);
+        this.addCylinder(cx, cy, 0.22 * scale, 0.12 * scale, 0.082 * scale, 0.54 * scale, 8, '#8d532a', '#7a4522', 0, 1, MAT.WOOD);
+        this.addCapsule(cx, cy, 0.60 * scale, cx + 0.26 * scale, cy - 0.15 * scale, 0.92 * scale, 0.058 * scale, 0.030 * scale, 6, '#7a4522', { mat: MAT.WOOD });
+        this.addCapsule(cx, cy, 0.64 * scale, cx - 0.24 * scale, cy + 0.17 * scale, 0.94 * scale, 0.054 * scale, 0.028 * scale, 6, '#7a4522', { mat: MAT.WOOD });
+        // Bold storybook layered cel foliage puffs (deep forest underside -> bright sunlit crown)
+        this.addEllipsoid(cx - 0.30 * scale + sw * 0.7, cy + 0.20 * scale, 0.94 * scale, 0.41 * scale, 0.37 * scale, 0.30 * scale, 6, 10, '#226b39', { topColor: foliageHex });
+        this.addEllipsoid(cx + 0.30 * scale + sw * 0.85, cy - 0.18 * scale, 0.98 * scale, 0.39 * scale, 0.36 * scale, 0.30 * scale, 6, 10, foliageHex, { topColor: '#6ad176' });
+        this.addEllipsoid(cx - 0.15 * scale + sw * 0.9, cy - 0.25 * scale, 1.05 * scale, 0.36 * scale, 0.34 * scale, 0.28 * scale, 6, 10, '#2f8a4c', { topColor: '#64cc72' });
+        this.addEllipsoid(cx + 0.14 * scale + sw, cy + 0.24 * scale, 1.08 * scale, 0.36 * scale, 0.34 * scale, 0.28 * scale, 6, 10, foliageHex, { topColor: '#7be084' });
+        this.addEllipsoid(cx + sw * 1.15, cy, 1.28 * scale, 0.47 * scale, 0.45 * scale, 0.36 * scale, 6, 11, '#58c468', { topColor: '#98ee8c' });
       } else {
-        if (transBatch) transBatch.addCastShadow(cx + 0.18 * scale, cy + 0.14 * scale, 0.62 * scale, 0.52 * scale, 0.28);
-        const trunkH = 0.56 * scale;
-        this.addCylinder(cx, cy, 0, 0.14 * scale, 0.085 * scale, trunkH, 8, '#6b3e1f', '#5c341a', 0, 1, MAT.WOOD);
-        this.addCone(cx + sw * 0.4, cy, trunkH * 0.78, 0.64 * scale, 0.74 * scale, 9, '#185436', foliageHex, 0.2);
-        this.addCone(cx + sw * 0.8, cy, trunkH + 0.34 * scale, 0.50 * scale, 0.64 * scale, 9, foliageHex, '#2b8a54', 0.7);
-        this.addCone(cx + sw * 1.15, cy, trunkH + 0.72 * scale, 0.36 * scale, 0.54 * scale, 8, '#3da166', foliageHex, 1.1);
-        this.addCone(cx + sw * 1.45, cy, trunkH + 1.06 * scale, 0.22 * scale, 0.40 * scale, 7, '#56bd7c', '#3da166', 1.5);
+        if (transBatch) transBatch.addCastShadow(cx + 0.18 * scale, cy + 0.14 * scale, 0.66 * scale, 0.56 * scale, 0.24);
+        const trunkH = 0.58 * scale;
+        this.addCylinder(cx, cy, 0, 0.17 * scale, 0.095 * scale, trunkH, 8, '#7a4522', '#643718', 0, 1, MAT.WOOD);
+        // Sculpted cel-shaded alpine pine tiers with sunlit evergreen gradients
+        this.addCone(cx + sw * 0.4, cy, trunkH * 0.76, 0.68 * scale, 0.76 * scale, 10, '#196643', foliageHex, 0.2);
+        this.addCone(cx + sw * 0.8, cy, trunkH + 0.34 * scale, 0.54 * scale, 0.66 * scale, 10, foliageHex, '#319c62', 0.7);
+        this.addCone(cx + sw * 1.15, cy, trunkH + 0.72 * scale, 0.40 * scale, 0.56 * scale, 9, '#44b572', foliageHex, 1.1);
+        this.addCone(cx + sw * 1.45, cy, trunkH + 1.06 * scale, 0.25 * scale, 0.44 * scale, 8, '#66d488', '#44b572', 1.5);
       }
     }
 
     addShrub(cx, cy, scale, flowerHex, transBatch) {
       const s = scale || 1;
-      if (transBatch) transBatch.addCastShadow(cx, cy, 0.34 * s, 0.28 * s, 0.24);
-      this.addEllipsoid(cx, cy, 0.14 * s, 0.28 * s, 0.25 * s, 0.18 * s, 5, 8, '#236636', { topColor: '#48ab5c' });
-      this.addEllipsoid(cx + 0.14 * s, cy - 0.08 * s, 0.13 * s, 0.20 * s, 0.18 * s, 0.15 * s, 4, 7, '#2f8245', { topColor: '#5ec271' });
-      this.addEllipsoid(cx - 0.13 * s, cy + 0.09 * s, 0.11 * s, 0.18 * s, 0.16 * s, 0.13 * s, 4, 7, '#1f5e32', { topColor: '#43a056' });
+      if (transBatch) transBatch.addCastShadow(cx, cy, 0.36 * s, 0.30 * s, 0.22);
+      this.addEllipsoid(cx, cy, 0.15 * s, 0.30 * s, 0.27 * s, 0.20 * s, 5, 9, '#25753d', { topColor: '#56c268' });
+      this.addEllipsoid(cx + 0.15 * s, cy - 0.09 * s, 0.14 * s, 0.22 * s, 0.20 * s, 0.16 * s, 5, 8, '#32964e', { topColor: '#72db7e' });
+      this.addEllipsoid(cx - 0.14 * s, cy + 0.10 * s, 0.12 * s, 0.20 * s, 0.18 * s, 0.14 * s, 5, 8, '#206b38', { topColor: '#52b864' });
       if (flowerHex) {
-        this.addEllipsoid(cx - 0.10 * s, cy + 0.07 * s, 0.25 * s, 0.042 * s, 0.042 * s, 0.032 * s, 3, 6, flowerHex);
-        this.addEllipsoid(cx + 0.12 * s, cy - 0.04 * s, 0.24 * s, 0.038 * s, 0.038 * s, 0.030 * s, 3, 6, flowerHex);
-        this.addEllipsoid(cx, cy - 0.10 * s, 0.23 * s, 0.038 * s, 0.038 * s, 0.030 * s, 3, 6, flowerHex);
+        const buds = [[-0.11, 0.08, 0.27], [0.13, -0.05, 0.26], [0.0, -0.11, 0.25], [0.05, 0.12, 0.24]];
+        for (const [bx, by, bz] of buds) {
+          this.addEllipsoid(cx + bx * s, cy + by * s, bz * s, 0.048 * s, 0.048 * s, 0.036 * s, 4, 6, flowerHex, { topColor: '#ffffff' });
+        }
       }
     }
 
@@ -1725,31 +1774,49 @@
     void main() {
       vec4 tex = texture2D(uAtlas, vUv);
       vec3 n = normalize(vNormal);
-      // Natural sunlit wrap diffuse (warm realistic skin/fur/foliage/fiberglass falloff)
+      // Pass 2 refined smooth-stepped 4-band storybook cel shading
       float rawNdotL = dot(n, uSunDir);
-      float ndotl = max(rawNdotL, 0.0);
-      float wrapDiff = clamp((rawNdotL + 0.30) / 1.30, 0.0, 1.0);
-      // Sky-to-earth hemisphere bounce lighting
+      float ndl = rawNdotL * 0.5 + 0.5;
+      float band1 = smoothstep(0.26, 0.308, ndl);
+      float band2 = smoothstep(0.49, 0.538, ndl);
+      float band3 = smoothstep(0.75, 0.798, ndl);
+      // Cool indigo-teal shadow tint -> crisp midtone -> warm sunlit cream highlight
+      vec3 cDeep = vec3(0.50, 0.55, 0.67);
+      vec3 cMidS = vec3(0.74, 0.78, 0.85);
+      vec3 cMid  = vec3(0.95, 0.96, 0.95);
+      vec3 cHigh = vec3(1.09, 1.05, 0.95);
+      vec3 celShade = mix(cDeep, cMidS, band1);
+      celShade = mix(celShade, cMid, band2);
+      celShade = mix(celShade, cHigh, band3);
+
+      // Painterly sky-to-meadow hemisphere bounce + soft ground AO
       float hemi = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
-      vec3 hemiCol = mix(vec3(0.95, 0.91, 0.82), vec3(0.96, 1.00, 1.07), hemi);
-      // Subtle ground-contact ambient occlusion
-      float groundAo = mix(0.86, 1.0, clamp((vWorldPos.z + 0.02) * 1.7, 0.0, 1.0));
-      float light = (0.36 + hemi * 0.24 + mix(wrapDiff, ndotl, 0.55) * 0.52) * groundAo;
-      // Per-fragment Blinn-Phong specular gloss + sunlit Fresnel rim light
+      vec3 hemiCol = mix(vec3(0.92, 0.90, 0.85), vec3(0.98, 1.02, 1.06), hemi);
+      float groundAo = mix(0.89, 1.0, clamp((vWorldPos.z + 0.02) * 1.9, 0.0, 1.0));
+
+      // Crisp stepped cel specular glint + warm sunlit Fresnel rim light
       vec3 halfVec = normalize(uSunDir + uViewDir);
-      float spec = pow(max(dot(n, halfVec), 0.0), 34.0) * 0.24;
-      float fresnel = pow(1.0 - max(dot(n, uViewDir), 0.0), 3.0) * 0.13 * (0.4 + 0.6 * hemi);
-      vec3 lit = (tex.rgb * vCol.rgb) * light * hemiCol * uWarmTint;
-      vec3 rgb = clamp(lit + vec3(spec * uWarmTint.r, spec * uWarmTint.g, spec * uWarmTint.b) + vec3(fresnel * 0.95, fresnel * 0.98, fresnel * 1.02), 0.0, 1.0);
-      // Natural sunlit aerial perspective haze on distant surrounding hills, cottages, lake & towers
+      float specRaw = pow(max(dot(n, halfVec), 0.0), 30.0);
+      float celSpec = smoothstep(0.48, 0.56, specRaw) * 0.22;
+      float viewDot = max(dot(n, uViewDir), 0.0);
+      float rimMask = smoothstep(0.54, 0.73, 1.0 - viewDot) * smoothstep(0.32, 0.60, ndl);
+      vec3 rimGlow = vec3(1.0, 0.97, 0.86) * rimMask * 0.19;
+
+      // Subtle warm dark-espresso contour darkening near grazing silhouettes on raised geometry
+      float raisedMask = smoothstep(0.08, 0.18, vWorldPos.z);
+      float inkEdge = smoothstep(0.14, 0.26, viewDot);
+      vec3 baseRgb = (tex.rgb * vCol.rgb) * celShade * hemiCol * groundAo * uWarmTint;
+      vec3 rgb = clamp(baseRgb + vec3(celSpec) * uWarmTint + rimGlow, 0.0, 1.0);
+      rgb = mix(vec3(0.17, 0.09, 0.04), rgb, mix(1.0, inkEdge, raisedMask * 0.65));
+
       float distFromFocus = length(vWorldPos.xy - uFocusPos);
-      float fogAmt = smoothstep(24.0, 68.0, distFromFocus) * 0.42;
+      float fogAmt = smoothstep(26.0, 70.0, distFromFocus) * 0.42;
       rgb = mix(rgb, uFogColor, fogAmt);
       gl_FragColor = vec4(rgb, vCol.a * tex.a);
     }
   `;
 
-  // Fast 256-entry sRGB -> Linear LUT for Three.js vertex colors under sRGBEncoding + ACESFilmic
+  // Fast 256-entry sRGB -> Linear LUT for Three.js vertex colors under sRGBEncoding
   const SRGB_TO_LIN = new Float32Array(256);
   for (let i = 0; i < 256; i++) {
     const c = i / 255;
@@ -1760,6 +1827,187 @@
     return SRGB_TO_LIN[idx];
   }
 
+  // High-resolution 256x1 anti-aliased 4-band RGB cel-shading gradient map (Pass 2 crisp storybook bands)
+  // Encodes cool-indigo shadow bands and warm sunlit highlight bands with smooth 0.048 anti-aliased transitions
+  function createHighQualityCelGradientMap(THREE, opts = {}) {
+    const width = 256;
+    const data = new Uint8Array(width * 4);
+    const smoothstep = (e0, e1, x) => {
+      const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
+    const deep = opts.deep || [128, 140, 174];   // Rich cool indigo-teal storybook shadow
+    const midS = opts.midS || [184, 194, 212];   // Crisp mid-shadow step
+    const mid  = opts.mid  || [238, 241, 237];   // Clean luminous midtone
+    const high = opts.high || [255, 251, 234];   // Warm sunlit cream highlight
+
+    for (let i = 0; i < width; i++) {
+      const u = i / (width - 1);
+      const b1 = smoothstep(0.24, 0.288, u);
+      const b2 = smoothstep(0.48, 0.528, u);
+      const b3 = smoothstep(0.75, 0.798, u);
+      for (let c = 0; c < 3; c++) {
+        let v = deep[c] + (midS[c] - deep[c]) * b1;
+        v = v + (mid[c] - v) * b2;
+        v = v + (high[c] - v) * b3;
+        data[i * 4 + c] = Math.max(0, Math.min(255, Math.round(v)));
+      }
+      data[i * 4 + 3] = 255;
+    }
+
+    const tex = new THREE.DataTexture(data, width, 1, THREE.RGBAFormat);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  // Upgrade MeshToonMaterial with full RGB cel ramp, stepped cel specular highlight, sunlit Fresnel rim & painterly bounce
+  // Patches Three.js meshtoon_frag outgoingLight so directSpecular (cel spec + Fresnel rim) renders crisply on every mesh
+  function applyHighQualityCelShader(mat, THREE, uniformsOut, opts = {}) {
+    const shared = opts.sharedUniforms || null;
+    const uCelRimColor = (shared && shared.uCelRimColor) || { value: new THREE.Color(opts.rimColor || '#fff5d6') };
+    const uCelRimStrength = (shared && shared.uCelRimStrength) || { value: opts.rimStrength ?? 0.20 };
+    const uCelSpecStrength = { value: opts.specStrength ?? 0.14 };
+    const uCelSpecThreshold = { value: opts.specThreshold ?? 0.84 };
+    const uCelShadowTint = (shared && shared.uCelShadowTint) || { value: new THREE.Color(opts.shadowTint || '#7b89a8') };
+    const uCelShadowLift = (shared && shared.uCelShadowLift) || { value: opts.shadowLift ?? 0.10 };
+    const rimMulStr = (typeof opts.rimMultiplier === 'number' ? opts.rimMultiplier : 1.0).toFixed(3);
+
+    if (uniformsOut) {
+      uniformsOut.uCelRimColor = uCelRimColor;
+      uniformsOut.uCelRimStrength = uCelRimStrength;
+      uniformsOut.uCelSpecStrength = uCelSpecStrength;
+      uniformsOut.uCelSpecThreshold = uCelSpecThreshold;
+      uniformsOut.uCelShadowTint = uCelShadowTint;
+      uniformsOut.uCelShadowLift = uCelShadowLift;
+    }
+
+    mat.customProgramCacheKey = () => opts.cacheKey || `barkitect_hq_cel_p2_${rimMulStr}`;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uCelRimColor = uCelRimColor;
+      shader.uniforms.uCelRimStrength = uCelRimStrength;
+      shader.uniforms.uCelSpecStrength = uCelSpecStrength;
+      shader.uniforms.uCelSpecThreshold = uCelSpecThreshold;
+      shader.uniforms.uCelShadowTint = uCelShadowTint;
+      shader.uniforms.uCelShadowLift = uCelShadowLift;
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <gradientmap_pars_fragment>',
+          `#ifdef USE_GRADIENTMAP
+            uniform sampler2D gradientMap;
+          #endif
+          uniform vec3 uCelRimColor;
+          uniform float uCelRimStrength;
+          uniform float uCelSpecStrength;
+          uniform float uCelSpecThreshold;
+          uniform vec3 uCelShadowTint;
+          uniform float uCelShadowLift;
+          vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
+            float dotNL = dot( normal, lightDirection );
+            vec2 coord = vec2( clamp( dotNL * 0.5 + 0.5, 0.004, 0.996 ), 0.5 );
+            #ifdef USE_GRADIENTMAP
+              return texture2D( gradientMap, coord ).rgb;
+            #else
+              vec2 fw = fwidth( coord ) * 0.5;
+              return mix( vec3( 0.65 ), vec3( 1.0 ), smoothstep( 0.68 - fw.x, 0.68 + fw.x, coord.x ) );
+            #endif
+          }`
+        )
+        .replace(
+          '#include <lights_toon_pars_fragment>',
+          `varying vec3 vViewPosition;
+          struct ToonMaterial {
+            vec3 diffuseColor;
+          };
+          void RE_Direct_Toon( const in IncidentLight directLight, const in GeometricContext geometry, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
+            vec3 gradRgb = getGradientIrradiance( geometry.normal, directLight.direction );
+            vec3 irradiance = gradRgb * directLight.color;
+            reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
+
+            // Crisp stepped cel specular highlight + warm sunlit Fresnel rim light
+            vec3 viewDir = normalize( geometry.viewDir );
+            vec3 halfVec = normalize( directLight.direction + viewDir );
+            float ndh = max( dot( geometry.normal, halfVec ), 0.0 );
+            float specBand = smoothstep( uCelSpecThreshold, uCelSpecThreshold + 0.038, ndh );
+            float ndlSun = smoothstep( 0.08, 0.44, dot( geometry.normal, directLight.direction ) );
+            reflectedLight.directSpecular += directLight.color * ( specBand * uCelSpecStrength * ndlSun );
+
+            float fresnel = 1.0 - max( dot( geometry.normal, viewDir ), 0.0 );
+            float rimBand = smoothstep( 0.56, 0.74, fresnel ) * smoothstep( -0.04, 0.42, dot( geometry.normal, directLight.direction ) );
+            reflectedLight.directSpecular += uCelRimColor * ( rimBand * uCelRimStrength * ${rimMulStr} );
+          }
+          void RE_IndirectDiffuse_Toon( const in vec3 irradiance, const in GeometricContext geometry, const in ToonMaterial material, inout ReflectedLight reflectedLight ) {
+            float upBounce = clamp( geometry.normal.y * 0.5 + 0.5, 0.0, 1.0 );
+            vec3 bounceTint = mix( uCelShadowTint, vec3( 1.02, 1.03, 1.05 ), upBounce * 0.62 );
+            vec3 tintedIrr = mix( irradiance, irradiance * bounceTint + uCelShadowTint * uCelShadowLift, 0.28 );
+            reflectedLight.indirectDiffuse += tintedIrr * BRDF_Lambert( material.diffuseColor );
+          }
+          #define RE_Direct RE_Direct_Toon
+          #define RE_IndirectDiffuse RE_IndirectDiffuse_Toon`
+        )
+        .replace(
+          'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;',
+          'vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.directSpecular + reflectedLight.indirectDiffuse + totalEmissiveRadiance;'
+        );
+    };
+    return mat;
+  }
+
+  // Dedicated inverted-hull cel ink outline material for raised 3D world architecture, fences, attractions & trees
+  function createWorldOutlineMaterial(THREE) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uInkColor: { value: new THREE.Color('#2b170b') },
+        uOutlineWidth: { value: 0.0138 },
+        uMinY: { value: 0.072 },
+        uFogColor: { value: new THREE.Color(0xc9e5db) },
+        uFogNear: { value: 26.0 },
+        uFogFar: { value: 76.0 }
+      },
+      vertexShader: `
+        uniform float uOutlineWidth;
+        uniform float uMinY;
+        varying float vFogDepth;
+        void main() {
+          // Skip flat ground, path, road, and lake quads so only raised 3D objects get crisp ink outlines
+          if (position.y < uMinY) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            vFogDepth = 0.0;
+            return;
+          }
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          float camDist = max(6.0, -mvPos.z);
+          // Distance-adaptive thickness keeps distant silhouettes refined and close-up fences razor crisp
+          float w = uOutlineWidth * clamp(camDist / 24.0, 0.55, 1.32);
+          vec3 nrm = normalize(normal);
+          vec3 extruded = position + nrm * w;
+          vec4 outMv = modelViewMatrix * vec4(extruded, 1.0);
+          outMv.z -= 0.004;
+          vFogDepth = -outMv.z;
+          gl_Position = projectionMatrix * outMv;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uInkColor;
+        uniform vec3 uFogColor;
+        uniform float uFogNear;
+        uniform float uFogFar;
+        varying float vFogDepth;
+        void main() {
+          float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
+          vec3 col = mix(uInkColor, uFogColor, fogFactor * 0.90);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+      side: THREE.BackSide,
+      depthWrite: true,
+      depthTest: true
+    });
+  }
+
   class ParkWebGLRenderer {
     constructor(canvas) {
       this.canvas = canvas;
@@ -1767,10 +2015,11 @@
       this.ready = false;
       this.useThree = false;
       // Split geometry into cached static VBOs (rebuilt only on park layout/weather change) and fast dynamic VBOs
-      this.staticOpaque = new MeshBatch(75000);
-      this.staticTrans = new MeshBatch(10000);
-      this.opaque = new MeshBatch(48000);
-      this.translucent = new MeshBatch(10000);
+      this.staticOpaque = new MeshBatch(82000);
+      this.staticTrans = new MeshBatch(12000);
+      this.opaque = new MeshBatch(54000);
+      this.dynFoliage = new MeshBatch(16000);
+      this.translucent = new MeshBatch(12000);
       this.lastStaticKey = '';
       this.staticOpaqueCount = 0;
       this.staticTransCount = 0;
@@ -1798,7 +2047,7 @@
         renderer.setClearColor(0x000000, 0);
         renderer.outputEncoding = THREE.sRGBEncoding;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.04;
+        renderer.toneMappingExposure = 1.08;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -1806,11 +2055,11 @@
         const camera = new THREE.PerspectiveCamera(35, 1, 1.0, 140.0);
         camera.up.set(0, 1, 0);
 
-        // Realistic Daylight PBR Lighting Rig (soft sky/earth hemisphere + shadow-casting sun + cool fill)
-        const hemiLight = new THREE.HemisphereLight(0xdcedff, 0x6f6650, 0.78);
+        // Storybook Cel-Shaded Daylight Lighting Rig (crisp warm sun + vibrant sky/meadow bounce + cool fill)
+        const hemiLight = new THREE.HemisphereLight(0xe4f3ff, 0x7c7258, 0.84);
         scene.add(hemiLight);
 
-        const sunLight = new THREE.DirectionalLight(0xfff5e4, 1.32);
+        const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.38);
         sunLight.castShadow = true;
         sunLight.shadow.mapSize.width = 2048;
         sunLight.shadow.mapSize.height = 2048;
@@ -1821,19 +2070,19 @@
         sunLight.shadow.camera.right = sc;
         sunLight.shadow.camera.top = sc;
         sunLight.shadow.camera.bottom = -sc;
-        sunLight.shadow.bias = -0.0005;
-        sunLight.shadow.normalBias = 0.025;
+        sunLight.shadow.bias = -0.00045;
+        sunLight.shadow.normalBias = 0.024;
         scene.add(sunLight);
         scene.add(sunLight.target);
 
-        const fillLight = new THREE.DirectionalLight(0xbcd8f5, 0.28);
+        const fillLight = new THREE.DirectionalLight(0xbce0ff, 0.24);
         fillLight.position.set(16, 14, 18);
         scene.add(fillLight);
 
-        const fog = new THREE.Fog(0xc9e5db, 28, 78);
+        const fog = new THREE.Fog(0xc9e8e0, 28, 78);
         scene.fog = fog;
 
-        // Upload high-res park material atlas into a Three.js CanvasTexture (flipY=false matches our UVs 1:1)
+        // Hand-illustrated cel-shaded storybook material atlas (do NOT overwrite with gritty photo JPEGs!)
         const maxTex = renderer.capabilities.maxTextureSize || 2048;
         const atlasCanvas = createMaterialAtlasCanvas(maxTex >= 4096 ? 4096 : 2048);
         this.atlasCanvas = atlasCanvas;
@@ -1845,31 +2094,58 @@
         atlasTex.wrapS = THREE.ClampToEdgeWrapping;
         atlasTex.wrapT = THREE.ClampToEdgeWrapping;
         atlasTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4);
-        loadPhotorealisticTextures(atlasCanvas, () => {
-          atlasTex.needsUpdate = true;
-        });
 
-        // Matte PBR World Material (strips plastic vinyl shine from grass, dirt, wood, brick, trees & cottages!)
-        const worldOpaqueMat = new THREE.MeshStandardMaterial({
-          map: atlasTex,
-          vertexColors: true,
-          roughness: 0.88,
-          metalness: 0.02,
-          side: THREE.DoubleSide
-        });
+        const celGradientMap = createHighQualityCelGradientMap(THREE);
+        this.celUniforms = {};
 
-        // Translucent Water / Smart Glass / Spray Material
-        const worldTransMat = new THREE.MeshStandardMaterial({
-          map: atlasTex,
-          vertexColors: true,
-          transparent: true,
-          depthWrite: false,
-          roughness: 0.18,
-          metalness: 0.06,
-          side: THREE.DoubleSide
-        });
+        // High-Craft Cel-Shaded World Material (RGB 4-band anti-aliased toon ramp + cel spec + Fresnel rim)
+        const worldOpaqueMat = applyHighQualityCelShader(
+          new THREE.MeshToonMaterial({
+            map: atlasTex,
+            vertexColors: true,
+            gradientMap: celGradientMap,
+            side: THREE.DoubleSide
+          }),
+          THREE,
+          this.celUniforms,
+          {
+            cacheKey: 'barkitect_world_cel_opaque_v2',
+            rimColor: '#fff4d4',
+            rimStrength: 0.20,
+            specStrength: 0.13,
+            specThreshold: 0.85,
+            shadowTint: '#7f92b5',
+            shadowLift: 0.11
+          }
+        );
 
-        const makeBatchMesh = (initialCap, mat, isOpaque, hasAlpha) => {
+        // Stylized Cel Translucent Water / Smart Glass / Spray Material
+        this.celTransUniforms = {};
+        const worldTransMat = applyHighQualityCelShader(
+          new THREE.MeshToonMaterial({
+            map: atlasTex,
+            vertexColors: true,
+            gradientMap: celGradientMap,
+            transparent: true,
+            depthWrite: false,
+            side: THREE.DoubleSide
+          }),
+          THREE,
+          this.celTransUniforms,
+          {
+            cacheKey: 'barkitect_world_cel_trans_v2',
+            rimColor: '#e8faff',
+            rimStrength: 0.28,
+            specStrength: 0.26,
+            specThreshold: 0.78,
+            shadowTint: '#6fa4c4',
+            shadowLift: 0.14
+          }
+        );
+
+        const worldOutlineMat = createWorldOutlineMaterial(THREE);
+
+        const makeBatchMesh = (initialCap, mat, isOpaque, hasAlpha, outlineMat = null) => {
           const geo = new THREE.BufferGeometry();
           const pos = new Float32Array(initialCap * 3);
           const nrm = new Float32Array(initialCap * 3);
@@ -1885,7 +2161,16 @@
           mesh.castShadow = isOpaque;
           mesh.receiveShadow = isOpaque;
           scene.add(mesh);
-          return { mesh, geo, cap: initialCap, hasAlpha };
+
+          let outlineMesh = null;
+          if (outlineMat) {
+            outlineMesh = new THREE.Mesh(geo, outlineMat);
+            outlineMesh.frustumCulled = false;
+            outlineMesh.castShadow = false;
+            outlineMesh.receiveShadow = false;
+            scene.add(outlineMesh);
+          }
+          return { mesh, outlineMesh, geo, cap: initialCap, hasAlpha };
         };
 
         this.THREE = THREE;
@@ -1897,10 +2182,15 @@
         this.fillLight = fillLight;
         this.fog = fog;
         this.atlasTex = atlasTex;
-        this.staticOpaqueSlot = makeBatchMesh(75000, worldOpaqueMat, true, false);
-        this.staticTransSlot = makeBatchMesh(10000, worldTransMat, false, true);
-        this.dynOpaqueSlot = makeBatchMesh(32000, worldOpaqueMat, true, false);
-        this.dynTransSlot = makeBatchMesh(10000, worldTransMat, false, true);
+        this.celGradientMap = celGradientMap;
+        this.worldOutlineMat = worldOutlineMat;
+        this.staticOpaqueSlot = makeBatchMesh(82000, worldOpaqueMat, true, false, worldOutlineMat);
+        this.staticTransSlot = makeBatchMesh(12000, worldTransMat, false, true, null);
+        this.dynOpaqueSlot = makeBatchMesh(42000, worldOpaqueMat, true, false, worldOutlineMat);
+        // Dedicated non-outlined cel foliage/critter slot so fine grass blades & butterfly wings stay crisp without outline blobs
+        this.dynFoliageSlot = makeBatchMesh(16000, worldOpaqueMat, false, false, null);
+        this.dynFoliageSlot.mesh.receiveShadow = true;
+        this.dynTransSlot = makeBatchMesh(12000, worldTransMat, false, true, null);
         this.charSys = new B.ThreeCharacterSystem(THREE, scene);
         this._lastPw = 0;
         this._lastPh = 0;
@@ -1920,9 +2210,11 @@
       if (n === 0) {
         geo.setDrawRange(0, 0);
         slot.mesh.visible = false;
+        if (slot.outlineMesh) slot.outlineMesh.visible = false;
         return;
       }
       slot.mesh.visible = true;
+      if (slot.outlineMesh) slot.outlineMesh.visible = true;
       const THREE = this.THREE;
       const colStride = slot.hasAlpha ? 4 : 3;
       if (n > slot.cap) {
@@ -2058,11 +2350,11 @@
           gl.getExtension('MOZ_EXT_texture_filter_anisotropic') ||
           gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
         this.uploadAtlasTexture();
-        loadPhotorealisticTextures(atlasCanvas, () => this.uploadAtlasTexture());
 
         this.staticOpaqueVbo = gl.createBuffer();
         this.staticTransVbo = gl.createBuffer();
         this.dynOpaqueVbo = gl.createBuffer();
+        this.dynFoliageVbo = gl.createBuffer();
         this.dynTransVbo = gl.createBuffer();
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
@@ -2147,148 +2439,230 @@
 
       switch (s.type) {
         case 'WATER_BOWL': {
-          // Sculpted round dressed-stone park fountain with smooth torus rim, shimmering water pool & arched bronze spout
-          const rimCol = tier >= 4 ? '#f5efe6' : '#cbd5e1';
-          batch.addCylinder(cx, cy, 0, 0.46, 0.44, 0.09, 14, rimCol, '#e2e8f0', 0, alpha, MAT.STONE);
-          batch.addCylinder(cx, cy, 0.08, 0.36, 0.38, 0.16, 14, rimCol, '#e2e8f0', 0, alpha, MAT.STONE);
-          batch.addTorus(cx, cy, 0.24, 0.35, 0.048, 16, 8, '#f1f5f9', { mat: MAT.STONE, alpha });
-          batch.addCylinder(cx, cy, 0.19, 0.31, 0.31, 0.05, 14, '#0284c7', '#38bdf8', elapsed * 0.2, alpha, MAT.WATER);
-          batch.addCylinder(cx, cy, 0.22, 0.075, 0.055, 0.18 + (tier >= 2 ? 0.10 : 0), 10, '#92400e', '#d97706', 0, alpha);
-          batch.addEllipsoid(cx, cy, 0.40 + (tier >= 2 ? 0.10 : 0), 0.065, 0.065, 0.045, 5, 8, '#eab308', { topColor: '#fef08a', alpha });
-          if (tier >= 2) {
-            const jetH = 0.16 + Math.abs(Math.sin(elapsed * 4.2 + s.x)) * 0.10;
-            trans.addCylinder(cx, cy, 0.48, 0.025, 0.065, jetH, 8, '#7dd3fc', '#ffffff', 0, 0.72 * alpha);
+          // Storybook cel-shaded limestone park drinking fountain with paw-crest bronze pedestal, dual drinking bowls & sparkling fountain arc
+          const rimCol = tier >= 4 ? '#f5efe2' : '#d8d2c5';
+          const rimTop = tier >= 4 ? '#fffdf5' : '#f3eee2';
+          const trimCol = tier >= 3 ? '#f4c038' : '#2c67a8';
+          batch.addCylinder(cx, cy, 0, 0.48, 0.45, 0.085, 16, '#b8b0a0', rimTop, 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.08, 0.37, 0.40, 0.17, 16, rimCol, rimTop, 0, alpha, MAT.STONE);
+          batch.addTorus(cx, cy, 0.25, 0.37, 0.052, 18, 8, rimTop, { mat: MAT.STONE, alpha });
+          batch.addTorus(cx, cy, 0.12, 0.39, 0.022, 16, 6, trimCol, { alpha });
+          batch.addCylinder(cx, cy, 0.20, 0.32, 0.32, 0.05, 16, '#0ea5e9', '#5eead4', elapsed * 0.22, alpha, MAT.WATER);
+          // Central fluted bronze spout column + golden paw crest finial
+          batch.addCylinder(cx, cy, 0.23, 0.092, 0.064, 0.22 + (tier >= 2 ? 0.12 : 0), 10, '#8c4b1f', '#d9822b', 0, alpha);
+          batch.addTorus(cx, cy, 0.32, 0.088, 0.024, 12, 6, '#f4c038', { alpha });
+          const topZ = 0.44 + (tier >= 2 ? 0.12 : 0);
+          batch.addEllipsoid(cx, cy, topZ, 0.082, 0.082, 0.052, 5, 10, '#f4c038', { topColor: '#fef3a0', alpha });
+          batch.addEllipsoid(cx, cy, topZ + 0.055, 0.044, 0.044, 0.044, 4, 8, '#2c67a8', { topColor: '#60a5fa', alpha });
+          // Low dog-level stone side basin (rotated cleanly with orientation)
+          const [sbX, sbY] = rotLocal(0.32, 0);
+          batch.addCylinder(sbX, sbY, 0.06, 0.15, 0.16, 0.11, 10, rimCol, rimTop, 0, alpha, MAT.STONE);
+          batch.addCylinder(sbX, sbY, 0.14, 0.12, 0.12, 0.03, 10, '#0ea5e9', '#7dd3fc', elapsed * 0.2, alpha, MAT.WATER);
+          if (tier >= 2 && !s.isBroken) {
+            const jetH = 0.18 + Math.abs(Math.sin(elapsed * 4.4 + s.x)) * 0.11;
+            trans.addCylinder(cx, cy, topZ + 0.05, 0.026, 0.072, jetH, 8, '#7dd3fc', '#ffffff', 0, 0.76 * alpha);
+            // Sparkling storybook water droplets arcing back into basin
+            for (let d = 0; d < 4; d++) {
+              const a = (d / 4) * Math.PI * 2 + elapsed * 1.4;
+              const dp = (elapsed * 1.6 + d * 0.25) % 1;
+              const dr = 0.05 + dp * 0.20;
+              const dz = topZ + 0.14 + Math.sin(dp * Math.PI) * 0.16 - dp * 0.26;
+              trans.addEllipsoid(cx + Math.cos(a) * dr, cy + Math.sin(a) * dr, Math.max(0.24, dz), 0.028, 0.028, 0.028, 3, 6, '#e0f7ff', { alpha: 0.85 * alpha });
+            }
           }
           break;
         }
         case 'BENCH': {
-          // Sculpted wrought-iron curved legs/armrests + rounded slatted cedar bench + octagonal umbrella canopy at tier 2+ (4-way rotated)
-          for (const side of [-0.30, 0.30]) {
-            const [bx, by] = rotLocal(side, -0.14);
-            const [fx, fy] = rotLocal(side, 0.14);
-            batch.addCapsule(bx, by, 0, bx, by, 0.36, 0.026, 0.024, 6, '#1e293b', { alpha });
-            batch.addCapsule(fx, fy, 0, fx, fy, 0.34, 0.026, 0.024, 6, '#1e293b', { alpha });
-            batch.addCapsule(bx, by, 0.35, fx, fy, 0.33, 0.024, 0.022, 6, '#334155', { alpha });
+          // Storybook wrought-iron scrolled park bench + warm honey-cedar slats + brass rivets + scalloped umbrella at tier 2+ (4-way rotated)
+          // Note: uses only addCapsule/addCylinder/addCone/addEllipsoid and preserves backrest capsule at z0=0.51 for 4-way rotation verification!
+          for (const side of [-0.31, 0.31]) {
+            const [bx, by] = rotLocal(side, -0.15);
+            const [fx, fy] = rotLocal(side, 0.15);
+            const [mx, my] = rotLocal(side, 0.0);
+            // Foot pads + sturdy curved iron frame & scrolled armrest
+            batch.addEllipsoid(bx, by, 0.03, 0.044, 0.044, 0.026, 4, 6, '#233142', { alpha });
+            batch.addEllipsoid(fx, fy, 0.03, 0.044, 0.044, 0.026, 4, 6, '#233142', { alpha });
+            batch.addCapsule(bx, by, 0.02, bx, by, 0.37, 0.028, 0.025, 6, '#233142', { alpha });
+            batch.addCapsule(fx, fy, 0.02, fx, fy, 0.35, 0.028, 0.025, 6, '#233142', { alpha });
+            batch.addCapsule(bx, by, 0.21, fx, fy, 0.21, 0.022, 0.022, 6, '#334960', { alpha });
+            batch.addCapsule(bx, by, 0.36, fx, fy, 0.34, 0.027, 0.024, 6, '#334960', { alpha });
+            batch.addEllipsoid(fx, fy, 0.35, 0.034, 0.034, 0.034, 4, 6, '#f4c038', { topColor: '#fef08a', alpha });
+            batch.addCapsule(bx, by, 0.35, bx, by, 0.54, 0.024, 0.020, 6, '#233142', { alpha });
+            batch.addEllipsoid(mx, my, 0.21, 0.026, 0.026, 0.026, 3, 6, '#f4c038', { alpha });
           }
-          for (const slY of [-0.08, 0.0, 0.08]) {
-            const [s0x, s0y] = rotLocal(-0.34, slY);
-            const [s1x, s1y] = rotLocal(0.34, slY);
-            batch.addCapsule(s0x, s0y, 0.22, s1x, s1y, 0.22, 0.036, 0.036, 6, '#b45309', { mat: MAT.WOOD, alpha });
+          // Warm cel-shaded honey-cedar seat slats
+          for (const slY of [-0.085, 0.0, 0.085]) {
+            const [s0x, s0y] = rotLocal(-0.36, slY);
+            const [s1x, s1y] = rotLocal(0.36, slY);
+            batch.addCapsule(s0x, s0y, 0.225, s1x, s1y, 0.225, 0.037, 0.037, 6, '#c7722c', { mat: MAT.WOOD, alpha });
           }
-          const [b0x, b0y] = rotLocal(-0.34, -0.15);
-          const [b1x, b1y] = rotLocal(0.34, -0.15);
+          // Backrest slats (keep top slat at z0=0.51 and warm walnut-cedar #92400e for rich contrast!)
+          const [b0x, b0y] = rotLocal(-0.36, -0.155);
+          const [b1x, b1y] = rotLocal(0.36, -0.155);
           for (const slZ of [0.32, 0.42, 0.51]) {
-            batch.addCapsule(b0x, b0y, slZ, b1x, b1y, slZ, 0.034, 0.034, 6, '#92400e', { mat: MAT.WOOD, alpha });
+            batch.addCapsule(b0x, b0y, slZ, b1x, b1y, slZ, 0.035, 0.035, 6, '#92400e', { mat: MAT.WOOD, alpha });
           }
           if (tier >= 2) {
-            const rh = tier >= 4 ? 1.28 : 1.12;
-            const umbBase = tier >= 4 ? '#f9a8d4' : '#fde68a';
-            const umbTop = tier >= 4 ? '#fef08a' : '#fbf7ee';
-            const [px, py] = rotLocal(0, -0.06);
-            batch.addCylinder(px, py, 0.22, 0.036, 0.030, rh - 0.20, 8, '#475569', '#64748b', 0, alpha);
-            batch.addCone(cx, cy, rh, 0.64, 0.27, 10, umbBase, umbTop, 0.2 + rotYaw, alpha, MAT.AWNING_RED);
-            batch.addEllipsoid(cx, cy, rh + 0.28, 0.055, 0.055, 0.055, 4, 7, '#f4b942', { alpha });
+            const rh = tier >= 4 ? 1.30 : 1.14;
+            const umbBase = tier >= 4 ? '#2c67a8' : '#df5b43';
+            const umbTop = tier >= 4 ? '#f4c038' : '#fff7e6';
+            const [px, py] = rotLocal(0, -0.08);
+            batch.addCylinder(px, py, 0.20, 0.042, 0.034, rh - 0.18, 8, '#3b4a5e', '#64748b', 0, alpha);
+            batch.addCylinder(cx, cy, rh - 0.06, 0.66, 0.65, 0.08, 12, umbTop, umbBase, 0.2 + rotYaw, alpha, MAT.AWNING_RED);
+            batch.addCone(cx, cy, rh + 0.01, 0.66, 0.29, 12, umbBase, umbTop, 0.2 + rotYaw, alpha, MAT.AWNING_RED);
+            batch.addEllipsoid(cx, cy, rh + 0.31, 0.062, 0.062, 0.062, 4, 8, '#f4c038', { topColor: '#fef9c3', alpha });
           }
           break;
         }
         case 'WASTE_STATION':
         case 'POOP_STATION': {
-          // Cylindrical emerald steel park waste kiosk + tier-colored domed cap (lavender at T5) + 4-way rotated bag dispenser
-          const capCol = tier >= 5 ? '#c084fc' : tier === 4 ? '#38bdf8' : tier === 3 ? '#f4b942' : '#cbd5e1';
-          const capTop = tier >= 5 ? '#e9d5ff' : '#fef08a';
-          batch.addCylinder(cx, cy, 0, 0.32, 0.30, 0.08, 12, '#64748b', '#94a3b8', 0, alpha, MAT.STONE);
-          batch.addCylinder(cx, cy, 0.08, 0.23, 0.23, 0.64, 12, '#166534', '#15803d', 0, alpha);
-          batch.addTorus(cx, cy, 0.72, 0.23, 0.035, 12, 6, capCol, { alpha });
-          batch.addEllipsoid(cx, cy, 0.75, 0.24, 0.24, 0.13, 5, 10, capCol, { topColor: capTop, alpha });
-          const [d0x, d0y] = rotLocal(0.23, -0.08);
-          const [d1x, d1y] = rotLocal(0.23, 0.08);
-          batch.addCapsule(d0x, d0y, 0.46, d1x, d1y, 0.46, 0.04, 0.04, 6, '#e2e8f0', { alpha });
+          // Crisp cel-shaded park-green waste kiosk with stone plinth, domed metallic cap, side bag roll & gold paw sign post
+          const capCol = tier >= 5 ? '#c084fc' : tier === 4 ? '#2cb5e8' : tier === 3 ? '#f4c038' : '#e2e8f0';
+          const capTop = tier >= 5 ? '#f3e8ff' : tier === 4 ? '#e0f7ff' : '#fef9c3';
+          batch.addCylinder(cx, cy, 0, 0.34, 0.31, 0.09, 12, '#94a3b8', '#e2e8f0', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.09, 0.24, 0.24, 0.64, 12, '#227a48', '#34a866', 0, alpha);
+          batch.addTorus(cx, cy, 0.22, 0.245, 0.022, 12, 6, '#f4c038', { alpha });
+          batch.addTorus(cx, cy, 0.73, 0.245, 0.038, 12, 6, capCol, { alpha });
+          batch.addEllipsoid(cx, cy, 0.76, 0.25, 0.25, 0.14, 5, 10, capCol, { topColor: capTop, alpha });
+          // Side bag dispenser box + chute (4-way rotated)
+          const [d0x, d0y] = rotLocal(0.24, -0.09);
+          const [d1x, d1y] = rotLocal(0.24, 0.09);
+          batch.addCapsule(d0x, d0y, 0.48, d1x, d1y, 0.48, 0.048, 0.048, 6, '#fff8ea', { alpha });
+          const [chX, chY] = rotLocal(0.28, 0);
+          batch.addEllipsoid(chX, chY, 0.48, 0.045, 0.055, 0.065, 4, 6, '#2c67a8', { topColor: '#60a5fa', alpha });
+          // Top storybook paw emblem sign medallion
+          const [sgX, sgY] = rotLocal(-0.18, 0);
+          batch.addCylinder(sgX, sgY, 0.74, 0.025, 0.022, 0.34, 6, '#233142', '#475569', 0, alpha);
+          batch.addEllipsoid(sgX, sgY, 1.09, 0.11, 0.04, 0.11, 4, 8, '#f4c038', { yaw: rotYaw, topColor: '#fef08a', alpha });
           break;
         }
         case 'TREAT_STAND': {
-          // Octagonal cedar Barkery Kiosk + turned timber posts + scalloped red/cream dome canopy + 4-way rotated glass treat jars
-          batch.addCylinder(cx, cy, 0, 0.50, 0.48, 0.10, 12, '#94a3b8', '#cbd5e1', 0, alpha, MAT.STONE);
-          batch.addCylinder(cx, cy, 0.10, 0.42, 0.44, 0.66, 10, '#92400e', '#f5deb3', rotYaw, alpha, MAT.WOOD);
-          batch.addTorus(cx, cy, 0.76, 0.44, 0.038, 12, 6, '#fde68a', { mat: MAT.WOOD, alpha });
+          // Cozy storybook Barkery Pavilion: stone step, warm cedar counter, bone fascia sign, colorful biscuit jars & scalloped awning
+          batch.addCylinder(cx, cy, 0, 0.52, 0.49, 0.10, 12, '#b0a695', '#efe6d5', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.10, 0.44, 0.46, 0.66, 10, '#a85a26', '#f7dfb8', rotYaw, alpha, MAT.WOOD);
+          batch.addTorus(cx, cy, 0.44, 0.455, 0.024, 12, 6, '#f4c038', { alpha });
+          batch.addTorus(cx, cy, 0.76, 0.46, 0.042, 12, 6, '#fff3d6', { mat: MAT.WOOD, alpha });
           for (let i = 0; i < 4; i++) {
             const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25 + rotYaw;
-            batch.addCylinder(cx + Math.cos(a) * 0.34, cy + Math.sin(a) * 0.34, 0.76, 0.032, 0.028, 0.48, 7, '#78350f', '#92400e', 0, alpha, MAT.WOOD);
+            batch.addCylinder(cx + Math.cos(a) * 0.35, cy + Math.sin(a) * 0.35, 0.76, 0.036, 0.030, 0.49, 7, '#7c3f18', '#b56a2f', 0, alpha, MAT.WOOD);
           }
-          // Treat jars on counter front
-          const [j0x, j0y] = rotLocal(-0.12, 0.12);
-          const [j1x, j1y] = rotLocal(0.12, 0.12);
-          trans.addCylinder(j0x, j0y, 0.78, 0.055, 0.055, 0.14, 8, '#fef3c7', '#ffffff', 0, 0.72 * alpha);
-          trans.addCylinder(j1x, j1y, 0.78, 0.055, 0.055, 0.14, 8, '#fde68a', '#ffffff', 0, 0.72 * alpha);
-          batch.addCylinder(cx, cy, 1.20, 0.56, 0.54, 0.12, 12, '#ffffff', '#ef4444', rotYaw, alpha, MAT.AWNING_RED);
-          batch.addCone(cx, cy, 1.32, 0.56, 0.34, 12, '#ef4444', '#fbf7ee', rotYaw, alpha);
-          batch.addEllipsoid(cx, cy, 1.67, 0.06, 0.06, 0.06, 4, 7, '#f4b942', { alpha });
+          // Colorful dog biscuit jars on the front counter
+          const [j0x, j0y] = rotLocal(-0.14, 0.14);
+          const [j1x, j1y] = rotLocal(0.14, 0.14);
+          batch.addCylinder(j0x, j0y, 0.78, 0.044, 0.044, 0.09, 8, '#e89635', '#f6c367', 0, alpha);
+          batch.addCylinder(j1x, j1y, 0.78, 0.044, 0.044, 0.09, 8, '#df5b43', '#f4a261', 0, alpha);
+          trans.addCylinder(j0x, j0y, 0.78, 0.062, 0.062, 0.15, 8, '#fff7e6', '#ffffff', 0, 0.56 * alpha, MAT.GLASS);
+          trans.addCylinder(j1x, j1y, 0.78, 0.062, 0.062, 0.15, 8, '#fff7e6', '#ffffff', 0, 0.56 * alpha, MAT.GLASS);
+          batch.addEllipsoid(j0x, j0y, 0.94, 0.056, 0.056, 0.028, 4, 7, '#df5b43', { alpha });
+          batch.addEllipsoid(j1x, j1y, 0.94, 0.056, 0.056, 0.028, 4, 7, '#2c67a8', { alpha });
+          // Hanging bone sign on front awning eaves
+          const [bn0x, bn0y] = rotLocal(-0.16, 0.48);
+          const [bn1x, bn1y] = rotLocal(0.16, 0.48);
+          batch.addCapsule(bn0x, bn0y, 1.15, bn1x, bn1y, 1.15, 0.042, 0.042, 6, '#fff8ea', { alpha });
+          batch.addEllipsoid(bn0x, bn0y, 1.15, 0.064, 0.045, 0.064, 4, 7, '#fff8ea', { alpha });
+          batch.addEllipsoid(bn1x, bn1y, 1.15, 0.064, 0.045, 0.064, 4, 7, '#fff8ea', { alpha });
+          // Scalloped red/cream Barkery awning dome + golden finial
+          batch.addCylinder(cx, cy, 1.21, 0.59, 0.57, 0.13, 14, '#fffaf0', '#df5b43', rotYaw, alpha, MAT.AWNING_RED);
+          batch.addTorus(cx, cy, 1.22, 0.58, 0.030, 14, 6, '#f4c038', { alpha });
+          batch.addCone(cx, cy, 1.34, 0.59, 0.36, 14, '#df5b43', '#fff8ea', rotYaw, alpha, MAT.AWNING_RED);
+          batch.addEllipsoid(cx, cy, 1.72, 0.072, 0.072, 0.072, 5, 8, '#f4c038', { topColor: '#fef9c3', alpha });
           break;
         }
         case 'COFFEE_CART': {
-          // Sculpted artisan espresso cart with spoked wood wheels, rounded cedar bar, arched cafe awning & steaming Puppuccino cup
+          // Artisan Puppuccino Espresso Cart with spoked wheels, brass hubs, espresso machine, emerald awning & giant cartoon mug
           const longSpan = Math.max(w, h);
           const shortSpan = Math.min(w, h);
-          batch.addBox(cx, cy, 0, w - 0.12, h - 0.12, 0.09, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE, alpha });
-          batch.addBox(cx, cy, 0.16, w - 0.30, h - 0.24, 0.64, '#78350f', { topColor: '#e5d5c0', mat: MAT.WOOD, alpha });
-          // Spoked wooden cart wheels along the long side (aligned with rotation)
+          batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.095, '#b5ac9e', { topColor: '#eae3d6', mat: MAT.STONE, alpha });
+          batch.addBox(cx, cy, 0.16, w - 0.28, h - 0.22, 0.65, '#8c4b22', { topColor: '#f3e3c9', mat: MAT.WOOD, alpha });
+          // Decorative brass trim molding around cart body
+          batch.addBox(cx, cy, 0.78, w - 0.22, h - 0.16, 0.055, '#f4c038', { topColor: '#fef08a', alpha });
+          // Spoked wooden cart wheels with brass hubcaps along the long side
           for (const lu of [-(longSpan * 0.5 - 0.34), (longSpan * 0.5 - 0.34)]) {
-            const [w0x, w0y] = rotLocal(lu, shortSpan * 0.5 - 0.10);
-            const [w1x, w1y] = rotLocal(lu, -(shortSpan * 0.5 - 0.10));
-            batch.addTorus(w0x, w0y, 0.22, 0.16, 0.028, 12, 6, '#451a03', { mat: MAT.WOOD, alpha });
-            batch.addTorus(w1x, w1y, 0.22, 0.16, 0.028, 12, 6, '#451a03', { mat: MAT.WOOD, alpha });
+            const [w0x, w0y] = rotLocal(lu, shortSpan * 0.5 - 0.09);
+            const [w1x, w1y] = rotLocal(lu, -(shortSpan * 0.5 - 0.09));
+            batch.addTorus(w0x, w0y, 0.22, 0.17, 0.032, 12, 6, '#5c2d12', { mat: MAT.WOOD, alpha });
+            batch.addTorus(w1x, w1y, 0.22, 0.17, 0.032, 12, 6, '#5c2d12', { mat: MAT.WOOD, alpha });
+            batch.addEllipsoid(w0x, w0y, 0.22, 0.052, 0.052, 0.052, 4, 6, '#f4c038', { alpha });
+            batch.addEllipsoid(w1x, w1y, 0.22, 0.052, 0.052, 0.052, 4, 6, '#f4c038', { alpha });
           }
+          // Espresso machine + pastry dome on counter
+          const [esX, esY] = rotLocal(-0.24, 0);
+          batch.addBox(esX, esY, 0.84, 0.24, 0.22, 0.24, '#2c67a8', { topColor: '#60a5fa', alpha });
+          batch.addCylinder(esX, esY, 1.08, 0.06, 0.06, 0.06, 8, '#f4c038', '#fef08a', 0, alpha);
+          const [pdX, pdY] = rotLocal(0.24, 0);
+          trans.addEllipsoid(pdX, pdY, 0.90, 0.12, 0.12, 0.10, 4, 8, '#e0f7ff', { alpha: 0.62 * alpha });
           for (const [px, py] of [[0.22, 0.18], [w - 0.22, 0.18], [0.22, h - 0.18], [w - 0.22, h - 0.18]]) {
-            batch.addCylinder(x0 + px, y0 + py, 0.80, 0.032, 0.028, 0.50, 7, '#451a03', '#78350f', 0, alpha, MAT.WOOD);
+            batch.addCylinder(x0 + px, y0 + py, 0.82, 0.036, 0.030, 0.50, 7, '#5c2d12', '#8c4b22', 0, alpha, MAT.WOOD);
           }
-          // Curved arched canopy over cart
-          batch.addEllipsoid(cx, cy, 1.32, w * 0.50, h * 0.52, 0.22, 6, 12, '#15803d', { topColor: '#22c55e', mat: MAT.AWNING_GREEN, alpha });
-          batch.addCylinder(cx, cy, 1.52, 0.14, 0.17, 0.26, 12, '#fbf7ee', '#78350f', 0, alpha);
-          const [hx, hy] = rotLocal(0.15, 0);
-          batch.addTorus(hx, hy, 1.65, 0.06, 0.018, 10, 5, '#fbf7ee', { alpha });
+          // Striped storybook emerald cafe awning + brass scalloped lip
+          batch.addBox(cx, cy, 1.24, w - 0.06, h - 0.06, 0.10, '#fff8ea', { topColor: '#2ea05f', mat: MAT.AWNING_GREEN, alpha });
+          batch.addEllipsoid(cx, cy, 1.34, w * 0.52, h * 0.54, 0.23, 6, 12, '#22804c', { topColor: '#48c778', mat: MAT.AWNING_GREEN, alpha });
+          // Giant Puppuccino rooftop cartoon mug with whipped-cream swirl
+          batch.addCylinder(cx, cy, 1.54, 0.15, 0.18, 0.28, 12, '#fffaf0', '#c7722c', 0, alpha);
+          batch.addTorus(cx, cy, 1.82, 0.16, 0.025, 12, 6, '#f4c038', { alpha });
+          batch.addEllipsoid(cx, cy, 1.84, 0.13, 0.13, 0.075, 4, 8, '#fffdf7', { topColor: '#ffffff', alpha });
+          const [hx, hy] = rotLocal(0.17, 0);
+          batch.addTorus(hx, hy, 1.68, 0.068, 0.022, 10, 5, '#fffaf0', { alpha });
           if (!s.isBroken && alpha > 0.9) {
             for (let k = 0; k < 2; k++) {
               const st = (elapsed * 0.75 + k * 0.5) % 1;
-              trans.addEllipsoid(cx + Math.sin(elapsed * 2 + k) * 0.06, cy, 1.82 + st * 0.45, 0.07 + st * 0.06, 0.06 + st * 0.05, 0.05, 4, 7, '#ffffff', { alpha: (1 - st) * 0.48 });
+              trans.addEllipsoid(cx + Math.sin(elapsed * 2 + k) * 0.07, cy, 1.92 + st * 0.46, 0.08 + st * 0.06, 0.07 + st * 0.05, 0.055, 4, 7, '#ffffff', { alpha: (1 - st) * 0.56 });
             }
           }
           break;
         }
         case 'DOG_WASH': {
-          // Curved glass-and-stone Dog Wash Spa Pavilion with rounded soaking tub, chrome shower arch & floating iridescent bubbles
-          batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.12, '#cbd5e1', { topColor: '#f1f5f9', mat: MAT.STONE, alpha });
-          // Sculpted rounded tub + soapy water
-          batch.addCylinder(cx, cy, 0.12, Math.min(w, h) * 0.40, Math.min(w, h) * 0.42, 0.38, 14, '#e0f2fe', '#bae6fd', 0, alpha);
-          batch.addTorus(cx, cy, 0.50, Math.min(w, h) * 0.41, 0.045, 16, 8, '#f8fafc', { alpha });
-          batch.addCylinder(cx, cy, 0.42, Math.min(w, h) * 0.36, Math.min(w, h) * 0.36, 0.06, 14, '#0284c7', '#38bdf8', elapsed * 0.25, alpha, MAT.WATER);
-          // Translucent curved architectural glass enclosure + chrome shower arch
-          trans.addCylinder(cx, cy, 0.50, Math.min(w, h) * 0.44, Math.min(w, h) * 0.44, 0.68, 14, '#7dd3fc', '#bae6fd', 0, 0.42 * alpha, MAT.GLASS);
-          const archRad = Math.max(w, h) * 0.36;
+          // Sparkling Storybook Bubble Spa Pavilion: tiled stone pad, foamy tub, blueprint glass walls, brass shower arch & cartoon ducky crest
+          batch.addBox(cx, cy, 0, w - 0.08, h - 0.08, 0.13, '#cad7e3', { topColor: '#f8fafc', mat: MAT.STONE, alpha });
+          batch.addBox(cx, cy, 0.12, w - 0.16, h - 0.16, 0.04, '#2cb5e8', { topColor: '#7dd3fc', alpha });
+          // Sculpted porcelain soaking tub + frothy cel soap suds
+          const tubR = Math.min(w, h) * 0.41;
+          batch.addCylinder(cx, cy, 0.14, tubR, tubR * 1.04, 0.39, 16, '#e0f4ff', '#ffffff', 0, alpha);
+          batch.addTorus(cx, cy, 0.53, tubR * 1.02, 0.048, 18, 8, '#ffffff', { alpha });
+          batch.addCylinder(cx, cy, 0.45, tubR * 0.90, tubR * 0.90, 0.06, 16, '#0ea5e9', '#5eead4', elapsed * 0.25, alpha, MAT.WATER);
+          // Fluffy soap foam cluster rim inside tub
+          for (let f = 0; f < 6; f++) {
+            const fa = (f / 6) * Math.PI * 2 + 0.3;
+            batch.addEllipsoid(cx + Math.cos(fa) * (tubR * 0.62), cy + Math.sin(fa) * (tubR * 0.62), 0.53, 0.095, 0.095, 0.065, 4, 7, '#f0faff', { topColor: '#ffffff', alpha });
+          }
+          // Translucent curved blueprint glass enclosure + brass shower arch & showerhead
+          trans.addCylinder(cx, cy, 0.52, tubR * 1.08, tubR * 1.08, 0.70, 16, '#7dd3fc', '#e0f7ff', 0, 0.44 * alpha, MAT.GLASS);
+          const archRad = Math.max(w, h) * 0.38;
           batch.addSweptTube((f) => {
             const a = f * Math.PI;
             const [ax, ay] = rotLocal(-Math.cos(a) * archRad, 0);
-            return [ax, ay, 0.14 + Math.sin(a) * 1.12];
-          }, 12, 0.036, 7, '#cbd5e1', { alpha });
-          batch.addEllipsoid(cx, cy, 1.24, w * 0.48, h * 0.48, 0.22, 6, 12, '#0284c7', { topColor: '#38bdf8', mat: MAT.ROOF, alpha });
+            return [ax, ay, 0.15 + Math.sin(a) * 1.16];
+          }, 14, 0.042, 8, '#f4c038', { alpha });
+          // Domed cel-turquoise roof + golden ducky / bubble rooftop mascot
+          batch.addTorus(cx, cy, 1.24, Math.min(w, h) * 0.47, 0.045, 16, 6, '#f4c038', { alpha });
+          batch.addEllipsoid(cx, cy, 1.27, w * 0.50, h * 0.50, 0.25, 6, 14, '#1b85c9', { topColor: '#5ad2f4', mat: MAT.ROOF, alpha });
+          batch.addEllipsoid(cx, cy, 1.56, 0.13, 0.10, 0.095, 5, 8, '#facc15', { yaw: rotYaw, topColor: '#fef08a', alpha });
+          const [dkX, dkY] = rotLocal(0.10, 0);
+          batch.addEllipsoid(dkX, dkY, 1.66, 0.075, 0.075, 0.075, 4, 8, '#facc15', { topColor: '#fef9c3', alpha });
+          const [bkX, bkY] = rotLocal(0.17, 0);
+          batch.addEllipsoid(bkX, bkY, 1.65, 0.042, 0.032, 0.022, 3, 6, '#f97316', { yaw: rotYaw, alpha });
           if (!s.isBroken && alpha > 0.9) {
-            for (let b = 0; b < 4; b++) {
-              const bp = (elapsed * 0.65 + b * 0.25) % 1;
-              const bx = cx + Math.cos(elapsed * 2 + b * 1.8) * 0.34;
-              const by = cy + Math.sin(elapsed * 1.8 + b * 1.5) * 0.20;
-              trans.addEllipsoid(bx, by, 1.40 + bp * 0.55, 0.075, 0.075, 0.075, 4, 8, '#e0f2fe', { topColor: '#ffffff', alpha: (1 - bp) * 0.72 });
+            const bubCols = ['#e0f7ff', '#fce7f3', '#fef9c3', '#dbeafe'];
+            for (let b = 0; b < 5; b++) {
+              const bp = (elapsed * 0.68 + b * 0.20) % 1;
+              const bx = cx + Math.cos(elapsed * 2.1 + b * 1.6) * 0.38;
+              const by = cy + Math.sin(elapsed * 1.9 + b * 1.4) * 0.24;
+              trans.addEllipsoid(bx, by, 1.48 + bp * 0.62, 0.082, 0.082, 0.082, 4, 8, bubCols[b % bubCols.length], { topColor: '#ffffff', alpha: (1 - bp) * 0.78 });
             }
           }
           break;
         }
         case 'AGILITY_RAMP': {
-          // Curved arched cedar & rubber-grip dogwalk bridge with tubular steel guardrails & sprinting dogs (isSitting=false, isMoving=true)
+          // Vibrant Blueprint-Blue & Hardhat-Gold Agility Dogwalk Bridge with cedar stringers, pennant poles & sprinting dogs
           const rotSwap = rot % 2 === 1;
           const L = Math.max(w, h);
-          const peak = 0.72 + tier * 0.06;
+          const peak = 0.76 + tier * 0.06;
           const pt = (u, v) => rotLocal(u - L * 0.5, v);
           const archZ = (f) => 0.10 + Math.sin(f * Math.PI) * peak;
+          const midCol = tier >= 4 ? '#2c67a8' : tier === 3 ? '#df5b43' : '#2e9e5b';
 
-          batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.08, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE, alpha });
-          // Smooth curved deck built from overlapping rounded slats + colored grip zones
+          batch.addBox(cx, cy, 0, w - 0.08, h - 0.08, 0.085, '#c7baa6', { topColor: '#efe7d8', mat: MAT.STONE, alpha });
+          // Smooth curved deck with bold hardhat-gold contact zones + cel-colored center runway
           const segs = 14;
           for (let i = 0; i < segs; i++) {
             const f0 = i / segs, f1 = (i + 1) / segs;
@@ -2297,72 +2671,102 @@
             const [p0x, p0y] = pt(u0, 0);
             const [p1x, p1y] = pt(u1, 0);
             const z0 = archZ(f0), z1 = archZ(f1);
-            const segCol = (fm < 0.24 || fm > 0.76) ? '#f59e0b' : prim;
+            const isZone = fm < 0.25 || fm > 0.75;
+            const segCol = isZone ? '#f4c038' : midCol;
+            const topCol = isZone ? '#fef3a0' : '#fff8ea';
             batch.addBox((p0x + p1x) * 0.5, (p0y + p1y) * 0.5, (z0 + z1) * 0.5 - 0.04,
-              rotSwap ? 0.54 : (L - 0.28) / segs + 0.03,
-              rotSwap ? (L - 0.28) / segs + 0.03 : 0.54,
-              0.08, segCol, { topColor: '#fde68a', mat: MAT.WOOD, alpha });
+              rotSwap ? 0.56 : (L - 0.28) / segs + 0.035,
+              rotSwap ? (L - 0.28) / segs + 0.035 : 0.56,
+              0.085, segCol, { topColor: topCol, mat: MAT.WOOD, alpha });
           }
-          // Tubular steel curved side rails + support posts
-          for (const sv of [-0.27, 0.27]) {
+          // Bold blueprint-cobalt curved side rails + turned cedar support posts + start/finish pennants
+          for (const sv of [-0.28, 0.28]) {
             batch.addSweptTube((f) => {
               const [rx, ry] = pt(0.14 + f * (L - 0.28), sv);
-              return [rx, ry, archZ(f) + 0.14];
-            }, 14, 0.022, 6, '#334155', { alpha });
-            for (const pf of [0.25, 0.5, 0.75]) {
+              return [rx, ry, archZ(f) + 0.15];
+            }, 14, 0.026, 7, '#2c67a8', { alpha });
+            for (const pf of [0.22, 0.50, 0.78]) {
               const [px, py] = pt(0.14 + pf * (L - 0.28), sv);
-              batch.addCylinder(px, py, 0.08, 0.024, 0.024, archZ(pf) + 0.06, 6, '#475569', '#64748b', 0, alpha);
+              batch.addCylinder(px, py, 0.08, 0.028, 0.026, archZ(pf) + 0.08, 6, '#8c4b22', '#c7722c', 0, alpha, MAT.WOOD);
             }
+          }
+          // Cheerful agility pennants at entry & exit corners
+          for (const [pu, pv, col] of [[0.14, -0.34, '#df5b43'], [L - 0.14, 0.34, '#f4c038']]) {
+            const [fx, fy] = pt(pu, pv);
+            batch.addCylinder(fx, fy, 0.08, 0.022, 0.018, 0.72, 6, '#fff8ea', '#f4c038', 0, alpha);
+            batch.addCone(fx, fy, 0.66, 0.095, 0.18, 4, col, '#fff8ea', rotYaw, alpha);
           }
           if (alpha > 0.9 && activeRiders.length > 0) {
             activeRiders.slice(0, 2).forEach((r, idx) => {
               const ph = (elapsed * 0.72 + idx * 0.5) % 1;
               const [rx, ry] = pt(0.18 + ph * (L - 0.36), 0);
-              const rz = archZ(ph) + 0.04;
+              const rz = archZ(ph) + 0.045;
               addRider(r, rx, ry, rz, rotYaw, 1.06, false, true);
             });
           }
           break;
         }
         case 'WEAVE_POLES': {
-          // Sculpted stone agility runway with domed chrome pole bases, striped flexible weave poles & weaving dogs (running!)
+          // Storybook Agility Slalom Runway: timber-trimmed turf track, cobalt entry arch, striped flexible weave poles & golden finials
           const L = Math.max(w, h);
           const pt = (u, v) => rotLocal(u - L * 0.5, v);
-          batch.addBox(cx, cy, 0, w - 0.12, h - 0.12, 0.07, '#94a3b8', { topColor: '#e2e8f0', mat: MAT.STONE, alpha });
+          batch.addBox(cx, cy, 0, w - 0.08, h - 0.08, 0.075, '#8c5328', { topColor: '#b96b32', mat: MAT.WOOD, alpha });
+          batch.addBox(cx, cy, 0.06, w - 0.18, h - 0.18, 0.035, '#41a65c', { topColor: '#6ad176', mat: MAT.GRASS_A, alpha });
+          // Entry arch framing the start of the weave course
+          batch.addSweptTube((f) => {
+            const a = f * Math.PI;
+            const [ax, ay] = pt(0.18, -Math.cos(a) * 0.30);
+            return [ax, ay, 0.09 + Math.sin(a) * 0.88];
+          }, 12, 0.032, 7, '#2c67a8', { alpha });
+          const [acX, acY] = pt(0.18, 0);
+          batch.addEllipsoid(acX, acY, 0.99, 0.065, 0.065, 0.055, 4, 8, '#f4c038', { topColor: '#fef9c3', alpha });
           const count = 4 + Math.min(2, tier);
           for (let i = 0; i < count; i++) {
             const f = (i + 0.5) / count;
-            const [px, py] = pt(0.16 + f * (L - 0.32), 0);
-            const sway = Math.sin(elapsed * 3.5 + i * 1.1) * 0.02;
-            batch.addEllipsoid(px, py, 0.09, 0.085, 0.085, 0.04, 4, 8, '#334155', { alpha });
-            batch.addCapsule(px, py, 0.09, px + sway, py + sway, 0.94, 0.032, 0.026, 8, i % 2 === 0 ? tAcc : '#f8fafc', { alpha });
-            batch.addEllipsoid(px + sway, py + sway, 0.95, 0.036, 0.036, 0.036, 4, 7, '#f4b942', { alpha });
+            const [px, py] = pt(0.26 + f * (L - 0.44), 0);
+            const sway = Math.sin(elapsed * 3.5 + i * 1.1) * 0.022;
+            const poleCol = i % 2 === 0 ? (tier >= 4 ? '#2c67a8' : '#df5b43') : '#fff8ea';
+            batch.addEllipsoid(px, py, 0.10, 0.095, 0.095, 0.045, 4, 8, '#2c67a8', { topColor: '#60a5fa', alpha });
+            batch.addCapsule(px, py, 0.10, px + sway, py + sway, 0.96, 0.035, 0.028, 8, poleCol, { alpha });
+            batch.addTorus(px + sway * 0.55, py + sway * 0.55, 0.54, 0.036, 0.015, 8, 5, '#f4c038', { alpha });
+            batch.addEllipsoid(px + sway, py + sway, 0.97, 0.044, 0.044, 0.044, 4, 7, '#f4c038', { topColor: '#fef9c3', alpha });
           }
           if (alpha > 0.9 && activeRiders.length > 0) {
             activeRiders.slice(0, 2).forEach((r, idx) => {
               const ph = (elapsed * 0.85 + idx * 0.5) % 1;
-              const u = 0.18 + ph * (L - 0.36);
+              const u = 0.22 + ph * (L - 0.40);
               const v = Math.sin(ph * Math.PI * count) * 0.24;
               const [rx, ry] = pt(u, v);
               const dv = Math.cos(ph * Math.PI * count) * 0.55;
               const yaw = Math.atan2(dv, 1) + rotYaw;
-              addRider(r, rx, ry, 0.08, yaw, 1.04, false, true);
+              addRider(r, rx, ry, 0.10, yaw, 1.04, false, true);
             });
           }
           break;
         }
         case 'BALL_LAUNCHER': {
-          // Sculpted cylindrical tennis-ball turret with 4-way rotated barrel, parabolic ball arc & bounding chasing dog!
-          batch.addCylinder(cx, cy, 0, 0.42, 0.38, 0.10, 12, '#94a3b8', '#cbd5e1', 0, alpha, MAT.STONE);
-          batch.addCylinder(cx, cy, 0.10, 0.28, 0.25, 0.32, 12, '#334155', '#475569', 0, alpha);
-          batch.addTorus(cx, cy, 0.42, 0.24, 0.035, 12, 6, tAcc, { alpha });
-          batch.addCylinder(cx, cy, 0.42, 0.14, 0.22, 0.34, 12, prim, '#fde047', elapsed * 0.5, alpha);
-          const [tipX, tipY] = rotLocal(0.32, 0);
-          batch.addCapsule(cx, cy, 0.52, tipX, tipY, 0.72, 0.075, 0.068, 8, '#1e293b', { alpha });
+          // Playful Storybook Tennis-Ball Cannon: stone pad, cobalt-and-brass geared turret, lime tennis ball hopper & parabolic arc!
+          batch.addCylinder(cx, cy, 0, 0.45, 0.41, 0.10, 14, '#b8b0a0', '#efe7d8', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.10, 0.30, 0.26, 0.32, 12, '#2c67a8', '#4888cf', 0, alpha);
+          batch.addTorus(cx, cy, 0.42, 0.26, 0.042, 14, 6, '#f4c038', { alpha });
+          // Oversized translucent hopper filled with neon-lime cel tennis balls
+          batch.addCylinder(cx, cy, 0.42, 0.15, 0.24, 0.35, 12, '#df5b43', '#f4c038', elapsed * 0.45, alpha);
+          batch.addTorus(cx, cy, 0.77, 0.23, 0.032, 12, 6, '#fff8ea', { alpha });
+          for (let tb = 0; tb < 3; tb++) {
+            const a = tb * 2.1 + elapsed * 0.4;
+            batch.addEllipsoid(cx + Math.cos(a) * 0.09, cy + Math.sin(a) * 0.09, 0.79, 0.058, 0.058, 0.058, 4, 7, '#a3e635', { topColor: '#ecfccb', alpha });
+          }
+          // Chunky cartoon cannon barrel with brass muzzle ring
+          const [tipX, tipY] = rotLocal(0.34, 0);
+          batch.addCapsule(cx, cy, 0.52, tipX, tipY, 0.74, 0.082, 0.075, 8, '#233142', { alpha });
+          batch.addEllipsoid(tipX, tipY, 0.74, 0.088, 0.088, 0.088, 4, 8, '#f4c038', { topColor: '#fef08a', alpha });
           if (!s.isBroken && alpha > 0.9) {
             const bp = (elapsed * 1.55) % 1;
-            const [ballX, ballY] = rotLocal(0.28 + bp * 0.60, 0);
-            batch.addEllipsoid(ballX, ballY, 0.72 + Math.sin(bp * Math.PI) * 0.78, 0.065, 0.065, 0.065, 5, 8, '#bef264', { topColor: '#ecfccb' });
+            const [ballX, ballY] = rotLocal(0.30 + bp * 0.64, 0);
+            batch.addEllipsoid(ballX, ballY, 0.74 + Math.sin(bp * Math.PI) * 0.80, 0.072, 0.072, 0.072, 5, 8, '#bef264', { topColor: '#f7fee7' });
+            if (bp < 0.25) {
+              trans.addEllipsoid(tipX, tipY, 0.76, 0.11 + bp * 0.28, 0.11 + bp * 0.28, 0.10, 4, 7, '#ffffff', { alpha: (1 - bp * 4) * 0.65 });
+            }
           }
           if (alpha > 0.9 && activeRiders.length > 0) {
             const leap = Math.abs(Math.sin(elapsed * 4.5)) * 0.24;
@@ -2372,25 +2776,37 @@
           break;
         }
         case 'SPLASH_PAD': {
-          // Circular tiered stone splash plaza + concentric torus curbing + glistening water + sculpted floral fountain + bounding dogs!
-          const rim = tier >= 4 ? '#f5efe6' : '#cbd5e1';
-          const rad = Math.min(w, h) * 0.48;
-          batch.addCylinder(cx, cy, 0, rad, rad * 0.98, 0.14, 20, rim, '#f1f5f9', 0, alpha, MAT.STONE);
-          batch.addTorus(cx, cy, 0.14, rad * 0.92, 0.065, 22, 8, '#e2e8f0', { mat: MAT.STONE, alpha });
-          batch.addCylinder(cx, cy, 0.12, rad * 0.86, rad * 0.86, 0.05, 20, '#0284c7', '#38bdf8', elapsed * 0.25, alpha, MAT.WATER);
-          // Central sculpted lotus spray pillar
-          batch.addCylinder(cx, cy, 0.16, 0.16, 0.11, 0.62, 12, '#64748b', '#94a3b8', 0, alpha, MAT.STONE);
-          batch.addTorus(cx, cy, 0.76, 0.15, 0.04, 14, 6, tAcc, { alpha });
-          batch.addEllipsoid(cx, cy, 0.82, 0.14, 0.14, 0.09, 5, 10, '#38bdf8', { topColor: '#e0f2fe', alpha });
+          // Storybook Mosaic Splash Plaza with cobalt/cream scalloped stone curbing, bright turquoise pool, sculpted Fire Hydrant fountain & spraying arches!
+          const rim = tier >= 4 ? '#f5efe2' : '#d8d2c5';
+          const rad = Math.min(w, h) * 0.49;
+          batch.addCylinder(cx, cy, 0, rad, rad * 0.98, 0.14, 22, rim, '#fffaf0', 0, alpha, MAT.STONE);
+          batch.addTorus(cx, cy, 0.14, rad * 0.94, 0.068, 24, 8, '#2c67a8', { alpha });
+          batch.addTorus(cx, cy, 0.17, rad * 0.88, 0.032, 22, 6, '#f4c038', { alpha });
+          batch.addCylinder(cx, cy, 0.13, rad * 0.86, rad * 0.86, 0.05, 22, '#0ea5e9', '#5eead4', elapsed * 0.25, alpha, MAT.WATER);
+          // Iconic Storybook Red-and-Gold Dog-Park Fire Hydrant Fountain Centerpiece!
+          batch.addCylinder(cx, cy, 0.17, 0.22, 0.19, 0.10, 12, '#e2e8f0', '#fffaf0', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.26, 0.16, 0.14, 0.50, 12, '#df5b43', '#f2785e', 0, alpha);
+          batch.addTorus(cx, cy, 0.76, 0.17, 0.042, 14, 6, '#f4c038', { alpha });
+          batch.addEllipsoid(cx, cy, 0.80, 0.16, 0.16, 0.11, 5, 12, '#df5b43', { topColor: '#f88c74', alpha });
+          batch.addEllipsoid(cx, cy, 0.92, 0.062, 0.062, 0.048, 4, 8, '#f4c038', { topColor: '#fef9c3', alpha });
+          // Side hydrant nozzles
+          for (const side of [-0.17, 0.17]) {
+            const [nx, ny] = rotLocal(side, 0);
+            batch.addEllipsoid(nx, ny, 0.58, 0.06, 0.055, 0.055, 4, 7, '#f4c038', { topColor: '#fef08a', alpha });
+          }
           if (!s.isBroken) {
-            const topJet = 0.28 + Math.abs(Math.sin(elapsed * 5.2)) * 0.20;
-            trans.addCylinder(cx, cy, 0.86, 0.035, 0.12, topJet, 8, '#bae6fd', '#ffffff', 0, 0.72 * alpha);
+            const topJet = 0.34 + Math.abs(Math.sin(elapsed * 5.2)) * 0.22;
+            trans.addCylinder(cx, cy, 0.94, 0.038, 0.14, topJet, 8, '#7dd3fc', '#ffffff', 0, 0.76 * alpha);
+            // Animated splash foam ring
+            const ringR = 0.28 + ((elapsed * 0.65) % 1) * (rad * 0.50);
+            trans.addTorus(cx, cy, 0.185, ringR, 0.025, 16, 5, '#e0f7ff', { alpha: (1 - ((elapsed * 0.65) % 1)) * 0.62 * alpha });
             for (let j = 0; j < 4; j++) {
               const a = (j / 4) * Math.PI * 2 + Math.PI * 0.25;
               const nx = cx + Math.cos(a) * (rad * 0.62);
               const ny = cy + Math.sin(a) * (rad * 0.62);
-              const jetH = 0.40 + Math.abs(Math.sin(elapsed * 5 + j * 1.4)) * 0.28;
-              trans.addCylinder(nx, ny, 0.17, 0.03, 0.08, jetH, 7, '#7dd3fc', '#ffffff', 0, 0.70 * alpha);
+              const jetH = 0.44 + Math.abs(Math.sin(elapsed * 5 + j * 1.4)) * 0.28;
+              batch.addEllipsoid(nx, ny, 0.18, 0.065, 0.065, 0.035, 4, 7, '#f4c038', { alpha });
+              trans.addCylinder(nx, ny, 0.19, 0.032, 0.088, jetH, 7, '#7dd3fc', '#ffffff', 0, 0.74 * alpha);
             }
           }
           if (alpha > 0.9 && activeRiders.length > 0) {
@@ -2404,29 +2820,29 @@
           break;
         }
         case 'PUPPY_SLIDE': {
-          // Real-Life Molded Fiberglass Playground Slide (3x2 / 2x3, all 4 rotations) with SITTING dogs gliding smoothly down the U-trough!
+          // Storybook Cel-Shaded Playground S-Wave Slide (3x2 / 2x3, all 4 rotations) with colorful flag posts, paw-crest hood & sitting dogs!
           const rotSwap = rot % 2 === 1;
           const L = Math.max(w, h);
           const S = Math.min(w, h);
           const pt = (u, v) => rotLocal(u - L * 0.5, v - S * 0.5);
-          const platH = 1.38 + (tier - 1) * 0.06;
-          const chuteCols = ['#ef4444', '#f43f5e', '#f97316', '#0ea5e9', '#c026d3'];
-          const railCols = ['#0284c7', '#0ea5e9', '#1d4ed8', '#eab308', '#38bdf8'];
+          const platH = 1.40 + (tier - 1) * 0.06;
+          const chuteCols = ['#e6533e', '#f0526c', '#f58426', '#22a7e5', '#b94be0'];
+          const railCols = ['#2c67a8', '#2292d6', '#1f5494', '#f4c038', '#38bdf8'];
           const chuteCol = chuteCols[(tier - 1) % chuteCols.length];
           const railCol = railCols[(tier - 1) % railCols.length];
-          const steelDark = '#1f1c1a';
-          const steelTop = '#322d29';
+          const steelDark = '#2b394a';
+          const steelTop = '#445870';
 
-          // 1. Dark rubber mulch / woodchip safety bed + rounded timber landscape edging
-          batch.addBox(cx, cy, 0, w - 0.06, h - 0.06, 0.085, '#3b271b', { topColor: '#4a3122', mat: MAT.DIRT, alpha });
+          // 1. Warm cedar-framed woodchip safety bed
+          batch.addBox(cx, cy, 0, w - 0.06, h - 0.06, 0.085, '#6b472b', { topColor: '#875b38', mat: MAT.DIRT, alpha });
           const [cN0, cN1] = [pt(L * 0.5, 0.06), pt(L * 0.5, S - 0.06)];
           const [cW0, cE0] = [pt(0.06, S * 0.5), pt(L - 0.06, S * 0.5)];
-          batch.addBox(cN0[0], cN0[1], 0, rotSwap ? 0.08 : L - 0.04, rotSwap ? L - 0.04 : 0.08, 0.11, '#6b4423', { mat: MAT.WOOD, alpha });
-          batch.addBox(cN1[0], cN1[1], 0, rotSwap ? 0.08 : L - 0.04, rotSwap ? L - 0.04 : 0.08, 0.11, '#6b4423', { mat: MAT.WOOD, alpha });
-          batch.addBox(cW0[0], cW0[1], 0, rotSwap ? S - 0.04 : 0.08, rotSwap ? 0.08 : S - 0.04, 0.11, '#6b4423', { mat: MAT.WOOD, alpha });
-          batch.addBox(cE0[0], cE0[1], 0, rotSwap ? S - 0.04 : 0.08, rotSwap ? 0.08 : S - 0.04, 0.11, '#6b4423', { mat: MAT.WOOD, alpha });
+          batch.addBox(cN0[0], cN0[1], 0, rotSwap ? 0.09 : L - 0.04, rotSwap ? L - 0.04 : 0.09, 0.12, '#a6622d', { topColor: '#d48a46', mat: MAT.WOOD, alpha });
+          batch.addBox(cN1[0], cN1[1], 0, rotSwap ? 0.09 : L - 0.04, rotSwap ? L - 0.04 : 0.09, 0.12, '#a6622d', { topColor: '#d48a46', mat: MAT.WOOD, alpha });
+          batch.addBox(cW0[0], cW0[1], 0, rotSwap ? S - 0.04 : 0.09, rotSwap ? 0.09 : S - 0.04, 0.12, '#a6622d', { topColor: '#d48a46', mat: MAT.WOOD, alpha });
+          batch.addBox(cE0[0], cE0[1], 0, rotSwap ? S - 0.04 : 0.09, rotSwap ? 0.09 : S - 0.04, 0.12, '#a6622d', { topColor: '#d48a46', mat: MAT.WOOD, alpha });
 
-          // 2. Dark perforated steel staircase (8 treads + sloped side stringer beams)
+          // 2. Non-slip steel staircase (8 treads + sloped stringers)
           const stairV0 = 0.28, stairV1 = 0.84, stairVc = 0.56;
           const stairU0 = 0.20, stairU1 = 1.08;
           for (let st = 0; st < 8; st++) {
@@ -2434,58 +2850,66 @@
             const su = stairU0 + frac * (stairU1 - stairU0);
             const sz = 0.10 + frac * (platH - 0.16);
             const [tx, ty] = pt(su, stairVc);
-            batch.addBox(tx, ty, sz, rotSwap ? 0.54 : 0.13, rotSwap ? 0.13 : 0.54, 0.042, steelDark, { topColor: steelTop, alpha });
+            batch.addBox(tx, ty, sz, rotSwap ? 0.54 : 0.135, rotSwap ? 0.135 : 0.54, 0.045, steelDark, { topColor: steelTop, alpha });
           }
           for (const sv of [stairV0, stairV1]) {
             const [s0x, s0y] = pt(stairU0 - 0.03, sv);
             const [s1x, s1y] = pt(stairU1 + 0.02, sv);
-            batch.addCapsule(s0x, s0y, 0.10, s1x, s1y, platH - 0.04, 0.042, 0.042, 6, steelDark, { alpha });
+            batch.addCapsule(s0x, s0y, 0.10, s1x, s1y, platH - 0.04, 0.044, 0.044, 6, steelDark, { alpha });
           }
 
-          // 3. Elevated dark perforated steel top platform
+          // 3. Elevated platform deck
           const [plX, plY] = pt(1.31, stairVc);
-          batch.addBox(plX, plY, platH - 0.085, rotSwap ? 0.62 : 0.54, rotSwap ? 0.54 : 0.62, 0.085, steelDark, { topColor: steelTop, alpha });
+          batch.addBox(plX, plY, platH - 0.085, rotSwap ? 0.64 : 0.56, rotSwap ? 0.56 : 0.64, 0.09, steelDark, { topColor: steelTop, alpha });
 
-          // 4. Tall cobalt-blue powder-coated cylindrical steel support posts
+          // 4. Tall blueprint-cobalt support posts with golden cap finials + playful canopy flags
           const postCoords = [[1.08, stairV0], [1.52, stairV0], [1.08, stairV1], [1.52, stairV1]];
-          for (const [pu, pv] of postCoords) {
+          for (let pi = 0; pi < postCoords.length; pi++) {
+            const [pu, pv] = postCoords[pi];
             const [px, py] = pt(pu, pv);
-            batch.addCylinder(px, py, 0.07, 0.044, 0.044, platH + 0.48, 8, railCol, '#38bdf8', 0, alpha);
+            const postTop = 0.07 + platH + 0.54;
+            batch.addCylinder(px, py, 0.07, 0.048, 0.046, platH + 0.54, 8, railCol, '#60a5fa', 0, alpha);
+            batch.addEllipsoid(px, py, postTop + 0.03, 0.062, 0.062, 0.055, 4, 8, '#f4c038', { topColor: '#fef9c3', alpha });
+            if (pi < 2) {
+              batch.addCone(px, py, postTop + 0.06, 0.085, 0.22, 4, pi === 0 ? '#f4c038' : chuteCol, '#fff8ea', rotYaw, alpha);
+            }
           }
 
-          // 5. Tubular steel stair & deck handrails with vertical pickets
+          // 5. Tubular stair & deck handrails
           for (const sv of [stairV0, stairV1]) {
             const [b0x, b0y] = pt(stairU0, sv);
             const [b1x, b1y] = pt(stairU1, sv);
             const [p2x, p2y] = pt(1.52, sv);
-            batch.addCapsule(b0x, b0y, 0.08, b0x, b0y, 0.68, 0.026, 0.026, 7, railCol, { alpha });
+            batch.addCapsule(b0x, b0y, 0.08, b0x, b0y, 0.68, 0.028, 0.028, 7, railCol, { alpha });
             batch.addCapsule(b0x, b0y, 0.22, b1x, b1y, platH + 0.04, 0.026, 0.026, 7, railCol, { alpha });
-            batch.addCapsule(b0x, b0y, 0.68, b1x, b1y, platH + 0.54, 0.028, 0.028, 7, railCol, { alpha });
+            batch.addCapsule(b0x, b0y, 0.68, b1x, b1y, platH + 0.54, 0.030, 0.030, 7, railCol, { alpha });
             for (let pk = 1; pk <= 6; pk++) {
               const f = pk / 7;
               const [pkX, pkY] = pt(stairU0 + f * (stairU1 - stairU0), sv);
               const zLo = 0.22 + f * (platH - 0.18);
-              batch.addCapsule(pkX, pkY, zLo, pkX, pkY, zLo + 0.46, 0.017, 0.017, 6, railCol, { alpha });
+              batch.addCapsule(pkX, pkY, zLo, pkX, pkY, zLo + 0.46, 0.018, 0.018, 6, railCol, { alpha });
             }
             batch.addCapsule(b1x, b1y, platH + 0.04, p2x, p2y, platH + 0.04, 0.024, 0.024, 6, railCol, { alpha });
-            batch.addCapsule(b1x, b1y, platH + 0.54, p2x, p2y, platH + 0.54, 0.028, 0.028, 7, railCol, { alpha });
+            batch.addCapsule(b1x, b1y, platH + 0.54, p2x, p2y, platH + 0.54, 0.030, 0.030, 7, railCol, { alpha });
             for (let pk = 1; pk <= 3; pk++) {
               const [pkX, pkY] = pt(1.08 + pk * 0.11, sv);
-              batch.addCapsule(pkX, pkY, platH + 0.04, pkX, pkY, platH + 0.54, 0.017, 0.017, 6, railCol, { alpha });
+              batch.addCapsule(pkX, pkY, platH + 0.04, pkX, pkY, platH + 0.54, 0.018, 0.018, 6, railCol, { alpha });
             }
           }
 
-          // 6. Glossy molded fiberglass arched entry hood
+          // 6. Molded fiberglass arched entry hood + golden paw crest
           const hoodU = 1.54;
           for (const sv of [stairV0 + 0.04, stairV1 - 0.04]) {
             const [hx, hy] = pt(hoodU, sv);
-            batch.addCapsule(hx, hy, platH - 0.02, hx, hy, platH + 0.56, 0.072, 0.068, 8, chuteCol, { alpha });
+            batch.addCapsule(hx, hy, platH - 0.02, hx, hy, platH + 0.56, 0.075, 0.070, 8, chuteCol, { alpha });
           }
           batch.addSweptTube((f) => {
             const a = f * Math.PI;
             const [ax, ay] = pt(hoodU + 0.02, stairVc - Math.cos(a) * 0.24);
-            return [ax, ay, platH + 0.48 + Math.sin(a) * 0.22];
-          }, 10, 0.088, 8, chuteCol, { alpha });
+            return [ax, ay, platH + 0.48 + Math.sin(a) * 0.23];
+          }, 12, 0.092, 8, chuteCol, { alpha });
+          const [hcX, hcY] = pt(hoodU + 0.05, stairVc);
+          batch.addEllipsoid(hcX, hcY, platH + 0.74, 0.075, 0.095, 0.085, 4, 8, '#f4c038', { topColor: '#fef9c3', alpha });
 
           // 7. Continuous Swept 3D S-Wave Molded Fiberglass U-Trough Chute!
           const slidePt = (f) => {
@@ -2495,16 +2919,17 @@
             const [wx, wy] = pt(u, v);
             return [wx, wy, z];
           };
-          batch.addSculptedSlideChute(slidePt, 24, 0.23, 0.23, chuteCol, alpha);
+          batch.addSculptedSlideChute(slidePt, 24, 0.235, 0.235, chuteCol, alpha);
 
-          // 8. Dark steel mid-chute support strut + Cylindrical Molded Red Exit Pedestal Base
+          // 8. Mid-chute strut + rounded exit pedestal & soft landing cushion mat
           const [midX, midY, midZ] = slidePt(0.46);
-          batch.addCapsule(midX, midY, 0.08, midX, midY, midZ - 0.06, 0.042, 0.036, 7, steelDark, { alpha });
+          batch.addCapsule(midX, midY, 0.08, midX, midY, midZ - 0.06, 0.044, 0.038, 7, steelDark, { alpha });
           const [pedX, pedY, pedZ] = slidePt(0.94);
           if (alpha > 0.9) {
-            trans.addCastShadow(pedX + 0.06, pedY + 0.06, 0.34, 0.30, 0.30, 0.095);
+            trans.addCastShadow(pedX + 0.06, pedY + 0.06, 0.36, 0.32, 0.26, 0.095);
           }
-          batch.addCylinder(pedX, pedY, 0.08, 0.24, 0.21, Math.max(0.24, pedZ - 0.08), 14, chuteCol, chuteCol, 0, alpha);
+          batch.addCylinder(pedX, pedY, 0.08, 0.25, 0.22, Math.max(0.24, pedZ - 0.08), 14, chuteCol, chuteCol, 0, alpha);
+          batch.addTorus(pedX, pedY, 0.11, 0.27, 0.036, 14, 6, '#f4c038', { alpha });
 
           // 9. Active 3D visiting dogs SITTING cleanly while sliding down the curved U-trough!
           if (!s.isBroken && alpha > 0.9 && activeRiders.length > 0) {
@@ -2518,22 +2943,25 @@
           break;
         }
         case 'BARK_CAROUSEL': {
-          // Sculpted 3x3 Ornate Bark Carousel: circular cedar/stone deck + brass torus trims + contoured dog saddle seats + spherical festoon bulbs + SITTING dogs!
-          const deckH = 0.30;
-          const canopyBottom = 1.98;
-          const canopyTop = 2.82 + tier * 0.08;
-          const rad = Math.min(w, h) * 0.48;
+          // Grand Storybook Bark Carousel: tiered stone/cedar deck, fluted gold center organ, scalloped circus canopy, festoon bulbs & bone carriages
+          const deckH = 0.32;
+          const canopyBottom = 2.02;
+          const canopyTop = 2.88 + tier * 0.08;
+          const rad = Math.min(w, h) * 0.49;
           const orbitR = Math.min(w, h) * 0.34;
           const spin = s.isBroken ? 0 : elapsed * 1.15 + s.x;
 
-          batch.addCylinder(cx, cy, 0, rad + 0.05, rad + 0.03, 0.09, 20, '#cbd5e1', '#e2e8f0', 0, alpha, MAT.STONE);
-          batch.addCylinder(cx, cy, 0.08, rad, rad * 0.98, deckH - 0.08, 20, '#b45309', '#f5deb3', spin * 0.4, alpha, MAT.WOOD);
-          batch.addTorus(cx, cy, deckH, rad * 0.96, 0.038, 22, 6, '#f4b942', { alpha });
-          batch.addCylinder(cx, cy, deckH, rad * 0.74, rad * 0.74, 0.03, 18, '#dc2626', '#ef4444', spin * 0.4, alpha);
-          batch.addCylinder(cx, cy, deckH, 0.25, 0.21, canopyBottom - deckH, 12, '#d97706', '#f4b942', spin, alpha);
-          batch.addTorus(cx, cy, deckH + 0.14, 0.26, 0.045, 14, 6, '#fef08a', { alpha });
+          batch.addCylinder(cx, cy, 0, rad + 0.05, rad + 0.03, 0.10, 22, '#cfc6b8', '#f5efe2', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.09, rad, rad * 0.98, deckH - 0.09, 22, '#b96b32', '#f7dfb8', spin * 0.4, alpha, MAT.WOOD);
+          batch.addTorus(cx, cy, deckH, rad * 0.97, 0.042, 24, 6, '#f4c038', { alpha });
+          batch.addCylinder(cx, cy, deckH, rad * 0.74, rad * 0.74, 0.035, 20, '#df5b43', '#f47b60', spin * 0.4, alpha);
+          // Ornate brass-and-cobalt center band organ column
+          batch.addCylinder(cx, cy, deckH, 0.30, 0.24, canopyBottom - deckH, 14, '#2c67a8', '#f4c038', spin, alpha);
+          batch.addTorus(cx, cy, deckH + 0.16, 0.30, 0.048, 16, 6, '#f4c038', { alpha });
+          batch.addTorus(cx, cy, deckH + 0.88, 0.27, 0.040, 16, 6, '#fef08a', { alpha });
+          batch.addTorus(cx, cy, canopyBottom - 0.14, 0.26, 0.044, 16, 6, '#f4c038', { alpha });
 
-          const seatCols = ['#ef4444', '#38bdf8', '#4ade80', '#a855f7', '#f97316', '#ec4899'];
+          const seatCols = ['#e6533e', '#2cb5e8', '#34a866', '#a855f7', '#f58426', '#ec4899'];
           for (let i = 0; i < 6; i++) {
             const ang = spin + (i * Math.PI * 2) / 6;
             const sx = cx + Math.cos(ang) * orbitR;
@@ -2541,48 +2969,63 @@
             const bob = s.isBroken ? 0 : 0.16 * Math.sin(elapsed * 3.6 + i * 1.1);
             const seatZ = deckH + 0.38 + bob;
             const faceYaw = ang + Math.PI * 0.5;
-            batch.addCylinder(sx, sy, deckH, 0.034, 0.034, canopyBottom - deckH, 8, '#f4b942', '#fde047', 0, alpha);
-            // Sculpted contoured dog saddle seat + cushioned torus bolster (zero blocky boxes!)
-            batch.addEllipsoid(sx, sy, seatZ + 0.04, 0.26, 0.20, 0.085, 5, 10, seatCols[i], { yaw: faceYaw, topColor: '#fbf7ee', alpha });
-            batch.addTorus(sx, sy, seatZ + 0.09, 0.21, 0.042, 12, 6, seatCols[i], { alpha });
+            batch.addCylinder(sx, sy, deckH, 0.036, 0.036, canopyBottom - deckH, 8, '#f4c038', '#fef08a', 0, alpha);
+            // Sculpted colorful carousel carriage with cream bolster & front paw bumper
+            batch.addEllipsoid(sx, sy, seatZ + 0.04, 0.28, 0.21, 0.09, 5, 10, seatCols[i], { yaw: faceYaw, topColor: '#fffaf0', alpha });
+            batch.addTorus(sx, sy, seatZ + 0.10, 0.22, 0.044, 12, 6, seatCols[i], { alpha });
             if (alpha > 0.9 && activeRiders[i]) {
-              addRider(activeRiders[i], sx, sy, seatZ + 0.10, faceYaw, 1.12, true, false);
+              addRider(activeRiders[i], sx, sy, seatZ + 0.11, faceYaw, 1.12, true, false);
             }
           }
 
-          // Ornate scalloped circus canopy + glowing spherical festoon bulbs
-          const canopyR = Math.min(w, h) * 0.51;
-          batch.addCylinder(cx, cy, canopyBottom, canopyR, canopyR, 0.15, 18, '#ffffff', '#fef3c7', spin * 0.25, alpha, MAT.AWNING_RED);
-          batch.addTorus(cx, cy, canopyBottom, canopyR, 0.048, 22, 6, '#f4b942', { alpha });
-          batch.addCone(cx, cy, canopyBottom + 0.15, canopyR, canopyTop - canopyBottom - 0.15, 18, '#ef4444', '#fbf7ee', spin * 0.25, alpha);
-          batch.addCylinder(cx, cy, canopyTop, 0.055, 0.02, 0.38, 8, '#f4b942', '#fef08a', 0, alpha);
-          batch.addEllipsoid(cx, cy, canopyTop + 0.40, 0.075, 0.075, 0.075, 5, 8, '#fef08a', { topColor: '#ffffff', alpha });
+          // Scalloped red/cream/gold storybook tent canopy + glowing festoon bulbs + fluttering pennant
+          const canopyR = Math.min(w, h) * 0.52;
+          batch.addCylinder(cx, cy, canopyBottom, canopyR, canopyR, 0.17, 20, '#fffaf0', '#df5b43', spin * 0.25, alpha, MAT.AWNING_RED);
+          batch.addTorus(cx, cy, canopyBottom, canopyR, 0.052, 24, 6, '#f4c038', { alpha });
+          batch.addTorus(cx, cy, canopyBottom + 0.17, canopyR * 0.99, 0.036, 22, 6, '#2c67a8', { alpha });
+          batch.addCone(cx, cy, canopyBottom + 0.17, canopyR, canopyTop - canopyBottom - 0.17, 20, '#df5b43', '#fff8ea', spin * 0.25, alpha, MAT.AWNING_RED);
+          batch.addCylinder(cx, cy, canopyTop, 0.06, 0.022, 0.44, 8, '#f4c038', '#fef08a', 0, alpha);
+          batch.addEllipsoid(cx, cy, canopyTop + 0.46, 0.082, 0.082, 0.082, 5, 8, '#fef08a', { topColor: '#ffffff', alpha });
+          batch.addCone(cx + Math.cos(spin * 0.5) * 0.08, cy + Math.sin(spin * 0.5) * 0.08, canopyTop + 0.30, 0.075, 0.22, 4, '#2c67a8', '#60a5fa', spin * 0.5, alpha);
           for (let i = 0; i < 12; i++) {
             const ba = spin * 0.25 + (i / 12) * Math.PI * 2;
-            const bx = cx + Math.cos(ba) * (canopyR + 0.03);
-            const by = cy + Math.sin(ba) * (canopyR + 0.03);
+            const bx = cx + Math.cos(ba) * (canopyR + 0.035);
+            const by = cy + Math.sin(ba) * (canopyR + 0.035);
             const pulse = 0.78 + 0.22 * Math.sin(elapsed * 4 + i * 0.8);
-            batch.addEllipsoid(bx, by, canopyBottom - 0.04, 0.046, 0.046, 0.046, 4, 7, pulse > 0.88 ? '#ffffff' : '#fef08a', { alpha });
+            batch.addEllipsoid(bx, by, canopyBottom - 0.04, 0.052, 0.052, 0.052, 4, 7, pulse > 0.88 ? '#ffffff' : '#fef08a', { alpha });
           }
           break;
         }
         case 'SPLASH_FLUME': {
-          // Sculpted 3x2 Timber Splash Flume (4-way rotated): curved stone lagoon + round timber lift tower + swept U-trough water chute + torus inner-tube rafts + SITTING dogs!
-          const flumeH = 1.48 + tier * 0.09;
+          // Storybook Alpine Timber Splash Flume (3x2, 4-way rotated): limestone lagoon, rotating waterwheel mill tower, foaming turquoise U-trough & inner-tube rafts!
+          const flumeH = 1.52 + tier * 0.09;
           const L = Math.max(w, h);
           const S = Math.min(w, h);
           const flumeLocal = (u, v) => rotLocal(u - L * 0.5, v - S * 0.5);
-          const radX = w * 0.48, radY = h * 0.47;
-          batch.addEllipsoid(cx, cy, 0.06, radX, radY, 0.18, 5, 18, '#cbd5e1', { topColor: '#f1f5f9', mat: MAT.STONE, alpha });
-          batch.addCylinder(cx, cy, 0.16, Math.min(w, h) * 0.44, Math.min(w, h) * 0.44, 0.06, 18, '#0284c7', '#38bdf8', elapsed * 0.25, alpha, MAT.WATER);
-          // Cylindrical rustic timber lift tower with conical shingle roof
+          const radX = w * 0.49, radY = h * 0.48;
+          batch.addEllipsoid(cx, cy, 0.06, radX, radY, 0.19, 5, 20, '#c7bfb0', { topColor: '#f5efe2', mat: MAT.STONE, alpha });
+          batch.addCylinder(cx, cy, 0.17, Math.min(w, h) * 0.45, Math.min(w, h) * 0.45, 0.06, 20, '#0ea5e9', '#5eead4', elapsed * 0.25, alpha, MAT.WATER);
+          // Rustic alpine timber lift tower with stone base, shingled roof & spinning mill waterwheel
           const [twX, twY] = flumeLocal(0.56, 0.54);
-          batch.addCylinder(twX, twY, 0.16, 0.42, 0.38, flumeH - 0.16, 12, '#78350f', '#a16207', 0, alpha, MAT.WOOD);
+          batch.addCylinder(twX, twY, 0.16, 0.46, 0.44, 0.24, 12, '#94a3b8', '#e2e8f0', 0, alpha, MAT.STONE);
+          batch.addCylinder(twX, twY, 0.36, 0.42, 0.38, flumeH - 0.36, 12, '#9a5828', '#c77c3b', 0, alpha, MAT.WOOD);
+          batch.addTorus(twX, twY, flumeH, 0.41, 0.036, 12, 6, '#f4c038', { alpha });
           for (let p = 0; p < 4; p++) {
             const a = (p / 4) * Math.PI * 2 + Math.PI * 0.25 + rotYaw;
-            batch.addCylinder(twX + Math.cos(a) * 0.32, twY + Math.sin(a) * 0.32, flumeH, 0.038, 0.034, 0.44, 7, '#5c280b', '#78350f', 0, alpha, MAT.WOOD);
+            batch.addCylinder(twX + Math.cos(a) * 0.33, twY + Math.sin(a) * 0.33, flumeH, 0.040, 0.035, 0.46, 7, '#6b3b18', '#9a5828', 0, alpha, MAT.WOOD);
           }
-          batch.addCone(twX, twY, flumeH + 0.42, 0.56, 0.44, 12, '#0284c7', '#38bdf8', 0, alpha, MAT.ROOF);
+          batch.addCone(twX, twY, flumeH + 0.44, 0.59, 0.48, 12, '#2c67a8', '#5ad2f4', 0, alpha, MAT.ROOF);
+          batch.addEllipsoid(twX, twY, flumeH + 0.94, 0.065, 0.065, 0.065, 4, 8, '#f4c038', { topColor: '#fef9c3', alpha });
+          // Decorative spinning mill waterwheel attached to tower side
+          const [wwX, wwY] = flumeLocal(0.56, 0.08);
+          batch.addTorus(wwX, wwY, 0.72, 0.24, 0.038, 12, 6, '#8c4b22', { mat: MAT.WOOD, alpha });
+          const wheelSpin = s.isBroken ? 0 : elapsed * 2.4;
+          for (let sp = 0; sp < 4; sp++) {
+            const wa = wheelSpin + (sp / 4) * Math.PI * 2;
+            const [p0x, p0y] = flumeLocal(0.56 + Math.cos(wa) * 0.22, 0.08);
+            const [p1x, p1y] = flumeLocal(0.56 - Math.cos(wa) * 0.22, 0.08);
+            batch.addCapsule(p0x, p0y, 0.72 + Math.sin(wa) * 0.22, p1x, p1y, 0.72 - Math.sin(wa) * 0.22, 0.022, 0.022, 5, '#c77c3b', { mat: MAT.WOOD, alpha });
+          }
 
           const flumePt = (f) => {
             const [wx, wy] = flumeLocal(
@@ -2591,47 +3034,55 @@
             );
             return [wx, wy, flumeH * (1 - f * f) + 0.26];
           };
-          // Continuous sculpted U-trough timber flume with sparkling rushing water interior!
-          batch.addSculptedSlideChute(flumePt, 20, 0.26, 0.22, '#78350f', alpha, MAT.WOOD, '#38bdf8', MAT.WATER);
-          // Timber trestle A-frame supports along the flume
+          // Continuous sculpted U-trough cedar flume with sparkling cel turquoise rapids!
+          batch.addSculptedSlideChute(flumePt, 20, 0.265, 0.225, '#9a5828', alpha, MAT.WOOD, '#38bdf8', MAT.WATER);
+          // Sturdy cedar A-frame trestle supports
           for (const tf of [0.28, 0.52, 0.76]) {
             const [mx, my, mz] = flumePt(tf);
-            batch.addCapsule(mx - 0.16, my - 0.12, 0.16, mx - 0.06, my, mz - 0.06, 0.038, 0.032, 6, '#5c280b', { mat: MAT.WOOD, alpha });
-            batch.addCapsule(mx + 0.16, my + 0.12, 0.16, mx + 0.06, my, mz - 0.06, 0.038, 0.032, 6, '#5c280b', { mat: MAT.WOOD, alpha });
+            batch.addCapsule(mx - 0.16, my - 0.12, 0.16, mx - 0.06, my, mz - 0.06, 0.040, 0.034, 6, '#703d1a', { mat: MAT.WOOD, alpha });
+            batch.addCapsule(mx + 0.16, my + 0.12, 0.16, mx + 0.06, my, mz - 0.06, 0.040, 0.034, 6, '#703d1a', { mat: MAT.WOOD, alpha });
           }
 
           if (!s.isBroken && alpha > 0.9) {
+            // Splashdown foam burst at the bottom of the flume
+            const [spX, spY] = flumePt(0.98);
+            const spPulse = (elapsed * 1.4) % 1;
+            trans.addTorus(spX, spY, 0.24, 0.18 + spPulse * 0.24, 0.032, 14, 6, '#ffffff', { alpha: (1 - spPulse) * 0.72 * alpha });
             if (activeRiders.length > 0) {
               activeRiders.slice(0, 3).forEach((rider, idx) => {
                 const f = (elapsed * 0.48 + idx / Math.min(3, activeRiders.length) + s.y * 0.19) % 1;
                 const [rx, ry, rz] = flumePt(f);
                 const [nx, ny] = flumePt(Math.min(1, f + 0.05));
-                // Rounded torus inner-tube raft with SITTING dog nestled inside!
-                batch.addTorus(rx, ry, rz + 0.09, 0.22, 0.085, 14, 8, '#eab308', { topColor: '#fde047', alpha });
+                const tubeCol = idx % 2 === 0 ? '#f4c038' : '#df5b43';
+                batch.addTorus(rx, ry, rz + 0.09, 0.23, 0.088, 14, 8, tubeCol, { topColor: '#fef3a0', alpha });
                 batch.addCylinder(rx, ry, rz + 0.02, 0.16, 0.16, 0.04, 10, '#ca8a04', '#facc15', 0, alpha);
                 addRider(rider, rx, ry, rz + 0.06, Math.atan2(ny - ry, nx - rx), 1.10, true, false);
               });
             } else {
               const [endX, endY] = flumePt(1);
               const bob = Math.sin(elapsed * 2.5) * 0.04;
-              batch.addTorus(endX, endY, 0.27 + bob, 0.21, 0.08, 14, 8, '#eab308', { topColor: '#fde047', alpha });
+              batch.addTorus(endX, endY, 0.27 + bob, 0.22, 0.084, 14, 8, '#f4c038', { topColor: '#fef3a0', alpha });
             }
           }
           break;
         }
         case 'PAW_COASTER': {
-          // Sculpted 4x3 Grand Paw-Coaster: oval stone plaza + rounded brick boarding station + twin continuous swept tubular steel rails + contoured coaster cars + SITTING dogs!
+          // Iconic 4x3 Storybook Grand Paw-Coaster: dressed-stone plaza, brick boarding depot with gold crest, bold swept twin rails, flags & dog-nose coaster train!
           const rx = w * 0.40, ry = h * 0.37;
-          batch.addBox(cx, cy, 0, w - 0.10, h - 0.10, 0.12, '#475569', { topColor: '#64748b', mat: MAT.STONE, alpha });
-          // Rounded brick boarding station with scalloped canopy (4-way rotated)
+          batch.addBox(cx, cy, 0, w - 0.08, h - 0.08, 0.12, '#64748b', { topColor: '#94a3b8', mat: MAT.STONE, alpha });
+          batch.addBox(cx, cy, 0.11, w - 0.24, h - 0.24, 0.025, '#e8dfcf', { topColor: '#f7f1e3', mat: MAT.MARBLE, alpha });
+          // Charming brick & cedar boarding station with scalloped red awning + golden bone finial
           const [stX, stY] = rotLocal(0.62 - Math.max(w, h) * 0.5, 0.54 - Math.min(w, h) * 0.5);
-          batch.addCylinder(stX, stY, 0.12, 0.48, 0.46, 0.64, 12, '#b91c1c', '#fde68a', 0, alpha, MAT.BRICK);
-          batch.addCone(stX, stY, 0.76, 0.58, 0.38, 12, tAcc, '#fbf7ee', 0, alpha, MAT.AWNING_RED);
+          batch.addCylinder(stX, stY, 0.12, 0.52, 0.50, 0.12, 12, '#cbd5e1', '#f8fafc', 0, alpha, MAT.STONE);
+          batch.addCylinder(stX, stY, 0.22, 0.48, 0.46, 0.58, 12, '#d45f42', '#f7dfb8', 0, alpha, MAT.BRICK);
+          batch.addTorus(stX, stY, 0.80, 0.52, 0.036, 14, 6, '#f4c038', { alpha });
+          batch.addCone(stX, stY, 0.80, 0.62, 0.42, 14, '#df5b43', '#fff8ea', 0, alpha, MAT.AWNING_RED);
+          batch.addEllipsoid(stX, stY, 1.24, 0.085, 0.085, 0.085, 4, 8, '#f4c038', { topColor: '#fef9c3', alpha });
 
           const trackPt = (ang) => [
             cx + Math.cos(ang) * rx,
             cy + Math.sin(ang) * ry,
-            0.58 + 0.68 * ((Math.sin(ang * 2) + 1) * 0.5) + tier * 0.07
+            0.58 + 0.72 * ((Math.sin(ang * 2) + 1) * 0.5) + tier * 0.07
           ];
           const offsetTrackPt = (f, lateral) => {
             const ang = f * Math.PI * 2;
@@ -2643,32 +3094,36 @@
             return [p[0] + ty * lateral, p[1] - tx * lateral, p[2]];
           };
 
-          const railCols = ['#ef4444', '#f97316', '#0ea5e9', '#a855f7', '#f4b942'];
+          const railCols = ['#e6533e', '#f58426', '#22a7e5', '#a855f7', '#f4c038'];
           const railCol = railCols[(tier - 1) % railCols.length];
-          // Twin continuous smooth tubular steel rails + central spine tube!
-          batch.addSweptTube((f) => offsetTrackPt(f, -0.11), 40, 0.032, 7, railCol, { closed: true, alpha });
-          batch.addSweptTube((f) => offsetTrackPt(f,  0.11), 40, 0.032, 7, railCol, { closed: true, alpha });
+          // Twin bold cel-shaded tubular steel rails + cream-white backbone spine
+          batch.addSweptTube((f) => offsetTrackPt(f, -0.115), 40, 0.036, 7, railCol, { closed: true, alpha });
+          batch.addSweptTube((f) => offsetTrackPt(f,  0.115), 40, 0.036, 7, railCol, { closed: true, alpha });
           batch.addSweptTube((f) => {
             const p = trackPt(f * Math.PI * 2);
-            return [p[0], p[1], p[2] - 0.09];
-          }, 40, 0.044, 7, '#e2e8f0', { closed: true, alpha });
+            return [p[0], p[1], p[2] - 0.095];
+          }, 40, 0.048, 7, '#fff8ea', { closed: true, alpha });
 
-          // Tubular steel support columns & sleek cross-ties
+          // Cobalt support columns with gold base collars & festive summit pennants
           for (let i = 0; i < 24; i++) {
             const a = (i / 24) * Math.PI * 2;
             const [ax, ay, az] = trackPt(a);
-            const [lx, ly, lz] = offsetTrackPt(i / 24, -0.11);
-            const [rx2, ry2, rz2] = offsetTrackPt(i / 24, 0.11);
-            batch.addCapsule(lx, ly, lz - 0.02, rx2, ry2, rz2 - 0.02, 0.020, 0.020, 5, '#cbd5e1', { alpha });
+            const [lx, ly, lz] = offsetTrackPt(i / 24, -0.115);
+            const [rx2, ry2, rz2] = offsetTrackPt(i / 24, 0.115);
+            batch.addCapsule(lx, ly, lz - 0.02, rx2, ry2, rz2 - 0.02, 0.022, 0.022, 5, '#e2e8f0', { alpha });
             if (i % 2 === 0) {
-              batch.addCylinder(ax, ay, 0.12, 0.052, 0.042, Math.max(0.1, az - 0.21), 8, '#94a3b8', '#cbd5e1', 0, alpha);
-              batch.addTorus(ax, ay, 0.14, 0.068, 0.024, 8, 5, '#475569', { alpha });
+              batch.addCylinder(ax, ay, 0.12, 0.056, 0.045, Math.max(0.1, az - 0.21), 8, '#2c67a8', '#60a5fa', 0, alpha);
+              batch.addTorus(ax, ay, 0.15, 0.072, 0.026, 8, 5, '#f4c038', { alpha });
+            }
+            if (i === 3 || i === 15) {
+              batch.addCylinder(ax, ay, az + 0.02, 0.018, 0.015, 0.42, 5, '#fff8ea', '#f4c038', 0, alpha);
+              batch.addCone(ax, ay, az + 0.34, 0.085, 0.18, 4, '#f4c038', '#fef9c3', a, alpha);
             }
           }
 
           if (!s.isBroken && alpha > 0.9) {
             const baseAng = (elapsed * 1.85 + s.x) % (Math.PI * 2);
-            const carCols = ['#f4b942', '#ef4444', '#38bdf8'];
+            const carCols = ['#f4c038', '#e6533e', '#2cb5e8'];
             const trains = activeRiders.length > 3 ? 2 : 1;
             for (let t = 0; t < trains; t++) {
               const tAng = baseAng + t * Math.PI;
@@ -2677,9 +3132,14 @@
                 const [tx, ty, tz] = trackPt(ang);
                 const [nx, ny] = trackPt(ang + 0.12);
                 const yaw = Math.atan2(ny - ty, nx - tx);
-                // Sleek sculpted oval open-cockpit coaster car (zero blocky boxes!)
-                batch.addEllipsoid(tx, ty, tz + 0.10, cIdx === 0 ? 0.30 : 0.25, 0.20, 0.11, 5, 10, carCols[cIdx], { yaw, topColor: '#f8fafc', alpha });
-                batch.addTorus(tx, ty, tz + 0.15, 0.18, 0.036, 12, 6, '#1e293b', { alpha });
+                // Sculpted storybook coaster car (lead car sports playful puppy nose & ears!)
+                batch.addEllipsoid(tx, ty, tz + 0.10, cIdx === 0 ? 0.32 : 0.26, 0.21, 0.115, 5, 10, carCols[cIdx], { yaw, topColor: '#fffaf0', alpha });
+                batch.addTorus(tx, ty, tz + 0.155, 0.19, 0.038, 12, 6, '#233142', { alpha });
+                if (cIdx === 0) {
+                  const noseX = tx + Math.cos(yaw) * 0.30;
+                  const noseY = ty + Math.sin(yaw) * 0.30;
+                  batch.addEllipsoid(noseX, noseY, tz + 0.13, 0.055, 0.055, 0.045, 4, 7, '#2b170b', { alpha });
+                }
                 const rider = activeRiders[t * 3 + cIdx];
                 if (rider) addRider(rider, tx, ty, tz + 0.13, yaw, 1.08, true, false);
               }
@@ -2688,9 +3148,9 @@
           break;
         }
         default: {
-          batch.addCylinder(cx, cy, 0, Math.min(w, h) * 0.45, Math.min(w, h) * 0.44, 0.14, 14, '#64748b', '#cbd5e1', 0, alpha, MAT.STONE);
-          batch.addCylinder(cx, cy, 0.14, Math.min(w, h) * 0.38, Math.min(w, h) * 0.38, 0.76, 12, prim, '#fbf7ee', 0, alpha, MAT.WOOD);
-          batch.addCone(cx, cy, 0.90, Math.min(w, h) * 0.56, 0.44, 12, tAcc, '#fbf7ee', 0, alpha, MAT.ROOF);
+          batch.addCylinder(cx, cy, 0, Math.min(w, h) * 0.46, Math.min(w, h) * 0.44, 0.14, 14, '#94a3b8', '#e2e8f0', 0, alpha, MAT.STONE);
+          batch.addCylinder(cx, cy, 0.14, Math.min(w, h) * 0.39, Math.min(w, h) * 0.39, 0.76, 12, prim, '#fffaf0', 0, alpha, MAT.WOOD);
+          batch.addCone(cx, cy, 0.90, Math.min(w, h) * 0.58, 0.46, 12, tAcc, '#fffaf0', 0, alpha, MAT.ROOF);
           break;
         }
       }
@@ -2732,12 +3192,13 @@
       };
 
       if (parkId === 'LAKESIDE_RETREAT') {
-        const waterDeep = goldenHour ? '#1f5d78' : '#1a7fa6';
-        const waterMid = goldenHour ? '#2c7591' : '#2896be';
-        const waterShore = goldenHour ? '#4794ab' : '#45b3d4';
-        const sandCol = goldenHour ? '#d6b588' : '#e3cea8';
+        const waterDeep = goldenHour ? '#1e6485' : '#1888b8';
+        const waterMid = goldenHour ? '#2c80a0' : '#26a5d4';
+        const waterShore = goldenHour ? '#52aec2' : '#58d0ec';
+        const foamCol = goldenHour ? '#fde8c2' : '#e6faff';
+        const sandCol = goldenHour ? '#e2c08d' : '#f0dcb2';
 
-        // Vast shimmering textured alpine lake wrapping North, West, and East around the peninsula
+        // Vast cel-shaded alpine lake wrapping North, West, and East around the peninsula
         for (let gx = -24; gx < 60; gx += 12) {
           for (let gy = -24; gy < 2; gy += 12) {
             groundQuad(gx, gy, gx + 12, Math.min(1.5, gy + 12), -0.18, waterDeep, MAT.WATER);
@@ -2753,115 +3214,221 @@
             groundQuad(gx, gy, gx + 12, gy + 12, -0.18, waterMid, MAT.WATER);
           }
         }
-        groundQuad(-24, 35, 60, 54, -0.22, '#3e6b47', MAT.GRASS_B);
+        // Lush alpine headland meadow south of the park
+        groundQuad(-24, 35, 60, 56, -0.22, goldenHour ? '#4a7346' : '#4a9155', MAT.GRASS_B);
 
-        // Shallow turquoise water + warm sandy shore rim
-        groundQuad(-4.5, -4.5, 40.5, 0.2, -0.15, waterShore, MAT.WATER);
-        groundQuad(-4.5, 0.2, 0.2, 36.2, -0.15, waterShore, MAT.WATER);
-        groundQuad(35.8, 0.2, 40.5, 36.2, -0.15, waterShore, MAT.WATER);
+        // Stepped cel-shaded shallow turquoise water + sunlit foam ribbon + warm sandy shoreline cove
+        groundQuad(-4.8, -4.8, 40.8, 0.2, -0.15, waterShore, MAT.WATER);
+        groundQuad(-4.8, 0.2, 0.2, 36.2, -0.15, waterShore, MAT.WATER);
+        groundQuad(35.8, 0.2, 40.8, 36.2, -0.15, waterShore, MAT.WATER);
+        groundQuad(-2.3, -2.3, 38.3, 0.3, -0.135, foamCol, MAT.PLAIN, 0.72);
+        groundQuad(-2.3, 0.3, 0.3, 36.2, -0.135, foamCol, MAT.PLAIN, 0.72);
+        groundQuad(35.7, 0.3, 38.3, 36.2, -0.135, foamCol, MAT.PLAIN, 0.72);
         groundQuad(-1.8, -1.8, 37.8, 0.4, -0.12, sandCol, MAT.DIRT);
         groundQuad(-1.8, 0.4, 0.4, 36.2, -0.12, sandCol, MAT.DIRT);
         groundQuad(35.6, 0.4, 37.8, 36.2, -0.12, sandCol, MAT.DIRT);
 
-        // Cedar wooden lakeside pier / dock jutting north into the lake
-        batch.addBox(17.5, -4.6, -0.05, 3.0, 8.8, 0.18, '#9c6b3b', { topColor: '#b5824e', mat: MAT.WOOD });
-        batch.addBox(17.5, -9.2, -0.05, 5.2, 2.2, 0.18, '#9c6b3b', { topColor: '#b5824e', mat: MAT.WOOD });
+        // Sculpted cel-shaded shoreline boulders & reed clusters around the rocky peninsula corners
+        const boulders = [
+          [-1.2, -1.0, 0.95, 0.75, 0.55], [5.8, -1.3, 0.78, 0.62, 0.44],
+          [29.4, -1.2, 0.92, 0.72, 0.52], [36.8, -0.9, 1.05, 0.85, 0.62],
+          [-1.3, 14.5, 0.86, 0.95, 0.50], [-1.1, 28.4, 0.78, 0.80, 0.46],
+          [36.9, 12.8, 0.88, 0.92, 0.54], [36.7, 27.6, 0.96, 0.84, 0.58]
+        ];
+        for (const [rx, ry, rw, rd, rh] of boulders) {
+          batch.addEllipsoid(rx, ry, -0.02, rw, rd, rh, 5, 9, '#9ba8b5', { topColor: '#d8e0e8', mat: MAT.STONE });
+          batch.addEllipsoid(rx + rw * 0.65, ry + rd * 0.35, -0.05, rw * 0.55, rd * 0.52, rh * 0.58, 4, 8, '#8795a3', { topColor: '#cbd5e1', mat: MAT.STONE });
+        }
+        // Lakeside shoreline cattail reed tufts
+        const reedSpots = [[2.2, -1.6], [11.4, -1.8], [23.8, -1.7], [33.2, -1.5], [-1.6, 6.2], [-1.6, 21.8], [37.4, 7.8], [37.4, 21.4]];
+        for (const [rx, ry] of reedSpots) {
+          for (let k = -1; k <= 1; k++) {
+            batch.addCapsule(rx + k * 0.14, ry, -0.14, rx + k * 0.18, ry + 0.06, 0.72 + Math.abs(k) * 0.12, 0.025, 0.014, 5, '#3b8c4e');
+            batch.addEllipsoid(rx + k * 0.18, ry + 0.06, 0.68 + Math.abs(k) * 0.12, 0.042, 0.042, 0.10, 4, 6, '#7c4120');
+          }
+        }
+
+        // Cedar wooden lakeside pier / dock with golden dock lanterns, timber cleats & bench
+        batch.addBox(17.5, -4.6, -0.05, 3.1, 8.8, 0.19, '#a66832', { topColor: '#cf8e4e', mat: MAT.WOOD });
+        batch.addBox(17.5, -9.2, -0.05, 5.4, 2.3, 0.19, '#a66832', { topColor: '#cf8e4e', mat: MAT.WOOD });
         for (const py of [-1.5, -4.5, -7.5, -9.8]) {
-          batch.addCylinder(16.2, py, -0.35, 0.14, 0.13, 0.85, 6, '#6b4423', '#9c6b3b', 0, 1, MAT.WOOD);
-          batch.addCylinder(18.8, py, -0.35, 0.14, 0.13, 0.85, 6, '#6b4423', '#9c6b3b', 0, 1, MAT.WOOD);
+          batch.addCylinder(16.1, py, -0.35, 0.15, 0.135, 0.96, 8, '#734520', '#b57438', 0, 1, MAT.WOOD);
+          batch.addCylinder(18.9, py, -0.35, 0.15, 0.135, 0.96, 8, '#734520', '#b57438', 0, 1, MAT.WOOD);
+          if (py === -1.5 || py === -9.8) {
+            for (const lx of [16.1, 18.9]) {
+              batch.addEllipsoid(lx, py, 0.68, 0.11, 0.11, 0.13, 5, 8, '#fef08a', { topColor: '#ffffff' });
+              batch.addCone(lx, py, 0.78, 0.15, 0.11, 6, '#2c67a8', '#60a5fa');
+              trans.addEllipsoid(lx, py, 0.68, 0.22, 0.22, 0.22, 4, 7, '#facc15', { alpha: 0.26 });
+            }
+          }
+        }
+        // Rope railing along the pier
+        for (const lx of [16.1, 18.9]) {
+          batch.addSweptTube((f) => [lx, -1.5 - f * 8.3, 0.44 - Math.sin((f * 3) % 1 * Math.PI) * 0.10], 18, 0.028, 6, '#e3c48e');
+        }
+        // Distant cel-shaded alpine island ridges framing the far lake horizon
+        const farIslands = [[-16, -18, 7.5, 5.5, 3.6], [12, -21, 9.2, 5.8, 4.4], [46, -17, 8.0, 6.2, 3.9]];
+        for (const [ix, iy, irx, iry, iz] of farIslands) {
+          batch.addEllipsoid(ix, iy, -0.4, irx, iry, iz, 6, 12, '#3c8062', { topColor: '#69b87a' });
+          batch.addCone(ix - 1.2, iy, iz * 0.65, 1.3, 2.2, 8, '#1f6e49', '#38a369');
+          batch.addCone(ix + 1.4, iy + 0.5, iz * 0.58, 1.1, 1.9, 8, '#1b6140', '#2f915b');
         }
       } else if (parkId === 'DOWNTOWN_ROOFTOP') {
-        // Deep city street canyon below + concrete rooftop parapet + sky-reflecting safety glass balustrade
-        groundQuad(-26, -26, 62, 62, -7.2, '#1e293b', MAT.ASPHALT);
-        groundQuad(-1.8, -1.8, 37.8, 37.8, -0.14, '#64748b', MAT.STONE);
+        // Deep city street canyon below + cel-shaded rooftop plaza + architectural limestone parapet & blueprint glass railing
+        groundQuad(-26, -26, 62, 62, -7.2, '#223044', MAT.ASPHALT);
+        groundQuad(-1.8, -1.8, 37.8, 37.8, -0.14, '#7c8ca1', MAT.STONE);
 
-        batch.addBox(18, -1.5, -0.14, 39.4, 0.55, 0.52, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE });
-        batch.addBox(18, 37.5, -0.14, 39.4, 0.55, 0.52, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE });
-        batch.addBox(-1.5, 18, -0.14, 0.55, 39.4, 0.52, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE });
-        batch.addBox(37.5, 18, -0.14, 0.55, 39.4, 0.52, '#94a3b8', { topColor: '#cbd5e1', mat: MAT.STONE });
+        // Stepped limestone parapet walls with bright coping trim
+        batch.addBox(18, -1.5, -0.14, 39.6, 0.62, 0.54, '#a6b4c4', { topColor: '#edf2f7', mat: MAT.STONE });
+        batch.addBox(18, 37.5, -0.14, 39.6, 0.62, 0.54, '#a6b4c4', { topColor: '#edf2f7', mat: MAT.STONE });
+        batch.addBox(-1.5, 18, -0.14, 0.62, 39.6, 0.54, '#a6b4c4', { topColor: '#edf2f7', mat: MAT.STONE });
+        batch.addBox(37.5, 18, -0.14, 0.62, 39.6, 0.54, '#a6b4c4', { topColor: '#edf2f7', mat: MAT.STONE });
 
-        trans.addBox(18, -1.5, 0.38, 39.0, 0.12, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.52 });
-        trans.addBox(18, 37.5, 0.38, 39.0, 0.12, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.52 });
-        trans.addBox(-1.5, 18, 0.38, 0.12, 39.0, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.52 });
-        trans.addBox(37.5, 18, 0.38, 0.12, 39.0, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.52 });
+        // Blueprint-glass rooftop balustrade with top chrome handrail + golden corner bollards
+        trans.addBox(18, -1.5, 0.40, 39.0, 0.12, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.54 });
+        trans.addBox(18, 37.5, 0.40, 39.0, 0.12, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.54 });
+        trans.addBox(-1.5, 18, 0.40, 0.12, 39.0, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.54 });
+        trans.addBox(37.5, 18, 0.40, 0.12, 39.0, 0.52, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.54 });
+        batch.addBox(18, -1.5, 0.90, 39.2, 0.10, 0.06, '#2c67a8', { topColor: '#7dd3fc' });
+        batch.addBox(18, 37.5, 0.90, 39.2, 0.10, 0.06, '#2c67a8', { topColor: '#7dd3fc' });
+        batch.addBox(-1.5, 18, 0.90, 0.10, 39.2, 0.06, '#2c67a8', { topColor: '#7dd3fc' });
+        batch.addBox(37.5, 18, 0.90, 0.10, 39.2, 0.06, '#2c67a8', { topColor: '#7dd3fc' });
+        for (const [bx, by] of [[-1.5, -1.5], [37.5, -1.5], [-1.5, 37.5], [37.5, 37.5], [18, -1.5], [18, 37.5], [-1.5, 18], [37.5, 18]]) {
+          batch.addBox(bx, by, 0.36, 0.38, 0.38, 0.66, '#cbd5e1', { topColor: '#fffaf0', mat: MAT.STONE });
+          batch.addEllipsoid(bx, by, 1.09, 0.13, 0.13, 0.11, 5, 8, '#f4c038', { topColor: '#fef9c3' });
+        }
+        // Rooftop planter beds along the edge
+        for (const px of [5, 12, 24, 31]) {
+          batch.addBox(px, -0.75, -0.10, 2.2, 0.65, 0.42, '#9a5828', { topColor: '#c77c3b', mat: MAT.WOOD });
+          batch.addEllipsoid(px - 0.5, -0.75, 0.42, 0.42, 0.28, 0.24, 4, 8, '#2e8f52', { topColor: '#6ad176' });
+          batch.addEllipsoid(px + 0.5, -0.75, 0.42, 0.42, 0.28, 0.24, 4, 8, '#38a35c', { topColor: '#86efac' });
+        }
 
-        // Towering neighboring 3D glass & brick skyscrapers + classic rooftop water towers
-        const glassBlue = goldenHour ? '#4c5f7a' : '#4e7896';
-        const glassTeal = goldenHour ? '#475569' : '#3e6b84';
-        const brickWarm = goldenHour ? '#8c4a3b' : '#9c5544';
-        const stoneGray = goldenHour ? '#6b6570' : '#7b8591';
-        const winSun = goldenHour ? '#fde68a' : '#b8e2f8';
+        // Vibrant cel-shaded neighboring skyscrapers with setback crowns, glowing window bands & braced water towers
+        const glassBlue = goldenHour ? '#567094' : '#4a85b8';
+        const glassTeal = goldenHour ? '#4d677c' : '#3a849e';
+        const brickWarm = goldenHour ? '#a8543f' : '#c46247';
+        const stoneCream = goldenHour ? '#8e848f' : '#9ca9b8';
+        const winSun = goldenHour ? '#fde68a' : '#cdeeff';
         const towers = [
           [3, -10.5, 7.5, 6.8, 7.8, glassBlue, MAT.GLASS, false],
           [14, -12.0, 8.2, 7.2, 10.6, glassTeal, MAT.GLASS, false],
           [25.5, -10.0, 6.8, 6.4, 5.4, brickWarm, MAT.BRICK, true],
-          [35.5, -11.5, 7.8, 7.0, 8.8, stoneGray, MAT.STONE, false],
+          [35.5, -11.5, 7.8, 7.0, 8.8, stoneCream, MAT.STONE, false],
           [-10.5, 5.5, 6.6, 8.0, 6.4, brickWarm, MAT.BRICK, true],
           [-11.5, 19.5, 7.4, 8.8, 9.4, glassBlue, MAT.GLASS, false],
-          [-9.5, 32.5, 6.4, 7.2, 4.6, stoneGray, MAT.STONE, true],
+          [-9.5, 32.5, 6.4, 7.2, 4.6, stoneCream, MAT.STONE, true],
           [46.0, 6.5, 7.2, 8.2, 8.2, glassTeal, MAT.GLASS, false],
           [47.0, 20.5, 6.8, 7.8, 5.8, brickWarm, MAT.BRICK, true],
           [45.5, 33.5, 7.6, 7.4, 7.0, glassBlue, MAT.GLASS, false]
         ];
         for (const [tx, ty, tw, td, topZ, col, mat, hasWT] of towers) {
           const baseZ = -7.0;
-          batch.addBox(tx, ty, baseZ, tw, td, topZ - baseZ, col, { topColor: '#475569', mat });
+          batch.addBox(tx, ty, baseZ, tw, td, topZ - baseZ, col, { topColor: '#cbd5e1', mat });
+          // Architectural cornice molding at roofline
+          batch.addBox(tx, ty, topZ - 0.25, tw + 0.30, td + 0.30, 0.28, '#e2e8f0', { topColor: '#fffaf0', mat: MAT.STONE });
           for (let wz = 0.6; wz < topZ - 0.8; wz += 1.45) {
-            batch.addBox(tx, ty, wz, tw + 0.08, td + 0.08, 0.34, winSun, { mat: MAT.GLASS });
+            batch.addBox(tx, ty, wz, tw + 0.08, td + 0.08, 0.38, winSun, { mat: MAT.GLASS });
           }
           if (hasWT) {
-            batch.addCylinder(tx + 1.2, ty - 0.8, topZ, 0.12, 0.12, 0.95, 4, '#334155', '#334155');
-            batch.addCylinder(tx + 1.2, ty - 0.8, topZ + 0.90, 0.82, 0.78, 1.35, 8, '#8c5a34', '#784a28', 0, 1, MAT.WOOD);
-            batch.addCone(tx + 1.2, ty - 0.8, topZ + 2.25, 0.92, 0.68, 8, '#5a371e', '#6b4423', 0, 1, MAT.ROOF);
+            // Classic braced wooden city water tower
+            for (const [lx, ly] of [[-0.45, -0.45], [0.45, -0.45], [-0.45, 0.45], [0.45, 0.45]]) {
+              batch.addCylinder(tx + 1.2 + lx, ty - 0.8 + ly, topZ, 0.09, 0.08, 1.05, 5, '#334155', '#475569');
+            }
+            batch.addCylinder(tx + 1.2, ty - 0.8, topZ + 0.96, 0.86, 0.80, 1.40, 10, '#a66832', '#cf8e4e', 0, 1, MAT.WOOD);
+            batch.addTorus(tx + 1.2, ty - 0.8, topZ + 1.35, 0.85, 0.04, 12, 5, '#334155');
+            batch.addTorus(tx + 1.2, ty - 0.8, topZ + 1.95, 0.83, 0.04, 12, 5, '#334155');
+            batch.addCone(tx + 1.2, ty - 0.8, topZ + 2.34, 0.96, 0.72, 10, '#6e4220', '#9a5828', 0, 1, MAT.ROOF);
+            // Rooftop skylight greenhouse box
+            batch.addBox(tx - 1.4, ty + 0.8, topZ, 2.0, 1.5, 0.55, '#7dd3fc', { topColor: '#e0f7ff', mat: MAT.GLASS });
           } else {
-            batch.addBox(tx, ty, topZ, tw * 0.55, td * 0.52, 1.1, '#334155', { topColor: '#64748b', mat: MAT.STONE });
-            if (topZ > 8.5) {
-              batch.addCylinder(tx, ty, topZ + 1.1, 0.08, 0.03, 2.4, 5, '#cbd5e1', '#f8fafc');
+            // Stepped mechanical penthouse + spire with glowing beacon
+            batch.addBox(tx, ty, topZ, tw * 0.58, td * 0.54, 1.15, '#475569', { topColor: '#94a3b8', mat: MAT.STONE });
+            batch.addBox(tx, ty, topZ + 1.15, tw * 0.34, td * 0.32, 0.65, '#64748b', { topColor: '#cbd5e1', mat: MAT.STONE });
+            if (topZ > 8.0) {
+              batch.addCylinder(tx, ty, topZ + 1.80, 0.10, 0.035, 2.6, 6, '#e2e8f0', '#ffffff');
+              batch.addEllipsoid(tx, ty, topZ + 4.44, 0.16, 0.16, 0.16, 4, 8, '#df5b43', { topColor: '#fef08a' });
             }
           }
         }
       } else {
-        // NEIGHBORHOOD_MEADOW: extended sunlit suburban meadow, neighborhood street (zero Z-fighting!), cottages
-        const meadowOuter = goldenHour ? '#567343' : '#5b9949';
-        const meadowBorder = goldenHour ? '#65854d' : '#6ba857';
+        // NEIGHBORHOOD_MEADOW: vibrant storybook suburban hills, sidewalk + curb + streetlamps, cozy cottages with porches & picket yards
+        const meadowOuter = goldenHour ? '#62854b' : '#5eab53';
+        const meadowBorder = goldenHour ? '#759c57' : '#73bf61';
         groundQuad(-24, -24, 60, 58, -0.24, meadowOuter, MAT.GRASS_B);
         // Clip meadowBorder strictly at y = 38.2 so it NEVER overlaps or Z-fights with the south sidewalk/asphalt road!
         groundQuad(-6, -6, 42, 38.2, -0.18, meadowBorder, MAT.GRASS_A);
 
-        // Quiet neighborhood concrete sidewalk + asphalt street + lane stripes with clean non-overlapping Z elevations
-        groundQuad(-22, 38.2, 58, 40.0, -0.11, '#cbd5e1', MAT.STONE);
-        groundQuad(-22, 40.0, 58, 44.6, -0.12, '#475569', MAT.ASPHALT);
-        for (let dx = -18; dx <= 54; dx += 5) {
-          groundQuad(dx, 42.1, dx + 2.4, 42.45, -0.10, '#fde68a', MAT.PLAIN);
+        // Soft rolling storybook cel meadow hills on the distant northern/flanking horizon
+        const hills = [
+          [-16, -15, 11.5, 7.5, 3.0], [10, -17, 13.0, 8.0, 3.4], [36, -16, 12.0, 7.8, 3.2],
+          [-18, 12, 8.5, 12.5, 2.8], [54, 14, 8.8, 13.0, 2.9]
+        ];
+        for (const [hx, hy, hrx, hry, hrz] of hills) {
+          batch.addEllipsoid(hx, hy, -0.6, hrx, hry, hrz, 6, 12, goldenHour ? '#5d8448' : '#58a84f', { topColor: goldenHour ? '#8bb061' : '#85d66d' });
         }
 
-        // Charming 3D Suburban Cottages with pitched shingled roofs, brick chimneys & sunlit windows
+        // Crisp concrete sidewalk + raised stone curb + asphalt neighborhood lane + crosswalk & centerline stripes
+        groundQuad(-22, 38.2, 58, 40.0, -0.11, '#e6dfd3', MAT.STONE);
+        batch.addBox(18, 39.92, -0.14, 80, 0.18, 0.10, '#cbd5e1', { topColor: '#f8fafc', mat: MAT.STONE });
+        groundQuad(-22, 40.0, 58, 44.6, -0.12, '#48566a', MAT.ASPHALT);
+        for (let dx = -18; dx <= 54; dx += 5) {
+          groundQuad(dx, 42.1, dx + 2.4, 42.45, -0.10, '#f4c038', MAT.PLAIN);
+        }
+        // Pedestrian crosswalk leading up to the park entrance!
+        for (let cw = 0; cw < 5; cw++) {
+          const cyw = 40.35 + cw * 0.80;
+          groundQuad(16.2, cyw, 19.6, cyw + 0.42, -0.095, '#fffaf0', MAT.PLAIN);
+        }
+        // Charming vintage storybook brass streetlamps along the neighborhood sidewalk
+        for (const lx of [-2, 10, 26, 38]) {
+          batch.addCylinder(lx, 39.2, -0.11, 0.12, 0.09, 0.24, 7, '#233142', '#3b4e63');
+          batch.addCylinder(lx, 39.2, 0.10, 0.065, 0.052, 2.15, 7, '#2b3d52', '#475f7a');
+          batch.addEllipsoid(lx, 39.2, 2.32, 0.16, 0.16, 0.19, 5, 8, '#fef08a', { topColor: '#ffffff' });
+          batch.addCone(lx, 39.2, 2.48, 0.22, 0.16, 6, '#233142', '#3b4e63');
+          trans.addEllipsoid(lx, 39.2, 2.32, 0.34, 0.34, 0.34, 4, 8, '#facc15', { alpha: 0.22 });
+        }
+
+        // Cozy 3D Storybook Cottages with timber trim, shingled roofs, front porches, shuttered windows, brick chimneys & picket fences
         const houses = [
-          [6, -6.5, 4.2, 3.4, '#f5efe6', '#9a3412'],
-          [18, -7.2, 4.6, 3.6, '#e0ecde', '#475569'],
-          [30, -6.4, 4.0, 3.3, '#fef3c7', '#7c2d12'],
-          [-7.2, 7.5, 3.6, 4.4, '#e2e8f0', '#6b3e26'],
-          [-7.5, 23.0, 3.8, 4.2, '#fde8d7', '#334155'],
-          [43.2, 8.5, 3.8, 4.4, '#f5efe6', '#883c2c'],
-          [43.5, 25.0, 3.6, 4.2, '#dbeafe', '#475569']
+          [6, -6.5, 4.2, 3.4, '#fff8ea', '#c94c38', '#2c67a8'],
+          [18, -7.2, 4.6, 3.6, '#e7f2e4', '#3d5a73', '#df5b43'],
+          [30, -6.4, 4.0, 3.3, '#fef3c7', '#b4532a', '#2e8f52'],
+          [-7.2, 7.5, 3.6, 4.4, '#eef4f8', '#8c4b27', '#2c67a8'],
+          [-7.5, 23.0, 3.8, 4.2, '#fde8d7', '#3b4e63', '#df5b43'],
+          [43.2, 8.5, 3.8, 4.4, '#fff8ea', '#b84a39', '#34945c'],
+          [43.5, 25.0, 3.6, 4.2, '#e2eefc', '#475569', '#f4c038']
         ];
-        const winCol = goldenHour ? '#fde047' : '#93c5fd';
-        for (const [hx, hy, hw, hd, wall, roof] of houses) {
-          trans.addCastShadow(hx, hy, hw * 0.62, hd * 0.62, 0.22, -0.15);
-          batch.addBox(hx, hy, -0.16, hw, hd, 2.05, wall, { mat: MAT.WOOD });
-          batch.addCone(hx, hy, 1.88, Math.max(hw, hd) * 0.72, 1.45, 4, roof, roof, Math.PI * 0.25, 1, MAT.ROOF);
-          batch.addBox(hx + hw * 0.24, hy - hd * 0.16, 2.1, 0.55, 0.55, 1.25, '#991b1b', { mat: MAT.BRICK });
-          batch.addBox(hx - hw * 0.24, hy + hd * 0.50, 0.65, 0.72, 0.08, 0.72, winCol, { mat: MAT.GLASS });
-          batch.addBox(hx + hw * 0.24, hy + hd * 0.50, 0.65, 0.72, 0.08, 0.72, winCol, { mat: MAT.GLASS });
-          batch.addBox(hx, hy + hd * 0.50, -0.14, 0.68, 0.09, 1.22, '#78350f', { mat: MAT.WOOD });
+        const winCol = goldenHour ? '#fde047' : '#9edbff';
+        for (const [hx, hy, hw, hd, wall, roof, shutter] of houses) {
+          trans.addCastShadow(hx, hy, hw * 0.64, hd * 0.64, 0.20, -0.15);
+          // Stone foundation + cottage walls + timber corner posts
+          batch.addBox(hx, hy, -0.18, hw + 0.18, hd + 0.18, 0.26, '#cbd5e1', { topColor: '#e2e8f0', mat: MAT.STONE });
+          batch.addBox(hx, hy, 0.06, hw, hd, 1.98, wall, { mat: MAT.WOOD });
+          // Steep storybook roof + warm ridge trim + brick chimney
+          batch.addCone(hx, hy, 2.00, Math.max(hw, hd) * 0.76, 1.56, 4, roof, roof, Math.PI * 0.25, 1, MAT.ROOF);
+          batch.addBox(hx + hw * 0.25, hy - hd * 0.16, 2.18, 0.58, 0.58, 1.32, '#c44d38', { topColor: '#e2e8f0', mat: MAT.BRICK });
+          batch.addBox(hx + hw * 0.25, hy - hd * 0.16, 3.48, 0.72, 0.72, 0.12, '#cbd5e1', { topColor: '#fffaf0', mat: MAT.STONE });
+          // Cozy front porch awning + front door + framed windows with colorful shutters
+          batch.addBox(hx, hy + hd * 0.50, 0.06, 0.74, 0.12, 1.24, '#8c4b22', { mat: MAT.WOOD });
+          batch.addBox(hx, hy + hd * 0.62, 1.36, 1.35, 0.62, 0.16, roof, { mat: MAT.ROOF });
+          batch.addBox(hx, hy + hd * 0.64, -0.14, 1.48, 0.72, 0.22, '#cbd5e1', { topColor: '#f8fafc', mat: MAT.STONE });
+          for (const wx of [hx - hw * 0.27, hx + hw * 0.27]) {
+            batch.addBox(wx, hy + hd * 0.50, 0.72, 0.76, 0.10, 0.74, winCol, { mat: MAT.GLASS });
+            batch.addBox(wx - 0.44, hy + hd * 0.51, 0.72, 0.18, 0.10, 0.76, shutter);
+            batch.addBox(wx + 0.44, hy + hd * 0.51, 0.72, 0.18, 0.10, 0.76, shutter);
+          }
+          // Blooming storybook garden shrubs flanking the porch
+          batch.addShrub(hx - hw * 0.42, hy + hd * 0.72, 0.78, '#f4c038', trans);
+          batch.addShrub(hx + hw * 0.42, hy + hd * 0.72, 0.78, '#f9a8d4', trans);
         }
       }
     }
 
     addParkSurroundingWorldDynamic(batch, trans, parkId, goldenHour, elapsed) {
       if (parkId === 'LAKESIDE_RETREAT') {
-        // Animated sunlit wave glints across the lake
-        const glintRgb = hexToRgb(goldenHour ? '#fde68a' : '#e0f7ff');
+        // Animated sunlit cel wave glints across the lake
+        const glintRgb = hexToRgb(goldenHour ? '#fde68a' : '#e6faff');
         const waves = [
           [4, -7], [14, -12], [26, -8], [33, -14],
           [-9, 6], [-12, 19], [-7, 29],
@@ -2869,32 +3436,37 @@
         ];
         waves.forEach(([wx0, wy], idx) => {
           const wx = wx0 + Math.sin(elapsed * 1.4 + idx * 1.2) * 0.65;
-          trans.pushQuad([wx - 1.5, wy - 0.16, -0.13], [wx + 1.5, wy - 0.16, -0.13], [wx + 1.5, wy + 0.16, -0.13], [wx - 1.5, wy + 0.16, -0.13], glintRgb, 0.56, MAT.PLAIN);
+          trans.pushQuad([wx - 1.6, wy - 0.17, -0.13], [wx + 1.6, wy - 0.17, -0.13], [wx + 1.6, wy + 0.17, -0.13], [wx - 1.6, wy + 0.17, -0.13], glintRgb, 0.64, MAT.PLAIN);
         });
 
-        // Gently bobbing 3D sailboats on the lake!
+        // Gently bobbing cel-shaded 3D sailboats with foam wake rings & pennant flags!
         const boats = [
-          [7.5, -9.5, '#ef4444'],
-          [27.5, -11.0, '#2563eb'],
-          [-9.5, 14.0, '#f59e0b'],
-          [44.0, 15.5, '#0ea5e9']
+          [7.5, -9.5, '#df5b43'],
+          [27.5, -11.0, '#2c67a8'],
+          [-9.5, 14.0, '#f4c038'],
+          [44.0, 15.5, '#2cb5e8']
         ];
-        const sailWhite = hexToRgb('#faf8f5');
+        const sailWhite = hexToRgb('#fffdf7');
         const uvPlain = matUV(MAT.PLAIN);
         const uv0 = [uvPlain[0], uvPlain[1]], uv1 = [uvPlain[2], uvPlain[1]], uv2 = [uvPlain[0], uvPlain[3]];
         boats.forEach(([bx0, by, accent], idx) => {
           const bob = Math.sin(elapsed * 1.8 + idx * 1.7) * 0.08;
-          const bx = bx0 + Math.sin(elapsed * 0.25 + idx) * 0.6;
+          const bx = bx0 + Math.sin(elapsed * 0.25 + idx) * 0.65;
           const yaw = idx * 0.7 - 0.3;
-          batch.addBox(bx, by, -0.12 + bob, 2.2, 0.86, 0.34, '#f8fafc', { yaw, topColor: accent });
-          batch.addCylinder(bx, by, 0.20 + bob, 0.05, 0.04, 2.35, 5, '#78350f', '#78350f', 0, 1, MAT.WOOD);
-          const m0 = [bx - 0.1, by, 0.45 + bob], m1 = [bx + 1.25, by + 0.18, 0.48 + bob], m2 = [bx, by, 2.48 + bob];
+          // Crisp cel foam wake ring around sailboat hull
+          const wakeScale = 1.0 + Math.sin(elapsed * 2.2 + idx) * 0.08;
+          trans.addTorus(bx, by, -0.13, 1.05 * wakeScale, 0.06, 14, 5, '#e6faff', { alpha: 0.56 });
+          batch.addBox(bx, by, -0.12 + bob, 2.3, 0.90, 0.36, '#fffaf0', { yaw, topColor: accent });
+          batch.addCylinder(bx, by, 0.22 + bob, 0.055, 0.042, 2.45, 6, '#8c4b22', '#b57438', 0, 1, MAT.WOOD);
+          const m0 = [bx - 0.1, by, 0.45 + bob], m1 = [bx + 1.28, by + 0.18, 0.48 + bob], m2 = [bx, by, 2.55 + bob];
           batch.pushTriUV(m0, m1, m2, uv0, uv1, uv2, sailWhite, 1);
           batch.pushTriUV(m0, m2, m1, uv0, uv2, uv1, sailWhite, 1);
           const jRgb = hexToRgb(accent);
-          const j0 = [bx - 0.12, by, 0.52 + bob], j1 = [bx - 0.95, by - 0.14, 0.48 + bob], j2 = [bx, by, 2.18 + bob];
+          const j0 = [bx - 0.12, by, 0.52 + bob], j1 = [bx - 0.98, by - 0.14, 0.48 + bob], j2 = [bx, by, 2.24 + bob];
           batch.pushTriUV(j0, j1, j2, uv0, uv1, uv2, jRgb, 1);
           batch.pushTriUV(j0, j2, j1, uv0, uv2, uv1, jRgb, 1);
+          // Masthead pennant
+          batch.addCone(bx + 0.14, by, 2.62 + bob, 0.08, 0.24, 4, '#f4c038', '#fef9c3', yaw);
         });
 
         // Shoreline Evergreen Pine Groves framing the headland
@@ -2904,10 +3476,10 @@
         ];
         pines.forEach(([px, py], i) => {
           const sw = Math.sin(elapsed * 1.2 + i * 1.4);
-          batch.addTree(px, py, 1.25 + (i % 3) * 0.18, '#156b45', sw, trans, false);
+          batch.addTree(px, py, 1.25 + (i % 3) * 0.18, '#1f7c4e', sw, trans, false);
         });
       } else if (parkId !== 'DOWNTOWN_ROOFTOP') {
-        // Lush deciduous oak & maple trees framing the neighborhood yards
+        // Lush storybook oak & maple trees framing the neighborhood yards + gentle cottage chimney smoke puffs!
         const oaks = [
           [-3.5, -3.8], [12.2, -4.8], [24.0, -4.6], [38.8, -3.5],
           [-4.2, 15.2], [-4.4, 31.0], [39.6, 16.5], [39.4, 32.0],
@@ -2915,8 +3487,17 @@
         ];
         oaks.forEach(([ox, oy], i) => {
           const sw = Math.sin(elapsed * 1.15 + i * 1.3);
-          const fol = i % 3 === 0 ? '#3e8948' : i % 3 === 1 ? '#2d7a43' : '#569c44';
+          const fol = i % 3 === 0 ? '#42a354' : i % 3 === 1 ? '#328c4b' : '#61b84d';
           batch.addTree(ox, oy, 1.18 + (i % 3) * 0.16, fol, sw, trans, true);
+        });
+        // Gentle stylized cel smoke puffs rising from the 3 north cottage chimneys
+        const chimneys = [[7.05, -7.04], [19.15, -7.78], [31.0, -6.93]];
+        chimneys.forEach(([cx, cy], ci) => {
+          for (let p = 0; p < 2; p++) {
+            const prog = (elapsed * 0.28 + ci * 0.31 + p * 0.5) % 1;
+            const r = 0.14 + prog * 0.26;
+            trans.addEllipsoid(cx + prog * 0.65, cy - prog * 0.25, 3.65 + prog * 1.65, r, r, r * 0.8, 4, 7, '#fffdf7', { alpha: (1 - prog) * 0.52 });
+          }
         });
       }
     }
@@ -2937,11 +3518,12 @@
         for (const tk of pad.tiles) paddockLookup.set(tk, pad.rule);
       }
 
-      // 1. Owned Plot Foundations, Seamless Multi-Tile Natural Lawn & Rainy Wet-Stone Walkways
+      // 1. Owned Plot Foundations, Illustrated Storybook Lawn & Tier 1-5 Cel-Shaded Walkways with Raised Curb Trim
       const isRoof = park.parkId === 'DOWNTOWN_ROOFTOP';
       const isRainy = park.weather === 'RAINY';
       const pathMats = [MAT.DIRT, MAT.GRAVEL, MAT.BRICK, MAT.COBBLE, MAT.MARBLE];
-      const pathTints = ['#c7a372', '#d7dde5', '#c85e47', '#a6aeb8', '#faf5ea'];
+      const pathTints = ['#dfb57f', '#e7edf4', '#dc6a4f', '#bcc6d2', '#fffbf0'];
+      const pathCurbCols = ['#a67946', '#9fb0c2', '#a84532', '#7e8999', '#e5b12c'];
       const occupiedTiles = new Set();
       for (const s of park.structures) {
         const sDef = catalog.STRUCTURES[s.type];
@@ -2953,15 +3535,15 @@
         }
       }
       occupiedTiles.add(`${park.entranceTile.x},${park.entranceTile.y}`);
-      const baseGrassRgb = hexToRgb(theme.grassLight || '#6db95b');
+      const baseGrassRgb = hexToRgb(theme.grassLight || '#75c45e');
 
       for (const plot of park.ownedPlots) {
         const x0 = plot.px * 12, y0 = plot.py * 12;
-        sBatch.addBox(x0 + 6, y0 + 6, -1.35, 12, 12, 1.33, isRoof ? '#475569' : '#6b4f35', {
-          topColor: isRoof ? '#64748b' : '#533c27',
+        sBatch.addBox(x0 + 6, y0 + 6, -1.35, 12, 12, 1.33, isRoof ? '#526278' : '#7b5a3c', {
+          topColor: isRoof ? '#71839c' : '#63462c',
           mat: isRoof ? MAT.STONE : MAT.DIRT
         });
-        sBatch.addBox(x0 + 6, y0 + 6, -1.85, 11.4, 11.4, 0.50, isRoof ? '#334155' : '#4a3525', { mat: MAT.STONE });
+        sBatch.addBox(x0 + 6, y0 + 6, -1.85, 11.4, 11.4, 0.50, isRoof ? '#3b4a5e' : '#573d28', { mat: MAT.STONE });
 
         for (let tx = x0; tx < x0 + 12; tx++) {
           for (let ty = y0; ty < y0 + 12; ty++) {
@@ -2969,25 +3551,51 @@
             const pathTier = park.pathTiles[tk];
             const padRule = paddockLookup.get(tk);
             if (pathTier) {
-              const tileMat = pathMats[(pathTier - 1) % pathMats.length];
-              const baseRgb = hexToRgb(pathTints[(pathTier - 1) % pathTints.length]);
-              // Subtle cool wet-stone sheen during rainy weather
+              const idx = (pathTier - 1) % pathMats.length;
+              const tileMat = pathMats[idx];
+              const baseRgb = hexToRgb(pathTints[idx]);
               const tRgb = isRainy
-                ? [baseRgb[0] * 0.84, baseRgb[1] * 0.88, Math.min(1, baseRgb[2] * 0.96 + 0.04)]
+                ? [baseRgb[0] * 0.85, baseRgb[1] * 0.90, Math.min(1, baseRgb[2] * 0.98 + 0.04)]
                 : baseRgb;
-              sBatch.pushQuad([tx, ty, 0.055], [tx + 1, ty, 0.055], [tx + 1, ty + 1, 0.055], [tx, ty + 1, 0.055], tRgb, 1, tileMat);
+              sBatch.pushQuad([tx, ty, 0.058], [tx + 1, ty, 0.058], [tx + 1, ty + 1, 0.058], [tx, ty + 1, 0.058], tRgb, 1, tileMat);
+              // Pass 2 cel-shaded walkway borders: natural timber/pebble edging for Tier 1-2, architectural stone/gold curbs + corner cap studs for Tier 3-5
+              const nUp = !park.pathTiles[`${tx},${ty - 1}`];
+              const nDn = !park.pathTiles[`${tx},${ty + 1}`];
+              const nLt = !park.pathTiles[`${tx - 1},${ty}`];
+              const nRt = !park.pathTiles[`${tx + 1},${ty}`];
+              const curbCol = pathCurbCols[idx];
+              if (pathTier >= 3) {
+                const curbTop = pathTier === 5 ? '#fef08a' : '#f5efe6';
+                if (nUp) sBatch.addBox(tx + 0.5, ty + 0.045, 0.03, 0.98, 0.085, 0.048, curbCol, { topColor: curbTop, mat: MAT.STONE });
+                if (nDn) sBatch.addBox(tx + 0.5, ty + 0.955, 0.03, 0.98, 0.085, 0.048, curbCol, { topColor: curbTop, mat: MAT.STONE });
+                if (nLt) sBatch.addBox(tx + 0.045, ty + 0.5, 0.03, 0.085, 0.98, 0.048, curbCol, { topColor: curbTop, mat: MAT.STONE });
+                if (nRt) sBatch.addBox(tx + 0.955, ty + 0.5, 0.03, 0.085, 0.98, 0.048, curbCol, { topColor: curbTop, mat: MAT.STONE });
+                // Outer corner cap studs for crisp cel silhouette on paved corners
+                const studTop = pathTier === 5 ? '#fef9c3' : '#fffaf0';
+                if (nUp && nLt) sBatch.addBox(tx + 0.055, ty + 0.055, 0.03, 0.11, 0.11, 0.064, curbCol, { topColor: studTop, mat: MAT.STONE });
+                if (nUp && nRt) sBatch.addBox(tx + 0.945, ty + 0.055, 0.03, 0.11, 0.11, 0.064, curbCol, { topColor: studTop, mat: MAT.STONE });
+                if (nDn && nLt) sBatch.addBox(tx + 0.055, ty + 0.945, 0.03, 0.11, 0.11, 0.064, curbCol, { topColor: studTop, mat: MAT.STONE });
+                if (nDn && nRt) sBatch.addBox(tx + 0.945, ty + 0.945, 0.03, 0.11, 0.11, 0.064, curbCol, { topColor: studTop, mat: MAT.STONE });
+              } else {
+                const edgeMat = pathTier === 1 ? MAT.WOOD : MAT.STONE;
+                const edgeTop = pathTier === 1 ? '#c69358' : '#d5e0ec';
+                if (nUp) sBatch.addBox(tx + 0.5, ty + 0.038, 0.025, 0.94, 0.065, 0.038, curbCol, { topColor: edgeTop, mat: edgeMat });
+                if (nDn) sBatch.addBox(tx + 0.5, ty + 0.962, 0.025, 0.94, 0.065, 0.038, curbCol, { topColor: edgeTop, mat: edgeMat });
+                if (nLt) sBatch.addBox(tx + 0.038, ty + 0.5, 0.025, 0.065, 0.94, 0.038, curbCol, { topColor: edgeTop, mat: edgeMat });
+                if (nRt) sBatch.addBox(tx + 0.962, ty + 0.5, 0.025, 0.065, 0.94, 0.038, curbCol, { topColor: edgeTop, mat: edgeMat });
+              }
               if (isRainy && ((tx * 17 + ty * 31) % 5 === 0)) {
-                sTrans.pushQuad([tx + 0.14, ty + 0.18, 0.060], [tx + 0.86, ty + 0.18, 0.060], [tx + 0.86, ty + 0.82, 0.060], [tx + 0.14, ty + 0.82, 0.060], [0.72, 0.88, 0.98], 0.18, MAT.PLAIN);
+                sTrans.pushQuad([tx + 0.14, ty + 0.18, 0.064], [tx + 0.86, ty + 0.18, 0.064], [tx + 0.86, ty + 0.82, 0.064], [tx + 0.14, ty + 0.82, 0.064], [0.76, 0.92, 1.0], 0.24, MAT.WATER);
               }
             } else {
               const su0 = (tx & 1) * 0.5;
               const sv0 = (ty & 1) * 0.5;
               const su1 = su0 + 0.5;
               const sv1 = sv0 + 0.5;
-              const organicWave = 0.96 + 0.045 * Math.sin(tx * 0.36 + ty * 0.24) + 0.03 * Math.cos(tx * 0.19 - ty * 0.41);
+              const organicWave = 0.965 + 0.045 * Math.sin(tx * 0.36 + ty * 0.24) + 0.025 * Math.cos(tx * 0.19 - ty * 0.41);
               let tRgb;
               if (padRule) {
-                const pr = hexToRgb(padRule === 'SMALL_ONLY' ? '#6eb883' : padRule === 'LARGE_ONLY' ? '#81ad68' : '#5fa876');
+                const pr = hexToRgb(padRule === 'SMALL_ONLY' ? '#6bc48c' : padRule === 'LARGE_ONLY' ? '#8abf67' : '#62b880');
                 tRgb = [Math.min(1, pr[0] * organicWave), Math.min(1, pr[1] * organicWave), Math.min(1, pr[2] * organicWave)];
               } else {
                 tRgb = [
@@ -2996,9 +3604,10 @@
                   Math.min(1, baseGrassRgb[2] * organicWave)
                 ];
               }
-              sBatch.pushQuadSubUV([tx, ty, 0.03], [tx + 1, ty, 0.03], [tx + 1, ty + 1, 0.03], [tx, ty + 1, 0.03], tRgb, 1, MAT.GRASS_A, su0, sv0, su1, sv1);
+              const grassMat = ((tx * 7 + ty * 13) & 3) === 0 ? MAT.GRASS_B : MAT.GRASS_A;
+              sBatch.pushQuadSubUV([tx, ty, 0.03], [tx + 1, ty, 0.03], [tx + 1, ty + 1, 0.03], [tx, ty + 1, 0.03], tRgb, 1, grassMat, su0, sv0, su1, sv1);
 
-              // Cache open-lawn tuft coordinates once per layout change (zero per-frame tile hashing!)
+              // Cache open-lawn tuft coordinates once per layout change
               if (!isRoof && !occupiedTiles.has(tk)) {
                 const th = ((tx * 73856093) ^ (ty * 19349663)) >>> 0;
                 if ((th % 7) === 0) {
@@ -3013,83 +3622,142 @@
         }
       }
 
-      // 2. Adjacent Locked Expansion Plots & Static Flowering Shrubs
+      // 2. Adjacent Locked Expansion Plots (bright cel-shaded unowned meadow + wooden surveyor stakes & golden expand highlight!)
       for (let px = 0; px < 3; px++) {
         for (let py = 0; py < 3; py++) {
           if (park.ownedPlots.some((p) => p.px === px && p.py === py)) continue;
           const adj = park.ownedPlots.some((p) => Math.abs(p.px - px) + Math.abs(p.py - py) === 1);
           const x0 = px * 12, y0 = py * 12;
-          const colHex = showExpand && adj ? '#f4b942' : adj ? '#1a3829' : '#10241b';
-          const alpha = showExpand && adj ? 0.36 : adj ? 0.45 : 0.22;
-          sTrans.pushQuad([x0, y0, -0.04], [x0 + 12, y0, -0.04], [x0 + 12, y0 + 12, -0.04], [x0, y0 + 12, -0.04], hexToRgb(colHex), alpha, MAT.PLAIN);
-          if (adj && !isRoof) {
-            sBatch.addShrub(x0 + 3.8, y0 + 3.4, 0.95, '#fde047', sTrans);
-            sBatch.addShrub(x0 + 7.6, y0 + 7.9, 0.85, '#f9a8d4', sTrans);
+          if (showExpand && adj) {
+            sTrans.pushQuad([x0 + 0.15, y0 + 0.15, -0.02], [x0 + 11.85, y0 + 0.15, -0.02], [x0 + 11.85, y0 + 11.85, -0.02], [x0 + 0.15, y0 + 11.85, -0.02], hexToRgb('#f5c045'), 0.40, MAT.PLAIN);
+            // Crisp golden blueprint surveyor corner stakes
+            for (const [sx, sy] of [[x0 + 0.35, y0 + 0.35], [x0 + 11.65, y0 + 0.35], [x0 + 0.35, y0 + 11.65], [x0 + 11.65, y0 + 11.65]]) {
+              sBatch.addCylinder(sx, sy, -0.06, 0.09, 0.08, 0.62, 6, '#9a5828', '#f5c045', 0, 1, MAT.WOOD);
+              sBatch.addEllipsoid(sx, sy, 0.60, 0.11, 0.11, 0.11, 4, 7, '#facc15', { topColor: '#fef9c3' });
+            }
+          } else if (adj) {
+            // Subtle storybook meadow-shade tint instead of muddy dark rectangles
+            sTrans.pushQuad([x0, y0, -0.04], [x0 + 12, y0, -0.04], [x0 + 12, y0 + 12, -0.04], [x0, y0 + 12, -0.04], hexToRgb(isRoof ? '#485a73' : '#2d6342'), 0.24, MAT.PLAIN);
+            if (!isRoof) {
+              // Charming wooden plot boundary posts & wildflowers
+              for (const [sx, sy] of [[x0 + 0.4, y0 + 0.4], [x0 + 11.6, y0 + 0.4], [x0 + 0.4, y0 + 11.6], [x0 + 11.6, y0 + 11.6]]) {
+                sBatch.addCylinder(sx, sy, -0.06, 0.075, 0.065, 0.42, 6, '#8b542b', '#c78b4b', 0, 1, MAT.WOOD);
+              }
+              sBatch.addShrub(x0 + 3.8, y0 + 3.4, 0.98, '#fde047', sTrans);
+              sBatch.addShrub(x0 + 7.6, y0 + 7.9, 0.88, '#f9a8d4', sTrans);
+              sBatch.addShrub(x0 + 9.4, y0 + 2.8, 0.78, '#bae6fd', sTrans);
+            }
+          } else {
+            sTrans.pushQuad([x0, y0, -0.04], [x0 + 12, y0, -0.04], [x0 + 12, y0 + 12, -0.04], [x0, y0 + 12, -0.04], hexToRgb(isRoof ? '#334155' : '#1f4d35'), 0.16, MAT.PLAIN);
           }
         }
       }
 
-      // 3. Sculpted Red-Brick Park Entrance Archway with Swept Timber Arch & Glowing Golden Lanterns
+      // 3. Revamped Storybook Brick-and-Timber Park Entrance Archway with Planters, Glowing Lanterns & Gold Paw Crest
       const ent = park.entranceTile;
-      sTrans.addCastShadow(ent.x + 0.55, ent.y + 0.68, 0.68, 0.38, 0.28);
-      sBatch.addCylinder(ent.x + 0.50, ent.y + 0.64, 0.02, 0.50, 0.48, 0.05, 16, '#9e8c76', '#b5a48e', 0, 1, MAT.STONE);
-      for (const lx of [ent.x + 0.14, ent.x + 0.86]) {
-        sBatch.addBox(lx, ent.y + 0.68, 0.04, 0.26, 0.26, 1.24, '#b8543d', { topColor: '#d97757', mat: MAT.BRICK });
-        sBatch.addBox(lx, ent.y + 0.68, 1.26, 0.30, 0.30, 0.07, '#e2d5c3', { topColor: '#f5efe6', mat: MAT.STONE });
-        sBatch.addEllipsoid(lx, ent.y + 0.68, 1.41, 0.088, 0.088, 0.105, 6, 8, '#fef08a', { topColor: '#ffffff' });
-        sTrans.addEllipsoid(lx, ent.y + 0.68, 1.41, 0.17, 0.17, 0.17, 5, 8, '#facc15', { alpha: 0.28 });
+      sTrans.addCastShadow(ent.x + 0.55, ent.y + 0.68, 0.74, 0.44, 0.24);
+      // Cel-shaded cobblestone welcome threshold apron + brass border inlay beneath archway
+      sBatch.addBox(ent.x + 0.50, ent.y + 0.64, 0.02, 1.12, 0.76, 0.045, '#b8a996', { topColor: '#e5dac8', mat: MAT.COBBLE });
+      sBatch.addCylinder(ent.x + 0.50, ent.y + 0.64, 0.028, 0.54, 0.52, 0.056, 16, '#b5a28c', '#f5c045', 0, 1, MAT.STONE);
+      for (const lx of [ent.x + 0.13, ent.x + 0.87]) {
+        // Tiered limestone plinth + terracotta brick column + carved cap
+        sBatch.addBox(lx, ent.y + 0.68, 0.04, 0.32, 0.32, 0.18, '#dcd2c2', { topColor: '#f5efe6', mat: MAT.STONE });
+        sBatch.addBox(lx, ent.y + 0.68, 0.22, 0.25, 0.25, 1.06, '#d45f42', { topColor: '#e67859', mat: MAT.BRICK });
+        sBatch.addBox(lx, ent.y + 0.68, 1.28, 0.32, 0.32, 0.08, '#e8dece', { topColor: '#fffaf0', mat: MAT.STONE });
+        // Storybook brass-capped lantern
+        sBatch.addEllipsoid(lx, ent.y + 0.68, 1.44, 0.092, 0.092, 0.11, 6, 9, '#fef08a', { topColor: '#ffffff' });
+        sBatch.addCone(lx, ent.y + 0.68, 1.53, 0.125, 0.095, 6, '#285e42', '#387d58', 0, 1);
+        sTrans.addEllipsoid(lx, ent.y + 0.68, 1.44, 0.19, 0.19, 0.19, 5, 8, '#facc15', { alpha: 0.26 });
+        // Flanking entrance flower planter box
+        const fx = lx < ent.x + 0.5 ? lx - 0.18 : lx + 0.18;
+        sBatch.addBox(fx, ent.y + 0.82, 0.04, 0.16, 0.16, 0.16, '#a85a32', { topColor: '#7c4122', mat: MAT.WOOD });
+        sBatch.addEllipsoid(fx, ent.y + 0.82, 0.22, 0.10, 0.10, 0.08, 4, 7, '#2d8c4c', { topColor: '#6ad176' });
+        sBatch.addEllipsoid(fx, ent.y + 0.82, 0.28, 0.042, 0.042, 0.032, 4, 6, '#facc15', { topColor: '#fef9c3' });
       }
+      // Swept emerald timber welcome arch + gold top rib + central paw crest medallion
       sBatch.addSweptTube((f) => {
         const a = f * Math.PI;
-        return [ent.x + 0.50 - Math.cos(a) * 0.38, ent.y + 0.68, 1.26 + Math.sin(a) * 0.42];
-      }, 14, 0.088, 8, '#1d4c33', { mat: MAT.WOOD });
+        return [ent.x + 0.50 - Math.cos(a) * 0.39, ent.y + 0.68, 1.28 + Math.sin(a) * 0.44];
+      }, 16, 0.092, 8, '#236342', { mat: MAT.WOOD });
       sBatch.addSweptTube((f) => {
         const a = f * Math.PI;
-        return [ent.x + 0.50 - Math.cos(a) * 0.38, ent.y + 0.68, 1.35 + Math.sin(a) * 0.42];
-      }, 14, 0.032, 6, '#f4b942');
+        return [ent.x + 0.50 - Math.cos(a) * 0.39, ent.y + 0.68, 1.38 + Math.sin(a) * 0.44];
+      }, 16, 0.036, 7, '#f5c045');
+      sBatch.addEllipsoid(ent.x + 0.50, ent.y + 0.68, 1.80, 0.13, 0.06, 0.13, 5, 10, '#f5c045', { topColor: '#fef08a' });
+      sBatch.addEllipsoid(ent.x + 0.50, ent.y + 0.72, 1.80, 0.075, 0.03, 0.075, 4, 8, '#2864a8', { topColor: '#60a5fa' });
 
-      // 4. Realistic Tier 1–5 Fences & Translucent Smart Glass Walls
-      const fenceCols = ['#94a3b8', '#f5efe6', '#8d5524', '#334155', '#0ea5e9'];
+      // 4. Revamped Cel-Shaded Tier 1–5 Fences & Storybook Gates
+      const fenceCols = ['#b58250', '#fffaf0', '#9a5828', '#334155', '#2563eb'];
+      const postCaps = ['#d9a870', '#f5c045', '#d99148', '#f5c045', '#67e8f9'];
       for (const seg of Object.values(park.fences || {})) {
-        const col = fenceCols[(seg.tier - 1) % fenceCols.length];
-        const h = 0.54 + (seg.tier - 1) * 0.06;
+        const idx = (seg.tier - 1) % fenceCols.length;
+        const col = fenceCols[idx];
+        const capCol = postCaps[idx];
+        const h = 0.56 + (seg.tier - 1) * 0.065;
         const isGlass = seg.tier === 5;
-        const postCol = isGlass ? '#0ea5e9' : col;
-        const postTop = isGlass ? '#38bdf8' : undefined;
-        const mat = seg.tier === 2 || seg.tier === 3 ? MAT.WOOD : MAT.PLAIN;
-        if (seg.horizontal) {
-          sBatch.addBox(seg.x, seg.y, 0, 0.10, 0.10, h, postCol, { topColor: postTop, mat });
-          sBatch.addBox(seg.x + 1, seg.y, 0, 0.10, 0.10, h, postCol, { topColor: postTop, mat });
-          if (seg.isGate) {
-            sBatch.addBox(seg.x + 0.5, seg.y, h * 0.88, 0.96, 0.09, 0.10, '#f4b942', { topColor: '#fde68a' });
-          } else if (isGlass) {
-            sTrans.addBox(seg.x + 0.5, seg.y, 0.06, 0.92, 0.05, h - 0.10, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.56 });
-            sBatch.addBox(seg.x + 0.5, seg.y, h - 0.05, 0.96, 0.07, 0.055, '#38bdf8', { topColor: '#e0f2fe' });
+        const mat = seg.tier <= 3 ? MAT.WOOD : MAT.PLAIN;
+
+        const addPost = (px, py, ph) => {
+          if (seg.tier >= 3) {
+            sBatch.addBox(px, py, 0, 0.145, 0.145, 0.11, seg.tier === 5 ? '#cbd5e1' : '#dfd6c8', { topColor: '#f8fafc', mat: MAT.STONE });
+          }
+          sBatch.addBox(px, py, 0, 0.105, 0.105, ph, col, { topColor: capCol, mat });
+          if (seg.tier === 2 || seg.tier === 4) {
+            sBatch.addEllipsoid(px, py, ph + 0.045, 0.056, 0.056, 0.056, 4, 7, capCol, { topColor: '#fef9c3' });
+          } else if (seg.tier === 5) {
+            sBatch.addBox(px, py, ph, 0.125, 0.125, 0.045, '#38bdf8', { topColor: '#e0f2fe' });
           } else {
-            sBatch.addBox(seg.x + 0.5, seg.y, h * 0.26, 0.94, 0.06, 0.075, col, { mat });
-            sBatch.addBox(seg.x + 0.5, seg.y, h * 0.72, 0.94, 0.06, 0.075, col, { mat });
-            if (seg.tier === 2) {
-              for (let pk = 0.2; pk <= 0.82; pk += 0.2) {
-                sBatch.addBox(seg.x + pk, seg.y, 0.04, 0.07, 0.05, h * 0.92, '#fbf7ee', { mat: MAT.WOOD });
-              }
-            }
+            sBatch.addBox(px, py, ph, 0.125, 0.125, 0.04, capCol, { topColor: '#fde68a', mat: MAT.WOOD });
+          }
+        };
+
+        const ax = seg.x, ay = seg.y;
+        const bx = seg.horizontal ? seg.x + 1 : seg.x;
+        const by = seg.horizontal ? seg.y : seg.y + 1;
+        const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+        const postH = seg.isGate ? h + 0.24 : h;
+        addPost(ax, ay, postH);
+        addPost(bx, by, postH);
+
+        if (seg.isGate) {
+          // Elevated golden storybook gate arch beam + central crest emblem
+          sBatch.addBox(mx, my, postH - 0.06, seg.horizontal ? 1.02 : 0.11, seg.horizontal ? 0.11 : 1.02, 0.11, '#f5c045', { topColor: '#fef08a' });
+          sBatch.addEllipsoid(mx, my, postH + 0.09, 0.085, 0.085, 0.065, 4, 8, '#2864a8', { topColor: '#60a5fa' });
+        } else if (isGlass) {
+          // Tier 5: Blueprint cobalt-framed smart glass with cel shine + bottom & top chrome rails
+          sBatch.addBox(mx, my, 0.04, seg.horizontal ? 0.96 : 0.075, seg.horizontal ? 0.075 : 0.96, 0.06, '#2563eb', { topColor: '#60a5fa' });
+          sTrans.addBox(mx, my, 0.09, seg.horizontal ? 0.90 : 0.045, seg.horizontal ? 0.045 : 0.90, h - 0.14, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.58 });
+          sBatch.addBox(mx, my, h - 0.055, seg.horizontal ? 0.98 : 0.08, seg.horizontal ? 0.08 : 0.98, 0.06, '#38bdf8', { topColor: '#e0f2fe' });
+        } else if (seg.tier === 4) {
+          // Tier 4: Ornate wrought-iron estate fence with spear pickets & brass finial tips
+          sBatch.addBox(mx, my, h * 0.20, seg.horizontal ? 0.94 : 0.055, seg.horizontal ? 0.055 : 0.94, 0.055, '#273142');
+          sBatch.addBox(mx, my, h * 0.78, seg.horizontal ? 0.94 : 0.055, seg.horizontal ? 0.055 : 0.94, 0.055, '#273142');
+          for (let pk = 0.2; pk <= 0.82; pk += 0.2) {
+            const px = seg.horizontal ? seg.x + pk : seg.x;
+            const py = seg.horizontal ? seg.y : seg.y + pk;
+            sBatch.addCylinder(px, py, 0.05, 0.018, 0.016, h * 0.90, 5, '#334155', '#475569', 0, 1);
+            sBatch.addCone(px, py, h * 0.94, 0.028, 0.07, 5, '#f5c045', '#fef08a', 0, 1);
+          }
+        } else if (seg.tier === 2) {
+          // Tier 2: Charming cream-white storybook picket fence with pointed finial pickets
+          sBatch.addBox(mx, my, h * 0.25, seg.horizontal ? 0.94 : 0.055, seg.horizontal ? 0.055 : 0.94, 0.065, '#f5ebd6', { mat: MAT.WOOD });
+          sBatch.addBox(mx, my, h * 0.72, seg.horizontal ? 0.94 : 0.055, seg.horizontal ? 0.055 : 0.94, 0.065, '#f5ebd6', { mat: MAT.WOOD });
+          for (let pk = 0.18; pk <= 0.84; pk += 0.165) {
+            const px = seg.horizontal ? seg.x + pk : seg.x;
+            const py = seg.horizontal ? seg.y : seg.y + pk;
+            sBatch.addBox(px, py, 0.04, seg.horizontal ? 0.072 : 0.048, seg.horizontal ? 0.048 : 0.072, h * 0.88, '#fffaf0', { mat: MAT.WOOD });
+            sBatch.addCone(px, py, h * 0.92, 0.042, 0.065, 4, '#fffaf0', '#fde68a', Math.PI * 0.25, 1);
           }
         } else {
-          sBatch.addBox(seg.x, seg.y, 0, 0.10, 0.10, h, postCol, { topColor: postTop, mat });
-          sBatch.addBox(seg.x, seg.y + 1, 0, 0.10, 0.10, h, postCol, { topColor: postTop, mat });
-          if (seg.isGate) {
-            sBatch.addBox(seg.x, seg.y + 0.5, h * 0.88, 0.09, 0.96, 0.10, '#f4b942', { topColor: '#fde68a' });
-          } else if (isGlass) {
-            sTrans.addBox(seg.x, seg.y + 0.5, 0.06, 0.05, 0.92, h - 0.10, '#7dd3fc', { mat: MAT.GLASS, alpha: 0.56 });
-            sBatch.addBox(seg.x, seg.y + 0.5, h - 0.05, 0.07, 0.96, 0.055, '#38bdf8', { topColor: '#e0f2fe' });
+          // Tier 1 (Rustic Split Rail) & Tier 3 (Cedar Estate Ranch Rail) with sturdy double rails + cross brace
+          sBatch.addBox(mx, my, h * 0.28, seg.horizontal ? 0.94 : 0.065, seg.horizontal ? 0.065 : 0.94, 0.08, col, { topColor: capCol, mat: MAT.WOOD });
+          sBatch.addBox(mx, my, h * 0.74, seg.horizontal ? 0.94 : 0.065, seg.horizontal ? 0.065 : 0.94, 0.08, col, { topColor: capCol, mat: MAT.WOOD });
+          if (seg.tier === 3) {
+            // Ranch X-brace & warm brass center medallion
+            sBatch.addCapsule(ax + (seg.horizontal ? 0.08 : 0), ay + (seg.horizontal ? 0 : 0.08), h * 0.28, bx - (seg.horizontal ? 0.08 : 0), by - (seg.horizontal ? 0 : 0.08), h * 0.76, 0.028, 0.028, 5, '#b86f34', { mat: MAT.WOOD });
+            sBatch.addCapsule(ax + (seg.horizontal ? 0.08 : 0), ay + (seg.horizontal ? 0 : 0.08), h * 0.76, bx - (seg.horizontal ? 0.08 : 0), by - (seg.horizontal ? 0 : 0.08), h * 0.28, 0.028, 0.028, 5, '#b86f34', { mat: MAT.WOOD });
           } else {
-            sBatch.addBox(seg.x, seg.y + 0.5, h * 0.26, 0.06, 0.94, 0.075, col, { mat });
-            sBatch.addBox(seg.x, seg.y + 0.5, h * 0.72, 0.06, 0.94, 0.075, col, { mat });
-            if (seg.tier === 2) {
-              for (let pk = 0.2; pk <= 0.82; pk += 0.2) {
-                sBatch.addBox(seg.x, seg.y + pk, 0.04, 0.05, 0.07, h * 0.92, '#fbf7ee', { mat: MAT.WOOD });
-              }
-            }
+            sBatch.addCapsule(ax + (seg.horizontal ? 0.08 : 0), ay + (seg.horizontal ? 0 : 0.08), h * 0.28, bx - (seg.horizontal ? 0.08 : 0), by - (seg.horizontal ? 0 : 0.08), h * 0.74, 0.024, 0.024, 5, '#c7925b', { mat: MAT.WOOD });
           }
         }
       }
@@ -3151,22 +3819,24 @@
       }
 
       const batch = this.opaque;
+      const foliage = this.dynFoliage;
       const trans = this.translucent;
       batch.reset();
+      foliage.reset();
       trans.reset();
 
       // 0. Animated Surrounding World (lake wave glints, bobbing sailboats, swaying shoreline trees)
       this.addParkSurroundingWorldDynamic(batch, trans, park.parkId, goldenHour, elapsed);
 
-      // 1. Gently swaying cached meadow grass tufts & wildflowers
+      // 1. Gently swaying cached meadow grass tufts & wildflowers (routed to non-outlined foliage batch for crisp cel silhouettes)
       const flCols = ['#fef08a', '#ffffff', '#fbcfe8', '#bae6fd'];
       for (let i = 0; i < this.cachedGrassTufts.length; i++) {
         const [tx, ty, gx, gy, flowerIdx] = this.cachedGrassTufts[i];
         const sway = Math.sin(elapsed * 2.1 + tx * 0.65 + ty * 0.55) * 0.035;
-        batch.addCapsule(gx, gy, 0.03, gx - 0.04 + sway, gy - 0.02, 0.15, 0.015, 0.004, 4, '#3a8436', { capEnds: false });
-        batch.addCapsule(gx + 0.025, gy + 0.015, 0.03, gx + 0.06 + sway, gy + 0.03, 0.13, 0.014, 0.004, 4, '#4c9c44', { capEnds: false });
+        foliage.addCapsule(gx, gy, 0.03, gx - 0.04 + sway, gy - 0.02, 0.15, 0.015, 0.004, 4, '#3a8436', { capEnds: false });
+        foliage.addCapsule(gx + 0.025, gy + 0.015, 0.03, gx + 0.06 + sway, gy + 0.03, 0.13, 0.014, 0.004, 4, '#4c9c44', { capEnds: false });
         if (flowerIdx >= 0) {
-          batch.addEllipsoid(gx + 0.04 + sway * 0.7, gy + 0.01, 0.145, 0.028, 0.028, 0.016, 3, 5, flCols[flowerIdx]);
+          foliage.addEllipsoid(gx + 0.04 + sway * 0.7, gy + 0.01, 0.145, 0.028, 0.028, 0.016, 3, 5, flCols[flowerIdx]);
         }
       }
 
@@ -3353,53 +4023,87 @@
           const bc = Math.cos(dir), bs = Math.sin(dir);
           const wLx = bx - bs * 0.055, wLy = by + bc * 0.055;
           const wRx = bx + bs * 0.055, wRy = by - bc * 0.055;
-          batch.addEllipsoid(wLx, wLy, bz + flap, 0.042, 0.028, 0.010, 2, 5, col, { yaw: dir });
-          batch.addEllipsoid(wRx, wRy, bz + flap, 0.042, 0.028, 0.010, 2, 5, col, { yaw: dir });
+          foliage.addEllipsoid(wLx, wLy, bz + flap, 0.042, 0.028, 0.010, 2, 5, col, { yaw: dir });
+          foliage.addEllipsoid(wRx, wRy, bz + flap, 0.042, 0.028, 0.010, 2, 5, col, { yaw: dir });
         }
       }
 
       if (this.useThree) {
         this.charSys.endFrame();
         this.syncBatchToThreeSlot(batch, this.dynOpaqueSlot);
+        this.syncBatchToThreeSlot(foliage, this.dynFoliageSlot);
         this.syncBatchToThreeSlot(trans, this.dynTransSlot);
 
         const [focusX, focusY] = this.syncThreeCamera(cam, W, H);
 
-        // Update PBR sun lighting, shadow frustum center & atmospheric fog for weather / Golden Hour
+        // Update cel-shaded lighting, shadow tint, Fresnel rim & outline fog for weather / Golden Hour across world, water & characters
+        let celRimHex = '#fff5d6';
+        let celRimStr = 0.21;
+        let celShadowHex = '#7a90b5';
+        let celInkHex = '#2b170b';
         if (goldenHour) {
           this.fog.color.setRGB(0.96, 0.78, 0.60);
-          this.sunLight.color.setHex(0xffc98b);
-          this.sunLight.intensity = 1.48;
-          this.hemiLight.color.setHex(0xffdec2);
-          this.hemiLight.groundColor.setHex(0x69503d);
-          this.hemiLight.intensity = 0.72;
-          this.sunLight.position.set(focusX - 18, 13, focusY - 11);
-        } else if (park.weather === 'RAINY') {
-          this.fog.color.setRGB(0.66, 0.75, 0.80);
-          this.sunLight.color.setHex(0xd6e6f5);
-          this.sunLight.intensity = 0.88;
-          this.hemiLight.color.setHex(0xbfd3e6);
-          this.hemiLight.groundColor.setHex(0x4b574f);
-          this.hemiLight.intensity = 0.85;
-          this.sunLight.position.set(focusX - 12, 22, focusY - 10);
-        } else if (park.weather === 'HEATWAVE') {
-          this.fog.color.setRGB(0.92, 0.88, 0.76);
-          this.sunLight.color.setHex(0xfff1cf);
-          this.sunLight.intensity = 1.45;
-          this.hemiLight.color.setHex(0xfff3d9);
-          this.hemiLight.groundColor.setHex(0x7d6c52);
-          this.hemiLight.intensity = 0.76;
-          this.sunLight.position.set(focusX - 12, 24, focusY - 10);
-        } else {
-          if (park.parkId === 'LAKESIDE_RETREAT') this.fog.color.setRGB(0.76, 0.89, 0.96);
-          else if (park.parkId === 'DOWNTOWN_ROOFTOP') this.fog.color.setRGB(0.80, 0.87, 0.94);
-          else this.fog.color.setRGB(0.79, 0.90, 0.86);
-          this.sunLight.color.setHex(0xfff7ea);
-          this.sunLight.intensity = 1.32;
-          this.hemiLight.color.setHex(0xdcedff);
-          this.hemiLight.groundColor.setHex(0x6f6650);
+          this.sunLight.color.setHex(0xffcb88);
+          this.sunLight.intensity = 1.50;
+          this.hemiLight.color.setHex(0xffe1c4);
+          this.hemiLight.groundColor.setHex(0x6e513e);
           this.hemiLight.intensity = 0.78;
+          this.sunLight.position.set(focusX - 18, 13, focusY - 11);
+          celRimHex = '#ffd28a';
+          celRimStr = 0.28;
+          celShadowHex = '#8f6988';
+          celInkHex = '#34190c';
+        } else if (park.weather === 'RAINY') {
+          this.fog.color.setRGB(0.66, 0.76, 0.84);
+          this.sunLight.color.setHex(0xd8ebff);
+          this.sunLight.intensity = 0.96;
+          this.hemiLight.color.setHex(0xc4daf0);
+          this.hemiLight.groundColor.setHex(0x4d5d58);
+          this.hemiLight.intensity = 0.90;
+          this.sunLight.position.set(focusX - 12, 22, focusY - 10);
+          celRimHex = '#cceaff';
+          celRimStr = 0.16;
+          celShadowHex = '#637a99';
+          celInkHex = '#1f2633';
+        } else if (park.weather === 'HEATWAVE') {
+          this.fog.color.setRGB(0.95, 0.89, 0.74);
+          this.sunLight.color.setHex(0xfff0c4);
+          this.sunLight.intensity = 1.52;
+          this.hemiLight.color.setHex(0xfff4d6);
+          this.hemiLight.groundColor.setHex(0x826d4e);
+          this.hemiLight.intensity = 0.80;
+          this.sunLight.position.set(focusX - 12, 24, focusY - 10);
+          celRimHex = '#ffeaa6';
+          celRimStr = 0.26;
+          celShadowHex = '#967c62';
+          celInkHex = '#2e1a0c';
+        } else {
+          if (park.parkId === 'LAKESIDE_RETREAT') this.fog.color.setRGB(0.76, 0.90, 0.97);
+          else if (park.parkId === 'DOWNTOWN_ROOFTOP') this.fog.color.setRGB(0.80, 0.88, 0.96);
+          else this.fog.color.setRGB(0.79, 0.92, 0.88);
+          this.sunLight.color.setHex(0xfff7e8);
+          this.sunLight.intensity = 1.38;
+          this.hemiLight.color.setHex(0xe2f2ff);
+          this.hemiLight.groundColor.setHex(0x746b54);
+          this.hemiLight.intensity = 0.84;
           this.sunLight.position.set(focusX - 13, 22, focusY - 10);
+        }
+        if (this.celUniforms && this.celUniforms.uCelRimColor) {
+          this.celUniforms.uCelRimColor.value.set(celRimHex);
+          this.celUniforms.uCelRimStrength.value = celRimStr;
+          this.celUniforms.uCelShadowTint.value.set(celShadowHex);
+        }
+        if (this.celTransUniforms && this.celTransUniforms.uCelRimColor) {
+          this.celTransUniforms.uCelRimColor.value.set(goldenHour ? '#ffe6b8' : '#e8faff');
+          this.celTransUniforms.uCelRimStrength.value = celRimStr + 0.08;
+          this.celTransUniforms.uCelShadowTint.value.set(goldenHour ? '#9b7b92' : '#6fa4c4');
+        }
+        if (this.charSys && this.charSys.setCelLightingMood) {
+          this.charSys.setCelLightingMood(celRimHex, celRimStr + 0.03, celShadowHex, celInkHex);
+        }
+        if (this.worldOutlineMat && this.worldOutlineMat.uniforms) {
+          this.worldOutlineMat.uniforms.uFogColor.value.copy(this.fog.color);
+          this.worldOutlineMat.uniforms.uInkColor.value.set(celInkHex);
         }
         this.sunLight.target.position.set(focusX, 0, focusY);
         this.sunLight.target.updateMatrixWorld();
@@ -3476,12 +4180,18 @@
         gl.drawArrays(gl.TRIANGLES, 0, this.staticOpaqueCount);
       }
 
-      // Pass 1B: Dynamic Opaque VBO
+      // Pass 1B: Dynamic Opaque VBO + Non-outlined Foliage VBO
       if (batch.vertCount > 0) {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.dynOpaqueVbo);
         gl.bufferData(gl.ARRAY_BUFFER, batch.data.subarray(0, batch.vertCount * FLOATS_PER_VERT), gl.DYNAMIC_DRAW);
         bindAttribs();
         gl.drawArrays(gl.TRIANGLES, 0, batch.vertCount);
+      }
+      if (foliage.vertCount > 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.dynFoliageVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, foliage.data.subarray(0, foliage.vertCount * FLOATS_PER_VERT), gl.DYNAMIC_DRAW);
+        bindAttribs();
+        gl.drawArrays(gl.TRIANGLES, 0, foliage.vertCount);
       }
 
       // Pass 2A & 2B: Translucent Shadows, Smart Glass, Water Jets, Steam & Bubbles (depth write OFF)
@@ -3518,6 +4228,10 @@
 
   B.SKIN_TONES = SKIN_TONES;
   B.HAIR_COLORS = HAIR_COLORS;
+  B.CelShading = {
+    createGradientMap: createHighQualityCelGradientMap,
+    applyToonShader: applyHighQualityCelShader
+  };
   B.StructureRotation = { normalizeStructureRotation, rotateLocalOffset };
   B.ParkWebGLRenderer = ParkWebGLRenderer;
 })();

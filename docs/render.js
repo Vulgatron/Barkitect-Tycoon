@@ -1309,31 +1309,31 @@
     const hY = Math.max(H * 0.08, Math.min(H * 0.78, rawHz));
     const hzFrac = Math.max(0.10, Math.min(0.78, hY / Math.max(1, H)));
 
-    // 1. Physically inspired Rayleigh sky gradient tracking park & golden hour
+    // 1. Storybook Cel-Shaded Sky Gradient tracking park & golden hour (matches app icon blueprint sky & warm sunlit cream horizon)
     const topCol = golden
-      ? '#282047'
+      ? '#312352'
       : parkId === 'LAKESIDE_RETREAT'
-        ? '#1e5f9e'
+        ? '#1d62a8'
         : parkId === 'DOWNTOWN_ROOFTOP'
-          ? '#2b6cb0'
-          : '#2d7dd2';
+          ? '#2665a6'
+          : '#2975c4';
     const midCol = golden
-      ? '#d97757'
+      ? '#df7b54'
       : parkId === 'LAKESIDE_RETREAT'
-        ? '#7bc4e8'
+        ? '#6fc0ea'
         : parkId === 'DOWNTOWN_ROOFTOP'
-          ? '#8cc5e8'
-          : '#87ceeb';
+          ? '#82bfe6'
+          : '#7cc8ec';
     const hzCol = golden
-      ? '#fde68a'
+      ? '#fef0a8'
       : parkId === 'LAKESIDE_RETREAT'
-        ? '#ddf3fa'
+        ? '#def5fc'
         : parkId === 'DOWNTOWN_ROOFTOP'
-          ? '#e6eef6'
-          : '#e6f6e8';
+          ? '#e8f1f8'
+          : '#e8f7ea';
     const groundCol = golden
-      ? (parkId === 'LAKESIDE_RETREAT' ? '#1d3e53' : parkId === 'DOWNTOWN_ROOFTOP' ? '#1e1b30' : '#253528')
-      : (parkId === 'LAKESIDE_RETREAT' ? '#1b5e7a' : parkId === 'DOWNTOWN_ROOFTOP' ? '#334155' : '#3b6b3f');
+      ? (parkId === 'LAKESIDE_RETREAT' ? '#1d3e53' : parkId === 'DOWNTOWN_ROOFTOP' ? '#1e1b30' : '#263829')
+      : (parkId === 'LAKESIDE_RETREAT' ? '#1b6482' : parkId === 'DOWNTOWN_ROOFTOP' ? '#33445c' : '#3a7342');
 
     const grad = ctx.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0, topCol);
@@ -1347,19 +1347,19 @@
     const yawFrac = (((cam.rotationDegrees % 360) + 360) % 360) / 360;
     const yawOffset = -yawFrac * W * 1.6;
 
-    // 2. Visible Sun Disc + Atmospheric Corona + Diagonal Volumetric Sunbeams
+    // 2. Visible Sun Disc + Stepped Cel Corona + Diagonal Sunbeams
     const sunX = W * 0.82 + Math.sin(yawFrac * Math.PI * 2) * W * 0.14;
     const sunY = Math.max(H * 0.06, Math.min(H * 0.34, hY - H * 0.14));
     const coronaR = W * 0.30;
     const sg = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, coronaR);
     if (golden) {
-      sg.addColorStop(0, 'rgba(255,247,204,0.62)');
-      sg.addColorStop(0.35, 'rgba(251,191,36,0.28)');
+      sg.addColorStop(0, 'rgba(255,247,204,0.65)');
+      sg.addColorStop(0.35, 'rgba(251,191,36,0.30)');
       sg.addColorStop(0.68, 'rgba(249,115,22,0.10)');
       sg.addColorStop(1, 'rgba(249,115,22,0)');
     } else {
-      sg.addColorStop(0, 'rgba(255,253,240,0.55)');
-      sg.addColorStop(0.35, 'rgba(254,240,138,0.22)');
+      sg.addColorStop(0, 'rgba(255,253,240,0.58)');
+      sg.addColorStop(0.35, 'rgba(254,240,138,0.24)');
       sg.addColorStop(0.68, 'rgba(255,255,255,0.08)');
       sg.addColorStop(1, 'rgba(255,255,255,0)');
     }
@@ -1367,10 +1367,11 @@
     ctx.beginPath();
     ctx.arc(sunX, sunY, coronaR, 0, Math.PI * 2);
     ctx.fill();
-    drawCircle(ctx, sunX, sunY, golden ? 20 : 15, golden ? 'rgba(254,243,199,0.92)' : 'rgba(255,251,235,0.88)');
+    drawCircle(ctx, sunX, sunY, golden ? 25 : 19, golden ? 'rgba(254,215,102,0.30)' : 'rgba(254,249,195,0.28)');
+    drawCircle(ctx, sunX, sunY, golden ? 19 : 14, golden ? 'rgba(255,248,214,0.95)' : 'rgba(255,253,240,0.92)');
 
     // Volumetric sunbeam shafts
-    const beamCol = golden ? 'rgba(252,211,77,0.11)' : 'rgba(255,251,235,0.08)';
+    const beamCol = golden ? 'rgba(252,211,77,0.12)' : 'rgba(255,251,235,0.08)';
     for (let b = 0; b < 3; b++) {
       const bx0 = sunX + (b - 1) * 12;
       const bx1 = sunX - W * (0.28 + b * 0.14);
@@ -1383,26 +1384,37 @@
       ], beamCol);
     }
 
-    // 3. Volumetric Multi-Puff Cumulus Clouds (sunlit cream top + cool shaded belly)
-    const cloudTop = golden ? 'rgba(255,232,194,0.80)' : 'rgba(255,255,255,0.82)';
-    const cloudShade = golden ? 'rgba(212,140,120,0.52)' : 'rgba(184,207,224,0.48)';
+    // 3. Cel-Shaded Storybook Cumulus Clouds (crisp sunlit cream crown, cool shaded belly & soft ink underside rim)
+    const cloudCrown = golden ? 'rgba(255,244,214,0.92)' : 'rgba(255,255,252,0.92)';
+    const cloudMid = golden ? 'rgba(252,214,174,0.84)' : 'rgba(232,243,252,0.84)';
+    const cloudShade = golden ? 'rgba(196,120,114,0.58)' : 'rgba(154,186,214,0.54)';
+    const cloudInk = golden ? 'rgba(92,50,58,0.28)' : 'rgba(54,84,116,0.24)';
     const span = W + 280;
     for (let i = 0; i < 6; i++) {
       const rawX = i * 230 + elapsed * (5.5 + (i % 3) * 1.8) + yawOffset * 0.45;
       const cx = ((rawX % span) + span) % span - 140;
       const cy = Math.max(22, Math.min(Math.max(22, hY - 14), hY - 38 - (i % 3) * 34));
       const sc = 0.85 + (i % 3) * 0.24;
-      drawOval(ctx, cx, cy + 5 * sc, 46 * sc, 9.5 * sc, cloudShade);
-      drawCircle(ctx, cx - 22 * sc, cy - 2 * sc, 17 * sc, cloudTop);
-      drawCircle(ctx, cx + 2 * sc, cy - 10 * sc, 23 * sc, cloudTop);
-      drawCircle(ctx, cx + 26 * sc, cy - 1 * sc, 16 * sc, cloudTop);
-      drawCircle(ctx, cx - 34 * sc, cy + 3 * sc, 13 * sc, cloudTop);
+      // Soft cel ink shadow rim along cloud underside
+      drawOval(ctx, cx, cy + 7.2 * sc, 47.5 * sc, 9.8 * sc, cloudInk);
+      // Cool shaded cloud belly
+      drawOval(ctx, cx, cy + 5.0 * sc, 45.5 * sc, 9.2 * sc, cloudShade);
+      // Midtone puffs
+      drawCircle(ctx, cx - 23 * sc, cy - 1 * sc, 17.5 * sc, cloudMid);
+      drawCircle(ctx, cx + 2 * sc, cy - 9 * sc, 23.5 * sc, cloudMid);
+      drawCircle(ctx, cx + 26 * sc, cy, 16.5 * sc, cloudMid);
+      drawCircle(ctx, cx - 34 * sc, cy + 3 * sc, 13 * sc, cloudMid);
+      // Bright sunlit cel highlight caps shifted toward top-right sun
+      drawCircle(ctx, cx - 20 * sc, cy - 4.5 * sc, 13.5 * sc, cloudCrown);
+      drawCircle(ctx, cx + 4.5 * sc, cy - 13 * sc, 18.5 * sc, cloudCrown);
+      drawCircle(ctx, cx + 28 * sc, cy - 3 * sc, 12.2 * sc, cloudCrown);
     }
 
-    // 4. Park-Specific 360-Degree Distant Horizon Vista
+    // 4. Park-Specific 360-Degree Cel-Shaded Distant Horizon Vista with crisp ridge contours
+    const ridgeInk = golden ? 'rgba(66,34,44,0.34)' : 'rgba(34,62,84,0.28)';
     if (parkId === 'LAKESIDE_RETREAT') {
-      const farMtn = golden ? 'rgba(107,78,110,0.56)' : 'rgba(79,122,154,0.52)';
-      const nearMtn = golden ? 'rgba(76,58,82,0.72)' : 'rgba(43,91,110,0.68)';
+      const farMtn = golden ? 'rgba(116,82,118,0.62)' : 'rgba(84,132,168,0.58)';
+      const nearMtn = golden ? 'rgba(80,58,88,0.78)' : 'rgba(42,98,118,0.74)';
       ctx.beginPath();
       ctx.moveTo(0, hY + 26);
       for (let i = 0; i <= 12; i++) {
@@ -1415,6 +1427,9 @@
       ctx.closePath();
       ctx.fillStyle = farMtn;
       ctx.fill();
+      ctx.strokeStyle = ridgeInk;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
 
       ctx.beginPath();
       ctx.moveTo(0, hY + 28);
@@ -1428,17 +1443,20 @@
       ctx.closePath();
       ctx.fillStyle = nearMtn;
       ctx.fill();
+      ctx.strokeStyle = ridgeInk;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
 
-      // Shimmering wide distant mountain lake band
+      // Shimmering wide distant cel mountain lake band
       const lakeGrad = ctx.createLinearGradient(0, hY + 8, 0, Math.min(H, hY + 185));
-      lakeGrad.addColorStop(0, golden ? '#3e6a85' : '#2a85a8');
-      lakeGrad.addColorStop(1, golden ? '#1d3e53' : '#165b78');
+      lakeGrad.addColorStop(0, golden ? '#42728f' : '#2c92ba');
+      lakeGrad.addColorStop(1, golden ? '#1d3e53' : '#16607d');
       ctx.fillStyle = lakeGrad;
       ctx.fillRect(0, hY + 8, W, Math.max(0, H - (hY + 8)));
 
-      // Animated sun-glint lake sparkles
-      ctx.strokeStyle = golden ? 'rgba(253,230,138,0.40)' : 'rgba(224,247,255,0.34)';
-      ctx.lineWidth = 1.6;
+      // Crisp cel sun-glint lake sparkles
+      ctx.strokeStyle = golden ? 'rgba(254,240,164,0.48)' : 'rgba(232,250,255,0.44)';
+      ctx.lineWidth = 1.8;
       for (let r = 0; r < 14; r++) {
         const ry = hY + 16 + r * 9.5;
         if (ry > H) break;
@@ -1451,9 +1469,10 @@
         ctx.stroke();
       }
     } else if (parkId === 'DOWNTOWN_ROOFTOP') {
-      const farSky = golden ? 'rgba(71,51,87,0.65)' : 'rgba(90,115,142,0.56)';
-      const nearSky = golden ? 'rgba(45,34,60,0.82)' : 'rgba(51,71,91,0.78)';
-      const winGlow = golden ? 'rgba(253,230,138,0.52)' : 'rgba(203,232,255,0.28)';
+      const farSky = golden ? 'rgba(74,53,92,0.68)' : 'rgba(92,120,148,0.60)';
+      const nearSky = golden ? 'rgba(46,35,64,0.85)' : 'rgba(48,70,94,0.82)';
+      const winGlow = golden ? 'rgba(253,230,138,0.58)' : 'rgba(208,236,255,0.34)';
+      const roofRim = golden ? 'rgba(254,215,130,0.42)' : 'rgba(226,242,255,0.34)';
       const count = 18;
       const slotW = W / (count - 2);
       for (let layer = 0; layer < 2; layer++) {
@@ -1468,6 +1487,11 @@
           const bh = (layer === 0 ? 32 : 22) + ((rawIdx * 29) % 7) * (layer === 0 ? 11 : 9);
           ctx.fillStyle = col;
           ctx.fillRect(sx, baseY - bh, bw, bh + 120);
+          ctx.strokeStyle = ridgeInk;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(sx, baseY - bh, bw, bh + 120);
+          ctx.fillStyle = roofRim;
+          ctx.fillRect(sx + 1, baseY - bh + 1, bw - 2, 2.2);
           ctx.strokeStyle = winGlow;
           ctx.lineWidth = 1.4;
           for (let wy = baseY - bh + 8; wy < baseY - 6; wy += 8.5) {
@@ -1479,9 +1503,9 @@
         }
       }
     } else {
-      // NEIGHBORHOOD_MEADOW: rolling sunlit hills & distant suburban gabled cottages
-      const farHill = golden ? 'rgba(107,83,68,0.48)' : 'rgba(75,139,92,0.46)';
-      const nearHill = golden ? 'rgba(68,57,44,0.68)' : 'rgba(45,106,66,0.62)';
+      // NEIGHBORHOOD_MEADOW: rolling cel-shaded sunlit hills & distant storybook gabled cottages
+      const farHill = golden ? 'rgba(112,86,70,0.54)' : 'rgba(78,150,96,0.52)';
+      const nearHill = golden ? 'rgba(72,58,44,0.74)' : 'rgba(46,118,70,0.70)';
       ctx.beginPath();
       ctx.moveTo(0, H);
       for (let i = 0; i <= 12; i++) {
@@ -1494,6 +1518,9 @@
       ctx.closePath();
       ctx.fillStyle = farHill;
       ctx.fill();
+      ctx.strokeStyle = ridgeInk;
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
 
       ctx.beginPath();
       ctx.moveTo(0, H);
@@ -1507,20 +1534,26 @@
       ctx.closePath();
       ctx.fillStyle = nearHill;
       ctx.fill();
+      ctx.strokeStyle = ridgeInk;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
 
-      const cottageWall = golden ? 'rgba(140,98,74,0.62)' : 'rgba(203,213,192,0.62)';
-      const cottageRoof = golden ? 'rgba(90,50,41,0.68)' : 'rgba(127,75,60,0.68)';
+      const cottageWall = golden ? 'rgba(154,108,82,0.72)' : 'rgba(245,238,220,0.74)';
+      const cottageRoof = golden ? 'rgba(110,56,44,0.78)' : 'rgba(198,84,58,0.78)';
       const cSpan = W + 160;
       for (let i = 0; i < 7; i++) {
         const hx = (((i * 185 + yawOffset * 0.85) % cSpan) + cSpan) % cSpan - 80;
         const hy = hY + 8 + (i % 3) * 4;
         ctx.fillStyle = cottageWall;
         ctx.fillRect(hx - 10, hy - 9, 20, 11);
+        ctx.strokeStyle = ridgeInk;
+        ctx.lineWidth = 1.0;
+        ctx.strokeRect(hx - 10, hy - 9, 20, 11);
         drawPoly(ctx, [
           { x: hx - 13, y: hy - 9 },
           { x: hx, y: hy - 18 },
           { x: hx + 13, y: hy - 9 }
-        ], cottageRoof);
+        ], cottageRoof, ridgeInk, 1.1);
       }
     }
 
