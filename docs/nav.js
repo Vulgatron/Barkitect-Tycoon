@@ -475,11 +475,14 @@
       const gateEdges = [];
       let minX = sx, maxX = sx, minY = sy, maxY = sy;
       let touchesExterior = false;
+      let containsEntrance = false;
+      const ent = park.entranceTile;
       const q = [[sx, sy]];
       visited.add(tk);
       let head = 0;
       while (head < q.length) {
         const [cx, cy] = q[head++];
+        if (ent && cx === ent.x && cy === ent.y) containsEntrance = true;
         if (cx < minX) minX = cx;
         if (cx > maxX) maxX = cx;
         if (cy < minY) minY = cy;
@@ -508,7 +511,7 @@
       const bw = maxX - minX + 1;
       const bh = maxY - minY + 1;
       const meetsMin2x3 = comp.length >= 6 && comp.length <= 220 && ((bw >= 2 && bh >= 3) || (bw >= 3 && bh >= 2));
-      if (!touchesExterior && meetsMin2x3 && gateEdges.length > 0) {
+      if (!touchesExterior && !containsEntrance && meetsMin2x3 && gateEdges.length > 0) {
         let rule = 'ALL_DOGS';
         for (const ct of comp) {
           if (oldRules.has(ct)) {
@@ -589,11 +592,14 @@
         let compSize = 0;
         let minX = sx, maxX = sx, minY = sy, maxY = sy;
         let touchesExterior = false;
+        let containsEntrance = false;
+        const ent = park.entranceTile;
         const q = [[sx, sy]];
         visited.add(tk);
         let head = 0;
         while (head < q.length) {
           const [cx, cy] = q[head++];
+          if (ent && cx === ent.x && cy === ent.y) containsEntrance = true;
           compSize += 1;
           if (cx < minX) minX = cx;
           if (cx > maxX) maxX = cx;
@@ -617,7 +623,7 @@
             }
           }
         }
-        if (!touchesExterior && compSize > 0 && compSize <= 220) {
+        if (!touchesExterior && !containsEntrance && compSize > 0 && compSize <= 220) {
           const width = maxX - minX + 1;
           const height = maxY - minY + 1;
           const info = { width, height, count: compSize };
@@ -719,6 +725,76 @@
       suggestedGateEdges: [],
       feedbackMessage: defaultMsg
     };
+  }
+
+  /**
+   * Validates whether a fence or gate edge can be placed at `edge`:
+   * 1. Must lie within world bounds and border at least one owned tile.
+   * 2. Rejects duplicate same-tier/same-type edges (no double-charge).
+   * 3. Rejects edges cutting through the interior of any multi-tile structure.
+   * 4. For gates, requires gate prerequisite unlocked AND that the target edge
+   *    belongs to or closes a valid >= 2x3 enclosed paddock.
+   */
+  function evaluateFenceEdgePlacement(park, catalog, edge, isGate, tier) {
+    if (!park || !edge || !Number.isFinite(edge.x) || !Number.isFinite(edge.y)) {
+      return { valid: false, reason: 'outside_bounds' };
+    }
+    const ex = Math.trunc(edge.x);
+    const ey = Math.trunc(edge.y);
+    const horiz = !!edge.horizontal;
+    if (ex < 0 || ey < 0 || ex > WORLD_SIZE || ey > WORLD_SIZE) {
+      return { valid: false, reason: 'outside_bounds' };
+    }
+    const adjA = horiz ? { x: ex, y: ey - 1 } : { x: ex - 1, y: ey };
+    const adjB = { x: ex, y: ey };
+    const ownsA = isTileOwned(park, adjA.x, adjA.y);
+    const ownsB = isTileOwned(park, adjB.x, adjB.y);
+    if (!ownsA && !ownsB) {
+      return { valid: false, reason: 'outside_bounds' };
+    }
+
+    const ek = edgeKey(ex, ey, horiz);
+    const fences = park.fences || {};
+    const existing = fences[ek];
+    if (existing && existing.tier === tier && !!existing.isGate === !!isGate) {
+      return { valid: false, reason: 'already_same' };
+    }
+
+    // Reject cutting across interior edges of any multi-tile structure
+    if (catalog && catalog.STRUCTURES) {
+      for (const s of (park.structures || [])) {
+        const sz = structSize(s, catalog);
+        const insideA = adjA.x >= s.x && adjA.x < s.x + sz.w && adjA.y >= s.y && adjA.y < s.y + sz.h;
+        const insideB = adjB.x >= s.x && adjB.x < s.x + sz.w && adjB.y >= s.y && adjB.y < s.y + sz.h;
+        if (insideA && insideB) {
+          return { valid: false, reason: 'cuts_structure' };
+        }
+      }
+    }
+
+    if (isGate) {
+      const gateStatus = evaluateGatePrerequisite(park);
+      if (!gateStatus.unlocked) {
+        return { valid: false, reason: 'gate_locked', feedbackMessage: gateStatus.feedbackMessage };
+      }
+      // Verify placing a gate on THIS specific edge belongs to or closes a valid >= 2x3 paddock
+      const testPark = {
+        ...park,
+        fences: {
+          ...fences,
+          [ek]: { x: ex, y: ey, horizontal: horiz, tier: tier || 1, isGate: true }
+        }
+      };
+      const resultingPaddocks = computePaddocks(testPark);
+      const touchesValidPaddock = resultingPaddocks.some(
+        (p) => Array.isArray(p.gateEdges) && p.gateEdges.includes(ek)
+      );
+      if (!touchesValidPaddock) {
+        return { valid: false, reason: 'off_enclosure' };
+      }
+    }
+
+    return { valid: true, reason: 'ok', edgeKey: ek };
   }
 
   const SEATED_RIDES = new Set(['PUPPY_SLIDE', 'BARK_CAROUSEL', 'SPLASH_FLUME', 'PAW_COASTER']);
@@ -861,6 +937,7 @@
     findPath,
     findNearestReachable,
     computePaddocks,
-    evaluateGatePrerequisite
+    evaluateGatePrerequisite,
+    evaluateFenceEdgePlacement
   };
 })();

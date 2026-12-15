@@ -1808,21 +1808,36 @@
     // 1b. Paddock Size Rule Badges (SM / LG)
     for (const p of park.paddocks || []) {
       if (!p || !p.rule || p.rule === 'ALL_DOGS') continue;
-      let anchorX = 0;
-      let anchorY = 0;
+      let anchorX = NaN;
+      let anchorY = NaN;
       if (p.gateEdges && p.gateEdges.length > 0) {
         const g0 = p.gateEdges[0];
-        anchorX = g0.horizontal ? g0.x + 0.5 : g0.x;
-        anchorY = g0.horizontal ? g0.y : g0.y + 0.5;
-      } else if (p.center) {
+        if (typeof g0 === 'string') {
+          const parts = g0.split(',');
+          const gx = Number(parts[0]);
+          const gy = Number(parts[1]);
+          const horiz = parts[2] === 'H';
+          anchorX = horiz ? gx + 0.5 : gx;
+          anchorY = horiz ? gy : gy + 0.5;
+        } else if (g0 && typeof g0 === 'object') {
+          anchorX = g0.horizontal ? g0.x + 0.5 : g0.x;
+          anchorY = g0.horizontal ? g0.y : g0.y + 0.5;
+        }
+      } else if (p.center && Number.isFinite(p.center.x) && Number.isFinite(p.center.y)) {
         anchorX = p.center.x + 0.5;
         anchorY = p.center.y + 0.5;
       } else if (p.tiles && p.tiles.length > 0) {
-        anchorX = p.tiles[0].x + 0.5;
-        anchorY = p.tiles[0].y + 0.5;
-      } else {
-        continue;
+        const t0 = p.tiles[0];
+        if (typeof t0 === 'string') {
+          const parts = t0.split(',');
+          anchorX = Number(parts[0]) + 0.5;
+          anchorY = Number(parts[1]) + 0.5;
+        } else if (t0 && typeof t0 === 'object') {
+          anchorX = t0.x + 0.5;
+          anchorY = t0.y + 0.5;
+        }
       }
+      if (!Number.isFinite(anchorX) || !Number.isFinite(anchorY)) continue;
       const sp = IsoMath.worldToScreen(anchorX, anchorY, 0.95, cam, W, H);
       const isSmall = p.rule === 'SMALL_ONLY';
       const label = isSmall ? 'SM' : 'LG';
@@ -1870,7 +1885,18 @@
       if (state.tool.kind === 'path' && g.tile) {
         drawPlacementFootprint(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, g.valid);
       } else if (state.tool.kind === 'fence' && g.edge) {
-        drawFence(ctx, { ...g.edge, tier: state.tool.tier, isGate: state.tool.isGate }, cam, W, H, catalog, null, 0.72);
+        if (g.valid === false) {
+          const [[ax, ay], [bx, by]] = IsoMath.edgeEndpoints(g.edge);
+          const p0b = IsoMath.worldToScreen(ax, ay, 0, cam, W, H);
+          const p1b = IsoMath.worldToScreen(bx, by, 0, cam, W, H);
+          const p0t = IsoMath.worldToScreen(ax, ay, 0.62, cam, W, H);
+          const p1t = IsoMath.worldToScreen(bx, by, 0.62, cam, W, H);
+          drawPoly(ctx, [p0b, p1b, p1t, p0t], 'rgba(239,68,68,0.34)', '#ef4444', 2.2);
+          drawLine(ctx, p0b, p1t, '#ef4444', 2.4);
+          drawLine(ctx, p1b, p0t, '#ef4444', 2.4);
+        } else {
+          drawFence(ctx, { ...g.edge, tier: state.tool.tier, isGate: state.tool.isGate }, cam, W, H, catalog, null, 0.72);
+        }
       } else if (state.tool.kind === 'structure' && g.tile) {
         const fake = { id: 'ghost', type: state.tool.type, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation, tier: 1, condition: 100 };
         const { w, h } = ParkNav.structSize(fake, catalog);

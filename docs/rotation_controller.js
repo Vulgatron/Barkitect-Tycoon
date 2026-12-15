@@ -29,13 +29,35 @@
         }
       }
     }
+    // Block multi-tile footprints from cutting across existing internal fence/gate edges
+    const fences = park && park.fences ? park.fences : null;
+    if (fences && (w > 1 || h > 1)) {
+      for (let dx = 1; dx < w; dx++) {
+        for (let dy = 0; dy < h; dy++) {
+          if (fences[`${tx + dx},${ty + dy},V`]) {
+            return { valid: false, reason: 'fence_overlap', w, h };
+          }
+        }
+      }
+      for (let dx = 0; dx < w; dx++) {
+        for (let dy = 1; dy < h; dy++) {
+          if (fences[`${tx + dx},${ty + dy},H`]) {
+            return { valid: false, reason: 'fence_overlap', w, h };
+          }
+        }
+      }
+    }
     return { valid: true, reason: 'ok', w, h };
   }
 
   function getInvalidReasonMessage(reason) {
-    return reason === 'outside_bounds'
-      ? 'Cannot rotate here — the new orientation extends outside the buildable park area.'
-      : 'Cannot rotate here — the new orientation would collide with another object.';
+    if (reason === 'outside_bounds') {
+      return 'Cannot rotate here — the new orientation extends outside the buildable park area.';
+    }
+    if (reason === 'fence_overlap') {
+      return 'Cannot rotate here — the new orientation would cross an existing fence.';
+    }
+    return 'Cannot rotate here — the new orientation would collide with another object.';
   }
 
   function createSessionController(deps) {

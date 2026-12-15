@@ -147,6 +147,19 @@
     return Math.floor(structureTierCost(type, tier) * 0.60);
   }
 
+  function fenceSellRefund(tier, isGate) {
+    const idx = Math.max(0, Math.min(CATALOG.FENCE_TIERS.length - 1, (tier || 1) - 1));
+    const spec = CATALOG.FENCE_TIERS[idx];
+    const baseCost = isGate ? spec.gateCost : spec.cost;
+    return Math.floor(baseCost * 0.60);
+  }
+
+  function pathSellRefund(tier) {
+    const idx = Math.max(0, Math.min(CATALOG.PATH_TIERS.length - 1, (tier || 1) - 1));
+    const spec = CATALOG.PATH_TIERS[idx];
+    return Math.floor(spec.cost * 0.60);
+  }
+
   function emergencyRepairCost(tierOrStruct) {
     const rawTier = (tierOrStruct && typeof tierOrStruct === 'object') ? tierOrStruct.tier : tierOrStruct;
     return 15 + Math.max(1, Math.min(5, Number(rawTier) || 1)) * 12;
@@ -1282,9 +1295,11 @@
     const needStaff = park.structures.filter((s) => CATALOG.STRUCTURES[s.type].requiresAttendant);
     const attendants = park.staff.filter((e) => e.role === 'ATTENDANT');
     const used = new Set();
+    const assignedByAttendant = new Map();
     for (const s of needStaff) {
       if (s.assignedAttendantId && attendants.some((a) => a.id === s.assignedAttendantId)) {
         used.add(s.assignedAttendantId);
+        assignedByAttendant.set(s.assignedAttendantId, s.id);
       } else {
         s.assignedAttendantId = null;
       }
@@ -1294,11 +1309,30 @@
         const free = attendants.find((a) => !used.has(a.id));
         if (free) {
           s.assignedAttendantId = free.id;
-          free.assignedStructureId = s.id;
+          assignedByAttendant.set(free.id, s.id);
           used.add(free.id);
         }
       }
     }
+    for (const a of attendants) {
+      a.assignedStructureId = assignedByAttendant.get(a.id) || null;
+    }
+  }
+
+  function removeStructureAndCleanup(park, structId) {
+    park.structures = park.structures.filter((x) => x.id !== structId);
+    for (const v of park.visitors || []) {
+      if (v.activeRideStructureId === structId || v.targetStructureId === structId) {
+        v.activeRideStructureId = null;
+        v.targetStructureId = null;
+        if (v.activity === 'PLAYING' || v.activity === 'QUEUING' || v.activity === 'WALKING_TO_RIDE') {
+          v.activity = 'WANDERING';
+          v.activityTimer = 0;
+          v.path = [];
+        }
+      }
+    }
+    rebuildNav();
   }
 
   function addPopup(park, fx, fy, text, color) {
@@ -2218,7 +2252,8 @@
       tool.kind === 'relocate' ||
       tool.kind === 'rotate' ||
       tool.kind === 'fence' ||
-      tool.kind === 'path'
+      tool.kind === 'path' ||
+      tool.kind === 'bulldoze'
     ));
   }
 
@@ -2226,6 +2261,20 @@
     isBuildTool: isBuildPauseTool,
     hasExternalPause() {
       return isTutorialIntroPaused() || state.preDecisionSpeed !== null || !!state.isPortraitBlocked;
+    },
+    requestSpeed(spd) {
+      if (this.hasExternalPause()) {
+        state.simSpeed = 0;
+        return false;
+      }
+      if (isBuildPauseTool(state.tool)) {
+        state.preBuildSpeed = spd;
+        state.simSpeed = 0;
+        showToast(spd === 0 ? 'Paused — will stay paused after building.' : `Speed ${spd}x queued — resumes when you exit build mode.`);
+        return true;
+      }
+      state.simSpeed = spd;
+      return true;
     },
     syncForToolChange(prevTool, nextTool) {
       const wasBuild = isBuildPauseTool(prevTool);
@@ -2273,13 +2322,18 @@
       state.isPortraitBlocked = next;
       if (next) {
         if (state.prePortraitSpeed === null) {
-          state.prePortraitSpeed = state.simSpeed;
+          state.prePortraitSpeed = state.preBuildSpeed !== null
+            ? state.preBuildSpeed
+            : (state.preDecisionSpeed !== null ? state.preDecisionSpeed : state.simSpeed);
         }
         state.simSpeed = 0;
       } else if (state.prePortraitSpeed !== null) {
         const restored = state.prePortraitSpeed;
         state.prePortraitSpeed = null;
-        if (isBuildPauseTool(state.tool) || isTutorialIntroPaused() || state.preDecisionSpeed !== null) {
+        if (isBuildPauseTool(state.tool)) {
+          if (state.preBuildSpeed === null) state.preBuildSpeed = restored;
+          state.simSpeed = 0;
+        } else if (isTutorialIntroPaused() || state.preDecisionSpeed !== null) {
           state.simSpeed = 0;
         } else {
           state.simSpeed = restored;
@@ -2794,6 +2848,21 @@
       }
       const wasGateUnlocked = beforeGateStatus.unlocked;
       const edge = IsoMath.nearestEdge(world.x, world.y);
+      const edgeCheck = ParkNav.evaluateFenceEdgePlacement(park, CATALOG, edge, !!tool.isGate, tool.tier);
+      if (!edgeCheck.valid) {
+        if (edgeCheck.reason === 'already_same') return;
+        triggerHaptic('warning');
+        if (edgeCheck.reason === 'outside_bounds') {
+          showToast('Cannot place fence outside owned park boundaries!');
+        } else if (edgeCheck.reason === 'cuts_structure') {
+          showToast('Cannot place a fence through an existing building!');
+        } else if (edgeCheck.reason === 'off_enclosure') {
+          showToast('Gates must be placed on or closing a valid 2×3+ fenced enclosure.');
+        } else {
+          showToast(edgeCheck.feedbackMessage || GATE_LOCKED_MESSAGE);
+        }
+        return;
+      }
       const spec = CATALOG.FENCE_TIERS[tool.tier - 1];
       const cost = tool.isGate ? spec.gateCost : spec.cost;
       if (state.cash < cost) return showToast(`Need $${cost} for ${tool.isGate ? spec.name + ' Gate' : spec.name}!`);
@@ -2836,7 +2905,9 @@
         return showToast(
           placeCheck.reason === 'outside_bounds'
             ? 'Outside owned buildable land!'
-            : 'Space is blocked by another object!'
+            : placeCheck.reason === 'fence_overlap'
+              ? 'Cannot build across an existing fence!'
+              : 'Space is blocked by another object!'
         );
       }
       state.cash -= def.cost;
@@ -2927,7 +2998,9 @@
         showToast(
           moveCheck.reason === 'outside_bounds'
             ? 'Destination is outside owned park land!'
-            : 'Destination is blocked by another object!'
+            : moveCheck.reason === 'fence_overlap'
+              ? 'Destination crosses an existing fence!'
+              : 'Destination is blocked by another object!'
         );
       }
       return;
@@ -2937,26 +3010,40 @@
       const s = navCache.structByTile.get(IsoMath.tileKey(tx, ty));
       if (s) {
         const refund = structureSellRefund(s.type, s.tier);
-        park.structures = park.structures.filter((x) => x.id !== s.id);
+        removeStructureAndCleanup(park, s.id);
         state.cash += refund;
         addPopup(park, tx + 0.5, ty + 0.5, `+$${refund}`, '#86efac');
         triggerHaptic('medium');
-        rebuildNav();
         updateHud();
+        saveState(true);
         return;
       }
       const edge = IsoMath.nearestEdge(world.x, world.y);
       const ek = IsoMath.edgeKey(edge.x, edge.y, edge.horizontal);
       if (park.fences[ek]) {
+        const removed = park.fences[ek];
+        const refund = fenceSellRefund(removed.tier, !!removed.isGate);
         delete park.fences[ek];
+        state.cash += refund;
+        addPopup(park, edge.x + (edge.horizontal ? 0.5 : 0), edge.y + (edge.horizontal ? 0 : 0.5), `+$${refund}`, '#86efac');
+        triggerHaptic('light');
         rebuildNav();
-        showToast('Removed fence');
+        showToast(removed.isGate ? `Removed gate (+$${refund})` : `Removed fence (+$${refund})`);
+        updateHud();
+        saveState(true);
         return;
       }
       const tk = IsoMath.tileKey(tx, ty);
       if (park.pathTiles[tk]) {
+        const refund = pathSellRefund(park.pathTiles[tk]);
         delete park.pathTiles[tk];
+        state.cash += refund;
+        addPopup(park, tx + 0.5, ty + 0.5, `+$${refund}`, '#86efac');
+        triggerHaptic('light');
         rebuildNav();
+        showToast(`Removed path (+$${refund})`);
+        updateHud();
+        saveState(true);
       }
     }
   }
@@ -3079,6 +3166,22 @@
       if (rotCancel) rotCancel.classList.add('hidden');
       if (moveDone) {
         moveDone.textContent = 'Done';
+        moveDone.classList.remove('primary');
+        moveDone.classList.add('coral');
+        moveDone.disabled = false;
+      }
+    } else if (state.tool.kind === 'structure' && state.tool.type) {
+      const def = CATALOG.STRUCTURES[state.tool.type];
+      moveBanner.classList.remove('hidden');
+      moveBanner.classList.remove('blocked');
+      if (bannerText) {
+        bannerText.textContent = `BUILD: ${def ? def.short : state.tool.type} — Rotate or Tap Map to Place`;
+      }
+      if (rotCcw) rotCcw.classList.remove('hidden');
+      if (rotCw) rotCw.classList.remove('hidden');
+      if (rotCancel) rotCancel.classList.add('hidden');
+      if (moveDone) {
+        moveDone.textContent = 'Cancel';
         moveDone.classList.remove('primary');
         moveDone.classList.add('coral');
         moveDone.disabled = false;
@@ -3644,6 +3747,7 @@
     state.tutorialStep = expectedStep + 1;
     state.tutorialViewStep = Math.min(state.tutorialStep, TUTORIAL_STEPS.length - 1);
     const prevTool = state.tool;
+    if (rotationController) rotationController.clearSessionIfToolLeft({ kind: 'inspect' });
     PauseManager.syncForToolChange(prevTool, { kind: 'inspect' });
     state.tool = { kind: 'inspect' };
     state.ghost = null;
@@ -4141,9 +4245,20 @@
 
   function buyPlot(px, py) {
     const park = activePark();
+    if (!Number.isInteger(px) || !Number.isInteger(py) || px < 0 || px > 2 || py < 0 || py > 2) {
+      return showToast('Invalid parcel coordinates.');
+    }
+    if (park.ownedPlots.some((p) => p.px === px && p.py === py)) {
+      return showToast('Parcel already owned!');
+    }
+    const isAdjacent = park.ownedPlots.some((p) => Math.abs(p.px - px) + Math.abs(p.py - py) === 1);
+    if (!isAdjacent) {
+      return showToast('New parcel must border an owned parcel!');
+    }
     const cost = nextPlotCost(park);
     if (state.cash < cost) return showToast(`Need $${cost.toLocaleString()}!`);
     state.cash -= cost;
+    park.todayExpense.builds += cost;
     park.ownedPlots.push({ px, py });
     rebuildNav();
     if (state.tutorialStep === 11) {
@@ -4152,6 +4267,7 @@
     }
     showToast('Unlocked new 12×12 Park Parcel!');
     updateHud();
+    saveState(true);
   }
 
   function selectOrUnlockPark(parkId) {
@@ -4162,6 +4278,12 @@
       if (state.cash < spec.unlockCost) return showToast(`Need $${spec.unlockCost.toLocaleString()}!`);
       state.cash -= spec.unlockCost;
       target.unlocked = true;
+    }
+    if (state.tool && state.tool.kind === 'rotate') {
+      rotationController.cancel();
+    }
+    if (state.tool && state.tool.kind !== 'inspect') {
+      setTool({ kind: 'inspect' });
     }
     state.activeParkId = parkId;
     state.inspector = null;
@@ -4289,9 +4411,9 @@
       };
       document.getElementById('insp-sell').onclick = () => {
         if (!TutorialGate.isInspectorActionAllowed('sell')) return tutorialLockNotice();
-        park.structures = park.structures.filter((x) => x.id !== s.id);
+        removeStructureAndCleanup(park, s.id);
         state.cash += refund;
-        state.inspector = null; rebuildNav(); updateHud(); renderInspector();
+        state.inspector = null; updateHud(); renderInspector(); saveState(true);
       };
       return;
     }
@@ -5794,6 +5916,12 @@
 
   // ---------- PHOTO MODE ----------
   function enterPhotoMode() {
+    if (state.tool && state.tool.kind === 'rotate') {
+      rotationController.cancel();
+    }
+    if (state.tool && state.tool.kind !== 'inspect') {
+      setTool({ kind: 'inspect' });
+    }
     state.isPhotoMode = true;
     state.inspector = null;
     renderInspector();
@@ -5904,6 +6032,8 @@
           let valid = ParkNav.isTileOwned(park, tile.x, tile.y);
           if (state.tool.kind === 'structure') {
             valid = canPlaceStructure(park, state.tool.type, tile.x, tile.y, state.itemRotation);
+          } else if (state.tool.kind === 'fence') {
+            valid = ParkNav.evaluateFenceEdgePlacement(park, CATALOG, edge, !!state.tool.isGate, state.tool.tier).valid;
           } else if (state.tool.kind === 'relocate') {
             if (state.tool.movingGate) {
               valid = ParkNav.isBoundaryEdgeTile(park, tile.x, tile.y) && !navCache.occupied.has(IsoMath.tileKey(tile.x, tile.y));
@@ -5991,10 +6121,15 @@
       }
       pointers.delete(e.pointerId);
       if (pointers.size < 2) { pinchDist = null; pinchMid = null; }
-      if (pointers.size === 0) { gestureWasMulti = false; }
+      if (pointers.size === 0) { gestureWasMulti = false; downPt = null; }
+    };
+    const cancelPointer = (e) => {
+      pointers.delete(e.pointerId);
+      if (pointers.size < 2) { pinchDist = null; pinchMid = null; }
+      if (pointers.size === 0) { gestureWasMulti = false; downPt = null; moved = 0; }
     };
     canvas.addEventListener('pointerup', release);
-    canvas.addEventListener('pointercancel', release);
+    canvas.addEventListener('pointercancel', cancelPointer);
 
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -6062,10 +6197,7 @@
             ? 'Tap "Let\'s Go" on the tutorial card to start your park!'
             : 'Keep time running so guests pay gate admission!');
         }
-        if (PauseManager.isBuildTool(state.tool)) {
-          state.preBuildSpeed = spd;
-        }
-        state.simSpeed = spd;
+        PauseManager.requestSpeed(spd);
         updateHud();
       };
     });
@@ -6153,8 +6285,9 @@
       state.tutorialViewStep = TUTORIAL_COMPLETE_STEP - 1;
       state.tutorialV2 = true;
       state.tutorialIntroConfirmed = true;
+      if (rotationController) rotationController.clearSessionIfToolLeft({ kind: 'inspect' });
       PauseManager.syncForToolChange(prevTool, { kind: 'inspect' });
-      if (state.simSpeed === 0) state.simSpeed = 1;
+      if (state.simSpeed === 0 && !PauseManager.hasExternalPause()) state.simSpeed = 1;
       state.tool = { kind: 'inspect' };
       state.ghost = null;
       showToast('Tutorial skipped — full park controls unlocked!');
@@ -6259,10 +6392,12 @@
       } else if (e.key === 'Enter' && state.tool.kind === 'rotate') {
         confirmRotateMode();
       } else if (e.key === ' ') {
-        const nextSpd = state.simSpeed === 0 ? 1 : 0;
+        const baseSpd = PauseManager.isBuildTool(state.tool)
+          ? (state.preBuildSpeed !== null ? state.preBuildSpeed : state.simSpeed)
+          : state.simSpeed;
+        const nextSpd = baseSpd === 0 ? 1 : 0;
         if (TutorialGate.isSpeedAllowed(nextSpd)) {
-          if (PauseManager.isBuildTool(state.tool)) state.preBuildSpeed = nextSpd;
-          state.simSpeed = nextSpd;
+          PauseManager.requestSpeed(nextSpd);
           updateHud();
         }
       } else if (e.key === 'Escape') {
