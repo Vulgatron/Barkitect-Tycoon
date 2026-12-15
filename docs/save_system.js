@@ -70,6 +70,9 @@
     trainer: 'TRAINER'
   };
 
+  const VALID_STAFF_ROLES = ['CLEANER', 'SCOOPER', 'ATTENDANT', 'TRAINER'];
+  const VALID_STAFF_DUTIES = ['FLOATING', 'REPAIRS', 'CLEANING'];
+
   const LEGACY_DUTY_MAP = {
     floating: 'FLOATING',
     repairs: 'REPAIRS',
@@ -218,12 +221,21 @@
     const personality = VALID_PERSONALITY_IDS.includes(rawPersonality)
       ? rawPersonality
       : fallbackPersonality(id || name);
+    const rawRole = typeof st.role === 'string' ? st.role.trim() : '';
+    const upperRole = rawRole.toUpperCase();
+    const role = VALID_STAFF_ROLES.includes(upperRole)
+      ? upperRole
+      : (LEGACY_STAFF_ROLE_MAP[rawRole.toLowerCase()] || 'SCOOPER');
+    const rawDuty = typeof st.duty === 'string' ? st.duty.trim().toUpperCase() : '';
+    const duty = VALID_STAFF_DUTIES.includes(rawDuty)
+      ? rawDuty
+      : (role === 'SCOOPER' ? 'CLEANING' : 'FLOATING');
     const out = {
       id,
       name,
-      role: String(st.role || 'SCOOPER'),
+      role,
       level: clamp(safeInt(st.level, 1), 1, 5),
-      duty: String(st.duty || 'FLOATING'),
+      duty,
       morale: clamp(safeNum(st.morale, 80), 0, 100),
       personality,
       hiredDay: Math.max(1, safeInt(st.hiredDay, 1)),

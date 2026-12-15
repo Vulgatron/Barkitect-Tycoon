@@ -589,7 +589,7 @@
       const d = -5.5 * personality.wageSensitivity;
       delta += d;
       factors.push({ code: 'underpaid', label: `Below market pay ($${actual} vs $${market}/day)`, delta: d, severity: 2 });
-    } else if (ratio >= 1.15) {
+    } else if (ratio > 1.15) {
       const d = 5.5;
       delta += d;
       factors.push({ code: 'good_pay', label: `Generous pay ($${actual}/day)`, delta: d, severity: 0 });
@@ -802,14 +802,21 @@
 
       if (nextMorale < 20) {
         st.criticalMoraleDays += 1;
-      } else {
+      } else if (nextMorale >= 30) {
         st.criticalMoraleDays = 0;
-        if (st.resignationWarningDay > 0 && nextMorale >= 30) {
+        if (st.resignationWarningDay > 0) {
           // Employee recovered from resignation warning!
           st.resignationWarningDay = 0;
           const line = selectDialogueLine(st, 'CAREER', dialogueCtx, { sub: 'morale_improved', rng });
           pushFeedback(st, 'POSITIVE', 'CAREER', line.text, false);
           st.lastFeedbackDay = completedDay;
+        }
+      } else {
+        // 20..29% fragile recovery buffer: only decay critical streak when morale is actually improving,
+        // and keep floor at 1 while a resignation warning remains active (< 30% recovery threshold)
+        if (evalInfo.delta > 0) {
+          const floor = st.resignationWarningDay > 0 ? 1 : 0;
+          st.criticalMoraleDays = Math.max(floor, st.criticalMoraleDays - 1);
         }
       }
 
@@ -828,7 +835,7 @@
             message: warnLine.text
           });
           continue;
-        } else if ((completedDay - st.resignationWarningDay) >= 2 && st.criticalMoraleDays >= 4) {
+        } else if ((completedDay - st.resignationWarningDay) >= 2 && st.criticalMoraleDays >= 2) {
           const quitLine = selectDialogueLine(st, 'CAREER', dialogueCtx, { sub: 'resigned', urgent: true, rng });
           pushFeedback(st, 'NEGATIVE', 'CAREER', quitLine.text, true);
           resignedIds.add(st.id);
@@ -904,7 +911,7 @@
           if (rng() < 0.72) {
             cat = 'POSITIVE';
             sentiment = 'POSITIVE';
-            sub = evalInfo.ratio >= 1.15 ? 'good_pay' : null;
+            sub = evalInfo.ratio > 1.15 ? 'good_pay' : null;
           } else {
             cat = 'NEUTRAL';
             sentiment = 'NEUTRAL';
@@ -949,13 +956,15 @@
     st.lastPayRequestDay = completedDay;
 
     if (accepted) {
-      const nextWage = Math.max(helpers.staffMinWage(st), Math.min(helpers.staffMaxWage(st), req.requestedWage));
+      const currentEffective = helpers.staffEffectiveWage(st);
+      const requestedClamped = Math.max(helpers.staffMinWage(st), Math.min(helpers.staffMaxWage(st), req.requestedWage));
+      const nextWage = Math.max(currentEffective, requestedClamped);
       st.customWage = nextWage;
       const moraleGain = Math.min(22, Math.max(12, Math.round(12 + req.pctIncrease * 0.4)));
       st.morale = Math.min(100, Math.round((st.morale ?? 50) + moraleGain));
       st.lowMoraleDays = 0;
       st.criticalMoraleDays = 0;
-      if (st.morale >= 30) st.resignationWarningDay = 0;
+      st.resignationWarningDay = 0;
 
       const ctx = {
         wage: nextWage,

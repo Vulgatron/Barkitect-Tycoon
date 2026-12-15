@@ -1780,7 +1780,18 @@
       }
 
       const effMult = staffEfficiencyMultiplier(st);
-      const arrived = stepEntityAlongPath(st, (1.8 + st.level * 0.15) * effMult, simDt, park, false);
+      if (st.role === 'TRAINER') {
+        const funGain = (1.6 + st.level * 0.35) * effMult * simDt;
+        for (const v of park.visitors) {
+          if (v.activity === 'LEAVING') continue;
+          if (Math.hypot(v.fx - st.fx, v.fy - st.fy) <= 7.5) {
+            v.dogFun = Math.min(100, (v.dogFun ?? 75) + funGain);
+            v.happiness = Math.min(100, (v.happiness ?? 75) + funGain * 0.45);
+          }
+        }
+      }
+      const roleSpeedMult = st.role === 'SCOOPER' ? 1.7 : 1.0;
+      const arrived = stepEntityAlongPath(st, (1.8 + st.level * 0.15) * effMult * roleSpeedMult, simDt, park, false);
       if (!arrived) continue;
 
       if (st.role === 'ATTENDANT') {
@@ -2542,6 +2553,14 @@
           state.inspector = null;
           renderInspector();
         }
+        if (pendingPayRequestStaffId &&
+          staffRes.resignations.some((r) => r.staffId === pendingPayRequestStaffId)) {
+          pendingPayRequestStaffId = null;
+          if (state.activeModal === 'staffPayRequest') {
+            resumeFromDecisionModal();
+            closeModal();
+          }
+        }
         const firstQuit = staffRes.resignations[0];
         const roleNm = CATALOG.STAFF_ROLES[firstQuit.role]?.name || firstQuit.role;
         staffEventNotice = staffRes.resignations.length === 1
@@ -3068,8 +3087,9 @@
       }
     }
     const invAlerts = park.structures.filter((s) => s.isBroken).length + park.blockedStructureIds.length;
+    const staffAlerts = (park.staff || []).filter((e) => !!e.pendingPayRequest || !!e.resignationWarningDay || (e.morale ?? 80) < 20).length;
     const pullDot = document.getElementById('rail-pull-dot');
-    if (pullDot) pullDot.classList.toggle('hidden', invAlerts + park.unreadSocial + pendingAppeals <= 0);
+    if (pullDot) pullDot.classList.toggle('hidden', invAlerts + park.unreadSocial + pendingAppeals + staffAlerts <= 0);
   }
 
   // ---------- UI RENDERING ----------
@@ -4105,6 +4125,10 @@
   function requestHireStaff(role, returnModal = null) {
     const def = CATALOG.STAFF_ROLES[role];
     if (!def) return false;
+    if (!TutorialGate.isModalAllowed('hireConfirm')) {
+      tutorialLockNotice();
+      return false;
+    }
     const names = CATALOG.STAFF_NAMES;
     const chosenName = names[Math.floor(Math.random() * names.length)];
     const candidateId = uid('emp');
@@ -4124,6 +4148,8 @@
       returnModal
     };
     hireConfirmInFlight = false;
+    PauseManager.enterDecisionPause();
+    updateHud();
     openModal('hireConfirm');
     return true;
   }
@@ -4132,8 +4158,10 @@
     const returnModal = pendingHireCandidate ? pendingHireCandidate.returnModal : null;
     pendingHireCandidate = null;
     hireConfirmInFlight = false;
+    resumeFromDecisionModal();
     if (returnModal && TutorialGate.isModalAllowed(returnModal)) {
       openModal(returnModal);
+      updateHud();
     } else {
       closeModal();
     }
@@ -4146,6 +4174,7 @@
     const def = CATALOG.STAFF_ROLES[cand.role];
     if (!def) {
       pendingHireCandidate = null;
+      resumeFromDecisionModal();
       return false;
     }
     if (state.cash < cand.hireCost) {
@@ -4166,7 +4195,7 @@
       name: cand.name,
       role: cand.role,
       level: 1,
-      duty: cand.role === 'CLEANER' ? 'FLOATING' : 'CLEANING',
+      duty: cand.role === 'SCOOPER' ? 'CLEANING' : 'FLOATING',
       morale: 84,
       personality: cand.personality || (StaffSystem ? StaffSystem.assignPersonality(cand.id) : 'CHEERFUL'),
       hiredDay: state.dayNumber,
@@ -4189,6 +4218,7 @@
     });
     assignAttendants(park);
     triggerHaptic('medium');
+    resumeFromDecisionModal();
     saveState(true);
     hireConfirmInFlight = false;
 
@@ -4220,6 +4250,10 @@
   }
 
   function openPayRequestModal(staffId) {
+    if (!TutorialGate.isModalAllowed('staffPayRequest')) {
+      tutorialLockNotice();
+      return false;
+    }
     const park = activePark();
     const st = (park.staff || []).find((e) => e.id === staffId && e.pendingPayRequest);
     if (!st) {
@@ -4227,6 +4261,8 @@
       return false;
     }
     pendingPayRequestStaffId = staffId;
+    PauseManager.enterDecisionPause();
+    updateHud();
     openModal('staffPayRequest');
     return true;
   }
@@ -4489,6 +4525,7 @@
       document.getElementById('insp-wage-dn').onclick = () => {
         st.customWage = Math.max(staffMinWage(st), pay.paid - 2);
         saveState(true);
+        updateHud();
         renderInspector();
       };
       document.getElementById('insp-wage-up').onclick = () => {
@@ -4504,11 +4541,18 @@
       if (document.getElementById('insp-train')) {
         document.getElementById('insp-train').onclick = () => {
           if (state.cash < trainCost) return showToast(`Need $${trainCost}!`);
-          state.cash -= trainCost; st.level++; triggerHaptic('medium'); saveState(true); updateHud(); renderInspector();
+          state.cash -= trainCost;
+          park.todayExpense.builds = (park.todayExpense.builds || 0) + trainCost;
+          st.level++;
+          triggerHaptic('medium');
+          saveState(true);
+          updateHud();
+          renderInspector();
         };
       }
       document.getElementById('insp-fire').onclick = () => {
         park.staff = park.staff.filter((x) => x.id !== st.id);
+        if (pendingPayRequestStaffId === st.id) pendingPayRequestStaffId = null;
         assignAttendants(park); state.inspector = null; saveState(true); updateHud(); renderInspector();
       };
       return;
@@ -4903,7 +4947,7 @@
                         <div style="font-size:11px;opacity:0.92">${st.pendingPayRequest.reason}</div>
                       </div>` : ''}
                     <div class="fg-row" style="margin-top:4px">
-                      <span style="font-size:12px;font-weight:700">Daily Wage: <span style="color:${pay.cls === 'coral' ? '#fca5a5' : pay.cls === 'gold' ? '#fde68a' : '#86efac'}">$${pay.paid}/day</span> <span class="fg-meta">(Fair $${pay.fair})</span></span>
+                      <span style="font-size:12px;font-weight:700">Daily Wage: <span data-wage-readout="${st.id}" style="color:${pay.cls === 'coral' ? '#fca5a5' : pay.cls === 'gold' ? '#fde68a' : '#86efac'}">$${pay.paid}/day</span> <span class="fg-meta">(Fair $${pay.fair})</span></span>
                       <span class="fg-meta">$${minW}–$${maxW}</span>
                     </div>
                     <div class="fg-slider-wrap">
@@ -4975,8 +5019,22 @@
       body.querySelectorAll('[data-wage-range]').forEach((inp) => {
         inp.oninput = () => {
           const e = park.staff.find((x) => x.id === inp.dataset.wageRange);
+          if (!e) return;
+          const minW = staffMinWage(e);
+          const maxW = staffMaxWage(e);
+          const nextW = Math.max(minW, Math.min(maxW, Number(inp.value)));
+          e.customWage = nextW;
+          const pct = Math.round(((nextW - minW) / Math.max(1, maxW - minW)) * 100);
+          if (inp.style && typeof inp.style.setProperty === 'function') {
+            inp.style.setProperty('--pct', `${pct}%`);
+          }
+          const readout = body.querySelector(`[data-wage-readout="${e.id}"]`);
+          if (readout) readout.textContent = `$${nextW}/day`;
+        };
+        inp.onchange = () => {
+          const e = park.staff.find((x) => x.id === inp.dataset.wageRange);
           if (e) {
-            e.customWage = Number(inp.value);
+            e.customWage = Math.max(staffMinWage(e), Math.min(staffMaxWage(e), Number(inp.value)));
             checkAutoSatisfyPayRequest(park, e);
             saveState(true); updateHud(); openModal('staffRoster');
           }
@@ -4994,12 +5052,24 @@
           if (!e || e.level >= 5) return;
           const cost = staffUpgradeCost(e.role, e.level);
           if (state.cash < cost) return showToast(`Need $${cost}!`);
-          state.cash -= cost; e.level++; triggerHaptic('medium'); saveState(true); updateHud(); openModal('staffRoster');
+          state.cash -= cost;
+          park.todayExpense.builds = (park.todayExpense.builds || 0) + cost;
+          e.level++;
+          triggerHaptic('medium');
+          saveState(true);
+          updateHud();
+          openModal('staffRoster');
         };
       });
       body.querySelectorAll('[data-fire-e]').forEach((b) => {
         b.onclick = () => {
-          park.staff = park.staff.filter((x) => x.id !== b.dataset.fireE);
+          const fireId = b.dataset.fireE;
+          park.staff = park.staff.filter((x) => x.id !== fireId);
+          if (state.inspector && state.inspector.kind === 'staff' && state.inspector.id === fireId) {
+            state.inspector = null;
+            renderInspector();
+          }
+          if (pendingPayRequestStaffId === fireId) pendingPayRequestStaffId = null;
           assignAttendants(park); saveState(true); updateHud(); openModal('staffRoster');
         };
       });
@@ -5716,6 +5786,7 @@
       const st = park.staff.find((e) => e.id === pendingPayRequestStaffId && e.pendingPayRequest);
       if (!st || !st.pendingPayRequest) {
         pendingPayRequestStaffId = null;
+        resumeFromDecisionModal();
         closeModal();
         return;
       }
@@ -5724,7 +5795,9 @@
       const trait = StaffSystem ? StaffSystem.getPersonality(st) : { label: 'Cheerful', color: '#4ade80' };
       const morale = Math.round(st.morale ?? 50);
       const mState = StaffSystem ? StaffSystem.getMoraleState(morale) : { label: 'Unhappy', cls: 'gold' };
-      const diff = Math.max(1, req.requestedWage - req.currentWage);
+      const liveWage = staffEffectiveWage(st);
+      const diff = Math.max(1, req.requestedWage - liveWage);
+      const livePct = Math.max(1, Math.round((diff / Math.max(1, liveWage)) * 100));
       setHeader('💼', 'gold', 'Pay Increase Request', `${st.name} • ${def.name}`);
       body.innerHTML = `
         <div class="hire-confirm-box">
@@ -5739,9 +5812,9 @@
             <span class="hire-summary-label">Current Morale</span>
             <span class="hire-summary-val"><span class="pill-badge ${mState.cls}">${morale}% • ${mState.label}</span></span>
             <span class="hire-summary-label">Current Daily Wage</span>
-            <span class="hire-summary-val">$${req.currentWage}/day</span>
+            <span class="hire-summary-val">$${liveWage}/day</span>
             <span class="hire-summary-label">Requested Daily Wage</span>
-            <span class="hire-summary-val good">$${req.requestedWage}/day (+$${diff}/day • +${req.pctIncrease}%)</span>
+            <span class="hire-summary-val good">$${req.requestedWage}/day (+$${diff}/day • +${livePct}%)</span>
           </div>
           <div style="font-size:12px;color:#fde68a;line-height:1.4;margin-top:4px">${req.reason}</div>
         </div>
@@ -5750,13 +5823,17 @@
           <button type="button" class="ui-btn primary" id="btn-accept-payreq">Accept Request ($${req.requestedWage}/day)</button>
         </div>`;
       const finishPayDecision = (accepted) => {
-        if (!StaffSystem) return closeModal();
+        if (!StaffSystem) {
+          resumeFromDecisionModal();
+          return closeModal();
+        }
         const res = StaffSystem.resolvePayRequest(park, st.id, accepted, state.dayNumber, {
           catalog: CATALOG,
           helpers: { staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage },
           uid
         });
         pendingPayRequestStaffId = null;
+        resumeFromDecisionModal();
         saveState(true);
         updateHud();
         if (res.ok) {
@@ -5896,9 +5973,11 @@
     if (state.activeModal === 'hireConfirm') {
       pendingHireCandidate = null;
       hireConfirmInFlight = false;
+      resumeFromDecisionModal();
     }
     if (state.activeModal === 'staffPayRequest') {
       pendingPayRequestStaffId = null;
+      resumeFromDecisionModal();
     }
     state.activeModal = null;
     document.getElementById('modal-backdrop').classList.add('hidden');
