@@ -385,7 +385,7 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
     }
 
     override fun onDestroy() {
-        fileIoExecutor.shutdownNow()
+        fileIoExecutor.shutdown()
         val wv = webView
         webView = null
         if (wv != null) {

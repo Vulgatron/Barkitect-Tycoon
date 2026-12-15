@@ -22,17 +22,39 @@ object LegacyAndroidSaveMigrator {
         "water_bowl" to "WATER_BOWL",
         "waste_station" to "WASTE_STATION",
         "bench" to "BENCH",
-        "puppuccino_stand" to "PUPPUCCINO_STAND",
-        "treat_bakery" to "TREAT_BAKERY",
-        "collar_shop" to "COLLAR_SHOP",
-        "ball_pit" to "BALL_PIT",
+        "puppuccino_stand" to "TREAT_STAND",
+        "treat_bakery" to "TREAT_STAND",
+        "treat_stand" to "TREAT_STAND",
+        "coffee_cart" to "COFFEE_CART",
+        "collar_shop" to "COFFEE_CART",
+        "dog_wash" to "DOG_WASH",
+        "grooming_spa" to "DOG_WASH",
+        "ball_pit" to "BALL_LAUNCHER",
+        "ball_launcher" to "BALL_LAUNCHER",
         "agility_ramp" to "AGILITY_RAMP",
         "weave_poles" to "WEAVE_POLES",
-        "tunnel_run" to "TUNNEL_RUN",
+        "tunnel_run" to "AGILITY_RAMP",
         "splash_pad" to "SPLASH_PAD",
         "puppy_slide" to "PUPPY_SLIDE",
-        "doggie_coaster" to "DOGGIE_COASTER",
-        "grooming_spa" to "GROOMING_SPA"
+        "bark_carousel" to "BARK_CAROUSEL",
+        "splash_flume" to "SPLASH_FLUME",
+        "doggie_coaster" to "PAW_COASTER",
+        "paw_coaster" to "PAW_COASTER"
+    )
+
+    private val TUTORIAL_STEP_IDS = listOf(
+        "gate_income",
+        "camera_3d",
+        "paths",
+        "fences",
+        "amenities",
+        "attractions",
+        "concessions",
+        "rides",
+        "staff",
+        "pricing",
+        "repairs",
+        "land"
     )
 
     private val STAFF_ROLE_MAP = mapOf(
@@ -124,7 +146,12 @@ object LegacyAndroidSaveMigrator {
             }
         }
 
-        val tutorialStep = if (onboardingStep >= 6 || dayNumber > 1 || anyStructures) 7 else onboardingStep.coerceIn(0, 7)
+        val tutorialStep = if (onboardingStep >= 6 || dayNumber > 1 || anyStructures) 12 else onboardingStep.coerceIn(0, 12)
+        val tutorialIntroConfirmed = tutorialStep > 0 || dayNumber > 1 || anyStructures
+        val claimedRewardsArr = JsonArr()
+        for (idx in 0 until tutorialStep.coerceIn(0, TUTORIAL_STEP_IDS.size)) {
+            claimedRewardsArr.put(TUTORIAL_STEP_IDS[idx])
+        }
 
         val out = JsonObj()
             .put("cash", root.optInt("cash", 0))
@@ -135,9 +162,12 @@ object LegacyAndroidSaveMigrator {
             .put("elapsedSec", root.optDouble("totalElapsedSec", 0.0))
             .put("goldenHour", root.optBoolean("goldenHour", false))
             .put("muted", root.optBoolean("muted", false))
-            .put("invertRotation", root.optBoolean("invertRotation", false))
+            .put("invertRotation", root.optBoolean("invertRotation", true))
             .put("oneFingerMode", oneFingerMode)
             .put("tutorialStep", tutorialStep)
+            .put("tutorialV2", true)
+            .put("tutorialIntroConfirmed", tutorialIntroConfirmed)
+            .put("claimedTutorialRewards", claimedRewardsArr)
             .put("migratedFromLegacyAndroid", true)
             .put("parks", parksObj)
 
@@ -645,6 +675,12 @@ object LegacyAndroidSaveMigrator {
             sat >= 42 -> "Mixed"
             else -> "Needs Care"
         }
+        val rev = ms.optInt("revenue", 0)
+        val computedNet = if (ms.has("netProfit") && !ms.isNull("netProfit")) {
+            ms.optInt("netProfit", rev)
+        } else {
+            rev - ms.optInt("expense", 0)
+        }
         return JsonObj()
             .put("monthNumber", ms.optInt("month", 1).coerceAtLeast(1))
             .put("startDay", ms.optInt("startDay", 1).coerceAtLeast(1))
@@ -653,8 +689,8 @@ object LegacyAndroidSaveMigrator {
             .put("sentimentScore", sat)
             .put("averageRating", ms.optDouble("avgRating", 3.5))
             .put("totalGuestsServed", ms.optInt("visitors", 0))
-            .put("totalRevenue", ms.optInt("revenue", 0))
-            .put("netProfit", ms.optInt("revenue", 0))
+            .put("totalRevenue", rev)
+            .put("netProfit", computedNet)
             .put("topPraise", mapItems(ms.optJSONArray("praises")))
             .put("recurringComplaints", mapItems(ms.optJSONArray("complaints")))
             .put("focusRecommendation", ms.optString("rec", ms.optString("headline", "")))

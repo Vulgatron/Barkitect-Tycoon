@@ -5,6 +5,7 @@
   const FORMAT_ID = 'barkitect-tycoon-save';
   const SCHEMA_VERSION = 2;
   const MAX_SUPPORTED_SCHEMA_VERSION = 2;
+  const MAX_IMPORT_BYTES = 12 * 1024 * 1024;
   const SAVE_KEY = 'barkitect_tycoon_pwa_v1';
   const SAVE_BACKUP_KEY = 'barkitect_tycoon_pwa_v1_bak';
   const ALL_PARK_IDS = ['NEIGHBORHOOD_MEADOW', 'LAKESIDE_RETREAT', 'DOWNTOWN_ROOFTOP'];
@@ -61,6 +62,69 @@
     doggie_coaster: 'PAW_COASTER',
     paw_coaster: 'PAW_COASTER'
   };
+
+  const VALID_STRUCTURE_TYPES = new Set([
+    'WATER_BOWL',
+    'BENCH',
+    'WASTE_STATION',
+    'TREAT_STAND',
+    'COFFEE_CART',
+    'DOG_WASH',
+    'AGILITY_RAMP',
+    'WEAVE_POLES',
+    'BALL_LAUNCHER',
+    'SPLASH_PAD',
+    'PUPPY_SLIDE',
+    'BARK_CAROUSEL',
+    'SPLASH_FLUME',
+    'PAW_COASTER'
+  ]);
+
+  function normalizeStructureType(raw) {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const upper = trimmed.toUpperCase();
+    if (VALID_STRUCTURE_TYPES.has(upper)) return upper;
+    const lower = trimmed.toLowerCase();
+    if (LEGACY_STRUCT_MAP[lower]) return LEGACY_STRUCT_MAP[lower];
+    return null;
+  }
+
+  function sanitizeMonthlySummary(raw) {
+    if (!isPlainObject(raw)) return null;
+    const mapItems = (arr) => (Array.isArray(arr)
+      ? arr.filter((o) => isPlainObject(o)).map((o) => ({
+        label: String(o.label || 'Park Highlight'),
+        count: Math.max(1, safeInt(o.count, 1)),
+        detail: String(o.detail || o.quote || o.tip || '')
+      }))
+      : []);
+    const score = clamp(safeInt(raw.sentimentScore ?? raw.avgSat, 75), 15, 98);
+    const sentiment = typeof raw.overallSentiment === 'string' && raw.overallSentiment.trim()
+      ? raw.overallSentiment.trim()
+      : (score >= 78 ? 'Thriving' : score >= 58 ? 'Positive' : score >= 42 ? 'Mixed' : 'Needs Care');
+    const totalRevenue = safeInt(raw.totalRevenue ?? raw.revenue, 0);
+    const netProfit = typeof raw.netProfit === 'number' && Number.isFinite(raw.netProfit)
+      ? Math.round(raw.netProfit)
+      : (totalRevenue - safeInt(raw.expense, 0));
+    return {
+      monthNumber: Math.max(1, safeInt(raw.monthNumber ?? raw.month, 1)),
+      startDay: Math.max(1, safeInt(raw.startDay, 1)),
+      endDay: Math.max(1, safeInt(raw.endDay, 30)),
+      overallSentiment: sentiment,
+      sentimentScore: score,
+      averageRating: raw.averageRating !== undefined
+        ? String(raw.averageRating)
+        : (typeof raw.avgRating === 'number' ? raw.avgRating.toFixed(1) : '3.5'),
+      totalGuestsServed: Math.max(0, safeInt(raw.totalGuestsServed ?? raw.visitors, 0)),
+      totalRevenue,
+      netProfit,
+      topPraise: mapItems(raw.topPraise || raw.praises),
+      recurringComplaints: mapItems(raw.recurringComplaints || raw.complaints),
+      focusRecommendation: String(raw.focusRecommendation || raw.rec || raw.headline || '')
+    };
+  }
 
   const LEGACY_STAFF_ROLE_MAP = {
     cleaner: 'CLEANER',
@@ -201,10 +265,19 @@
         : [],
       actionTimer: safeNum(v.actionTimer, 0.4),
       stayTimer: safeNum(v.stayTimer, 60),
+      fun: clamp(safeNum(v.fun, safeNum(v.dogFun, 65)), 0, 100),
+      energy: clamp(safeNum(v.energy, 80), 0, 100),
       happiness: safeNum(v.happiness, 80),
-      dogFun: safeNum(v.dogFun, 75),
+      dogFun: safeNum(v.dogFun, safeNum(v.fun, 75)),
       thirst: safeNum(v.thirst, 20),
       dogBladder: safeNum(v.dogBladder, 20),
+      unscoopedWaste: isPlainObject(v.unscoopedWaste)
+        ? {
+          id: String(v.unscoopedWaste.id || ''),
+          fx: safeNum(v.unscoopedWaste.fx, safeNum(v.fx, 17.5)),
+          fy: safeNum(v.unscoopedWaste.fy, safeNum(v.fy, 22.5))
+        }
+        : null,
       wallet: safeNum(v.wallet, 40),
       weeklyFineCount: safeInt(v.weeklyFineCount, 0),
       scoopDiligence: safeNum(v.scoopDiligence, 0.65),
@@ -295,24 +368,41 @@
 
     const structures = Array.isArray(park.structures)
       ? park.structures
-        .filter((s) => isPlainObject(s) && typeof s.type === 'string' && s.type.length > 0)
-        .map((s) => ({
-          id: String(s.id || ''),
-          type: String(s.type),
-          x: safeInt(s.x, 17),
-          y: safeInt(s.y, 17),
-          rotation: ((safeInt(s.rotation, 0) % 4) + 4) % 4,
-          tier: clamp(safeInt(s.tier, 1), 1, 5),
-          condition: clamp(safeNum(s.condition, 100), 0, 100),
-          isBroken: !!s.isBroken,
-          price: Math.max(0, safeInt(s.price, 0)),
-          assignedAttendantId: s.assignedAttendantId || null,
-          usesToday: Math.max(0, safeInt(s.usesToday, 0)),
-          revToday: Math.max(0, safeInt(s.revToday, 0)),
-          totalUses: Math.max(0, safeInt(s.totalUses, safeInt(s.usesToday, 0))),
-          totalRevenue: Math.max(0, safeInt(s.totalRevenue, safeInt(s.revToday, 0)))
-        }))
+        .map((s) => {
+          if (!isPlainObject(s)) return null;
+          const mappedType = normalizeStructureType(s.type);
+          if (!mappedType) return null;
+          return {
+            id: String(s.id || ''),
+            type: mappedType,
+            x: safeInt(s.x, 17),
+            y: safeInt(s.y, 17),
+            rotation: ((safeInt(s.rotation, 0) % 4) + 4) % 4,
+            tier: clamp(safeInt(s.tier, 1), 1, 5),
+            condition: clamp(safeNum(s.condition, 100), 0, 100),
+            isBroken: !!s.isBroken,
+            price: Math.max(0, safeInt(s.price, 0)),
+            assignedAttendantId: s.assignedAttendantId || null,
+            usesToday: Math.max(0, safeInt(s.usesToday, 0)),
+            revToday: Math.max(0, safeInt(s.revToday, 0)),
+            totalUses: Math.max(0, safeInt(s.totalUses, safeInt(s.usesToday, 0))),
+            totalRevenue: Math.max(0, safeInt(s.totalRevenue, safeInt(s.revToday, 0)))
+          };
+        })
+        .filter(Boolean)
       : [];
+
+    const sanitizePolicyMap = (rawPolicies) => {
+      const out = {};
+      if (!isPlainObject(rawPolicies)) return out;
+      for (const [rawKey, val] of Object.entries(rawPolicies)) {
+        const mappedKey = normalizeStructureType(rawKey);
+        if (mappedKey && isPlainObject(val)) {
+          out[mappedKey] = JSON.parse(JSON.stringify(val));
+        }
+      }
+      return out;
+    };
 
     const ownedPlots = Array.isArray(park.ownedPlots) && park.ownedPlots.length > 0
       ? park.ownedPlots
@@ -341,8 +431,8 @@
         }))
         : [],
       structures,
-      ridePricePolicies: isPlainObject(park.ridePricePolicies) ? JSON.parse(JSON.stringify(park.ridePricePolicies)) : {},
-      concessionPricePolicies: isPlainObject(park.concessionPricePolicies) ? JSON.parse(JSON.stringify(park.concessionPricePolicies)) : {},
+      ridePricePolicies: sanitizePolicyMap(park.ridePricePolicies),
+      concessionPricePolicies: sanitizePolicyMap(park.concessionPricePolicies),
       staff: Array.isArray(park.staff) ? park.staff.map(sanitizeStaff).filter(Boolean) : [],
       visitors: Array.isArray(park.visitors) ? park.visitors.map(sanitizeVisitor).filter(Boolean) : [],
       guestProfiles: Array.isArray(park.guestProfiles) ? JSON.parse(JSON.stringify(park.guestProfiles)) : [],
@@ -375,12 +465,15 @@
       },
       payrollLog: Array.isArray(park.payrollLog) ? JSON.parse(JSON.stringify(park.payrollLog)) : [],
       staffFeedbackLog: Array.isArray(park.staffFeedbackLog) ? JSON.parse(JSON.stringify(park.staffFeedbackLog)) : [],
-      pendingMonthlySummary: isPlainObject(park.pendingMonthlySummary) ? JSON.parse(JSON.stringify(park.pendingMonthlySummary)) : null,
-      monthlySummaryHistory: Array.isArray(park.monthlySummaryHistory) ? JSON.parse(JSON.stringify(park.monthlySummaryHistory)) : [],
+      pendingMonthlySummary: sanitizeMonthlySummary(park.pendingMonthlySummary),
+      monthlySummaryHistory: Array.isArray(park.monthlySummaryHistory)
+        ? park.monthlySummaryHistory.map(sanitizeMonthlySummary).filter(Boolean)
+        : [],
       pendingBanEscalationProfileId: park.pendingBanEscalationProfileId || null,
       history: Array.isArray(park.history) ? JSON.parse(JSON.stringify(park.history)) : [],
       weather: String(park.weather || 'SUNNY'),
       forecast: Array.isArray(park.forecast) && park.forecast.length > 0 ? park.forecast.map(String) : ['SUNNY', 'CLOUDY', 'BREEZY'],
+      activeEvent: isPlainObject(park.activeEvent) ? JSON.parse(JSON.stringify(park.activeEvent)) : null,
       spawnAccumulator: safeNum(park.spawnAccumulator, 0),
       camera: {
         centerIsoX: safeNum(cam.centerIsoX, 0),
@@ -584,6 +677,81 @@
       const wObj = isPlainObject(lp.weather) ? lp.weather : {};
       const weather = LEGACY_WEATHER_MAP[String(wObj.current || 'sunny').toLowerCase()] || 'SUNNY';
 
+      const convertLegacyPolicies = (rawPol) => {
+        const outPol = {};
+        if (!isPlainObject(rawPol)) return outPol;
+        for (const [k, p] of Object.entries(rawPol)) {
+          const mapped = normalizeStructureType(k);
+          if (!mapped || !isPlainObject(p)) continue;
+          outPol[mapped] = {
+            referencePrice: Math.max(1, safeInt(p.ref ?? p.referencePrice, 4)),
+            anchorTier: clamp(safeInt(p.anchor ?? p.anchorTier, 1), 1, 5),
+            explicitTier5: !!(p.t5 ?? p.explicitTier5)
+          };
+        }
+        return outPol;
+      };
+
+      const analyticsByDay = {};
+      if (Array.isArray(lp.analyticsHistory)) {
+        for (const a of lp.analyticsHistory) {
+          if (isPlainObject(a)) analyticsByDay[safeInt(a.d, 0)] = safeInt(a.v, 0);
+        }
+      }
+      const history = Array.isArray(fin.hist)
+        ? fin.hist.filter((h) => isPlainObject(h)).map((h) => {
+          const d = Math.max(1, safeInt(h.d, 1));
+          const rev = safeInt(h.a, 0) + safeInt(h.rt, 0) + safeInt(h.c, 0) + safeInt(h.fn, 0);
+          const exp = safeInt(h.w, 0) + safeInt(h.m, 0) + safeInt(h.cs, 0);
+          return {
+            day: d,
+            revenue: rev,
+            expense: exp,
+            guests: analyticsByDay[d] || 0,
+            rating: clamp(safeNum(lp.rating, 1.0), 0.5, 5.0)
+          };
+        })
+        : [];
+
+      const socialFeed = Array.isArray(lp.socialFeed)
+        ? lp.socialFeed.filter((post) => isPlainObject(post)).map((post, idx) => ({
+          id: String(post.id || `post_leg_${idx}`),
+          author: String(post.author || 'Guest & Pup'),
+          handle: String(post.handle || '@barkitect_guest'),
+          breed: String(post.breed || 'Golden Retriever'),
+          stars: clamp(safeInt(post.stars, 5), 1, 5),
+          topic: String(post.topic || 'attractions'),
+          sentiment: String(post.sent || post.sentiment || 'rave'),
+          text: String(post.body || post.text || ''),
+          hashtags: Array.isArray(post.tags) ? post.tags.map(String) : ['#BarkitectPark'],
+          hint: String(post.hint || ''),
+          day: Math.max(1, safeInt(post.day, 1)),
+          likes: Math.max(0, safeInt(post.likes, 0)),
+          liked: !!post.liked,
+          photoData: null,
+          comments: Array.isArray(post.comments) ? JSON.parse(JSON.stringify(post.comments)) : []
+        }))
+        : [];
+
+      const staffFeedbackLog = Array.isArray(lp.staffFeedback)
+        ? lp.staffFeedback.filter((fb) => isPlainObject(fb)).map((fb, idx) => {
+          const rawSent = String(fb.sent || fb.sentiment || 'NEUTRAL').toUpperCase();
+          const sent = rawSent.includes('POS') || rawSent === 'HAPPY' || rawSent === 'RAVE'
+            ? 'POSITIVE'
+            : (rawSent.includes('NEG') || rawSent === 'CONCERN' || rawSent === 'COMPLAINT' ? 'NEGATIVE' : 'NEUTRAL');
+          return {
+            id: String(fb.id || `sfb_leg_${idx}`),
+            staffId: String(fb.staffId || ''),
+            staffName: String(fb.staffName || 'Staff'),
+            role: LEGACY_STAFF_ROLE_MAP[String(fb.role || 'scooper').toLowerCase()] || 'SCOOPER',
+            day: Math.max(1, safeInt(fb.day, 1)),
+            sentiment: sent,
+            category: String(fb.cat || fb.category || 'MORALE').toUpperCase(),
+            message: String(fb.msg || fb.message || '')
+          };
+        })
+        : [];
+
       parks[pid] = sanitizePark({
         parkId: pid,
         unlocked: typeof lp.unlocked === 'boolean' ? lp.unlocked : pid === 'NEIGHBORHOOD_MEADOW',
@@ -602,8 +770,21 @@
           }))
           : [],
         structures,
+        ridePricePolicies: convertLegacyPolicies(lp.ridePricePolicies),
+        concessionPricePolicies: convertLegacyPolicies(lp.concessionPricePolicies),
         staff,
+        guestProfiles: Array.isArray(lp.guestProfiles) ? lp.guestProfiles : [],
+        bannedGuests: Array.isArray(lp.bannedGuests) ? lp.bannedGuests : [],
         litter: Array.isArray(lp.litter) ? lp.litter : [],
+        socialFeed,
+        unreadSocial: Math.max(0, safeInt(lp.unreadSocial, 0)),
+        unreadStaffFeedback: Math.max(0, safeInt(lp.unreadStaffFeedback, 0)),
+        staffFeedbackLog,
+        pendingMonthlySummary: isPlainObject(lp.pendingMonthlySummary) ? sanitizeMonthlySummary(lp.pendingMonthlySummary) : null,
+        monthlySummaryHistory: Array.isArray(lp.monthlySummaryHistory)
+          ? lp.monthlySummaryHistory.map(sanitizeMonthlySummary).filter(Boolean)
+          : [],
+        history,
         weather,
         forecast: Array.isArray(wObj.forecast) && wObj.forecast.length > 0
           ? wObj.forecast.map((f) => LEGACY_WEATHER_MAP[String(f && f.w || 'sunny').toLowerCase()] || 'SUNNY')
@@ -647,7 +828,7 @@
       activeParkId: mapParkId(root.activeParkId || 'meadow'),
       goldenHour: !!root.goldenHour,
       muted: !!root.muted,
-      invertRotation: !!root.invertRotation,
+      invertRotation: typeof root.invertRotation === 'boolean' ? root.invertRotation : true,
       oneFingerMode: String(root.oneFingerMode || 'rotate').toLowerCase() === 'pan' ? 'PAN' : 'ROTATE',
       tutorialStep,
       tutorialV2: true,
@@ -695,6 +876,9 @@
   function validateAndMigrateSavePayload(rawOrObj) {
     let parsed = rawOrObj;
     if (typeof rawOrObj === 'string') {
+      if (rawOrObj.length > MAX_IMPORT_BYTES) {
+        return { ok: false, error: 'Save file exceeds the 12 MB safety limit.' };
+      }
       const trimmed = rawOrObj.trim();
       if (!trimmed) {
         return { ok: false, error: 'Save file is empty.' };
@@ -770,17 +954,24 @@
       return { ok: false, error: 'Save file has an invalid game day.' };
     }
     const meadow = rawData.parks.NEIGHBORHOOD_MEADOW;
-    if (meadow.structures && !Array.isArray(meadow.structures)) {
-      return { ok: false, error: 'Save file has corrupted structure list.' };
-    }
-    if (meadow.staff && !Array.isArray(meadow.staff)) {
-      return { ok: false, error: 'Save file has corrupted staff list.' };
-    }
-    if (meadow.fences && !isPlainObject(meadow.fences)) {
-      return { ok: false, error: 'Save file has corrupted fence data.' };
-    }
-    if (meadow.pathTiles && !isPlainObject(meadow.pathTiles)) {
-      return { ok: false, error: 'Save file has corrupted path data.' };
+    for (const pid of ALL_PARK_IDS) {
+      const pk = rawData.parks[pid];
+      if (typeof pk === 'undefined' || pk === null) continue;
+      if (!isPlainObject(pk)) {
+        return { ok: false, error: `Save file has corrupted park data (${pid}).` };
+      }
+      if (typeof pk.structures !== 'undefined' && !Array.isArray(pk.structures)) {
+        return { ok: false, error: `Save file has corrupted structure list (${pid}).` };
+      }
+      if (typeof pk.staff !== 'undefined' && !Array.isArray(pk.staff)) {
+        return { ok: false, error: `Save file has corrupted staff list (${pid}).` };
+      }
+      if (typeof pk.fences !== 'undefined' && !isPlainObject(pk.fences)) {
+        return { ok: false, error: `Save file has corrupted fence data (${pid}).` };
+      }
+      if (typeof pk.pathTiles !== 'undefined' && !isPlainObject(pk.pathTiles)) {
+        return { ok: false, error: `Save file has corrupted path data (${pid}).` };
+      }
     }
 
     // Infer tutorialIntroConfirmed for older v1 saves cleanly
@@ -1017,8 +1208,8 @@
     function performSaveNow(stateObj, saveOpts) {
       const cfg = saveOpts || {};
       const force = !!cfg.force;
-      currentSeq += 1;
-      const envelope = createCanonicalEnvelope(stateObj, currentSeq);
+      const candidateSeq = currentSeq + 1;
+      const envelope = createCanonicalEnvelope(stateObj, candidateSeq);
       const json = JSON.stringify(envelope);
 
       let nativeOk = false;
@@ -1043,10 +1234,13 @@
       }
 
       const ok = isNative ? nativeOk : browserOk;
+      if (ok) {
+        currentSeq = candidateSeq;
+      }
       return {
         ok,
         saveSeq: currentSeq,
-        savedAt: envelope.savedAt,
+        savedAt: ok ? envelope.savedAt : null,
         target: isNative ? 'android-native' : 'browser-local',
         error: ok ? null : (isNative ? 'Failed to write save to Android storage.' : 'Failed to write save to browser storage (storage may be full or restricted).')
       };
@@ -1055,7 +1249,13 @@
     function save(stateObj, saveOpts) {
       if (writeInFlight) {
         queuedSave = { stateObj, saveOpts };
-        return { ok: true, queued: true, saveSeq: currentSeq };
+        return {
+          ok: false,
+          queued: true,
+          saveSeq: currentSeq,
+          savedAt: null,
+          error: 'Another save is currently in progress; latest snapshot queued.'
+        };
       }
       writeInFlight = true;
       let result;
@@ -1112,9 +1312,11 @@
         }
       }
 
+      const ok = isNative ? nativeOk : browserOk;
       return {
-        ok: isNative ? nativeOk : browserOk,
+        ok,
         saveSeq: currentSeq,
+        savedAt: ok ? envelope.savedAt : null,
         target: isNative ? 'android-native' : 'browser-local'
       };
     }
@@ -1144,9 +1346,12 @@
     FORMAT_ID,
     SCHEMA_VERSION,
     MAX_SUPPORTED_SCHEMA_VERSION,
+    MAX_IMPORT_BYTES,
     SAVE_KEY,
     SAVE_BACKUP_KEY,
     TUTORIAL_STEP_IDS,
+    VALID_STRUCTURE_TYPES,
+    normalizeStructureType,
     buildExportFilename,
     sanitizeClaimedTutorialRewards,
     sanitizeGameState,

@@ -1182,6 +1182,9 @@
         }
         return res;
       }
+      if (res && res.queued) {
+        return res;
+      }
       const errMsg = (res && res.error) || 'Could not save game progress!';
       showToast(errMsg);
       return res || { ok: false, error: errMsg };
@@ -1220,24 +1223,34 @@
   }
 
   function requestImportSave() {
+    if (pendingImportCandidate || state.activeModal === 'importConfirm') {
+      showToast('Please confirm or cancel the active save import first.');
+      return false;
+    }
     const native = window.BarkitectNative;
     if (native && typeof native.requestImportSaveFile === 'function') {
       const started = native.requestImportSaveFile();
       if (!started) {
         showToast('Could not open file picker for import.');
       }
-      return;
+      return started;
     }
     const input = document.getElementById('save-import-file-input');
     if (!input) {
       showToast('File import is unavailable in this browser.');
-      return;
+      return false;
     }
     input.value = '';
     input.click();
+    return true;
   }
 
   function handleRawImportedSave(rawJson, displayName) {
+    if (pendingImportCandidate || state.activeModal === 'importConfirm') {
+      triggerHaptic('warning');
+      showToast('Please confirm or cancel the active save import first.');
+      return false;
+    }
     const validated = SaveCore.validateAndMigrateSavePayload(rawJson);
     if (!validated.ok) {
       triggerHaptic('warning');
@@ -1255,20 +1268,57 @@
   function applyConfirmedImport() {
     if (!pendingImportCandidate || !pendingImportCandidate.stateData) {
       closeModal();
-      return;
+      return false;
     }
     const candidate = pendingImportCandidate;
     pendingImportCandidate = null;
-    state = hydrateStateFromData(candidate.stateData);
-    rebuildNav();
+    const previousState = state;
+    const previousSavedAtIso = lastSavedAtIso;
+
+    let nextState;
+    try {
+      nextState = hydrateStateFromData(candidate.stateData);
+    } catch (_) {
+      triggerHaptic('warning');
+      showToast('Import failed: Could not load save data safely.');
+      closeModal();
+      return false;
+    }
+
+    state = nextState;
+    try {
+      rebuildNav();
+    } catch (_) {
+      state = previousState;
+      lastSavedAtIso = previousSavedAtIso;
+      rebuildNav();
+      triggerHaptic('warning');
+      showToast('Import failed: Save file contains incompatible park data.');
+      closeModal();
+      renderInspector();
+      updateHud();
+      return false;
+    }
+
     const saveRes = saveState(true, { force: true });
+    if (!saveRes || !saveRes.ok) {
+      state = previousState;
+      lastSavedAtIso = previousSavedAtIso;
+      rebuildNav();
+      closeModal();
+      renderInspector();
+      updateHud();
+      triggerHaptic('warning');
+      showToast((saveRes && saveRes.error) || 'Import cancelled: Could not save imported park to storage.');
+      return false;
+    }
+
     closeModal();
     renderInspector();
     updateHud();
-    if (saveRes && saveRes.ok) {
-      const migNote = candidate.migratedFrom ? ' (migrated to current format)' : '';
-      showToast(`Save imported successfully${migNote}!`);
-    }
+    const migNote = candidate.migratedFrom ? ' (migrated to current format)' : '';
+    showToast(`Save imported successfully${migNote}!`);
+    return true;
   }
 
   function executeConfirmedReset() {
@@ -1279,7 +1329,9 @@
     state = createInitialState();
     rebuildNav();
     const res = saveController.resetAllAndSaveFresh(state);
-    lastSavedAtIso = new Date().toISOString();
+    if (res && res.ok) {
+      lastSavedAtIso = res.savedAt || new Date().toISOString();
+    }
     closeModal();
     renderInspector();
     updateHud();
@@ -6535,6 +6587,17 @@
       importFileInput.addEventListener('change', (e) => {
         const file = e.target && e.target.files && e.target.files[0];
         if (!file) return;
+        if (pendingImportCandidate || state.activeModal === 'importConfirm') {
+          triggerHaptic('warning');
+          showToast('Please confirm or cancel the active save import first.');
+          return;
+        }
+        const maxBytes = SaveCore.MAX_IMPORT_BYTES || (12 * 1024 * 1024);
+        if (typeof file.size === 'number' && file.size > maxBytes) {
+          triggerHaptic('warning');
+          showToast('Import failed: Save file exceeds the 12 MB safety limit.');
+          return;
+        }
         const reader = new FileReader();
         reader.onload = () => {
           handleRawImportedSave(String(reader.result || ''), file.name);

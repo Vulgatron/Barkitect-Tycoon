@@ -241,7 +241,9 @@ class LegacySaveMigrationUnitTest {
         assertEquals("PAN", root.optString("oneFingerMode"))
         assertTrue(root.optBoolean("invertRotation"))
         assertTrue(root.optBoolean("migratedFromLegacyAndroid"))
-        assertEquals(7, root.optInt("tutorialStep"))
+        assertTrue(root.optBoolean("tutorialV2"))
+        assertEquals(12, root.optInt("tutorialStep"))
+        assertEquals(12, root.optJSONArray("claimedTutorialRewards")?.length())
 
         val parks = root.optJSONObject("parks")
         assertNotNull(parks)
@@ -269,11 +271,15 @@ class LegacySaveMigrationUnitTest {
         assertEquals(5, slide.optInt("tier"))
         assertEquals(21, slide.optInt("price"))
         assertEquals(6552, slide.optInt("totalRevenue"))
+        val stand = structs.optJSONObject(1)!!
+        assertEquals("TREAT_STAND", stand.optString("type"))
 
         val ridePol = meadow.optJSONObject("ridePricePolicies")!!.optJSONObject("PUPPY_SLIDE")!!
         assertEquals(21, ridePol.optInt("referencePrice"))
         assertEquals(5, ridePol.optInt("anchorTier"))
         assertTrue(ridePol.optBoolean("explicitTier5"))
+        val conPol = meadow.optJSONObject("concessionPricePolicies")!!.optJSONObject("TREAT_STAND")!!
+        assertEquals(14, conPol.optInt("referencePrice"))
 
         // Staff with custom wage, duty, morale, weekly feedback day
         val staff = meadow.optJSONArray("staff")!!

@@ -99,14 +99,15 @@ object UnifiedSaveStore {
             val backup = File(dir, UNIFIED_BACKUP_FILE)
             val backupTemp = File(dir, UNIFIED_BACKUP_TEMP_FILE)
 
-            // Remove old backups and temp files first so recovery cannot restore pre-reset data
-            if (backup.exists()) backup.delete()
-            if (backupTemp.exists()) backupTemp.delete()
-            if (temp.exists()) temp.delete()
-
-            // Write clean fresh state atomically to primary
+            // 1. Write and atomically install clean fresh state FIRST so a write/IO failure
+            //    never destroys the player's existing backup file.
             writeAtomicFile(temp, freshJson)
             replaceFile(temp, primary)
+
+            // 2. Only after fresh primary is safely on disk, clear old backups so recovery
+            //    cannot resurrect pre-reset progress on next launch.
+            if (backup.exists()) backup.delete()
+            if (backupTemp.exists()) backupTemp.delete()
             true
         }.getOrDefault(false)
     }
