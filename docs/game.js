@@ -1,6 +1,6 @@
 (function () {
   const B = (window.Barkitect = window.Barkitect || {});
-  const { IsoMath, ParkNav, ParkRenderer, SaveCore, StaffSystem } = B;
+  const { IsoMath, ParkNav, ParkRenderer, SaveCore, StaffSystem, RotationController } = B;
 
   const SAVE_KEY = SaveCore ? SaveCore.SAVE_KEY : 'barkitect_tycoon_pwa_v1';
   const GATE_LOCKED_MESSAGE = 'Build your park fence before placing the entrance gate.';
@@ -2553,6 +2553,7 @@
       return;
     }
     const prevTool = state.tool;
+    if (rotationController) rotationController.clearSessionIfToolLeft(tool);
     PauseManager.syncForToolChange(prevTool, tool);
     state.tool = tool;
     state.ghost = null;
@@ -2560,28 +2561,7 @@
   }
 
   function evaluateStructurePlacement(park, type, tx, ty, rot, ignoreId = null) {
-    const fake = { type, x: tx, y: ty, rotation: rot };
-    const { w, h } = ParkNav.structSize(fake, CATALOG);
-    for (let dx = 0; dx < w; dx++) {
-      for (let dy = 0; dy < h; dy++) {
-        const cx = tx + dx;
-        const cy = ty + dy;
-        if (!ParkNav.isTileOwned(park, cx, cy)) {
-          return { valid: false, reason: 'outside_bounds' };
-        }
-        if (cx === park.entranceTile.x && cy === park.entranceTile.y) {
-          return { valid: false, reason: 'overlap' };
-        }
-        for (const s of park.structures) {
-          if (s.id === ignoreId) continue;
-          const sz = ParkNav.structSize(s, CATALOG);
-          if (cx >= s.x && cx < s.x + sz.w && cy >= s.y && cy < s.y + sz.h) {
-            return { valid: false, reason: 'overlap' };
-          }
-        }
-      }
-    }
-    return { valid: true, reason: 'ok' };
+    return RotationController.evaluateStructurePlacement(park, CATALOG, ParkNav, type, tx, ty, rot, ignoreId);
   }
 
   function canPlaceStructure(park, type, tx, ty, rot, ignoreId = null) {
@@ -2591,101 +2571,43 @@
   const ROTATION_DIRECTION_LABELS = ['South (0°)', 'West (90°)', 'North (180°)', 'East (270°)'];
 
   function rotationLabel(rot) {
-    return ROTATION_DIRECTION_LABELS[(((rot || 0) % 4) + 4) % 4];
+    return ROTATION_DIRECTION_LABELS[RotationController.normalizeRotation(rot)];
   }
 
-  function enterRotateMode(structureId) {
-    const park = activePark();
-    const s = park.structures.find((x) => x.id === structureId);
-    if (!s) return false;
-    if (!TutorialGate.isInspectorActionAllowed('rotate')) {
-      tutorialLockNotice();
-      return false;
-    }
-    const origRot = (((s.rotation || 0) % 4) + 4) % 4;
-    state.inspector = null;
-    renderInspector();
-    state.itemRotation = origRot;
-    setTool({ kind: 'rotate', structureId: s.id, originalRotation: origRot });
-    const check = evaluateStructurePlacement(park, s.type, s.x, s.y, origRot, s.id);
-    state.ghost = { tile: { x: s.x, y: s.y }, edge: null, valid: check.valid, reason: check.reason };
-    triggerHaptic('light');
-    updateHud();
-    return true;
+  // Single shared rotation controller used by Inspect, Move, tap-to-rotate, and keyboard shortcuts
+  const rotationController = RotationController.createSessionController({
+    getPark: activePark,
+    getState: () => state,
+    catalog: CATALOG,
+    parkNav: ParkNav,
+    canStartRotation: () => TutorialGate.isInspectorActionAllowed('rotate'),
+    onBlockedStart: () => tutorialLockNotice(),
+    setTool,
+    setInspector: (insp) => {
+      state.inspector = insp;
+      renderInspector();
+    },
+    rebuildNav,
+    saveState,
+    updateHud,
+    showToast,
+    triggerHaptic
+  });
+
+  function enterRotateMode(structureId, returnSource = 'inspect') {
+    return rotationController.open(structureId, returnSource).ok;
   }
 
   function stepRotateMode(delta = 1) {
-    const park = activePark();
-    const tool = state.tool;
-    if (!tool || tool.kind !== 'rotate' || !tool.structureId) return false;
-    const s = park.structures.find((x) => x.id === tool.structureId);
-    if (!s) return false;
-    const nextRot = ((((state.itemRotation || 0) + delta) % 4) + 4) % 4;
-    const check = evaluateStructurePlacement(park, s.type, s.x, s.y, nextRot, s.id);
-    state.itemRotation = nextRot;
-    state.ghost = { tile: { x: s.x, y: s.y }, edge: null, valid: check.valid, reason: check.reason };
-    if (!check.valid) {
-      triggerHaptic('warning');
-      showToast(
-        check.reason === 'outside_bounds'
-          ? 'Cannot rotate here — the new orientation extends outside the buildable park area.'
-          : 'Cannot rotate here — the new orientation would collide with another object.'
-      );
-    } else {
-      triggerHaptic('light');
-    }
-    updateHud();
-    return check.valid;
+    return rotationController.step(delta).valid;
   }
 
   function confirmRotateMode() {
-    const park = activePark();
-    const tool = state.tool;
-    if (!tool || tool.kind !== 'rotate' || !tool.structureId) return false;
-    const s = park.structures.find((x) => x.id === tool.structureId);
-    if (!s) {
-      setTool({ kind: 'inspect' });
-      return false;
-    }
-    const targetRot = (((state.itemRotation || 0) % 4) + 4) % 4;
-    const check = evaluateStructurePlacement(park, s.type, s.x, s.y, targetRot, s.id);
-    if (!check.valid) {
-      state.ghost = { tile: { x: s.x, y: s.y }, edge: null, valid: false, reason: check.reason };
-      triggerHaptic('warning');
-      showToast(
-        check.reason === 'outside_bounds'
-          ? 'Cannot rotate here — the new orientation extends outside the buildable park area.'
-          : 'Cannot rotate here — the new orientation would collide with another object.'
-      );
-      updateHud();
-      return false;
-    }
-    // Keep exact (s.x, s.y) position, ownership, tier, condition, staff/visitor assignments intact
-    s.rotation = targetRot;
-    rebuildNav();
-    saveState(true);
-    setTool({ kind: 'inspect' });
-    state.inspector = { kind: 'structure', id: s.id };
-    renderInspector();
-    triggerHaptic('medium');
-    showToast(`Rotated ${CATALOG.STRUCTURES[s.type]?.short || s.type}!`);
-    return true;
+    return rotationController.confirm().confirmed;
   }
 
   function cancelRotateMode() {
-    const tool = state.tool;
-    if (!tool || tool.kind !== 'rotate') return false;
-    const origRot = typeof tool.originalRotation === 'number' ? tool.originalRotation : 0;
-    const structId = tool.structureId;
-    state.itemRotation = origRot;
-    setTool({ kind: 'inspect' });
-    if (structId && activePark().structures.some((x) => x.id === structId)) {
-      state.inspector = { kind: 'structure', id: structId };
-      renderInspector();
-    }
-    triggerHaptic('light');
-    showToast('Rotation cancelled — original orientation kept.');
-    return true;
+    return rotationController.cancel().cancelled;
   }
 
   function tryRotateActivePlacement() {
@@ -2693,51 +2615,29 @@
     const park = activePark();
     const tool = state.tool;
     if (!tool) return false;
-    if (tool.kind === 'rotate' && tool.structureId) {
-      return stepRotateMode(delta);
-    }
-    let type = null;
-    let ignoreId = null;
-    let anchorTile = null;
 
-    if (tool.kind === 'structure') {
-      type = tool.type;
-      anchorTile = (state.ghost && state.ghost.tile) ? state.ghost.tile : null;
-    } else if (tool.kind === 'relocate' && tool.structureId) {
-      const orig = park.structures.find((x) => x.id === tool.structureId);
-      if (!orig) return false;
-      type = orig.type;
-      ignoreId = orig.id;
-      anchorTile = (state.ghost && state.ghost.tile) ? state.ghost.tile : { x: orig.x, y: orig.y };
-    } else {
-      return false;
+    // All existing-object rotations (both Inspect -> Rotate and Move -> Rotate) use the single shared RotationController
+    if (
+      (tool.kind === 'rotate' && tool.structureId) ||
+      (tool.kind === 'relocate' && tool.structureId && !tool.movingGate)
+    ) {
+      return rotationController.step(delta).ok;
     }
 
-    const nextRot = ((((state.itemRotation || 0) + delta) % 4) + 4) % 4;
-    if (tool.kind === 'relocate') {
-      state.itemRotation = nextRot;
-      if (anchorTile) {
-        const check = evaluateStructurePlacement(park, type, anchorTile.x, anchorTile.y, nextRot, ignoreId);
-        state.ghost = {
-          tile: { x: anchorTile.x, y: anchorTile.y },
-          edge: state.ghost ? state.ghost.edge : null,
-          valid: check.valid,
-          reason: check.reason
-        };
-      }
-      triggerHaptic('light');
-      updateHud();
-      return true;
-    }
+    // Pre-placement orientation for brand-new unbuilt structures from the Build dock
+    if (tool.kind !== 'structure') return false;
+    const type = tool.type;
+    const anchorTile = (state.ghost && state.ghost.tile) ? state.ghost.tile : null;
+    const nextRot = RotationController.normalizeRotation((state.itemRotation || 0) + delta);
 
     if (anchorTile) {
-      const check = evaluateStructurePlacement(park, type, anchorTile.x, anchorTile.y, nextRot, ignoreId);
+      const check = evaluateStructurePlacement(park, type, anchorTile.x, anchorTile.y, nextRot, null);
       if (!check.valid) {
         triggerHaptic('warning');
         showToast(
           check.reason === 'outside_bounds'
             ? 'Cannot rotate here — outside buildable park area.'
-            : 'Cannot rotate here — this would overlap another object.'
+            : 'Cannot rotate here — the new orientation would collide with another object.'
         );
         return false;
       }
@@ -3147,24 +3047,20 @@
     const rotCancel = document.getElementById('rotate-cancel-btn');
 
     if (state.tool.kind === 'rotate' && state.tool.structureId) {
+      const rotBanner = rotationController.getToolbarViewState();
       moveBanner.classList.remove('hidden');
-      const s = park.structures.find((x) => x.id === state.tool.structureId) || null;
-      const rotValid = state.ghost ? !!state.ghost.valid : true;
-      const itemLabel = s ? (CATALOG.STRUCTURES[s.type]?.short || s.type) : 'Object';
-      moveBanner.classList.toggle('blocked', !rotValid);
+      moveBanner.classList.toggle('blocked', !!(rotBanner && rotBanner.blocked));
       if (bannerText) {
-        bannerText.textContent = rotValid
-          ? `ROTATE: ${itemLabel} — Tap Object or Arrows`
-          : `BLOCKED: ${itemLabel} collides — rotate to a clear spot`;
+        bannerText.textContent = rotBanner ? rotBanner.text : 'ROTATE — Tap Object or Arrows';
       }
       if (rotCcw) rotCcw.classList.remove('hidden');
       if (rotCw) rotCw.classList.remove('hidden');
       if (rotCancel) rotCancel.classList.remove('hidden');
       if (moveDone) {
-        moveDone.textContent = '✓ Done';
+        moveDone.textContent = rotBanner ? rotBanner.doneText : '✓ Done';
         moveDone.classList.remove('coral');
         moveDone.classList.add('primary');
-        moveDone.disabled = !rotValid;
+        moveDone.disabled = !!(rotBanner && rotBanner.doneDisabled);
       }
     } else if (state.tool.kind === 'relocate') {
       moveBanner.classList.remove('hidden');
@@ -4381,14 +4277,15 @@
         };
       }
       document.getElementById('insp-rotate').onclick = () => {
-        enterRotateMode(s.id);
+        enterRotateMode(s.id, 'inspect');
       };
       document.getElementById('insp-move').onclick = () => {
         if (!TutorialGate.isInspectorActionAllowed('move')) return tutorialLockNotice();
         state.inspector = null; renderInspector();
-        state.itemRotation = ((s.rotation || 0) % 4 + 4) % 4;
+        state.itemRotation = RotationController.normalizeRotation(s.rotation);
         setTool({ kind: 'relocate', movingGate: false, structureId: s.id });
         state.ghost = { tile: { x: s.x, y: s.y }, edge: null, valid: true };
+        updateHud();
       };
       document.getElementById('insp-sell').onclick = () => {
         if (!TutorialGate.isInspectorActionAllowed('sell')) return tutorialLockNotice();

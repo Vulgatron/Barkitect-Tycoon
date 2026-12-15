@@ -386,11 +386,13 @@ test('5. Game logic wiring verifies PauseManager, tutorial Back/Next, tutorial i
   assert.ok(gameJs.includes('syncForToolChange(prevTool, nextTool)'));
   assert.ok(gameJs.includes('state.preBuildSpeed'));
 
-  // Rotation collision validation & clear feedback messages
+  // Rotation collision validation & clear feedback messages (unified in RotationController)
+  const rotationControllerJs = fs.readFileSync('docs/rotation_controller.js', 'utf8');
   assert.ok(gameJs.includes('function evaluateStructurePlacement('));
   assert.ok(gameJs.includes('function tryRotateActivePlacement()'));
-  assert.ok(gameJs.includes('Cannot rotate here — this would overlap another object.'));
-  assert.ok(gameJs.includes('Cannot rotate here — outside buildable park area.'));
+  assert.ok(gameJs.includes('RotationController.createSessionController('));
+  assert.ok(rotationControllerJs.includes('Cannot rotate here — the new orientation would collide with another object.'));
+  assert.ok(rotationControllerJs.includes('Cannot rotate here — the new orientation extends outside the buildable park area.'));
 });
 
 test('6. Landscape orientation is enforced across AndroidManifest, MainActivity, PWA manifests, and web portrait guard', () => {
