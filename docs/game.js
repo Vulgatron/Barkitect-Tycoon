@@ -931,6 +931,7 @@
       preBuildSpeed: null,
       preMoveSpeed: null,
       preDecisionSpeed: null,
+      preMenuSpeed: null,
       prePortraitSpeed: null,
       isPortraitBlocked: false,
       elapsedSec: 0,
@@ -946,6 +947,8 @@
       tutorialViewStep: 0,
       tutorialV2: true,
       tutorialIntroConfirmed: false,
+      tutorialAwaitingContinue: false,
+      tutorialCompleteNote: null,
       claimedTutorialRewards: [],
       tutorialProgress: {
         pathsPlaced: 0,
@@ -1105,6 +1108,10 @@
     if (loaded.tutorialStep === 0 && !loaded.tutorialIntroConfirmed) {
       loaded.simSpeed = 0;
     }
+    loaded.tutorialAwaitingContinue = !!(loaded.tutorialAwaitingContinue && loaded.tutorialStep < 12);
+    loaded.tutorialCompleteNote = typeof loaded.tutorialCompleteNote === 'string' && loaded.tutorialCompleteNote.trim()
+      ? loaded.tutorialCompleteNote.trim().slice(0, 180)
+      : null;
     if (!loaded.tutorialProgress || typeof loaded.tutorialProgress !== 'object') {
       loaded.tutorialProgress = { pathsPlaced: 0, fencesPlaced: 0, cameraMoved: false, demoBrokenId: null, priceAdjusted: false };
     }
@@ -1146,6 +1153,7 @@
       preBuildSpeed: null,
       preMoveSpeed: null,
       preDecisionSpeed: null,
+      preMenuSpeed: null,
       prePortraitSpeed: null,
       isPortraitBlocked: false
     }));
@@ -1265,6 +1273,9 @@
 
   function executeConfirmedReset() {
     pendingImportCandidate = null;
+    if (rotationController && rotationController.isActive()) {
+      rotationController.clearSessionIfToolLeft({ kind: 'inspect' });
+    }
     state = createInitialState();
     rebuildNav();
     const res = saveController.resetAllAndSaveFresh(state);
@@ -2268,10 +2279,12 @@
     ));
   }
 
+  const MENU_PAUSE_MODALS = new Set(['settings', 'resetConfirm', 'importConfirm', 'skipTutorialConfirm']);
+
   const PauseManager = {
     isBuildTool: isBuildPauseTool,
     hasExternalPause() {
-      return isTutorialIntroPaused() || state.preDecisionSpeed !== null || !!state.isPortraitBlocked;
+      return isTutorialIntroPaused() || state.preDecisionSpeed !== null || state.preMenuSpeed !== null || !!state.isPortraitBlocked;
     },
     requestSpeed(spd) {
       if (this.hasExternalPause()) {
@@ -2306,9 +2319,39 @@
         }
       }
     },
+    enterMenuPause() {
+      if (state.preMenuSpeed === null) {
+        if (isBuildPauseTool(state.tool) || state.preDecisionSpeed !== null || isTutorialIntroPaused() || state.isPortraitBlocked) {
+          state.simSpeed = 0;
+          return;
+        }
+        if (state.simSpeed > 0) {
+          state.preMenuSpeed = state.simSpeed;
+          state.simSpeed = 0;
+        }
+      } else {
+        state.simSpeed = 0;
+      }
+    },
+    exitMenuPause() {
+      if (state.preMenuSpeed !== null) {
+        const restored = state.preMenuSpeed;
+        state.preMenuSpeed = null;
+        if (isBuildPauseTool(state.tool)) {
+          if (state.preBuildSpeed === null) state.preBuildSpeed = restored;
+          state.simSpeed = 0;
+        } else if (!isTutorialIntroPaused() && state.preDecisionSpeed === null && !state.isPortraitBlocked) {
+          state.simSpeed = restored;
+        } else {
+          state.simSpeed = 0;
+        }
+      }
+    },
     enterDecisionPause() {
       if (state.preDecisionSpeed === null) {
-        const effectiveSpeed = state.preBuildSpeed !== null ? state.preBuildSpeed : state.simSpeed;
+        const effectiveSpeed = state.preBuildSpeed !== null
+          ? state.preBuildSpeed
+          : (state.preMenuSpeed !== null ? state.preMenuSpeed : state.simSpeed);
         if (effectiveSpeed > 0) {
           state.preDecisionSpeed = effectiveSpeed;
           state.simSpeed = 0;
@@ -2322,7 +2365,7 @@
         if (isBuildPauseTool(state.tool)) {
           state.preBuildSpeed = restored;
           state.simSpeed = 0;
-        } else if (!isTutorialIntroPaused() && !state.isPortraitBlocked) {
+        } else if (!isTutorialIntroPaused() && state.preMenuSpeed === null && !state.isPortraitBlocked) {
           state.simSpeed = restored;
         }
       }
@@ -2335,7 +2378,9 @@
         if (state.prePortraitSpeed === null) {
           state.prePortraitSpeed = state.preBuildSpeed !== null
             ? state.preBuildSpeed
-            : (state.preDecisionSpeed !== null ? state.preDecisionSpeed : state.simSpeed);
+            : (state.preDecisionSpeed !== null
+              ? state.preDecisionSpeed
+              : (state.preMenuSpeed !== null ? state.preMenuSpeed : state.simSpeed));
         }
         state.simSpeed = 0;
       } else if (state.prePortraitSpeed !== null) {
@@ -2344,7 +2389,7 @@
         if (isBuildPauseTool(state.tool)) {
           if (state.preBuildSpeed === null) state.preBuildSpeed = restored;
           state.simSpeed = 0;
-        } else if (isTutorialIntroPaused() || state.preDecisionSpeed !== null) {
+        } else if (isTutorialIntroPaused() || state.preDecisionSpeed !== null || state.preMenuSpeed !== null) {
           state.simSpeed = 0;
         } else {
           state.simSpeed = restored;
@@ -3304,7 +3349,7 @@
       title: 'Explore in 3D',
       grant: 40,
       body: () => state.oneFingerMode === 'ROTATE'
-        ? 'Drag with 1 finger to orbit 360° (invert rotation ON), drag with 2 fingers to pan, pinch to zoom, or use the glowing 3D Compass controls.'
+        ? `Drag with 1 finger to orbit 360° (invert rotation ${state.invertRotation ? 'ON' : 'OFF'}), drag with 2 fingers to pan, pinch to zoom, or use the glowing 3D Compass controls.`
         : 'Drag with 1 finger to pan, drag with 2 fingers to orbit 360°, pinch to zoom, or use the glowing 3D Compass controls.',
       progress: () => null,
       allowedTabs: [],
@@ -3642,7 +3687,7 @@
       return !spec || spec.allowedTabs.includes(tab);
     },
     isModalAllowed(kind) {
-      if (kind === 'settings' || kind === 'importConfirm' || kind === 'resetConfirm') return true;
+      if (kind === 'settings' || kind === 'importConfirm' || kind === 'resetConfirm' || kind === 'skipTutorialConfirm') return true;
       if (kind === 'fourthBanEscalation' || kind === 'monthlySummary') return true;
       if (isTutorialIntroPaused()) return false;
       if (kind === 'hireConfirm') return !isTutorialActive() || state.tutorialStep === 8;
@@ -3759,13 +3804,33 @@
     addPopup(park, target.x + 0.5, target.y + 0.5, '⚠ Needs Repair!', '#e85d56');
   }
 
+  function enterTutorialStepHooks(stepIndex) {
+    const park = activePark();
+    if (stepIndex === 3 && park && Array.isArray(park.paddocks) && park.paddocks.length > 0) {
+      completeTutorialStep(3, 'Your fenced dog paddock is already ready!');
+      return;
+    }
+    if (stepIndex === 10) {
+      triggerTutorialDemoBreakdown(park);
+    } else if (stepIndex === 11) {
+      state.inspector = null;
+      renderInspector();
+      if ((park.ownedPlots || []).length >= 9) {
+        completeTutorialStep(11, 'All parcels already owned!');
+      }
+    }
+  }
+
   function completeTutorialStep(expectedStep, customNote) {
     if (state.tutorialStep !== expectedStep) return;
+    if (state.tutorialAwaitingContinue) return;
+    if (expectedStep === 0 && !state.tutorialIntroConfirmed) return;
     const spec = TUTORIAL_STEPS[expectedStep];
     if (!spec) return;
     const awardedGrant = claimTutorialRewardOnce(spec);
-    state.tutorialStep = expectedStep + 1;
-    state.tutorialViewStep = Math.min(state.tutorialStep, TUTORIAL_STEPS.length - 1);
+    state.tutorialAwaitingContinue = true;
+    state.tutorialCompleteNote = customNote || null;
+    state.tutorialViewStep = expectedStep;
     const prevTool = state.tool;
     if (rotationController) rotationController.clearSessionIfToolLeft({ kind: 'inspect' });
     PauseManager.syncForToolChange(prevTool, { kind: 'inspect' });
@@ -3777,34 +3842,39 @@
     state.dockExpanded = false;
     triggerHaptic('medium');
 
+    const isFinalStep = expectedStep >= TUTORIAL_STEPS.length - 1;
+    const grantTxt = awardedGrant > 0
+      ? (isFinalStep ? ` +$${awardedGrant} Graduation Bonus` : ` +$${awardedGrant} Grant`)
+      : '';
+    showToast(customNote
+      ? `✓ ${customNote}${awardedGrant > 0 ? ` (+$${awardedGrant} Grant)` : ''} — Tap ${isFinalStep ? 'Finish Tutorial' : 'Continue'}!`
+      : `✓ ${spec.title} complete!${grantTxt} — Tap ${isFinalStep ? 'Finish Tutorial' : 'Continue'}!`);
+
+    saveState(true);
+    updateHud();
+  }
+
+  function advanceTutorialContinue() {
+    if (!isTutorialActive() || !state.tutorialAwaitingContinue) return;
+    const completedStep = state.tutorialStep;
+    state.tutorialAwaitingContinue = false;
+    state.tutorialCompleteNote = null;
+    state.tutorialStep = completedStep + 1;
+    state.tutorialViewStep = Math.min(state.tutorialStep, TUTORIAL_STEPS.length - 1);
+    triggerHaptic('light');
+
     if (state.tutorialStep >= TUTORIAL_STEPS.length) {
       state.inspector = null;
       renderInspector();
-      const bonusTxt = awardedGrant > 0 ? ` +$${awardedGrant} Graduation Bonus` : '';
-      showToast(`🎉 Tutorial Complete!${bonusTxt} — Full Park Unlocked!`);
+      showToast('🎉 Tutorial Complete! Full Park Unlocked!');
       saveState(true);
       updateHud();
       return;
     }
 
     const nextSpec = TUTORIAL_STEPS[state.tutorialStep];
-    const grantTxt = awardedGrant > 0 ? ` +$${awardedGrant} Grant` : '';
-    showToast(customNote
-      ? `✓ ${customNote}${awardedGrant > 0 ? ` (+$${awardedGrant} Grant)` : ''}`
-      : `✓ ${spec.title} complete!${grantTxt} → Next: ${nextSpec.title}`);
-
-    // On entering Step 11 (index 10): trigger quick demo breakdown on a built attraction
-    if (state.tutorialStep === 10) {
-      triggerTutorialDemoBreakdown(activePark());
-    } else if (state.tutorialStep === 11) {
-      state.inspector = null;
-      renderInspector();
-      if ((activePark().ownedPlots || []).length >= 9) {
-        completeTutorialStep(11, 'All parcels already owned!');
-        return;
-      }
-    }
-
+    showToast(`Step ${state.tutorialStep + 1}/${TUTORIAL_STEPS.length}: ${nextSpec.title}`);
+    enterTutorialStepHooks(state.tutorialStep);
     saveState(true);
     updateHud();
   }
@@ -3889,16 +3959,26 @@
     const activeStep = state.tutorialStep;
     const viewStep = getTutorialViewStep();
     const isReviewing = viewStep < activeStep;
+    const isAwaiting = !isReviewing && !!state.tutorialAwaitingContinue;
     const spec = TUTORIAL_STEPS[viewStep];
     const activeSpec = TUTORIAL_STEPS[activeStep];
     card.classList.remove('hidden');
     document.getElementById('tutorial-badge').textContent = `STEP ${viewStep + 1}/${TUTORIAL_STEPS.length}`;
     document.getElementById('tutorial-title').textContent = spec.title;
-    document.getElementById('tutorial-body').textContent = typeof spec.body === 'function' ? spec.body(park) : spec.body;
+    if (isAwaiting) {
+      const nextStepSpec = TUTORIAL_STEPS[activeStep + 1];
+      const lead = state.tutorialCompleteNote || `${spec.title} complete!`;
+      const follow = nextStepSpec
+        ? `Next up: ${nextStepSpec.title}. Tap Continue when you are ready.`
+        : 'All 12 guided steps finished! Tap Finish Tutorial to unlock full park controls.';
+      document.getElementById('tutorial-body').textContent = `${lead} ${follow}`;
+    } else {
+      document.getElementById('tutorial-body').textContent = typeof spec.body === 'function' ? spec.body(park) : spec.body;
+    }
 
     const visualEl = document.getElementById('tutorial-visual-hint');
     if (visualEl) {
-      const hintHtml = typeof spec.visualHint === 'function' ? spec.visualHint(park) : '';
+      const hintHtml = !isAwaiting && typeof spec.visualHint === 'function' ? spec.visualHint(park) : '';
       if (hintHtml) {
         if (visualEl.dataset.stepId !== spec.id) {
           visualEl.innerHTML = hintHtml;
@@ -3923,7 +4003,7 @@
     }
 
     const progRow = document.getElementById('tutorial-progress-row');
-    const prog = !isReviewing && typeof spec.progress === 'function' ? spec.progress(park) : null;
+    const prog = !isReviewing && !isAwaiting && typeof spec.progress === 'function' ? spec.progress(park) : null;
     if (prog && prog.max > 0) {
       progRow.classList.remove('hidden');
       const pct = Math.min(100, Math.max(0, (prog.cur / prog.max) * 100));
@@ -3962,9 +4042,20 @@
       confirmRow.classList.toggle('hidden', !(viewStep === 0 && isTutorialIntroPaused()));
     }
 
-    const targetSelectors = !isReviewing && activeSpec
-      ? (typeof activeSpec.targets === 'function' ? activeSpec.targets(park) : (activeSpec.targets || []))
-      : [];
+    const continueRow = document.getElementById('tutorial-continue-row');
+    const continueBtn = document.getElementById('tutorial-continue-btn');
+    if (continueRow && continueBtn) {
+      continueRow.classList.toggle('hidden', !isAwaiting);
+      if (isAwaiting) {
+        continueBtn.textContent = activeStep >= TUTORIAL_STEPS.length - 1 ? 'Finish Tutorial →' : 'Continue →';
+      }
+    }
+
+    const targetSelectors = isAwaiting
+      ? ['#tutorial-continue-btn']
+      : (!isReviewing && activeSpec
+        ? (typeof activeSpec.targets === 'function' ? activeSpec.targets(park) : (activeSpec.targets || []))
+        : []);
     for (const sel of targetSelectors) {
       document.querySelectorAll(sel).forEach((el) => {
         if (!el.classList.contains('hidden')) el.classList.add('tutorial-spotlight');
@@ -4583,6 +4674,11 @@
       tutorialLockNotice();
       return;
     }
+    if (MENU_PAUSE_MODALS.has(kind) && (isTutorialActive() || kind === 'skipTutorialConfirm')) {
+      PauseManager.enterMenuPause();
+    } else if (!MENU_PAUSE_MODALS.has(kind) && state.preMenuSpeed !== null) {
+      PauseManager.exitMenuPause();
+    }
     state.activeModal = kind;
     const backdrop = document.getElementById('modal-backdrop');
     const modalCard = document.getElementById('modal-card');
@@ -4662,12 +4758,12 @@
               <div class="fg-title">Gate Admission <span class="fg-outline-chip ${admEval.badgeCls}">${admEval.badge}</span></div>
               <div class="fg-meta">Allowed: $${ENFORCEMENT.MIN_ADMISSION_FEE}–$${ENFORCEMENT.MAX_ADMISSION_FEE} • Fair value ~$${admEval.fairFee}</div>
             </div>
-            <div class="fg-price-big">$${park.admissionFee}</div>
+            <div class="fg-price-big" id="price-adm-big">$${park.admissionFee}</div>
           </div>
           <div class="fg-row">
             <div class="fg-stepper-group">
               <button type="button" class="fg-circle-step" id="price-adm-dn">−</button>
-              <div class="fg-num-box"><span class="cur">$</span><span>${park.admissionFee}</span></div>
+              <div class="fg-num-box"><span class="cur">$</span><span id="price-adm-box">${park.admissionFee}</span></div>
               <button type="button" class="fg-circle-step" id="price-adm-up">+</button>
             </div>
             <button type="button" class="fg-link-btn" id="price-adm-fair">Set Fair ($${admEval.fairFee})</button>
@@ -4709,15 +4805,27 @@
         }
         return false;
       };
-      const updateAdm = (val) => {
+      const updateAdm = (val, commit = true) => {
         park.admissionFee = Math.max(ENFORCEMENT.MIN_ADMISSION_FEE, Math.min(ENFORCEMENT.MAX_ADMISSION_FEE, Math.round(val)));
+        if (!commit) {
+          const pct = Math.round(((park.admissionFee - ENFORCEMENT.MIN_ADMISSION_FEE) / Math.max(1, ENFORCEMENT.MAX_ADMISSION_FEE - ENFORCEMENT.MIN_ADMISSION_FEE)) * 100);
+          const sliderEl = document.getElementById('price-adm-slider');
+          if (sliderEl && sliderEl.style && sliderEl.style.setProperty) sliderEl.style.setProperty('--pct', `${pct}%`);
+          const bigEl = document.getElementById('price-adm-big');
+          if (bigEl) bigEl.textContent = `$${park.admissionFee}`;
+          const boxEl = document.getElementById('price-adm-box');
+          if (boxEl) boxEl.textContent = String(park.admissionFee);
+          return;
+        }
         saveState(true);
         if (!onTutorialPriceAdjusted()) openModal('prices');
       };
-      document.getElementById('price-adm-dn').onclick = () => updateAdm(park.admissionFee - 1);
-      document.getElementById('price-adm-up').onclick = () => updateAdm(park.admissionFee + 1);
-      document.getElementById('price-adm-fair').onclick = () => updateAdm(admEval.fairFee);
-      document.getElementById('price-adm-slider').oninput = (e) => updateAdm(Number(e.target.value));
+      document.getElementById('price-adm-dn').onclick = () => updateAdm(park.admissionFee - 1, true);
+      document.getElementById('price-adm-up').onclick = () => updateAdm(park.admissionFee + 1, true);
+      document.getElementById('price-adm-fair').onclick = () => updateAdm(admEval.fairFee, true);
+      const admSlider = document.getElementById('price-adm-slider');
+      admSlider.oninput = (e) => updateAdm(Number(e.target.value), false);
+      admSlider.onchange = (e) => updateAdm(Number(e.target.value), true);
 
       body.querySelectorAll('[data-pstep-type]').forEach((b) => {
         b.onclick = () => {
@@ -4730,6 +4838,13 @@
       });
       body.querySelectorAll('[data-prange-type]').forEach((inp) => {
         inp.oninput = () => {
+          const nextRef = Number(inp.value);
+          setTypeReferencePrice(park, inp.dataset.prangeType, nextRef);
+          const maxRef = Math.max(2, Number(inp.max) || 30);
+          const pct = Math.round(((nextRef - 1) / Math.max(1, maxRef - 1)) * 100);
+          if (inp.style && inp.style.setProperty) inp.style.setProperty('--pct', `${pct}%`);
+        };
+        inp.onchange = () => {
           setTypeReferencePrice(park, inp.dataset.prangeType, Number(inp.value));
           saveState(true);
           if (!onTutorialPriceAdjusted()) openModal('prices');
@@ -4831,12 +4946,18 @@
           if (!s) return;
           const cost = emergencyRepairCost(s);
           if (state.cash < cost) return showToast(`Need $${cost}!`);
-          state.cash -= cost; s.condition = 100; s.isBroken = false; triggerHaptic('light');
+          state.cash -= cost;
+          park.todayExpense.builds = (park.todayExpense.builds || 0) + cost;
+          s.condition = 100;
+          s.isBroken = false;
+          triggerHaptic('light');
           if (state.tutorialStep === 10) {
             completeTutorialStep(10);
             return;
           }
-          updateHud(); openModal('inventory');
+          saveState(true);
+          updateHud();
+          openModal('inventory');
         };
       });
       body.querySelectorAll('[data-upg-s]').forEach((b) => {
@@ -5667,13 +5788,18 @@
       document.getElementById('set-golden').onclick = () => { state.goldenHour = !state.goldenHour; saveState(true); openModal('settings'); };
       document.getElementById('btn-replay-tutorial').onclick = () => {
         const prevTool = state.tool;
+        if (rotationController) rotationController.clearSessionIfToolLeft({ kind: 'inspect' });
         PauseManager.syncForToolChange(prevTool, { kind: 'inspect' });
         state.tutorialStep = 0;
         state.tutorialViewStep = 0;
         state.tutorialV2 = true;
         state.tutorialIntroConfirmed = false;
+        state.tutorialAwaitingContinue = false;
+        state.tutorialCompleteNote = null;
         state.simSpeed = 0;
         state.preBuildSpeed = null;
+        state.preMenuSpeed = null;
+        state.preDecisionSpeed = null;
         state.tutorialProgress = createFreshTutorialProgress();
         state.dockExpanded = false;
         state.inspector = null;
@@ -5860,6 +5986,40 @@
         </div>`;
       document.getElementById('btn-cancel-reset').onclick = () => openModal('settings');
       document.getElementById('btn-confirm-reset').onclick = () => executeConfirmedReset();
+    } else if (kind === 'skipTutorialConfirm') {
+      const remainingSteps = Math.max(0, TUTORIAL_STEPS.length - (state.tutorialStep || 0));
+      setHeader('⏭', 'gold', 'Skip Guided Tutorial?', `Step ${Math.min(TUTORIAL_STEPS.length, (state.tutorialStep || 0) + 1)} of ${TUTORIAL_STEPS.length}`);
+      body.innerHTML = `
+        <div class="ui-card warn">
+          <strong>Unlock Full Park Controls Now?</strong>
+          <div style="font-size:12px;margin-top:4px;line-height:1.45">
+            Skipping exits the guided tutorial immediately and unlocks all build tools, menus, and speed controls.
+            <strong>Unearned tutorial grants (${remainingSteps} remaining step${remainingSteps === 1 ? '' : 's'}) will not be awarded</strong>, and you can replay the tutorial anytime from the Menu.
+          </div>
+        </div>
+        <div class="ui-row" style="justify-content:flex-end;margin-top:8px">
+          <button type="button" class="ui-btn" id="btn-cancel-skip-tutorial">Cancel</button>
+          <button type="button" class="ui-btn coral" id="btn-confirm-skip-tutorial">Skip Tutorial</button>
+        </div>`;
+      document.getElementById('btn-cancel-skip-tutorial').onclick = () => closeModal();
+      document.getElementById('btn-confirm-skip-tutorial').onclick = () => {
+        const prevTool = state.tool;
+        state.tutorialStep = TUTORIAL_COMPLETE_STEP;
+        state.tutorialViewStep = TUTORIAL_COMPLETE_STEP - 1;
+        state.tutorialV2 = true;
+        state.tutorialIntroConfirmed = true;
+        state.tutorialAwaitingContinue = false;
+        state.tutorialCompleteNote = null;
+        if (rotationController) rotationController.clearSessionIfToolLeft({ kind: 'inspect' });
+        PauseManager.syncForToolChange(prevTool, { kind: 'inspect' });
+        state.tool = { kind: 'inspect' };
+        state.ghost = null;
+        closeModal();
+        if (state.simSpeed === 0 && !PauseManager.hasExternalPause()) state.simSpeed = 1;
+        showToast('Tutorial skipped — full park controls unlocked!');
+        saveState(true);
+        updateHud();
+      };
     } else if (kind === 'fourthBanEscalation') {
       const rec = (park.bannedGuests || []).find((r) => r.profileId === park.pendingBanEscalationProfileId);
       if (!rec) {
@@ -5979,7 +6139,11 @@
       pendingPayRequestStaffId = null;
       resumeFromDecisionModal();
     }
+    const closingModal = state.activeModal;
     state.activeModal = null;
+    if (MENU_PAUSE_MODALS.has(closingModal)) {
+      PauseManager.exitMenuPause();
+    }
     document.getElementById('modal-backdrop').classList.add('hidden');
     updateHud();
   }
@@ -6350,6 +6514,10 @@
     if (tutorialConfirmBtn) {
       tutorialConfirmBtn.onclick = () => confirmTutorialIntro();
     }
+    const tutorialContinueBtn = document.getElementById('tutorial-continue-btn');
+    if (tutorialContinueBtn) {
+      tutorialContinueBtn.onclick = () => advanceTutorialContinue();
+    }
     const tutorialBackBtn = document.getElementById('tutorial-back-btn');
     if (tutorialBackBtn) {
       tutorialBackBtn.onclick = () => navigateTutorialBack();
@@ -6359,19 +6527,8 @@
       tutorialNextBtn.onclick = () => navigateTutorialNext();
     }
     document.getElementById('tutorial-skip-btn').onclick = () => {
-      const prevTool = state.tool;
-      state.tutorialStep = TUTORIAL_COMPLETE_STEP;
-      state.tutorialViewStep = TUTORIAL_COMPLETE_STEP - 1;
-      state.tutorialV2 = true;
-      state.tutorialIntroConfirmed = true;
-      if (rotationController) rotationController.clearSessionIfToolLeft({ kind: 'inspect' });
-      PauseManager.syncForToolChange(prevTool, { kind: 'inspect' });
-      if (state.simSpeed === 0 && !PauseManager.hasExternalPause()) state.simSpeed = 1;
-      state.tool = { kind: 'inspect' };
-      state.ghost = null;
-      showToast('Tutorial skipped — full park controls unlocked!');
-      saveState(true);
-      updateHud();
+      if (!isTutorialActive()) return;
+      openModal('skipTutorialConfirm');
     };
     const importFileInput = document.getElementById('save-import-file-input');
     if (importFileInput) {

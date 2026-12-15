@@ -432,6 +432,10 @@
       tutorialIntroConfirmed: typeof state.tutorialIntroConfirmed === 'boolean'
         ? state.tutorialIntroConfirmed
         : safeInt(state.tutorialStep, 0) > 0,
+      tutorialAwaitingContinue: !!(state.tutorialAwaitingContinue && clamp(safeInt(state.tutorialStep, 0), 0, 12) < 12),
+      tutorialCompleteNote: typeof state.tutorialCompleteNote === 'string' && state.tutorialCompleteNote.trim()
+        ? state.tutorialCompleteNote.trim().slice(0, 180)
+        : null,
       claimedTutorialRewards: sanitizeClaimedTutorialRewards(state.claimedTutorialRewards, state.tutorialStep),
       tutorialProgress: {
         pathsPlaced: Math.max(0, safeInt(rawProgress.pathsPlaced, 0)),

@@ -386,7 +386,7 @@ test('HTML and JS wiring confirms Step 1 pause, Let\'s Go button, Menu access du
 
   assert.ok(gameJs.includes('function isTutorialIntroPaused()'));
   assert.ok(gameJs.includes('if (isTutorialIntroPaused()) return;'));
-  assert.ok(gameJs.includes("if (kind === 'settings' || kind === 'importConfirm' || kind === 'resetConfirm') return true;"));
+  assert.ok(gameJs.includes("if (kind === 'settings' || kind === 'importConfirm' || kind === 'resetConfirm' || kind === 'skipTutorialConfirm') return true;"));
   assert.ok(gameJs.includes("const GATE_LOCKED_MESSAGE = 'Build your park fence before placing the entrance gate.';"));
   assert.ok(gameJs.includes("else if (kind === 'importConfirm')"));
   assert.ok(gameJs.includes("else if (kind === 'resetConfirm')"));

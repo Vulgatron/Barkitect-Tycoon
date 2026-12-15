@@ -557,9 +557,9 @@ test('9. Move+Rotate (direction-free), Save-before-Export, Pause freeze, 3-ban 2
   assert.ok(charSrc.includes('dogEyeCatchlight') && charSrc.includes('dogTongue') && charSrc.includes('dogRuff'), 'Missing expressive icon-matched dog features');
   assert.ok(charSrc.includes('function buildOpenFaceShellGeo('), 'Hair crown must use open-face sculpted shell clearing skull rx=0.072/ry=0.094/rz=0.081 without obstructing the face');
 
-  // 6. Service Worker caches synced at v29
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v29';"), 'docs/sw.js must be bumped to v29');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v29';"), 'sw.js must be bumped to v29');
+  // 6. Service Worker caches synced at v30
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v30';"), 'docs/sw.js must be bumped to v30');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v30';"), 'sw.js must be bumped to v30');
 });
 
 test('10. Two-pass high-quality cel-shading revamp + matte terrain, normalized specular, and far-horizon fog calibration', () => {
@@ -600,9 +600,9 @@ test('10. Two-pass high-quality cel-shading revamp + matte terrain, normalized s
   assert.ok(render2dSrc.includes('Cel-Shaded Storybook Cumulus Clouds'), 'Missing cel-shaded 2D sky clouds');
   assert.ok(render2dSrc.includes('const ridgeInk ='), 'Missing crisp cel ridge contours on 2D distant horizon vistas');
 
-  // 5. Service Workers synced at v29
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v29';"), 'docs/sw.js must be at v29');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v29';"), 'sw.js must be at v29');
+  // 5. Service Workers synced at v30
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v30';"), 'docs/sw.js must be at v30');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v30';"), 'sw.js must be at v30');
 });
 
 test('11. Unobstructed guest & staff faces, zero bald-spot crown clearance, tilted-back hats, and live mood expressions', () => {
