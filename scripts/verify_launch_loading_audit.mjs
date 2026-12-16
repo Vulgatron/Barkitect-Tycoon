@@ -554,15 +554,20 @@ test('L3. Slow initialization extends cleanly past minimum duration and never fa
   assert.equal(env.QA.getState().isBootLoading, false);
 });
 
-test('L4. App-icon hard-hat puppy physically builds BARKITECT / TYCOON letter-by-letter, celebrates, and idles cleanly', async () => {
-  // Verify faithful app-icon dog mascot artwork exists in both docs/index.html and root index.html
+test('L4. Cel-shaded app-icon hard-hat puppy physically builds BARKITECT (only) letter-by-letter, celebrates, and idles cleanly', async () => {
+  // Verify exact cel-shaded icon dog mascot artwork & BARKITECT-only title copy in both docs/index.html and root index.html
   for (const htmlPath of ['docs/index.html', 'index.html']) {
     const html = fs.readFileSync(htmlPath, 'utf8');
-    assert.ok(html.includes('id="launch-loading-screen"'), `${htmlPath} missing #launch-loading-screen`);
+    const loadingStart = html.indexOf('id="launch-loading-screen"');
+    const loadingBlock = loadingStart >= 0 ? html.slice(loadingStart) : '';
+    assert.ok(loadingStart >= 0, `${htmlPath} missing #launch-loading-screen`);
+    assert.ok(!/Tycoon/i.test(loadingBlock), `${htmlPath} title/loading screen must show only Barkitect, not Tycoon`);
     assert.ok(html.includes('id="loading-dog-mascot"'), `${htmlPath} missing #loading-dog-mascot`);
-    assert.ok(html.includes('id="loadingHelmetGrad"'), `${htmlPath} missing yellow hard hat gradient`);
-    assert.ok(html.includes('#f59eb8'), `${htmlPath} missing pink pencil eraser behind ear`);
-    assert.ok(html.includes('#2c82d6') && html.includes('#f7ca3e'), `${htmlPath} missing blue collar & gold tag`);
+    assert.ok(html.includes('stroke="#3a190a"'), `${htmlPath} missing bold cel-shaded #3a190a ink outlines`);
+    assert.ok(html.includes('#ffd038') && html.includes('#fff49c') && html.includes('#e49b1b'), `${htmlPath} missing 3-band cel-shaded yellow hard hat`);
+    assert.ok(html.includes('#e57b88') && html.includes('#9eaab8'), `${htmlPath} missing tucked wooden pencil with pink eraser & ferrule`);
+    assert.ok(html.includes('#2668b3') && html.includes('#ffd23f'), `${htmlPath} missing royal-blue collar & round gold tag`);
+    assert.ok(html.includes('#f5b64c') && html.includes('#fff0b0') && html.includes('#d47f26'), `${htmlPath} missing 3-band cel-shaded Golden Retriever fur palette`);
     assert.ok(html.includes('loading_screen.js'), `${htmlPath} missing loading_screen.js script tag`);
   }
 
@@ -575,6 +580,7 @@ test('L4. App-icon hard-hat puppy physically builds BARKITECT / TYCOON letter-by
   });
   await env.bootFreshLaunch();
 
+  assert.deepEqual(Array.from(env.LoadingScreen.TITLE_ROWS), ['BARKITECT'], 'Title screen must only build BARKITECT');
   const diagStart = env.LoadingScreen.getDiagnostics();
   assert.equal(diagStart.animState.phase, 'building');
 
@@ -588,28 +594,27 @@ test('L4. App-icon hard-hat puppy physically builds BARKITECT / TYCOON letter-by
     if (carryingTile && (carryingTile.x !== carryingTile.targetX || carryingTile.y !== carryingTile.targetY)) {
       sawCarryingInMotion = true;
     }
-    if (snap.placedCount > 0 && snap.placedCount < 15) {
+    if (snap.placedCount > 0 && snap.placedCount < 9) {
       maxIntermediateCount = Math.max(maxIntermediateCount, snap.placedCount);
     }
   }
   assert.equal(sawCarryingInMotion, true, 'Letters must visibly move into place rather than popping instantly');
-  assert.ok(maxIntermediateCount >= 10, 'Title must build letter by letter progressively');
+  assert.ok(maxIntermediateCount >= 6, 'Title must build letter by letter progressively');
 
-  // Right after build finishes -> celebratory phase with exact title BARKITECT / TYCOON and sparkles
+  // Right after build finishes -> celebratory seated icon pose with exact title BARKITECT and sparkles
   env.LoadingScreen.stepForTest(diagStart.buildDurationMs + 150);
   const cel = env.LoadingScreen.getDiagnostics().animState;
   assert.equal(cel.phase, 'celebrating');
-  assert.equal(cel.placedCount, 15);
+  assert.equal(cel.placedCount, 9);
   assert.equal(cel.placedRow1, 'BARKITECT');
-  assert.equal(cel.placedRow2, 'TYCOON');
+  assert.equal(cel.placedTitle, 'BARKITECT');
   assert.equal(cel.sparklesVisible, true);
 
   // If loading stays visible longer than celebration -> transitions smoothly into calm idle state
   env.LoadingScreen.stepForTest(diagStart.buildDurationMs + 2500);
   const idle = env.LoadingScreen.getDiagnostics().animState;
   assert.equal(idle.phase, 'idle');
-  assert.equal(idle.placedRow1, 'BARKITECT');
-  assert.equal(idle.placedRow2, 'TYCOON');
+  assert.equal(idle.placedTitle, 'BARKITECT');
   assert.equal(env.getAudioCalls(), 0, 'Title animation and celebration must remain silent');
 
   releaseInit();
@@ -825,8 +830,8 @@ test('L10. Safe PWA service worker update saves progress without auto-reloading,
   const rootSw = fs.readFileSync('sw.js', 'utf8');
   assert.ok(docsSw.includes("'./loading_screen.js'"), 'docs/sw.js must precache ./loading_screen.js');
   assert.ok(rootSw.includes("'./docs/loading_screen.js'"), 'sw.js must precache ./docs/loading_screen.js');
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v31';"), 'docs/sw.js must be bumped to v31');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v31';"), 'sw.js must be bumped to v31');
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v32';"), 'docs/sw.js must be bumped to v32');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v32';"), 'sw.js must be bumped to v32');
 
   const storage = makeReturningParkStorage(1);
   const env = createLaunchSandbox({

@@ -2650,9 +2650,12 @@ button.chip {
 
 .loading-tile-char {
   font-family: 'Fredoka', 'Nunito', 'Trebuchet MS', system-ui, -apple-system, sans-serif;
-  font-size: 30px;
+  font-size: 36px;
   font-weight: 900;
   letter-spacing: 0.5px;
+  paint-order: stroke;
+  stroke: rgba(255, 248, 200, 0.35);
+  stroke-width: 1.5px;
 }
 
 .loading-status-card {

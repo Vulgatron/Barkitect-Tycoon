@@ -51,16 +51,16 @@
     ready: 0.14
   });
 
-  const TITLE_ROWS = Object.freeze(['BARKITECT', 'TYCOON']);
+  // Title screen displays only BARKITECT (single heroic centered row)
+  const TITLE_ROWS = Object.freeze(['BARKITECT']);
 
   function buildLetterSlots() {
     const slots = [];
-    const tileW = 56;
-    const tileGap = 10;
+    const tileW = 64;
+    const tileGap = 11;
     const step = tileW + tileGap;
-    const centerX = 475;
+    const centerX = 468;
 
-    // Row 1: BARKITECT (9 letters)
     const row1 = TITLE_ROWS[0];
     const r1StartX = centerX - ((row1.length - 1) * step) / 2;
     for (let i = 0; i < row1.length; i++) {
@@ -70,31 +70,11 @@
         col: i,
         char: row1[i],
         x: Math.round(r1StartX + i * step),
-        y: 106,
-        accent: i % 2 === 0 ? 'gold' : 'meadow'
-      });
-    }
-
-    // Row 2: TYCOON (6 letters)
-    const row2 = TITLE_ROWS[1];
-    const r2StartX = centerX - ((row2.length - 1) * step) / 2;
-    for (let i = 0; i < row2.length; i++) {
-      slots.push({
-        index: slots.length,
-        row: 1,
-        col: i,
-        char: row2[i],
-        x: Math.round(r2StartX + i * step),
-        y: 184,
-        accent: 'sky'
+        y: 112,
+        accent: i % 2 === 0 ? 'gold' : 'cream'
       });
     }
     return slots;
-  }
-
-  function easeOutCubic(t) {
-    const c = Math.max(0, Math.min(1, t));
-    return 1 - Math.pow(1 - c, 3);
   }
 
   function easeInOutCubic(t) {
@@ -229,18 +209,18 @@
       phase: 'idle', // 'building' | 'celebrating' | 'idle'
       placedCount: 0,
       placedRow1: '',
-      placedRow2: '',
+      placedTitle: '',
       carryingChar: null,
-      dogX: 112,
-      dogY: 238,
+      dogX: 118,
+      dogY: 224,
       dogFacing: 1,
       tailAngle: 0,
       sparklesVisible: false,
       letterPositions: slots.map((s) => ({
         char: s.char,
         row: s.row,
-        x: 112,
-        y: 238,
+        x: 118,
+        y: 224,
         targetX: s.x,
         targetY: s.y,
         status: 'waiting'
@@ -291,49 +271,49 @@
           continue;
         }
 
-        // Blueprint drafting guide box (faint dashed slot waiting for letter)
+        // Crisp cel-shaded wooden/gold architectural tile matching the icon's bold #3a190a ink style
         const shadow = createSvgEl('rect', {
-          x: '-25',
-          y: '-25',
-          width: '50',
-          height: '52',
-          rx: '11',
-          fill: 'rgba(5, 16, 11, 0.48)',
-          transform: 'translate(0, 5)'
+          x: '-30',
+          y: '-28',
+          width: '60',
+          height: '62',
+          rx: '13',
+          fill: 'rgba(12, 24, 38, 0.52)',
+          transform: 'translate(2, 6)'
         });
         const card = createSvgEl('rect', {
-          x: '-26',
-          y: '-26',
-          width: '52',
-          height: '52',
-          rx: '11',
-          fill: slot.row === 0 ? 'url(#loadingTileGoldGrad)' : 'url(#loadingTileSkyGrad)',
-          stroke: slot.row === 0 ? '#fde68a' : '#7dd3fc',
-          'stroke-width': '2'
+          x: '-31',
+          y: '-31',
+          width: '62',
+          height: '62',
+          rx: '13',
+          fill: slot.accent === 'gold' ? '#ffd038' : '#f8c34c',
+          stroke: '#3a190a',
+          'stroke-width': '3'
         });
-        const innerTrim = createSvgEl('rect', {
-          x: '-21',
-          y: '-21',
-          width: '42',
-          height: '42',
-          rx: '7',
-          fill: 'none',
-          stroke: 'rgba(255, 255, 255, 0.24)',
-          'stroke-width': '1',
-          'stroke-dasharray': '3 3'
+        // Hard-edged cel-shading top highlight band
+        const topHighlight = createSvgEl('path', {
+          d: 'M -23 -27 L 23 -27 Q 27 -27 27 -21 L 27 -13 Q 0 -17 -27 -13 L -27 -21 Q -27 -27 -23 -27 Z',
+          fill: '#fff3a1'
+        });
+        // Hard-edged cel-shading bottom shadow lip
+        const bottomShadow = createSvgEl('path', {
+          d: 'M -28 16 Q 0 21 28 16 L 28 22 Q 28 28 22 28 L -22 28 Q -28 28 -28 22 Z',
+          fill: '#d9881a'
         });
         const text = createSvgEl('text', {
           x: '0',
-          y: '10',
+          y: '13',
           'text-anchor': 'middle',
           class: 'loading-tile-char',
-          fill: slot.row === 0 ? '#1b2b1e' : '#082032'
+          fill: '#3a190a'
         });
         if (text) text.textContent = slot.char;
 
         if (shadow) g.appendChild(shadow);
         if (card) g.appendChild(card);
-        if (innerTrim) g.appendChild(innerTrim);
+        if (topHighlight) g.appendChild(topHighlight);
+        if (bottomShadow) g.appendChild(bottomShadow);
         if (text) g.appendChild(text);
 
         lettersLayerEl.appendChild(g);
@@ -430,60 +410,60 @@
     function updateDogAndTitleFrame(elapsedMs) {
       const totalLetters = slots.length;
       const perLetterMs = buildDurationMs / totalLetters;
-      const dockX = 104;
-      const dockY = 236;
-      const celebrateX = 768;
-      const celebrateY = 228;
+      const dockX = 118;
+      const dockY = 232;
+      const celebrateX = 468;
+      const celebrateY = 232;
 
       if (elapsedMs < buildDurationMs) {
         animState.phase = 'building';
         animState.sparklesVisible = false;
         const activeIdx = Math.min(totalLetters - 1, Math.floor(elapsedMs / perLetterMs));
-        const localT = (elapsedMs - activeIdx * perLetterMs) / perLetterMs; // 0..1 for current letter
+        const localT = (elapsedMs - activeIdx * perLetterMs) / perLetterMs;
         const activeSlot = slots[activeIdx];
 
         // Sub-phases per letter:
-        // 0.00 - 0.66: dog trots carrying tile from dock -> slot
-        // 0.66 - 0.80: dog places tile cleanly with settle pop
-        // 0.80 - 1.00: dog trots briskly back to dock for next tile (or stays near end on last letter)
+        // 0.00 - 0.64: dog trots cheerfully carrying tile from supply dock -> slot
+        // 0.64 - 0.80: dog pops tile cleanly into place
+        // 0.80 - 1.00: dog trots back to supply dock (or trots to center celebration spot on final letter)
         let dogX = dockX;
         let dogY = dockY;
         let facing = 1;
         let carrying = false;
         let trotSpeed = 1;
 
-        if (localT < 0.66) {
-          const moveT = easeInOutCubic(localT / 0.66);
-          dogX = dockX + (activeSlot.x - 16 - dockX) * moveT;
-          dogY = dockY + (activeSlot.y + 44 - dockY) * moveT;
-          facing = dogX <= activeSlot.x ? 1 : -1;
+        if (localT < 0.64) {
+          const moveT = easeInOutCubic(localT / 0.64);
+          dogX = dockX + (activeSlot.x - 10 - dockX) * moveT;
+          dogY = dockY - Math.sin(moveT * Math.PI) * 10;
+          facing = 1;
           carrying = true;
           trotSpeed = 1.15;
         } else if (localT < 0.80) {
-          const placeT = (localT - 0.66) / 0.14;
-          dogX = activeSlot.x - 16;
-          dogY = activeSlot.y + 44 - Math.sin(placeT * Math.PI) * 7;
+          const placeT = (localT - 0.64) / 0.16;
+          dogX = activeSlot.x - 10;
+          dogY = dockY - Math.sin(placeT * Math.PI) * 14;
           facing = 1;
           carrying = false;
           trotSpeed = 0.25;
         } else {
           const retT = easeInOutCubic((localT - 0.80) / 0.20);
           if (activeIdx === totalLetters - 1) {
-            dogX = (activeSlot.x - 16) + (celebrateX - (activeSlot.x - 16)) * retT;
-            dogY = (activeSlot.y + 44) + (celebrateY - (activeSlot.y + 44)) * retT;
+            dogX = (activeSlot.x - 10) + (celebrateX - (activeSlot.x - 10)) * retT;
+            dogY = dockY + (celebrateY - dockY) * retT;
             facing = 1;
           } else {
-            dogX = (activeSlot.x - 16) + (dockX - (activeSlot.x - 16)) * retT;
-            dogY = (activeSlot.y + 44) + (dockY - (activeSlot.y + 44)) * retT;
+            dogX = (activeSlot.x - 10) + (dockX - (activeSlot.x - 10)) * retT;
+            dogY = dockY;
             facing = -1;
           }
           carrying = false;
-          trotSpeed = 1.4;
+          trotSpeed = 1.35;
         }
 
         const stride = Math.sin((elapsedMs / 1000) * 18 * trotSpeed);
-        const bob = Math.abs(Math.cos((elapsedMs / 1000) * 18 * trotSpeed)) * (trotSpeed > 0.4 ? 5.5 : 1.5);
-        const tailAngle = Math.sin((elapsedMs / 1000) * 12) * 18;
+        const bob = Math.abs(Math.cos((elapsedMs / 1000) * 18 * trotSpeed)) * (trotSpeed > 0.4 ? 6 : 1.5);
+        const tailAngle = Math.sin((elapsedMs / 1000) * 13) * 15;
 
         animState.dogX = Math.round(dogX);
         animState.dogY = Math.round(dogY - bob);
@@ -493,7 +473,6 @@
 
         let placedCount = 0;
         let r1 = '';
-        let r2 = '';
 
         for (let i = 0; i < totalLetters; i++) {
           const s = slots[i];
@@ -504,33 +483,31 @@
             lp.y = s.y;
             lp.status = 'placed';
             placedCount++;
-            if (s.row === 0) r1 += s.char; else r2 += s.char;
+            r1 += s.char;
             if (el) {
               setAttr(el, 'opacity', '1');
               setAttr(el, 'transform', `translate(${s.x}, ${s.y}) scale(1)`);
             }
           } else if (i === activeIdx) {
-            if (localT < 0.66) {
-              // Moving visibly with the dog toward its destination slot
-              const carryT = easeInOutCubic(localT / 0.66);
-              const curX = dockX + 36 + (s.x - (dockX + 36)) * carryT;
-              const curY = dockY - 14 + (s.y - (dockY - 14)) * carryT - Math.sin(carryT * Math.PI) * 18;
+            if (localT < 0.64) {
+              const carryT = easeInOutCubic(localT / 0.64);
+              const curX = dockX + 20 + (s.x - (dockX + 20)) * carryT;
+              const curY = dockY - 56 + (s.y - (dockY - 56)) * carryT - Math.sin(carryT * Math.PI) * 26;
               lp.x = Math.round(curX);
               lp.y = Math.round(curY);
               lp.status = 'carrying';
               if (el) {
                 setAttr(el, 'opacity', '1');
-                setAttr(el, 'transform', `translate(${lp.x}, ${lp.y}) scale(0.86) rotate(${((1 - carryT) * -8).toFixed(1)})`);
+                setAttr(el, 'transform', `translate(${lp.x}, ${lp.y}) scale(0.84) rotate(${((1 - carryT) * -7).toFixed(1)})`);
               }
             } else {
-              // Settling smoothly into its final title slot
-              const settleT = Math.min(1, (localT - 0.66) / 0.22);
-              const popScale = 0.86 + 0.14 * easeOutBack(settleT);
+              const settleT = Math.min(1, (localT - 0.64) / 0.24);
+              const popScale = 0.84 + 0.16 * easeOutBack(settleT);
               lp.x = s.x;
               lp.y = s.y;
               lp.status = 'placed';
               placedCount++;
-              if (s.row === 0) r1 += s.char; else r2 += s.char;
+              r1 += s.char;
               if (el) {
                 setAttr(el, 'opacity', '1');
                 setAttr(el, 'transform', `translate(${s.x}, ${s.y}) scale(${popScale.toFixed(3)})`);
@@ -548,17 +525,17 @@
 
         animState.placedCount = placedCount;
         animState.placedRow1 = r1;
-        animState.placedRow2 = r2;
+        animState.placedTitle = r1;
 
         applyDogTransform(dogX, dogY - bob, facing, stride, tailAngle, false, carrying ? activeSlot.char : null);
       } else {
-        // All 15 letters placed! Celebrate first, then subtle happy idle loop
+        // All 9 letters of BARKITECT placed! Proud seated icon pose + tail wag + sparkles, then calm idle
         const postMs = elapsedMs - buildDurationMs;
         const isCelebrating = postMs < celebrationDurationMs;
         animState.phase = isCelebrating ? 'celebrating' : 'idle';
         animState.placedCount = totalLetters;
         animState.placedRow1 = TITLE_ROWS[0];
-        animState.placedRow2 = TITLE_ROWS[1];
+        animState.placedTitle = TITLE_ROWS[0];
         animState.carryingChar = null;
         animState.sparklesVisible = isCelebrating;
 
@@ -571,7 +548,7 @@
           const el = letterEls[i];
           if (el) {
             const wave = isCelebrating
-              ? Math.sin((postMs / 1000) * 10 - i * 0.4) * 3.5 * (1 - postMs / celebrationDurationMs)
+              ? Math.sin((postMs / 1000) * 10 - i * 0.45) * 4 * (1 - postMs / celebrationDurationMs)
               : 0;
             setAttr(el, 'opacity', '1');
             setAttr(el, 'transform', `translate(${s.x}, ${(s.y + wave).toFixed(1)}) scale(1)`);
@@ -579,18 +556,18 @@
         }
 
         const hop = isCelebrating
-          ? Math.abs(Math.sin((postMs / 1000) * 10.5)) * 14 * (1 - (postMs / celebrationDurationMs) * 0.4)
-          : Math.sin((postMs / 1000) * 2.8) * 1.8;
+          ? Math.abs(Math.sin((postMs / 1000) * 10)) * 11 * (1 - (postMs / celebrationDurationMs) * 0.45)
+          : Math.sin((postMs / 1000) * 2.6) * 1.4;
         const tailAngle = isCelebrating
-          ? Math.sin((postMs / 1000) * 26) * 30
-          : Math.sin((postMs / 1000) * 7.5) * 16;
+          ? Math.sin((postMs / 1000) * 24) * 24
+          : Math.sin((postMs / 1000) * 7.2) * 13;
 
         animState.dogX = celebrateX;
         animState.dogY = Math.round(celebrateY - hop);
-        animState.dogFacing = -1; // Facing proudly toward the completed title
+        animState.dogFacing = 1; // Exact iconic seated front-3/4 orientation from the uploaded app icon
         animState.tailAngle = Math.round(tailAngle);
 
-        applyDogTransform(celebrateX, celebrateY - hop, -1, 0, tailAngle, true, null);
+        applyDogTransform(celebrateX, celebrateY - hop, 1, 0, tailAngle, true, null);
       }
 
       if (sparklesGroupEl) {
@@ -599,27 +576,30 @@
     }
 
     function applyDogTransform(x, y, facing, stride, tailAngle, proudSit, carryChar) {
+      // Keep the icon's exact iconic left-to-right pencil & seated pose when proudSit is true;
+      // gently flip horizontally only when trotting back left to pick up the next letter
+      const scaleX = proudSit ? 1 : (facing < 0 ? -1 : 1);
       if (dogGroupEl) {
-        setAttr(dogGroupEl, 'transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${facing}, 1)`);
+        setAttr(dogGroupEl, 'transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${scaleX}, 1)`);
       }
       if (dogTailEl) {
-        setAttr(dogTailEl, 'transform', `rotate(${tailAngle.toFixed(1)} -26 -8)`);
+        setAttr(dogTailEl, 'transform', `rotate(${tailAngle.toFixed(1)} 30 22)`);
       }
       if (dogHeadEl) {
-        const nod = proudSit ? -4 + Math.sin(tailAngle * 0.08) * 2.5 : stride * 2.2;
-        setAttr(dogHeadEl, 'transform', `rotate(${nod.toFixed(1)} 16 -22)`);
+        const tilt = proudSit ? Math.sin(tailAngle * 0.08) * 2.5 : stride * 2.4;
+        setAttr(dogHeadEl, 'transform', `rotate(${tilt.toFixed(1)} -2 -26)`);
       }
       if (dogBodyEl) {
-        const tilt = proudSit ? -9 : 0;
-        setAttr(dogBodyEl, 'transform', `rotate(${tilt} 0 0)`);
+        const lean = proudSit ? 0 : 4;
+        setAttr(dogBodyEl, 'transform', `rotate(${lean} 0 12)`);
       }
-      const legSwing = proudSit ? 0 : stride * 18;
-      if (dogLegFL) setAttr(dogLegFL, 'transform', `rotate(${legSwing.toFixed(1)} 14 14)`);
-      if (dogLegFR) setAttr(dogLegFR, 'transform', `rotate(${(-legSwing * 0.85).toFixed(1)} 6 14)`);
-      if (dogLegBL) setAttr(dogLegBL, 'transform', `rotate(${(-legSwing).toFixed(1)} -12 14)`);
-      if (dogLegBR) setAttr(dogLegBR, 'transform', `rotate(${(legSwing * 0.85).toFixed(1)} -20 14)`);
+      const legSwing = proudSit ? 0 : stride * 13;
+      if (dogLegFL) setAttr(dogLegFL, 'transform', `rotate(${legSwing.toFixed(1)} -18 22)`);
+      if (dogLegFR) setAttr(dogLegFR, 'transform', `rotate(${(-legSwing).toFixed(1)} 4 22)`);
+      if (dogLegBL) setAttr(dogLegBL, 'transform', `rotate(${(-legSwing * 0.6).toFixed(1)} 20 26)`);
+      if (dogLegBR) setAttr(dogLegBR, 'transform', `rotate(${(legSwing * 0.6).toFixed(1)} 16 26)`);
       if (dogCarryGroupEl) {
-        setAttr(dogCarryGroupEl, 'opacity', carryChar ? '0.92' : '0');
+        setAttr(dogCarryGroupEl, 'opacity', carryChar ? '0.95' : '0');
       }
       if (dogCarryLetterEl && carryChar) {
         dogCarryLetterEl.textContent = carryChar;
@@ -729,7 +709,7 @@
             phase: animState.phase,
             placedCount: animState.placedCount,
             placedRow1: animState.placedRow1,
-            placedRow2: animState.placedRow2,
+            placedTitle: animState.placedTitle,
             carryingChar: animState.carryingChar,
             dogX: animState.dogX,
             dogY: animState.dogY,
@@ -770,8 +750,8 @@
           : pickRandomMinDurationMs(rngFn);
 
         // Scale dog build choreography gracefully within the chosen 2-6s launch window
-        buildDurationMs = Math.max(1450, Math.min(3400, Math.round(minDurationMs * 0.70)));
-        celebrationDurationMs = Math.min(820, Math.max(420, minDurationMs - buildDurationMs));
+        buildDurationMs = Math.max(1400, Math.min(3200, Math.round(minDurationMs * 0.68)));
+        celebrationDurationMs = Math.min(860, Math.max(460, minDurationMs - buildDurationMs));
         startedAt = nowFn();
 
         buildLetterDomNodes();
@@ -780,7 +760,7 @@
           setAttr(overlayEl, 'aria-hidden', 'false');
         }
         if (errorPanelEl) errorPanelEl.classList.add('hidden');
-        updateProgressUi(4, 'Preparing Barkitect Tycoon…');
+        updateProgressUi(4, 'Preparing Barkitect…');
         showNextMessage(true);
         updateDogAndTitleFrame(0);
 
