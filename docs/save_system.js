@@ -458,6 +458,8 @@
         shops: safeInt(park.todayIncome && park.todayIncome.shops, 0),
         fines: safeInt(park.todayIncome && park.todayIncome.fines, 0)
       },
+      todayRefunds: safeInt(park.todayRefunds, 0),
+      todayGrants: safeInt(park.todayGrants, 0),
       todayExpense: {
         wages: safeInt(park.todayExpense && park.todayExpense.wages, 0),
         upkeep: safeInt(park.todayExpense && park.todayExpense.upkeep, 0),
@@ -795,6 +797,8 @@
           shops: safeInt(fin.tCon, 0),
           fines: safeInt(fin.tFin, 0)
         },
+        todayRefunds: safeInt(fin.tRef, 0),
+        todayGrants: safeInt(fin.tGr, 0),
         todayExpense: {
           wages: safeInt(fin.tWag, 0),
           upkeep: safeInt(fin.tMnt, 0),

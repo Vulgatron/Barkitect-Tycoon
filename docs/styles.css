@@ -369,6 +369,18 @@ button.chip {
   color: var(--cash);
 }
 
+.chip-cash.low-cash {
+  background: rgba(180, 120, 20, 0.34);
+  border: 1px solid rgba(244, 185, 66, 0.55);
+  color: #fde68a;
+}
+
+.chip-cash.debt {
+  background: rgba(185, 45, 45, 0.38);
+  border: 1px solid rgba(232, 93, 86, 0.72);
+  color: #fecaca;
+}
+
 .chip-star {
   background: var(--amber-bg);
   color: var(--gold);

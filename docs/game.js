@@ -165,9 +165,23 @@
     return 15 + Math.max(1, Math.min(5, Number(rawTier) || 1)) * 12;
   }
 
+  function formatHudCash(val) {
+    const n = Math.round(Number(val) || 0);
+    return n < 0 ? `-$${Math.abs(n).toLocaleString()}` : `$ ${n.toLocaleString()}`;
+  }
+
+  function formatSignedCash(val) {
+    const n = Math.round(Number(val) || 0);
+    return n < 0 ? `-$${Math.abs(n).toLocaleString()}` : `+$${n.toLocaleString()}`;
+  }
+
   function nextPlotCost(park) {
     const count = (park && Array.isArray(park.ownedPlots)) ? park.ownedPlots.length : 1;
-    return 850 + count * 450;
+    const spec = park && park.parkId ? CATALOG.PARKS[park.parkId] : null;
+    const mult = (spec && typeof spec.landCostMultiplier === 'number' && spec.landCostMultiplier > 0)
+      ? spec.landCostMultiplier
+      : 1.0;
+    return Math.round((850 + count * 450) * mult);
   }
 
   function staffUpgradeCost(roleOrStaff, currentLevel) {
@@ -909,13 +923,15 @@
       payrollQuartersPaidToday: 0,
       blockedStructureIds: [],
       todayIncome: { admission: 0, rides: 0, shops: 0, fines: 0 },
+      todayRefunds: 0,
+      todayGrants: 0,
       todayExpense: { wages: 0, upkeep: 0, builds: 0 },
       payrollLog: [],
       staffFeedbackLog: [],
       pendingMonthlySummary: null,
       monthlySummaryHistory: [],
       pendingBanEscalationProfileId: null,
-      history: [{ day: 1, revenue: 0, expense: 0, guests: 0, rating: 1.0 }],
+      history: [],
       spawnAccumulator: unlocked ? 2.2 : 0,
       camera: { centerIsoX: 0, centerIsoY: 0, zoom: 1.05, rotationDegrees: 0, pitchDegrees: IsoMath.DEFAULT_PITCH }
     };
@@ -1032,6 +1048,8 @@
       if (typeof pk.totalBanFeesCollected !== 'number') pk.totalBanFeesCollected = 0;
       if (!pk.todayIncome) pk.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
       if (typeof pk.todayIncome.fines !== 'number') pk.todayIncome.fines = 0;
+      if (typeof pk.todayRefunds !== 'number') pk.todayRefunds = 0;
+      if (typeof pk.todayGrants !== 'number') pk.todayGrants = 0;
       for (const s of pk.structures || []) {
         if (typeof s.totalUses !== 'number') s.totalUses = s.usesToday || 0;
         if (typeof s.totalRevenue !== 'number') s.totalRevenue = s.revToday || 0;
@@ -1261,6 +1279,8 @@
       ...validated,
       displayName: displayName || 'Imported Save (.json)'
     };
+    PauseManager.enterDecisionPause();
+    updateHud();
     openModal('importConfirm');
     return true;
   }
@@ -1677,8 +1697,12 @@
       const totalDailyWages = (park.staff || []).reduce((acc, st) => acc + staffEffectiveWage(st), 0);
       const installment = payrollInstallmentAmount(totalDailyWages, qIdx);
       if (installment > 0) {
+        const cashBeforeQ = state.cash;
         state.cash -= installment;
         park.todayExpense.wages = (park.todayExpense.wages || 0) + installment;
+        if (cashBeforeQ >= 0 && state.cash < 0) {
+          showToast(`⚠ Negative balance (${formatHudCash(state.cash)}) after payroll (-$${installment})!`);
+        }
       }
       park.payrollQuartersPaidToday = qIdx + 1;
     }
@@ -2524,8 +2548,8 @@
     const startDay = completedDay - ENFORCEMENT.DAYS_PER_MONTH + 1;
     const windowHist = (park.history || []).filter((h) => h.day >= startDay && h.day <= completedDay);
     const totalRev = windowHist.reduce((acc, h) => acc + (h.revenue || 0), 0);
-    const totalExp = windowHist.reduce((acc, h) => acc + (h.expense || 0), 0);
-    const netProfit = totalRev - totalExp;
+    const totalOpExp = windowHist.reduce((acc, h) => acc + (typeof h.opExpense === 'number' ? h.opExpense : (h.expense || 0)), 0);
+    const netProfit = totalRev - totalOpExp;
     const totalGuests = windowHist.reduce((acc, h) => acc + (h.guests || 0), 0);
     const avgRating = windowHist.length > 0
       ? Number((windowHist.reduce((acc, h) => acc + (h.rating || park.rating), 0) / windowHist.length).toFixed(1))
@@ -2612,7 +2636,11 @@
     }
     const totalRev = park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops + (park.todayIncome.fines || 0);
     const wagesPaidTotal = (park.todayExpense.wages || 0) + remainingWages;
-    const totalExp = wagesPaidTotal + upkeep + (park.todayExpense.builds || 0);
+    const opExp = wagesPaidTotal + upkeep;
+    const buildsToday = park.todayExpense.builds || 0;
+    const refundsToday = park.todayRefunds || 0;
+    const grantsToday = park.todayGrants || 0;
+    const cashBeforeRollover = state.cash;
     state.cash -= (remainingWages + upkeep);
     park.todayExpense.wages = wagesPaidTotal;
     park.todayExpense.upkeep = upkeep;
@@ -2622,14 +2650,30 @@
       wages: wagesPaidTotal,
       upkeep,
       revenue: totalRev,
-      net: totalRev - (wagesPaidTotal + upkeep),
+      net: totalRev - opExp,
+      builds: buildsToday,
+      refunds: refundsToday,
+      grants: grantsToday,
       note: empBreakdown.join(', ') || 'No staff'
     });
     park.payrollLog = park.payrollLog.slice(0, 30);
-    park.history.push({ day: completedDay, revenue: totalRev, expense: totalExp, guests: park.visitors.length, rating: Number(park.rating.toFixed(1)) });
+    park.history = (park.history || []).filter((h) => h.day !== completedDay);
+    park.history.push({
+      day: completedDay,
+      revenue: totalRev,
+      expense: opExp,
+      opExpense: opExp,
+      builds: buildsToday,
+      refunds: refundsToday,
+      grants: grantsToday,
+      guests: park.visitors.length,
+      rating: Number(park.rating.toFixed(1))
+    });
     park.history = park.history.slice(-30);
 
     park.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
+    park.todayRefunds = 0;
+    park.todayGrants = 0;
     park.todayExpense = { wages: 0, upkeep: 0, builds: 0 };
     park.payrollQuartersPaidToday = 0;
     for (const s of park.structures) { s.usesToday = 0; s.revToday = 0; }
@@ -2699,7 +2743,13 @@
       }
     }
 
-    showToast(staffEventNotice || `Day ${state.dayNumber} • Payroll -$${wagesPaidTotal} • Upkeep -$${upkeep}`);
+    let cashNotice = null;
+    if (state.cash < 0) {
+      cashNotice = `⚠ Cash Deficit (${formatHudCash(state.cash)})! Day ${state.dayNumber} Payroll -$${wagesPaidTotal} • Upkeep -$${upkeep}`;
+    } else if (opExp > 0 && state.cash < Math.max(100, opExp) && cashBeforeRollover >= Math.max(100, opExp)) {
+      cashNotice = `⚠ Low Cash (${formatHudCash(state.cash)}) — Day ${state.dayNumber} Payroll -$${wagesPaidTotal} • Upkeep -$${upkeep}`;
+    }
+    showToast(cashNotice || staffEventNotice || `Day ${state.dayNumber} • Payroll -$${wagesPaidTotal} • Upkeep -$${upkeep}`);
     saveState(true);
     updateHud();
   }
@@ -2934,13 +2984,17 @@
     if (tool.kind === 'path') {
       if (!ParkNav.isTileOwned(park, tx, ty)) return;
       const spec = CATALOG.PATH_TIERS[tool.tier - 1];
-      if (state.cash < spec.cost) return showToast(`Need $${spec.cost} for ${spec.name}!`);
       const tk = IsoMath.tileKey(tx, ty);
-      if (park.pathTiles[tk] === tool.tier) return;
-      state.cash -= spec.cost;
+      const prevTier = park.pathTiles[tk];
+      if (prevTier === tool.tier) return;
+      const salvage = prevTier ? pathSellRefund(prevTier) : 0;
+      const netDelta = spec.cost - salvage;
+      if (netDelta > 0 && state.cash < netDelta) return showToast(`Need $${netDelta} for ${spec.name}!`);
+      state.cash -= netDelta;
       park.todayExpense.builds += spec.cost;
+      if (salvage > 0) park.todayRefunds = (park.todayRefunds || 0) + salvage;
       park.pathTiles[tk] = tool.tier;
-      addPopup(park, tx + 0.5, ty + 0.5, `-$${spec.cost}`, '#e85d56');
+      addPopup(park, tx + 0.5, ty + 0.5, salvage > 0 ? `${formatSignedCash(-netDelta)} (+$${salvage} salvage)` : `-$${spec.cost}`, netDelta <= 0 ? '#86efac' : '#e85d56');
       rebuildNav();
       if (state.tutorialStep === 2) {
         state.tutorialProgress.pathsPlaced = (state.tutorialProgress.pathsPlaced || 0) + 1;
@@ -2981,10 +3035,15 @@
       }
       const spec = CATALOG.FENCE_TIERS[tool.tier - 1];
       const cost = tool.isGate ? spec.gateCost : spec.cost;
-      if (state.cash < cost) return showToast(`Need $${cost} for ${tool.isGate ? spec.name + ' Gate' : spec.name}!`);
       const ek = IsoMath.edgeKey(edge.x, edge.y, edge.horizontal);
-      state.cash -= cost;
+      const prevFence = park.fences[ek];
+      const isGateInstallOnSameTierFence = !!(prevFence && !prevFence.isGate && tool.isGate && prevFence.tier === tool.tier);
+      const salvage = (prevFence && !isGateInstallOnSameTierFence) ? fenceSellRefund(prevFence.tier, !!prevFence.isGate) : 0;
+      const netDelta = cost - salvage;
+      if (netDelta > 0 && state.cash < netDelta) return showToast(`Need $${netDelta} for ${tool.isGate ? spec.name + ' Gate' : spec.name}!`);
+      state.cash -= netDelta;
       park.todayExpense.builds += cost;
+      if (salvage > 0) park.todayRefunds = (park.todayRefunds || 0) + salvage;
       park.fences[ek] = { ...edge, tier: tool.tier, isGate: tool.isGate };
       rebuildNav();
       const afterGateStatus = getGatePrerequisite(park);
@@ -3128,6 +3187,7 @@
         const refund = structureSellRefund(s.type, s.tier);
         removeStructureAndCleanup(park, s.id);
         state.cash += refund;
+        park.todayRefunds = (park.todayRefunds || 0) + refund;
         addPopup(park, tx + 0.5, ty + 0.5, `+$${refund}`, '#86efac');
         triggerHaptic('medium');
         updateHud();
@@ -3141,6 +3201,7 @@
         const refund = fenceSellRefund(removed.tier, !!removed.isGate);
         delete park.fences[ek];
         state.cash += refund;
+        park.todayRefunds = (park.todayRefunds || 0) + refund;
         addPopup(park, edge.x + (edge.horizontal ? 0.5 : 0), edge.y + (edge.horizontal ? 0 : 0.5), `+$${refund}`, '#86efac');
         triggerHaptic('light');
         rebuildNav();
@@ -3154,6 +3215,7 @@
         const refund = pathSellRefund(park.pathTiles[tk]);
         delete park.pathTiles[tk];
         state.cash += refund;
+        park.todayRefunds = (park.todayRefunds || 0) + refund;
         addPopup(park, tx + 0.5, ty + 0.5, `+$${refund}`, '#86efac');
         triggerHaptic('light');
         rebuildNav();
@@ -3195,7 +3257,12 @@
     const theme = CATALOG.PARKS[park.parkId];
     const wInfo = CATALOG.WEATHER_TYPES.find((w) => w.id === park.weather) || CATALOG.WEATHER_TYPES[0];
 
-    document.getElementById('hud-cash').textContent = `$ ${state.cash.toLocaleString()}`;
+    const hudCashEl = document.getElementById('hud-cash');
+    if (hudCashEl) {
+      hudCashEl.textContent = formatHudCash(state.cash);
+      hudCashEl.classList.toggle('debt', state.cash < 0);
+      hudCashEl.classList.toggle('low-cash', state.cash >= 0 && state.cash < 100);
+    }
     document.getElementById('hud-rating').textContent = `★ ${park.rating.toFixed(1)}`;
     const ratingFill = document.getElementById('hud-rating-fill');
     if (ratingFill) ratingFill.style.width = `${Math.min(100, Math.max(4, (park.rating / 5) * 100)).toFixed(1)}%`;
@@ -3812,6 +3879,10 @@
     }
     state.claimedTutorialRewards.push(spec.id);
     state.cash += spec.grant;
+    const pk = activePark();
+    if (pk) {
+      pk.todayGrants = (pk.todayGrants || 0) + spec.grant;
+    }
     return spec.grant;
   }
 
@@ -4191,7 +4262,7 @@
         for (let py = 0; py < 3; py++) {
           if (park.ownedPlots.some((p) => p.px === px && p.py === py)) continue;
           if (park.ownedPlots.some((p) => Math.abs(p.px - px) + Math.abs(p.py - py) === 1)) {
-            adjPlots.push({ px, py, cost: 850 + park.ownedPlots.length * 450 });
+            adjPlots.push({ px, py, cost: nextPlotCost(park) });
           }
         }
       }
@@ -4452,11 +4523,15 @@
   function selectOrUnlockPark(parkId) {
     const target = state.parks[parkId];
     const spec = CATALOG.PARKS[parkId];
+    const currentPark = activePark();
+    let unlockedNow = false;
     if (!target.unlocked) {
-      if (activePark().rating < spec.unlockStars) return showToast(`Requires ${spec.unlockStars}★ rating!`);
+      if (currentPark.rating < spec.unlockStars) return showToast(`Requires ${spec.unlockStars}★ rating!`);
       if (state.cash < spec.unlockCost) return showToast(`Need $${spec.unlockCost.toLocaleString()}!`);
       state.cash -= spec.unlockCost;
+      currentPark.todayExpense.builds = (currentPark.todayExpense.builds || 0) + spec.unlockCost;
       target.unlocked = true;
+      unlockedNow = true;
     }
     if (state.tool && state.tool.kind === 'rotate') {
       rotationController.cancel();
@@ -4467,9 +4542,10 @@
     state.activeParkId = parkId;
     state.inspector = null;
     rebuildNav();
-    showToast(`Switched to ${spec.name}`);
+    showToast(unlockedNow ? `Unlocked & switched to ${spec.name}!` : `Switched to ${spec.name}`);
     updateHud();
     renderInspector();
+    saveState(true);
   }
 
   function renderInspector() {
@@ -4558,21 +4634,33 @@
       if (document.getElementById('insp-repair')) {
         document.getElementById('insp-repair').onclick = () => {
           if (!TutorialGate.isInspectorActionAllowed('repair')) return tutorialLockNotice();
-          if (state.cash < repCost) return showToast(`Need $${repCost}!`);
-          state.cash -= repCost; s.condition = 100; s.isBroken = false; triggerHaptic('light');
+          const live = park.structures.find((x) => x.id === s.id);
+          if (!live || (!live.isBroken && live.condition >= 95)) return;
+          const liveRepCost = emergencyRepairCost(live);
+          if (state.cash < liveRepCost) return showToast(`Need $${liveRepCost}!`);
+          state.cash -= liveRepCost;
+          park.todayExpense.builds = (park.todayExpense.builds || 0) + liveRepCost;
+          live.condition = 100;
+          live.isBroken = false;
+          triggerHaptic('light');
           if (state.tutorialStep === 10) {
             completeTutorialStep(10);
             return;
           }
-          updateHud(); renderInspector();
+          updateHud(); renderInspector(); saveState(true);
         };
       }
       if (document.getElementById('insp-upg')) {
         document.getElementById('insp-upg').onclick = () => {
           if (!TutorialGate.isInspectorActionAllowed('upgrade')) return tutorialLockNotice();
-          if (state.cash < upgCost) return showToast(`Need $${upgCost}!`);
-          state.cash -= upgCost; s.tier++; s.condition = 100; s.isBroken = false;
-          onStructureAddedOrUpgraded(park, s.type, s.tier);
+          const live = park.structures.find((x) => x.id === s.id);
+          if (!live || live.tier >= 5) return;
+          const liveUpgCost = structureUpgradeCost(live.type, live.tier);
+          if (state.cash < liveUpgCost) return showToast(`Need $${liveUpgCost}!`);
+          state.cash -= liveUpgCost;
+          park.todayExpense.builds = (park.todayExpense.builds || 0) + liveUpgCost;
+          live.tier++; live.condition = 100; live.isBroken = false;
+          onStructureAddedOrUpgraded(park, live.type, live.tier);
           triggerHaptic('medium');
           updateHud(); renderInspector(); saveState(true);
         };
@@ -4590,8 +4678,12 @@
       };
       document.getElementById('insp-sell').onclick = () => {
         if (!TutorialGate.isInspectorActionAllowed('sell')) return tutorialLockNotice();
-        removeStructureAndCleanup(park, s.id);
-        state.cash += refund;
+        const live = park.structures.find((x) => x.id === s.id);
+        if (!live) return;
+        const liveRefund = structureSellRefund(live.type, live.tier);
+        removeStructureAndCleanup(park, live.id);
+        state.cash += liveRefund;
+        park.todayRefunds = (park.todayRefunds || 0) + liveRefund;
         state.inspector = null; updateHud(); renderInspector(); saveState(true);
       };
       return;
@@ -4725,6 +4817,26 @@
     if (!TutorialGate.isModalAllowed(kind)) {
       tutorialLockNotice();
       return;
+    }
+    const prevModal = state.activeModal;
+    if (prevModal && prevModal !== kind) {
+      if (prevModal === 'importConfirm') {
+        pendingImportCandidate = null;
+      }
+      if (prevModal === 'hireConfirm') {
+        pendingHireCandidate = null;
+        hireConfirmInFlight = false;
+      }
+      if (prevModal === 'staffPayRequest') {
+        pendingPayRequestStaffId = null;
+      }
+      if (prevModal === 'monthlySummary') {
+        activePark().pendingMonthlySummary = null;
+      }
+      const decisionModals = new Set(['importConfirm', 'hireConfirm', 'staffPayRequest', 'monthlySummary', 'fourthBanEscalation']);
+      if (decisionModals.has(prevModal) && !decisionModals.has(kind)) {
+        resumeFromDecisionModal();
+      }
     }
     if (MENU_PAUSE_MODALS.has(kind) && (isTutorialActive() || kind === 'skipTutorialConfirm')) {
       PauseManager.enterMenuPause();
@@ -4995,7 +5107,7 @@
       body.querySelectorAll('[data-fix-s]').forEach((b) => {
         b.onclick = () => {
           const s = park.structures.find((x) => x.id === b.dataset.fixS);
-          if (!s) return;
+          if (!s || (!s.isBroken && s.condition >= 95)) return;
           const cost = emergencyRepairCost(s);
           if (state.cash < cost) return showToast(`Need $${cost}!`);
           state.cash -= cost;
@@ -5020,7 +5132,9 @@
           if (!s || s.tier >= 5) return;
           const cost = structureUpgradeCost(s.type, s.tier);
           if (state.cash < cost) return showToast(`Need $${cost}!`);
-          state.cash -= cost; s.tier++; s.condition = 100; s.isBroken = false;
+          state.cash -= cost;
+          park.todayExpense.builds = (park.todayExpense.builds || 0) + cost;
+          s.tier++; s.condition = 100; s.isBroken = false;
           onStructureAddedOrUpgraded(park, s.type, s.tier);
           triggerHaptic('medium');
           saveState(true); updateHud(); openModal('inventory');
@@ -5255,21 +5369,38 @@
     } else if (kind === 'ledger') {
       setHeader('📒', 'green', `Finance Ledger & Payroll`, `Day ${state.dayNumber} • ${theme.name}`);
       const finesToday = park.todayIncome.fines || 0;
+      const refundsToday = park.todayRefunds || 0;
+      const grantsToday = park.todayGrants || 0;
+      const buildsToday = park.todayExpense.builds || 0;
+      const wagesToday = park.todayExpense.wages || 0;
       const inc = park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops + finesToday;
+      const projectedUpkeep = (park.structures || []).reduce((sum, s) => sum + (CATALOG.STRUCTURES[s.type]?.upkeep ?? 3), 0);
+      const projectedWages = (park.staff || []).reduce((sum, e) => sum + staffEffectiveWage(e), 0);
+      const liveOpNet = inc - (wagesToday + projectedUpkeep);
       const lifetimeEnf = (park.totalFinesCollected || 0) + (park.totalBanFeesCollected || 0);
       body.innerHTML = `
         <div class="fg-card">
-          <div class="fg-row"><strong>Today's Live Revenue</strong><span class="pill-badge green">+$${inc}</span></div>
+          <div class="fg-row"><strong>Current Balance</strong><span class="pill-badge ${state.cash < 0 ? 'coral' : 'green'}">${formatHudCash(state.cash)}</span></div>
+          <div class="fg-row" style="margin-top:4px"><strong>Today's Live Revenue</strong><span class="pill-badge green">+$${inc.toLocaleString()}</span></div>
           <div>Admission: $${park.todayIncome.admission} • Paid Rides: $${park.todayIncome.rides} • Shops: $${park.todayIncome.shops} • Fines &amp; Fees: $${finesToday}</div>
-          <div class="fg-meta">Quarter-day payroll paid so far today: $${park.todayExpense.wages || 0} (${park.payrollQuartersPaidToday || 0}/4) • Lifetime Fines &amp; Fees: $${lifetimeEnf}</div>
+          <div class="fg-row" style="margin-top:4px"><span>Projected Daily Expenses</span><span>Payroll $${projectedWages}/day • Upkeep $${projectedUpkeep}/day</span></div>
+          <div class="fg-row" style="margin-top:4px"><strong>Today's Operating Net</strong><span class="pill-badge ${liveOpNet >= 0 ? 'green' : 'coral'}">${formatSignedCash(liveOpNet)} Operating Net</span></div>
+          <div class="fg-meta">Capital / Builds: -$${buildsToday.toLocaleString()} • Refunds: +$${refundsToday.toLocaleString()}${grantsToday > 0 ? ` • Grants: +$${grantsToday.toLocaleString()}` : ''}</div>
+          <div class="fg-meta">Quarter-day payroll paid so far today: $${wagesToday} (${park.payrollQuartersPaidToday || 0}/4) • Lifetime Fines &amp; Fees: $${lifetimeEnf}</div>
         </div>
         <strong>Daily Payroll &amp; Expense Log</strong>
-        ${park.payrollLog.length === 0 ? '<p>Complete Day 1 to record your first daily payroll summary.</p>' : park.payrollLog.map((l) => `
+        ${park.payrollLog.length === 0 ? '<p>Complete Day 1 to record your first daily payroll summary.</p>' : park.payrollLog.map((l) => {
+          const b = l.builds || 0;
+          const r = l.refunds || 0;
+          const g = l.grants || 0;
+          return `
           <div class="ui-card">
-            <div class="ui-row"><strong>Day ${l.day}</strong><span class="pill-badge ${l.net >= 0 ? 'green' : 'coral'}">${l.net >= 0 ? '+' : ''}$${l.net} Net</span></div>
+            <div class="ui-row"><strong>Day ${l.day}</strong><span class="pill-badge ${l.net >= 0 ? 'green' : 'coral'}">${formatSignedCash(l.net)} Operating Net</span></div>
             <div>Revenue: +$${l.revenue} • Payroll: -$${l.wages} • Upkeep: -$${l.upkeep}</div>
+            <div style="font-size:11px;color:#cbd5e1">Capital / Builds: -$${b} • Refunds: +$${r}${g > 0 ? ` • Grants: +$${g}` : ''}</div>
             <div style="font-size:11px;color:#a7c4b5">${l.note}</div>
-          </div>`).join('')}`;
+          </div>`;
+        }).join('')}`;
     } else if (kind === 'social') {
       park.unreadSocial = 0;
       updateHud();
@@ -5722,16 +5853,21 @@
         };
       });
     } else if (kind === 'analytics') {
-      title.textContent = '7-Day Park Analytics';
-      const maxVal = Math.max(100, ...park.history.map((h) => Math.max(h.revenue, h.expense)));
-      body.innerHTML = park.history.map((h) => `
-        <div class="ui-card">
-          <div class="ui-row"><strong>Day ${h.day}</strong><span>★ ${h.rating} • ${h.guests} guests</span></div>
-          <div>Rev $${h.revenue}</div>
-          <div class="stat-bar"><div class="stat-bar-fill" style="width:${(h.revenue / maxVal) * 100}%"></div></div>
-          <div>Exp $${h.expense}</div>
-          <div class="stat-bar"><div class="stat-bar-fill" style="width:${(h.expense / maxVal) * 100}%;background:#e85d56"></div></div>
-        </div>`).join('');
+      setHeader('📈', 'sky', '30-Day Park Analytics', `${theme.name} • Daily operating revenue & expenses`);
+      const hist = park.history || [];
+      if (hist.length === 0) {
+        body.innerHTML = '<div class="ui-card"><p style="margin:0;color:#a7c4b5">Complete Day 1 to record your first daily analytics report.</p></div>';
+      } else {
+        const maxVal = Math.max(100, ...hist.map((h) => Math.max(h.revenue || 0, h.expense || 0)));
+        body.innerHTML = hist.map((h) => `
+          <div class="ui-card">
+            <div class="ui-row"><strong>Day ${h.day}</strong><span>★ ${h.rating} • ${h.guests} guests</span></div>
+            <div>Rev $${h.revenue}</div>
+            <div class="stat-bar"><div class="stat-bar-fill" style="width:${((h.revenue || 0) / maxVal) * 100}%"></div></div>
+            <div>Op. Exp $${h.expense}${(h.builds || 0) > 0 ? ` • Capital $${h.builds}` : ''}</div>
+            <div class="stat-bar"><div class="stat-bar-fill" style="width:${((h.expense || 0) / maxVal) * 100}%;background:#e85d56"></div></div>
+          </div>`).join('');
+      }
     } else if (kind === 'install') {
       const isSafari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent);
       setHeader('📲', 'gold', 'Install Barkitect Tycoon', 'Fullscreen standalone Progressive Web App with offline play');
@@ -6181,6 +6317,7 @@
     }
     if (state.activeModal === 'importConfirm') {
       pendingImportCandidate = null;
+      resumeFromDecisionModal();
     }
     if (state.activeModal === 'hireConfirm') {
       pendingHireCandidate = null;
@@ -7005,7 +7142,11 @@
       if (hudAccum > 0.35) {
         hudAccum = 0;
         const pk = activePark();
-        if (hudCashEl) hudCashEl.textContent = `$ ${state.cash.toLocaleString()}`;
+        if (hudCashEl) {
+          hudCashEl.textContent = formatHudCash(state.cash);
+          hudCashEl.classList.toggle('debt', state.cash < 0);
+          hudCashEl.classList.toggle('low-cash', state.cash >= 0 && state.cash < 100);
+        }
         if (hudRatingEl) hudRatingEl.textContent = `★ ${pk.rating.toFixed(1)}`;
         if (hudRatingFillEl) hudRatingFillEl.style.width = `${Math.min(100, Math.max(4, (pk.rating / 5) * 100)).toFixed(1)}%`;
         if (badgeGuestsEl) badgeGuestsEl.textContent = String(pk.visitors.length);

@@ -1017,11 +1017,11 @@ test('E26. Valid path placement deducts cost, sets tier, improves A* step cost, 
   assert.equal(g.state.cash, 990);
   assert.ok(g.getSaveCount() > savesBefore);
 
-  // Upgrade same tile to Tier 3 ($60)
+  // Upgrade same tile to Tier 3 ($60 - $6 T1 salvage refund = $54 net)
   g.qa.setTool({ kind: 'path', tier: 3 });
   g.tapTile(16, 20);
   assert.equal(g.park().pathTiles['16,20'], 3);
-  assert.equal(g.state.cash, 930);
+  assert.equal(g.state.cash, 936);
 });
 
 test('E27. Paths are allowed underneath buildings while keeping building tiles non-walkable in navCache', () => {
