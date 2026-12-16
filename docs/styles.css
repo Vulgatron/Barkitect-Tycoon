@@ -859,7 +859,7 @@ button.chip {
   color: #cbd5e1;
 }
 
-/* ---------- LANDSCAPE ORIENTATION GUARD (MOBILE/TOUCH PORTRAIT ONLY) ---------- */
+/* ---------- MANDATORY LANDSCAPE ORIENTATION GUARD (ALL PORTRAIT / SQUARE VIEWPORTS: width <= height) ---------- */
 .portrait-rotate-overlay {
   position: fixed;
   inset: 0;
@@ -872,67 +872,91 @@ button.chip {
   align-items: center;
   justify-content: center;
   padding:
-    max(20px, var(--safe-top))
-    max(20px, var(--safe-right))
-    max(20px, var(--safe-bottom))
-    max(20px, var(--safe-left));
-  background: radial-gradient(circle at 50% 35%, rgba(16, 46, 33, 0.97), rgba(7, 18, 13, 0.99));
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+    max(24px, var(--safe-top))
+    max(24px, var(--safe-right))
+    max(24px, var(--safe-bottom))
+    max(24px, var(--safe-left));
+  background: radial-gradient(circle at 50% 35%, rgba(16, 46, 33, 0.98), rgba(6, 17, 12, 0.995));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   pointer-events: auto;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .portrait-rotate-overlay.hidden {
   display: none !important;
 }
 
+@media (max-aspect-ratio: 1/1) {
+  .portrait-rotate-overlay {
+    display: flex !important;
+  }
+}
+
 .portrait-rotate-card {
-  max-width: 340px;
+  max-width: 360px;
   width: 100%;
   text-align: center;
-  padding: 28px 24px;
-  border-radius: 22px;
-  background: rgba(13, 33, 24, 0.94);
-  border: 1.5px solid rgba(74, 222, 128, 0.55);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+  padding: 30px 24px 28px;
+  border-radius: 24px;
+  background: rgba(13, 33, 24, 0.95);
+  border: 1.5px solid rgba(74, 222, 128, 0.58);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.65);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
 }
 
-@keyframes phoneRotateTilt {
-  0%, 20% { transform: rotate(0deg); }
-  55%, 80% { transform: rotate(-90deg); }
-  100% { transform: rotate(0deg); }
-}
-
-.portrait-rotate-icon {
-  width: 76px;
-  height: 76px;
-  border-radius: 20px;
+.portrait-rotate-stage {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  border-radius: 24px;
   background: rgba(74, 222, 128, 0.10);
   border: 1px solid rgba(74, 222, 128, 0.35);
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+@keyframes phoneRotateTilt {
+  0%, 18% { transform: rotate(0deg); }
+  52%, 82% { transform: rotate(90deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.portrait-rotate-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
   animation: phoneRotateTilt 2.4s ease-in-out infinite;
+}
+
+.portrait-rotate-arrow {
+  position: absolute;
+  inset: 6px;
+  pointer-events: none;
+  opacity: 0.92;
 }
 
 .portrait-rotate-title {
   margin: 0;
-  font-size: 20px;
+  font-size: clamp(18px, 5vw, 22px);
   font-weight: 900;
   color: #f4b942;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.6px;
+  line-height: 1.2;
 }
 
 .portrait-rotate-desc {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.48;
-  color: #d6ebe0;
+  font-size: clamp(13.5px, 3.8vw, 15px);
+  line-height: 1.55;
+  color: #dcf2e5;
 }
 
 .tutorial-confirm-btn:active {

@@ -393,13 +393,21 @@ test('ID3. iPhone Duo unfolded inner display (landscape, near-square, and iOS st
   assert.equal(envLand.QA.getState()._vpH, 820);
   assert.equal(envLand.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true);
 
-  // Case B: Unfolded near-square inner display (e.g. 780x860) -> allowed cleanly without Rotate-to-Landscape block
-  const envSquare = createIphoneDuoSandbox({ innerWidth: 780, innerHeight: 860, bootHooks: { overrideMinDurationMs: 2600 } });
-  await envSquare.boot();
-  assert.equal(envSquare.cssVars.get('--vp-w'), '780px');
-  assert.equal(envSquare.cssVars.get('--vp-h'), '860px');
-  assert.equal(envSquare.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true, 'Unfolded near-square inner screen must not be blocked by portrait guard');
-  assert.equal(envSquare.QA.getState().isPortraitBlocked, false);
+  // Case B: Unfolded near-square inner display in landscape (860x780) fills full viewport cleanly;
+  // unfolded foldable held vertically (780x860, width <= height) enforces the mandatory rotate warning.
+  const envSquareLand = createIphoneDuoSandbox({ innerWidth: 860, innerHeight: 780, bootHooks: { overrideMinDurationMs: 2600 } });
+  await envSquareLand.boot();
+  assert.equal(envSquareLand.cssVars.get('--vp-w'), '860px');
+  assert.equal(envSquareLand.cssVars.get('--vp-h'), '780px');
+  assert.equal(envSquareLand.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true, 'Unfolded near-square landscape inner screen must render without portrait block');
+  assert.equal(envSquareLand.QA.getState().isPortraitBlocked, false);
+
+  const envSquarePort = createIphoneDuoSandbox({ innerWidth: 780, innerHeight: 860, bootHooks: { overrideMinDurationMs: 2600 } });
+  await envSquarePort.boot();
+  assert.equal(envSquarePort.cssVars.get('--vp-w'), '780px');
+  assert.equal(envSquarePort.cssVars.get('--vp-h'), '860px');
+  assert.equal(envSquarePort.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), false, 'Unfolded foldable held vertically (width <= height) must enforce mandatory rotate warning');
+  assert.equal(envSquarePort.QA.getState().isPortraitBlocked, true);
 
   // Case C: iOS standalone unfold launch where innerWidth briefly lags at 430 while visualViewport is already 1024
   const envDesync = createIphoneDuoSandbox({
@@ -416,7 +424,7 @@ test('ID3. iPhone Duo unfolded inner display (landscape, near-square, and iOS st
   assert.equal(envDesync.QA.getState()._vpW, 1024);
 });
 
-test('ID4. Live folding & unfolding during splash and gameplay expands and shrinks cleanly, with narrow outer portrait guard intact', async () => {
+test('ID4. Live folding & unfolding during splash and gameplay expands and shrinks cleanly, with strict portrait guard and stabilized landscape return', async () => {
   const env = createIphoneDuoSandbox({ innerWidth: 1180, innerHeight: 820, dpr: 3, bootHooks: { overrideMinDurationMs: 3000 } });
   await env.boot();
   assert.equal(env.LoadingScreen.isActive(), true);
@@ -430,18 +438,19 @@ test('ID4. Live folding & unfolding during splash and gameplay expands and shrin
   assert.equal(env.QA.getState()._vpH, 390);
   assert.equal(env.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true);
 
-  // Rotate closed outer display to tall narrow portrait (390x844) -> Rotate-to-Landscape prompt engages
+  // Rotate closed outer display to tall narrow portrait (390x844) -> Rotate-to-Landscape prompt engages immediately
   env.setViewport(390, 844, { orientationChange: true });
   assert.equal(env.cssVars.get('--vp-w'), '390px');
   assert.equal(env.cssVars.get('--vp-h'), '844px');
   assert.equal(env.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), false, 'Tall narrow outer portrait phone must show Rotate-to-Landscape guard');
   assert.equal(env.QA.getState().isPortraitBlocked, true);
 
-  // Unfold back into inner near-square display (820x880) -> clears guard and expands immediately
-  env.setViewport(820, 880, { orientationChange: true });
-  assert.equal(env.cssVars.get('--vp-w'), '820px');
-  assert.equal(env.cssVars.get('--vp-h'), '880px');
-  assert.equal(env.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true, 'Unfolding to near-square inner screen must dismiss portrait guard');
+  // Unfold into inner near-square landscape display (880x820) -> stabilizes then clears guard and expands cleanly
+  env.setViewport(880, 820, { orientationChange: true });
+  env.advanceTime(250);
+  assert.equal(env.cssVars.get('--vp-w'), '880px');
+  assert.equal(env.cssVars.get('--vp-h'), '820px');
+  assert.equal(env.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true, 'Unfolding to inner landscape screen must dismiss portrait guard after stabilization');
   assert.equal(env.QA.getState().isPortraitBlocked, false);
 
   // Finish splash and confirm active gameplay canvases scale to unfolded inner landscape (1180x820 @ capped 2x DPR)
