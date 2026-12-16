@@ -245,6 +245,109 @@
     };
   }
 
+  function rotateLocalTile(lx, ly, baseW, baseH, rot) {
+    const r = ((rot % 4) + 4) % 4;
+    if (r === 1) return [baseH - 1 - ly, lx];
+    if (r === 2) return [baseW - 1 - lx, baseH - 1 - ly];
+    if (r === 3) return [ly, baseW - 1 - lx];
+    return [lx, ly];
+  }
+
+  function rotateDirVec(dx, dy, rot) {
+    const r = ((rot % 4) + 4) % 4;
+    if (r === 1) return [-dy || 0, dx || 0];
+    if (r === 2) return [-dx || 0, -dy || 0];
+    if (r === 3) return [dy || 0, -dx || 0];
+    return [dx || 0, dy || 0];
+  }
+
+  /**
+   * Computes exact rotated tile layout for any attraction with a built-in waiting area.
+   * Returns null for non-ride structures (amenities/concessions) so their behavior stays unchanged.
+   */
+  function getWaitingAreaLayout(s, catalog) {
+    if (!s || !catalog || !catalog.STRUCTURES) return null;
+    const def = catalog.STRUCTURES[s.type];
+    if (!def || !def.waitingArea) return null;
+    const wa = def.waitingArea;
+    const rot = (((typeof s.rotation === 'number' ? Math.trunc(s.rotation) : 0) % 4) + 4) % 4;
+    const baseW = def.w;
+    const baseH = def.h;
+    const equipTiles = [];
+    const waitTiles = [];
+    const waitKeySet = new Set();
+
+    const isWaitLocal = (lx, ly) => {
+      if (wa.side === 'E') return lx === baseW - 1;
+      return ly === baseH - 1;
+    };
+
+    // Enumerate waiting tiles in canonical entry -> exit order
+    if (wa.side === 'E') {
+      for (let ly = 0; ly < baseH; ly++) {
+        const [rx, ry] = rotateLocalTile(baseW - 1, ly, baseW, baseH, rot);
+        const wx = s.x + rx;
+        const wy = s.y + ry;
+        waitTiles.push({ x: wx, y: wy, lx: baseW - 1, ly });
+        waitKeySet.add(tileKey(wx, wy));
+      }
+    } else {
+      for (let lx = 0; lx < baseW; lx++) {
+        const [rx, ry] = rotateLocalTile(lx, baseH - 1, baseW, baseH, rot);
+        const wx = s.x + rx;
+        const wy = s.y + ry;
+        waitTiles.push({ x: wx, y: wy, lx, ly: baseH - 1 });
+        waitKeySet.add(tileKey(wx, wy));
+      }
+    }
+
+    for (let lx = 0; lx < baseW; lx++) {
+      for (let ly = 0; ly < baseH; ly++) {
+        if (isWaitLocal(lx, ly)) continue;
+        const [rx, ry] = rotateLocalTile(lx, ly, baseW, baseH, rot);
+        equipTiles.push({ x: s.x + rx, y: s.y + ry, lx, ly });
+      }
+    }
+
+    const boundsOf = (tiles) => {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const t of tiles) {
+        if (t.x < minX) minX = t.x;
+        if (t.y < minY) minY = t.y;
+        if (t.x > maxX) maxX = t.x;
+        if (t.y > maxY) maxY = t.y;
+      }
+      return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+    };
+
+    const equipBox = boundsOf(equipTiles);
+    const waitBox = boundsOf(waitTiles);
+    const outDir = wa.side === 'E' ? rotateDirVec(1, 0, rot) : rotateDirVec(0, 1, rot);
+    const entryTile = waitTiles[0];
+    const exitTile = waitTiles[waitTiles.length - 1];
+
+    // Viewing spot where an owner stands inside the waiting strip while their dog rides
+    const viewIdx = waitTiles.length >= 3 ? Math.floor(waitTiles.length / 2) : 0;
+    const viewTile = waitTiles[viewIdx];
+
+    return {
+      rot,
+      side: wa.side,
+      style: wa.style || 'compact',
+      baseQueueCap: wa.baseQueueCap || 4,
+      upgradeCosts: wa.upgradeCosts || [140, 260],
+      equipTiles,
+      waitTiles,
+      waitKeySet,
+      equipBox,
+      waitBox,
+      outDir,
+      entryTile,
+      exitTile,
+      viewTile
+    };
+  }
+
   function buildNavCache(park, catalog) {
     const owned = new Set();
     for (const p of park.ownedPlots) {
@@ -258,14 +361,27 @@
     }
 
     const occupied = new Set();
+    const blockedWalkTiles = new Set();
     const structByTile = new Map();
+    const waitingAreaByTile = new Map();
+    const waitingLayoutByStruct = new Map();
+
     for (const s of park.structures) {
       const { w, h } = structSize(s, catalog);
+      const layout = getWaitingAreaLayout(s, catalog);
+      if (layout) waitingLayoutByStruct.set(s.id, layout);
       for (let dx = 0; dx < w; dx++) {
         for (let dy = 0; dy < h; dy++) {
-          const k = tileKey(s.x + dx, s.y + dy);
+          const tx = s.x + dx;
+          const ty = s.y + dy;
+          const k = tileKey(tx, ty);
           occupied.add(k);
           structByTile.set(k, s);
+          if (layout && layout.waitKeySet.has(k)) {
+            waitingAreaByTile.set(k, s.id);
+          } else {
+            blockedWalkTiles.add(k);
+          }
         }
       }
     }
@@ -277,7 +393,7 @@
 
     const isWalkable = (x, y) => {
       const k = tileKey(x, y);
-      return owned.has(k) && !occupied.has(k);
+      return owned.has(k) && !blockedWalkTiles.has(k);
     };
 
     const edgeBetween = (x1, y1, x2, y2) => {
@@ -317,29 +433,42 @@
       }
     }
 
-    // Detect blocked structures (no reachable walkable adjacent tile)
+    // Detect blocked structures (no reachable walkable waiting/interaction tile)
     const blockedStructureIds = new Set();
     const interactionTilesByStruct = new Map();
     for (const s of park.structures) {
-      const { w, h } = structSize(s, catalog);
+      const layout = waitingLayoutByStruct.get(s.id);
       const tiles = [];
       const seen = new Set();
-      for (let dx = -1; dx <= w; dx++) {
-        for (let dy = -1; dy <= h; dy++) {
-          if (dx >= 0 && dx < w && dy >= 0 && dy < h) continue;
-          if ((dx === -1 || dx === w) && (dy === -1 || dy === h)) continue; // 4-way edges only
-          const tx = s.x + dx;
-          const ty = s.y + dy;
-          const tk = tileKey(tx, ty);
-          if (seen.has(tk)) continue;
-          // Ensure no solid fence directly separates this interaction tile from the structure tile it touches
-          const adjX = Math.max(s.x, Math.min(s.x + w - 1, tx));
-          const adjY = Math.max(s.y, Math.min(s.y + h - 1, ty));
-          const ek = edgeBetween(tx, ty, adjX, adjY);
-          if (ek && blockedEdges.has(ek)) continue;
-          if (reachable.has(tk)) {
+
+      if (layout) {
+        // Attractions with a built-in walkable waiting area use reachable waiting-strip tiles directly!
+        for (const wt of layout.waitTiles) {
+          const tk = tileKey(wt.x, wt.y);
+          if (reachable.has(tk) && !seen.has(tk)) {
             seen.add(tk);
-            tiles.push({ x: tx, y: ty });
+            tiles.push({ x: wt.x, y: wt.y });
+          }
+        }
+      } else {
+        const { w, h } = structSize(s, catalog);
+        for (let dx = -1; dx <= w; dx++) {
+          for (let dy = -1; dy <= h; dy++) {
+            if (dx >= 0 && dx < w && dy >= 0 && dy < h) continue;
+            if ((dx === -1 || dx === w) && (dy === -1 || dy === h)) continue; // 4-way edges only
+            const tx = s.x + dx;
+            const ty = s.y + dy;
+            const tk = tileKey(tx, ty);
+            if (seen.has(tk)) continue;
+            // Ensure no solid fence directly separates this interaction tile from the structure tile it touches
+            const adjX = Math.max(s.x, Math.min(s.x + w - 1, tx));
+            const adjY = Math.max(s.y, Math.min(s.y + h - 1, ty));
+            const ek = edgeBetween(tx, ty, adjX, adjY);
+            if (ek && blockedEdges.has(ek)) continue;
+            if (reachable.has(tk)) {
+              seen.add(tk);
+              tiles.push({ x: tx, y: ty });
+            }
           }
         }
       }
@@ -350,7 +479,10 @@
     return {
       owned,
       occupied,
+      blockedWalkTiles,
       structByTile,
+      waitingAreaByTile,
+      waitingLayoutByStruct,
       blockedEdges,
       reachable,
       blockedStructureIds,
@@ -847,43 +979,58 @@
     const tiles = cache.interactionTilesByStruct.get(structure.id);
     if (!tiles || tiles.length === 0) return [];
 
+    const layout = (cache.waitingLayoutByStruct && cache.waitingLayoutByStruct.get(structure.id)) ||
+      getWaitingAreaLayout(structure, catalog);
     const { w, h } = structSize(structure, catalog);
-    const structCx = structure.x + w * 0.5;
-    const structCy = structure.y + h * 0.5;
+    const structCx = layout ? (layout.equipBox.x + layout.equipBox.w * 0.5) : (structure.x + w * 0.5);
+    const structCy = layout ? (layout.equipBox.y + layout.equipBox.h * 0.5) : (structure.y + h * 0.5);
     const ent = park.entranceTile || { x: 17, y: 23 };
 
-    // Choose the entrance-facing (and preferably paved) interaction tile as slot 0 anchor.
-    // For linear ramps like AGILITY_RAMP, gently favor the ramp's entry/exit end tiles
-    // along its 3-tile axis in both 1x3 and 3x1 orientations.
-    let anchor = tiles[0];
-    let bestScore = Infinity;
-    const isLinearRamp = structure.type === 'AGILITY_RAMP';
-    for (const t of tiles) {
-      const hasPath = park.pathTiles && park.pathTiles[tileKey(t.x, t.y)] ? -1.8 : 0;
-      let endBonus = 0;
-      if (isLinearRamp) {
-        const isEndTile = h > w
-          ? (t.x >= structure.x && t.x < structure.x + w && (t.y === structure.y - 1 || t.y === structure.y + h))
-          : (t.y >= structure.y && t.y < structure.y + h && (t.x === structure.x - 1 || t.x === structure.x + w));
-        if (isEndTile) endBonus = -0.9;
-      }
-      const dEnt = Math.hypot(t.x - ent.x, t.y - ent.y);
-      const sc = dEnt + hasPath + endBonus;
-      if (sc < bestScore) {
-        bestScore = sc;
-        anchor = t;
-      }
-    }
+    const usedTileKeys = new Set();
+    const chainTiles = [];
+    let prefDir;
 
-    // Build an ordered chain of walkable tiles extending smoothly backward away from the structure
-    const usedTileKeys = new Set([tileKey(anchor.x, anchor.y)]);
-    const chainTiles = [anchor];
-    // Preferred outward direction away from structure center
-    const outDx = anchor.x + 0.5 - structCx;
-    const outDy = anchor.y + 0.5 - structCy;
-    let prefDir = Math.abs(outDx) >= Math.abs(outDy)
-      ? [outDx >= 0 ? 1 : -1, 0]
-      : [0, outDy >= 0 ? 1 : -1];
+    if (layout) {
+      // Built-in waiting area: fill reachable waiting-strip tiles FIRST (entry -> exit order)
+      // keeping the exit tile clear for dog dismount whenever >= 3 waiting tiles exist!
+      const reachableWaits = layout.waitTiles.filter((wt) => cache.reachable.has(tileKey(wt.x, wt.y)));
+      if (reachableWaits.length === 0) return [];
+      const queueWaits = reachableWaits.length >= 3
+        ? reachableWaits.slice(0, reachableWaits.length - 1)
+        : reachableWaits;
+      for (const wt of queueWaits) {
+        const tk = tileKey(wt.x, wt.y);
+        if (!usedTileKeys.has(tk)) {
+          usedTileKeys.add(tk);
+          chainTiles.push({ x: wt.x, y: wt.y, inWaitingArea: true });
+        }
+      }
+      // Reserve exit tile from overflow queueing when there are multiple waiting tiles so dogs exit unobstructed
+      if (reachableWaits.length >= 3 && layout.exitTile) {
+        usedTileKeys.add(tileKey(layout.exitTile.x, layout.exitTile.y));
+      }
+      prefDir = [layout.outDir[0], layout.outDir[1]];
+    } else {
+      // Standard non-ride structures: choose entrance-facing (preferably paved) interaction tile
+      let anchor = tiles[0];
+      let bestScore = Infinity;
+      for (const t of tiles) {
+        const hasPath = park.pathTiles && park.pathTiles[tileKey(t.x, t.y)] ? -1.8 : 0;
+        const dEnt = Math.hypot(t.x - ent.x, t.y - ent.y);
+        const sc = dEnt + hasPath;
+        if (sc < bestScore) {
+          bestScore = sc;
+          anchor = t;
+        }
+      }
+      usedTileKeys.add(tileKey(anchor.x, anchor.y));
+      chainTiles.push(anchor);
+      const outDx = anchor.x + 0.5 - structCx;
+      const outDy = anchor.y + 0.5 - structCy;
+      prefDir = Math.abs(outDx) >= Math.abs(outDy)
+        ? [outDx >= 0 ? 1 : -1, 0]
+        : [0, outDy >= 0 ? 1 : -1];
+    }
 
     const allDirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     while (chainTiles.length < maxSlots) {
@@ -896,7 +1043,8 @@
         const nk = tileKey(nx, ny);
         if (usedTileKeys.has(nk)) continue;
         if (!cache.canStep(cur.x, cur.y, nx, ny)) continue;
-        // Prefer continuing straight in prefDir, staying on paved paths, and moving away from structure
+        // Avoid spilling into a different ride's waiting deck
+        if (cache.waitingAreaByTile && cache.waitingAreaByTile.has(nk) && cache.waitingAreaByTile.get(nk) !== structure.id) continue;
         const dotPref = dx * prefDir[0] + dy * prefDir[1];
         const pathBonus = (park.pathTiles && park.pathTiles[nk]) ? 1.6 : 0;
         const distFromStruct = Math.hypot(nx + 0.5 - structCx, ny + 0.5 - structCy);
@@ -908,7 +1056,7 @@
       }
       if (!bestNext) break;
       usedTileKeys.add(tileKey(bestNext.x, bestNext.y));
-      chainTiles.push({ x: bestNext.x, y: bestNext.y });
+      chainTiles.push({ x: bestNext.x, y: bestNext.y, inWaitingArea: false });
       prefDir = [bestNext.dx, bestNext.dy];
     }
 
@@ -927,7 +1075,8 @@
         tileY: t.y,
         fx,
         fy,
-        faceYaw
+        faceYaw,
+        inWaitingArea: !!t.inWaitingArea
       });
     }
     return slots;
@@ -938,6 +1087,7 @@
     isTileOwned,
     isBoundaryEdgeTile,
     structSize,
+    getWaitingAreaLayout,
     isSeatedRide,
     isAgilityAttraction,
     structureCapacity,

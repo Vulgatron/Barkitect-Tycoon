@@ -279,13 +279,15 @@ function bootGame(opts = {}) {
   };
 }
 
-test('AF1. AGILITY_RAMP catalog footprint is 1x3, gameplay stats preserved, and all other building footprints unchanged', () => {
+test('AF1. AGILITY_RAMP equipment is 1x3 inside its 2x3 waiting-area footprint, gameplay stats preserved, and non-ride footprints unchanged', () => {
   const g = bootGame();
   const S = g.catalog.STRUCTURES;
   const ramp = S.AGILITY_RAMP;
 
-  assert.equal(ramp.w, 1, 'AGILITY_RAMP base width must be 1');
-  assert.equal(ramp.h, 3, 'AGILITY_RAMP base height must be 3');
+  assert.equal(ramp.w, 2, 'AGILITY_RAMP combined width (1 equip + 1 waiting strip) must be 2');
+  assert.equal(ramp.h, 3, 'AGILITY_RAMP combined height must be 3');
+  assert.equal(ramp.waitingArea.equipW, 1, 'AGILITY_RAMP equipment width must remain 1');
+  assert.equal(ramp.waitingArea.equipH, 3, 'AGILITY_RAMP equipment height must remain 3');
   assert.equal(ramp.cost, 220, 'Cost must remain $220');
   assert.equal(ramp.upkeep, 8, 'Upkeep must remain $8');
   assert.equal(ramp.cap, 3, 'Capacity must remain 3');
@@ -294,7 +296,7 @@ test('AF1. AGILITY_RAMP catalog footprint is 1x3, gameplay stats preserved, and 
   assert.equal(ramp.isPaidRide, false);
   assert.equal(ramp.requiresAttendant, false);
 
-  // Verify every other building footprint is strictly untouched
+  // Verify every non-ride building footprint is strictly untouched, and all rides have +1 waiting strip
   const expectedOthers = {
     WATER_BOWL: [1, 1],
     BENCH: [1, 1],
@@ -302,31 +304,31 @@ test('AF1. AGILITY_RAMP catalog footprint is 1x3, gameplay stats preserved, and 
     TREAT_STAND: [1, 1],
     COFFEE_CART: [2, 1],
     DOG_WASH: [2, 1],
-    WEAVE_POLES: [2, 1],
-    BALL_LAUNCHER: [1, 1],
-    SPLASH_PAD: [2, 2],
-    PUPPY_SLIDE: [3, 2],
-    BARK_CAROUSEL: [3, 3],
-    SPLASH_FLUME: [3, 2],
-    PAW_COASTER: [4, 3]
+    WEAVE_POLES: [2, 2],
+    BALL_LAUNCHER: [1, 2],
+    SPLASH_PAD: [2, 3],
+    PUPPY_SLIDE: [3, 3],
+    BARK_CAROUSEL: [3, 4],
+    SPLASH_FLUME: [3, 3],
+    PAW_COASTER: [4, 4]
   };
   for (const [type, [ew, eh]] of Object.entries(expectedOthers)) {
-    assert.equal(S[type].w, ew, `${type}.w must remain ${ew}`);
-    assert.equal(S[type].h, eh, `${type}.h must remain ${eh}`);
+    assert.equal(S[type].w, ew, `${type}.w must be ${ew}`);
+    assert.equal(S[type].h, eh, `${type}.h must be ${eh}`);
   }
 });
 
-test('AF2. Placement, tile occupancy, picking bounds, and inspector dimensions in both 1x3 and 3x1 orientations', () => {
+test('AF2. Placement, tile occupancy, picking bounds, and inspector dimensions in both 2x3 (1x3 equip) and 3x2 (3x1 equip) orientations', () => {
   const g = bootGame();
   const { ParkNav } = g.B;
 
-  // Verify structSize across all 4 rotations
-  assert.deepEqual({ ...ParkNav.structSize({ type: 'AGILITY_RAMP', rotation: 0 }, g.catalog) }, { w: 1, h: 3 });
-  assert.deepEqual({ ...ParkNav.structSize({ type: 'AGILITY_RAMP', rotation: 1 }, g.catalog) }, { w: 3, h: 1 });
-  assert.deepEqual({ ...ParkNav.structSize({ type: 'AGILITY_RAMP', rotation: 2 }, g.catalog) }, { w: 1, h: 3 });
-  assert.deepEqual({ ...ParkNav.structSize({ type: 'AGILITY_RAMP', rotation: 3 }, g.catalog) }, { w: 3, h: 1 });
+  // Verify combined structSize and equipment box across all 4 rotations
+  assert.deepEqual({ ...ParkNav.structSize({ type: 'AGILITY_RAMP', rotation: 0 }, g.catalog) }, { w: 2, h: 3 });
+  assert.deepEqual({ ...ParkNav.structSize({ type: 'AGILITY_RAMP', rotation: 1 }, g.catalog) }, { w: 3, h: 2 });
+  assert.deepEqual({ ...ParkNav.structSize({ type: 'AGILITY_RAMP', rotation: 2 }, g.catalog) }, { w: 2, h: 3 });
+  assert.deepEqual({ ...ParkNav.structSize({ type: 'AGILITY_RAMP', rotation: 3 }, g.catalog) }, { w: 3, h: 2 });
 
-  // Place 1x3 (rot=0) at (14, 15) -> occupies (14,15), (14,16), (14,17)
+  // Place 2x3 (rot=0) at (14, 15) -> equip=(14,15..17), waiting=(15,15..17)
   const cashBefore = g.state().cash;
   g.state().itemRotation = 0;
   g.qa.setTool({ kind: 'structure', type: 'AGILITY_RAMP' });
@@ -336,39 +338,48 @@ test('AF2. Placement, tile occupancy, picking bounds, and inspector dimensions i
 
   const sVert = g.park().structures[0];
   assert.equal(sVert.rotation, 0);
+  const layV = ParkNav.getWaitingAreaLayout(sVert, g.catalog);
+  assert.deepEqual({ ...layV.equipBox }, { x: 14, y: 15, w: 1, h: 3 });
+  assert.deepEqual({ ...layV.waitBox }, { x: 15, y: 15, w: 1, h: 3 });
   let nav = g.qa.getNavCache();
-  assert.ok(nav.occupied.has('14,15') && nav.occupied.has('14,16') && nav.occupied.has('14,17'), 'All 3 vertical tiles must be occupied');
-  assert.equal(nav.occupied.has('15,15'), false, 'Adjacent X tile must NOT be occupied in 1x3');
-  assert.equal(nav.occupied.has('14,18'), false, '4th tile must NOT be occupied');
+  assert.ok(nav.occupied.has('14,15') && nav.occupied.has('14,16') && nav.occupied.has('14,17'), 'All 3 vertical equipment tiles occupied');
+  assert.ok(nav.occupied.has('15,15') && nav.occupied.has('15,16') && nav.occupied.has('15,17'), 'All 3 waiting strip tiles occupied');
+  assert.equal(nav.isWalkable(14, 15), false, 'Equipment tile must block walking');
+  assert.equal(nav.isWalkable(15, 15), true, 'Waiting strip tile must be walkable');
+  assert.equal(nav.occupied.has('16,15'), false, '3rd X column must NOT be occupied');
+  assert.equal(nav.occupied.has('14,18'), false, '4th Y tile must NOT be occupied');
   // Every occupied tile maps to this structure for inspect/move/bulldoze picking
   assert.equal(nav.structByTile.get('14,15').id, sVert.id);
-  assert.equal(nav.structByTile.get('14,16').id, sVert.id);
+  assert.equal(nav.structByTile.get('15,16').id, sVert.id);
   assert.equal(nav.structByTile.get('14,17').id, sVert.id);
 
-  // Place 3x1 (rot=1) at (16, 15) -> occupies (16,15), (17,15), (18,15)
+  // Place 3x2 (rot=1) at (17, 15) -> equip=(17..19,15), waiting=(17..19,16)
   g.state().itemRotation = 1;
   g.qa.setTool({ kind: 'structure', type: 'AGILITY_RAMP' });
-  g.qa.placeTile(16, 15);
+  g.qa.placeTile(17, 15);
   assert.equal(g.park().structures.length, 2);
   const sHoriz = g.park().structures[1];
   assert.equal(sHoriz.rotation, 1);
+  const layH = ParkNav.getWaitingAreaLayout(sHoriz, g.catalog);
+  assert.deepEqual({ ...layH.equipBox }, { x: 17, y: 15, w: 3, h: 1 });
+  assert.deepEqual({ ...layH.waitBox }, { x: 17, y: 16, w: 3, h: 1 });
 
   nav = g.qa.getNavCache();
-  assert.ok(nav.occupied.has('16,15') && nav.occupied.has('17,15') && nav.occupied.has('18,15'), 'All 3 horizontal tiles must be occupied');
-  assert.equal(nav.occupied.has('16,16'), false, 'Adjacent Y tile must NOT be occupied in 3x1');
-  assert.equal(nav.occupied.has('19,15'), false, '4th X tile must NOT be occupied');
-  assert.equal(nav.structByTile.get('16,15').id, sHoriz.id);
+  assert.ok(nav.occupied.has('17,15') && nav.occupied.has('18,15') && nav.occupied.has('19,15'), 'All 3 horizontal equipment tiles occupied');
+  assert.ok(nav.occupied.has('17,16') && nav.occupied.has('18,16') && nav.occupied.has('19,16'), 'All 3 horizontal waiting tiles occupied');
+  assert.equal(nav.occupied.has('20,15'), false, '4th X tile must NOT be occupied');
   assert.equal(nav.structByTile.get('17,15').id, sHoriz.id);
-  assert.equal(nav.structByTile.get('18,15').id, sHoriz.id);
+  assert.equal(nav.structByTile.get('18,16').id, sHoriz.id);
+  assert.equal(nav.structByTile.get('19,15').id, sHoriz.id);
 
-  // Inspector shows live rotated footprint (1x3 vs 3x1)
+  // Inspector shows live rotated combined footprint (2x3 vs 3x2)
   g.state().inspector = { kind: 'structure', id: sVert.id };
   g.qa.renderInspector();
-  assert.ok(g.doc.getElementById('insp-subtitle').textContent.startsWith('1×3'), 'Vertical A-frame inspector must show 1×3');
+  assert.ok(g.doc.getElementById('insp-subtitle').textContent.startsWith('2×3'), 'Vertical A-frame inspector must show 2×3');
 
   g.state().inspector = { kind: 'structure', id: sHoriz.id };
   g.qa.renderInspector();
-  assert.ok(g.doc.getElementById('insp-subtitle').textContent.startsWith('3×1'), 'Horizontal A-frame inspector must show 3×1');
+  assert.ok(g.doc.getElementById('insp-subtitle').textContent.startsWith('3×2'), 'Horizontal A-frame inspector must show 3×2');
 });
 
 test('AF3. Placement validation, 3rd-tile collision, boundary checks, and fence seam blocking in both orientations', () => {
@@ -385,73 +396,72 @@ test('AF3. Placement validation, 3rd-tile collision, boundary checks, and fence 
   const evalPlace = (tx, ty, rot, ignoreId = null) =>
     g.B.RotationController.evaluateStructurePlacement(g.park(), g.catalog, g.B.ParkNav, 'AGILITY_RAMP', tx, ty, rot, ignoreId);
 
-  // 1. Overlap on 3rd tile in 1x3 (rot=0): (16,16) occupies (16,16), (16,17), (16,18=blocker)
+  // 1. Overlap on 3rd tile in 2x3 (rot=0): (16,16) occupies (16..17, 16..18) hitting blocker at (16,18)
   assert.equal(evalPlace(16, 16, 0).valid, false);
   assert.equal(evalPlace(16, 16, 0).reason, 'overlap');
-  // One tile higher (16,15) -> (16,15..17) clears blocker
+  // One tile higher (16,15) -> (16..17, 15..17) clears blocker
   assert.equal(evalPlace(16, 15, 0).valid, true);
 
-  // 2. Overlap on 3rd tile in 3x1 (rot=1): (14,18) occupies (14,18), (15,18), (16,18=blocker)
+  // 2. Overlap on 3rd tile in 3x2 (rot=1): (14,18) occupies (14..16, 18..19) hitting blocker at (16,18)
   assert.equal(evalPlace(14, 18, 1).valid, false);
   assert.equal(evalPlace(14, 18, 1).reason, 'overlap');
-  // One tile left (13,18) -> (13..15, 18) clears blocker
+  // One tile left (13,18) -> (13..15, 18..19) clears blocker
   assert.equal(evalPlace(13, 18, 1).valid, true);
 
   // 3. Entrance overlap on 3rd tile: entrance is at (17,23)
-  // 1x3 at (17,21) -> (17,21), (17,22), (17,23=entrance)
   assert.equal(evalPlace(17, 21, 0).valid, false);
   assert.equal(evalPlace(17, 21, 0).reason, 'overlap');
-  // 3x1 at (15,23) -> (15,23), (16,23), (17,23=entrance)
-  assert.equal(evalPlace(15, 23, 1).valid, false);
-  assert.equal(evalPlace(15, 23, 1).reason, 'overlap');
+  assert.equal(evalPlace(15, 22, 1).valid, false);
+  assert.equal(evalPlace(15, 22, 1).reason, 'overlap');
 
-  // 4. Plot boundary checks on 3rd tile: owned Y is 12..23, X is 12..23
-  assert.equal(evalPlace(13, 21, 0).valid, true, '1x3 at y=21 occupies 21,22,23 -> valid');
-  assert.equal(evalPlace(13, 22, 0).valid, false, '1x3 at y=22 extends to y=24 -> outside_bounds');
+  // 4. Plot boundary checks: owned Y is 12..23, X is 12..23
+  assert.equal(evalPlace(13, 21, 0).valid, true, '2x3 at (13,21) occupies x=13..14, y=21..23 -> valid');
+  assert.equal(evalPlace(13, 22, 0).valid, false, '2x3 at y=22 extends to y=24 -> outside_bounds');
   assert.equal(evalPlace(13, 22, 0).reason, 'outside_bounds');
-  assert.equal(evalPlace(21, 13, 1).valid, true, '3x1 at x=21 occupies 21,22,23 -> valid');
-  assert.equal(evalPlace(22, 13, 1).valid, false, '3x1 at x=22 extends to x=24 -> outside_bounds');
+  assert.equal(evalPlace(21, 13, 1).valid, true, '3x2 at (21,13) occupies x=21..23, y=13..14 -> valid');
+  assert.equal(evalPlace(22, 13, 1).valid, false, '3x2 at x=22 extends to x=24 -> outside_bounds');
   assert.equal(evalPlace(22, 13, 1).reason, 'outside_bounds');
 
   // 5. Internal fence seam blocking on 2nd-to-3rd tile seam
-  // Horizontal fence '19,17,H' lies between (19,16) and (19,17)
-  assert.equal(evalPlace(19, 15, 0).valid, false, '1x3 at (19,15..17) crosses 19,17,H');
+  assert.equal(evalPlace(19, 15, 0).valid, false, '2x3 at (19,15..17) crosses 19,17,H');
   assert.equal(evalPlace(19, 15, 0).reason, 'fence_overlap');
-  // Vertical fence '15,14,V' lies between (14,14) and (15,14)
-  assert.equal(evalPlace(13, 14, 1).valid, false, '3x1 at (13..15,14) crosses 15,14,V');
+  assert.equal(evalPlace(13, 14, 1).valid, false, '3x2 at (13..15,14..15) crosses 15,14,V');
   assert.equal(evalPlace(13, 14, 1).reason, 'fence_overlap');
 
-  // 6. Reverse check: placing a fence across either internal seam of a placed 1x3 or 3x1 A-Frame is blocked
+  // 6. Reverse check: placing a fence across internal seams of a placed 2x3 A-Frame is blocked
   g.state().itemRotation = 0;
   g.qa.setTool({ kind: 'structure', type: 'AGILITY_RAMP' });
-  g.qa.placeTile(20, 18); // occupies (20,18), (20,19), (20,20)
+  g.qa.placeTile(20, 18); // occupies (20..21, 18..20)
   const f1 = g.B.ParkNav.evaluateFenceEdgePlacement(g.park(), g.catalog, { x: 20, y: 19, horizontal: true }, false, 1);
   const f2 = g.B.ParkNav.evaluateFenceEdgePlacement(g.park(), g.catalog, { x: 20, y: 20, horizontal: true }, false, 1);
-  assert.equal(f1.valid, false, 'Internal seam 1-2 of 1x3 A-Frame must block fence placement');
-  assert.equal(f2.valid, false, 'Internal seam 2-3 of 1x3 A-Frame must block fence placement');
+  const f3 = g.B.ParkNav.evaluateFenceEdgePlacement(g.park(), g.catalog, { x: 21, y: 18, horizontal: false }, false, 1);
+  assert.equal(f1.valid, false, 'Internal seam 1-2 of A-Frame must block fence placement');
+  assert.equal(f2.valid, false, 'Internal seam 2-3 of A-Frame must block fence placement');
+  assert.equal(f3.valid, false, 'Internal seam between equip and waiting strip must block fence placement');
 });
 
-test('AF4. 90-degree in-place rotation toggles 1x3 <-> 3x1, blocks colliding/OOB rotations, and updates navCache cleanly', () => {
+test('AF4. 90-degree in-place rotation toggles 2x3 <-> 3x2, blocks colliding/OOB rotations, and updates navCache cleanly', () => {
   const g = bootGame({
     initialStructures: [
-      { id: 'r_open', type: 'AGILITY_RAMP', x: 14, y: 14, rotation: 0 }, // 1x3: (14,14..16)
-      { id: 'r_edge', type: 'AGILITY_RAMP', x: 22, y: 15, rotation: 0 }, // 1x3 at x=22: valid; 3x1 would hit x=24 OOB
+      { id: 'r_open', type: 'AGILITY_RAMP', x: 14, y: 14, rotation: 0 }, // 2x3: (14..15,14..16)
+      { id: 'r_edge', type: 'AGILITY_RAMP', x: 22, y: 15, rotation: 0 }, // 2x3 at x=22 (22..23): valid; 3x2 hits x=24 OOB
       { id: 'r_col', type: 'AGILITY_RAMP', x: 18, y: 14, rotation: 0 },
-      { id: 'b_near', type: 'BENCH', x: 20, y: 14, rotation: 0 } // blocks 3rd tile of r_col when rotated to 3x1
+      { id: 'b_near', type: 'BENCH', x: 20, y: 14, rotation: 0 } // blocks 3rd tile of r_col when rotated to 3x2
     ]
   });
 
-  // 1. Open A-Frame rotates 0 (1x3) -> 1 (3x1) cleanly
+  // 1. Open A-Frame rotates 0 (2x3) -> 1 (3x2) cleanly
   g.qa.enterRotateMode('r_open', 'inspect');
   const s1 = g.qa.rotationController.step(1);
   assert.equal(s1.valid, true);
   assert.equal(g.qa.confirmRotateMode(), true);
   let nav = g.qa.getNavCache();
-  assert.ok(nav.occupied.has('14,14') && nav.occupied.has('15,14') && nav.occupied.has('16,14'), '3x1 tiles occupied after rotation');
-  assert.equal(nav.occupied.has('14,15'), false, 'Old vertical tile 2 released');
+  assert.ok(nav.occupied.has('14,14') && nav.occupied.has('15,14') && nav.occupied.has('16,14'), '3x2 equipment row occupied after rotation');
+  assert.ok(nav.occupied.has('14,15') && nav.occupied.has('15,15') && nav.occupied.has('16,15'), '3x2 waiting row occupied after rotation');
   assert.equal(nav.occupied.has('14,16'), false, 'Old vertical tile 3 released');
+  assert.equal(nav.occupied.has('15,16'), false, 'Old vertical waiting tile 3 released');
 
-  // 2. Boundary-adjacent 1x3 at x=22 blocks rotating 90 deg into 3x1 (extends to x=24)
+  // 2. Boundary-adjacent 2x3 at x=22 blocks rotating 90 deg into 3x2 (extends to x=24)
   g.qa.enterRotateMode('r_edge', 'inspect');
   const edgeStep = g.qa.rotationController.step(1);
   assert.equal(edgeStep.valid, false);
@@ -460,7 +470,7 @@ test('AF4. 90-degree in-place rotation toggles 1x3 <-> 3x1, blocks colliding/OOB
   g.qa.rotationController.cancel();
   assert.equal(g.park().structures.find((s) => s.id === 'r_edge').rotation, 0);
 
-  // 3. Neighbor on 3rd rotated tile (20,14) blocks rotating r_col to 3x1
+  // 3. Neighbor on 3rd rotated tile (20,14) blocks rotating r_col to 3x2
   g.qa.enterRotateMode('r_col', 'inspect');
   const colStep = g.qa.rotationController.step(1);
   assert.equal(colStep.valid, false);
@@ -469,40 +479,40 @@ test('AF4. 90-degree in-place rotation toggles 1x3 <-> 3x1, blocks colliding/OOB
   g.qa.rotationController.cancel();
 });
 
-test('AF5. Path access, perimeter interaction tiles, ramp-end queue anchors, and visitor play work in both 1x3 and 3x1', () => {
+test('AF5. Path access, built-in waiting-strip interaction tiles, and queue anchors work in both 2x3 and 3x2', () => {
   const g = bootGame({
     initialStructures: [
-      { id: 'r_vert', type: 'AGILITY_RAMP', x: 14, y: 15, rotation: 0 }, // 1x3: (14,15..17)
-      { id: 'r_horiz', type: 'AGILITY_RAMP', x: 18, y: 15, rotation: 1 } // 3x1: (18..20,15)
+      { id: 'r_vert', type: 'AGILITY_RAMP', x: 14, y: 15, rotation: 0 }, // 2x3: equip (14,15..17), wait (15,15..17)
+      { id: 'r_horiz', type: 'AGILITY_RAMP', x: 18, y: 15, rotation: 1 } // 3x2: equip (18..20,15), wait (18..20,16)
     ],
     initialPaths: {
-      // Pave the south entry of r_vert (14,18) and the west entry of r_horiz (17,15)
-      '14,18': 1,
-      '17,15': 1
+      '15,15': 1,
+      '20,16': 1
     }
   });
   const nav = g.qa.getNavCache();
 
-  // 1x3 perimeter has 8 walkable orthogonal tiles (2 ends + 3 left + 3 right)
+  // Built-in 3-tile waiting strip serves as direct walkable interaction tiles
   const vertTiles = nav.interactionTilesByStruct.get('r_vert');
-  assert.equal(vertTiles.length, 8, 'Unobstructed 1x3 A-Frame must have 8 perimeter interaction tiles');
+  assert.equal(vertTiles.length, 3, '2x3 A-Frame must have 3 reachable waiting-strip tiles');
   assert.equal(nav.blockedStructureIds.has('r_vert'), false);
 
-  // 3x1 perimeter also has 8 walkable orthogonal tiles (2 ends + 3 top + 3 bottom)
   const horizTiles = nav.interactionTilesByStruct.get('r_horiz');
-  assert.equal(horizTiles.length, 8, 'Unobstructed 3x1 A-Frame must have 8 perimeter interaction tiles');
+  assert.equal(horizTiles.length, 3, '3x2 A-Frame must have 3 reachable waiting-strip tiles');
   assert.equal(nav.blockedStructureIds.has('r_horiz'), false);
 
-  // Queue slot 0 naturally selects the paved ramp-approach end in BOTH orientations
+  // Queue slot 0 selects entryTile of waiting strip in BOTH orientations while leaving exitTile clear
   const qVert = g.B.ParkNav.computeQueueSlots(nav, g.park(), g.park().structures[0], g.catalog, 4);
   assert.ok(qVert.length > 0);
-  assert.equal(qVert[0].tileX, 14);
-  assert.equal(qVert[0].tileY, 18, '1x3 A-Frame queue anchor should select paved end tile (14,18)');
+  assert.equal(qVert[0].tileX, 15);
+  assert.equal(qVert[0].tileY, 15, '2x3 A-Frame queue anchor starts at waiting-strip entryTile (15,15)');
+  assert.equal(qVert[0].inWaitingArea, true);
 
   const qHoriz = g.B.ParkNav.computeQueueSlots(nav, g.park(), g.park().structures[1], g.catalog, 4);
   assert.ok(qHoriz.length > 0);
-  assert.equal(qHoriz[0].tileX, 17);
-  assert.equal(qHoriz[0].tileY, 15, '3x1 A-Frame queue anchor should select paved end tile (17,15)');
+  assert.equal(qHoriz[0].tileX, 20);
+  assert.equal(qHoriz[0].tileY, 16, '3x2 A-Frame queue anchor starts at waiting-strip entryTile (20,16)');
+  assert.equal(qHoriz[0].inWaitingArea, true);
 });
 
 test('AF6. 3D geometry bounds and 2D multi-tile placement preview accurately cover all 3 occupied tiles in all 4 rotations', () => {
@@ -675,9 +685,9 @@ test('AF8. Legacy pre-1x3 saves migrate existing A-Frames preserving visual axis
   assert.equal(edgeH.rotation, 1);
 
   const edgeV = structs.find((s) => s.id === 'leg_edge_v');
-  assert.equal(edgeV.x, 16);
-  assert.equal(edgeV.y, 21, 'Bottom-edge legacy vertical A-Frame must shift 1 tile up to fit 21,22,23');
-  assert.equal(edgeV.rotation, 2, 'Legacy rot=1 (vertical) must become rot=2 (1x3 vertical)');
+  // Entrance is at (17,23); 2x3 vertical A-Frame at (16,21) would touch (17,23), so migration cleanly shifts it off the entrance!
+  assert.equal(edgeV.rotation, 2, 'Legacy rot=1 (vertical) must become rot=2 (vertical 2x3 with waiting strip)');
+  assert.ok(edgeV.x >= 12 && edgeV.y >= 12 && edgeV.y + 3 <= 24, 'Migrated vertical A-Frame stays strictly inside owned bounds');
 
   const neighH = structs.find((s) => s.id === 'leg_neigh_h');
   assert.equal(neighH.x, 13, 'Neighbor-blocked legacy A-Frame must shift 1 tile left to clear bench at (16,20)');

@@ -611,18 +611,18 @@ test('A3. Invalid placement rejects unowned plots, negative coordinates, and par
   assert.equal(g.state.cash, 3000);
 });
 
-test('A4. Pre-placement rotation updates rectangular footprints accurately for 2x1 and 3x2 structures', () => {
+test('A4. Pre-placement rotation updates rectangular footprints accurately for 2x1 and 2x3 structures', () => {
   const g = bootGame({ cash: 3000 });
-  // 3x2 Puppy Slide at x=22, y=14 cannot fit horizontally (3 wide -> x=22,23,24),
-  // but rotated 90 deg becomes 2x3 (x=22,23; y=14,15,16) which fits cleanly inside plot!
-  g.qa.setTool({ kind: 'structure', type: 'PUPPY_SLIDE' });
-  g.state.itemRotation = 0;
-  assert.equal(g.qa.evaluateStructurePlacement(g.park(), 'PUPPY_SLIDE', 22, 14, 0).valid, false);
-  g.qa.tryRotateActivePlacement(1);
-  assert.equal(g.state.itemRotation, 1);
+  // 2x3 Agility A-Frame (with waiting strip) rotated 90 deg at x=22, y=14 becomes 3x2 (x=22,23,24 -> OOB),
+  // while rot=0 is 2x3 (x=22,23; y=14,15,16) which fits cleanly inside the owned plot!
+  g.qa.setTool({ kind: 'structure', type: 'AGILITY_RAMP' });
+  g.state.itemRotation = 1;
+  assert.equal(g.qa.evaluateStructurePlacement(g.park(), 'AGILITY_RAMP', 22, 14, 1).valid, false);
+  g.qa.tryRotateActivePlacement(1); // rot=2 -> 2x3
+  assert.equal(g.state.itemRotation, 2);
   g.tapTile(22, 14);
   assert.equal(g.park().structures.length, 1);
-  assert.equal(g.park().structures[0].rotation, 1);
+  assert.equal(g.park().structures[0].rotation, 2);
   const nav = g.qa.getNavCache();
   assert.ok(nav.occupied.has('22,14') && nav.occupied.has('23,16'));
   assert.equal(nav.occupied.has('24,14'), false);
@@ -859,13 +859,13 @@ test('C15. [Audit CB-5] Rotating a rectangular structure across an existing soli
 
 test('C16. Rotating rectangular structures updates navCache.occupied, structByTile, and interaction tiles', () => {
   const g = bootGame({
-    initialStructures: [{ id: 'p1', type: 'PUPPY_SLIDE', x: 15, y: 15, rotation: 0 }] // 3x2
+    initialStructures: [{ id: 'p1', type: 'AGILITY_RAMP', x: 15, y: 15, rotation: 1 }] // 3x2 (x=15..17, y=15..16)
   });
   assert.ok(g.qa.getNavCache().occupied.has('17,15'));
   assert.equal(g.qa.getNavCache().occupied.has('15,17'), false);
 
   g.qa.enterRotateMode('p1', 'inspect');
-  g.qa.stepRotateMode(1); // 2x3
+  g.qa.stepRotateMode(1); // rot=2 -> 2x3 (x=15..16, y=15..17)
   assert.equal(g.qa.confirmRotateMode(), true);
 
   const nav = g.qa.getNavCache();

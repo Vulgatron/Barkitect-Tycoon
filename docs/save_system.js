@@ -6,9 +6,20 @@
   const SCHEMA_VERSION = 2;
   const MAX_SUPPORTED_SCHEMA_VERSION = 2;
   const AFRAME_FOOTPRINT_VERSION = 2;
+  const WAITING_AREA_VERSION = 1;
   const MAX_IMPORT_BYTES = 12 * 1024 * 1024;
   const PLOT_SIZE = 12;
   const WORLD_SIZE = 36;
+  const WAITING_AREA_RIDE_TYPES = new Set([
+    'AGILITY_RAMP',
+    'WEAVE_POLES',
+    'BALL_LAUNCHER',
+    'SPLASH_PAD',
+    'PUPPY_SLIDE',
+    'BARK_CAROUSEL',
+    'SPLASH_FLUME',
+    'PAW_COASTER'
+  ]);
   const STRUCTURE_FOOTPRINTS = {
     WATER_BOWL: { w: 1, h: 1 },
     BENCH: { w: 1, h: 1 },
@@ -16,14 +27,14 @@
     TREAT_STAND: { w: 1, h: 1 },
     COFFEE_CART: { w: 2, h: 1 },
     DOG_WASH: { w: 2, h: 1 },
-    AGILITY_RAMP: { w: 1, h: 3 },
-    WEAVE_POLES: { w: 2, h: 1 },
-    BALL_LAUNCHER: { w: 1, h: 1 },
-    SPLASH_PAD: { w: 2, h: 2 },
-    PUPPY_SLIDE: { w: 3, h: 2 },
-    BARK_CAROUSEL: { w: 3, h: 3 },
-    SPLASH_FLUME: { w: 3, h: 2 },
-    PAW_COASTER: { w: 4, h: 3 }
+    AGILITY_RAMP: { w: 2, h: 3 },
+    WEAVE_POLES: { w: 2, h: 2 },
+    BALL_LAUNCHER: { w: 1, h: 2 },
+    SPLASH_PAD: { w: 2, h: 3 },
+    PUPPY_SLIDE: { w: 3, h: 3 },
+    BARK_CAROUSEL: { w: 3, h: 4 },
+    SPLASH_FLUME: { w: 3, h: 3 },
+    PAW_COASTER: { w: 4, h: 4 }
   };
   const SAVE_KEY = 'barkitect_tycoon_pwa_v1';
   const SAVE_BACKUP_KEY = 'barkitect_tycoon_pwa_v1_bak';
@@ -398,6 +409,7 @@
             y: safeInt(s.y, 17),
             rotation: ((safeInt(s.rotation, 0) % 4) + 4) % 4,
             tier: clamp(safeInt(s.tier, 1), 1, 5),
+            waitingTier: clamp(safeInt(s.waitingTier, 1), 1, 3),
             condition: clamp(safeNum(s.condition, 100), 0, 100),
             isBroken: !!s.isBroken,
             price: Math.max(0, safeInt(s.price, 0)),
@@ -575,6 +587,7 @@
       unreadPhotos: Math.max(0, safeInt(state.unreadPhotos, 0)),
       migratedFromLegacyAndroid: !!state.migratedFromLegacyAndroid,
       aframeFootprintVersion: AFRAME_FOOTPRINT_VERSION,
+      waitingAreaVersion: WAITING_AREA_VERSION,
       parks
     };
   }
@@ -693,6 +706,73 @@
       }
     }
     return migratedCount;
+  }
+
+  /**
+   * Migrates pre-waiting-area saved rides smoothly when their combined footprint expands
+   * by +1 tile for the built-in waiting strip. Keeps valid rides strictly in-place; if
+   * the new waiting tile hits a plot border, entrance, fence, or neighbor, shifts/rotates
+   * minimally within owned plots so existing parks load without overlaps or lost rides.
+   */
+  function reconcileLegacyWaitingAreasInState(stateData) {
+    if (!isPlainObject(stateData) || !isPlainObject(stateData.parks)) return 0;
+    let adjustedCount = 0;
+    for (const pid of ALL_PARK_IDS) {
+      const park = stateData.parks[pid];
+      if (!park || !Array.isArray(park.structures)) continue;
+      for (const s of park.structures) {
+        if (!s || !WAITING_AREA_RIDE_TYPES.has(s.type)) continue;
+        const origRot = ((safeInt(s.rotation, 0) % 4) + 4) % 4;
+        if (canPlaceStructureInPark(park, s.type, s.x, s.y, origRot, s.id)) continue;
+
+        let placed = null;
+        // 1. Prefer minimal 1-tile shift preserving exact orientation
+        const nearOffsets = [[-1, 0], [0, -1], [1, 0], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]];
+        for (const [dx, dy] of nearOffsets) {
+          if (canPlaceStructureInPark(park, s.type, s.x + dx, s.y + dy, origRot, s.id)) {
+            placed = { x: s.x + dx, y: s.y + dy, rotation: origRot };
+            break;
+          }
+        }
+        // 2. Try rotating in-place (opposite waiting side first, then 90-deg turns)
+        if (!placed) {
+          const altRots = [(origRot + 2) % 4, (origRot + 1) % 4, (origRot + 3) % 4];
+          for (const candRot of altRots) {
+            if (canPlaceStructureInPark(park, s.type, s.x, s.y, candRot, s.id)) {
+              placed = { x: s.x, y: s.y, rotation: candRot };
+              break;
+            }
+          }
+        }
+        // 3. Nearest valid tile spiral across owned plots (preserving orientation first)
+        if (!placed) {
+          const allRots = [origRot, (origRot + 2) % 4, (origRot + 1) % 4, (origRot + 3) % 4];
+          for (const candRot of allRots) {
+            for (let dist = 1; dist <= 8 && !placed; dist++) {
+              for (let dx = -dist; dx <= dist && !placed; dx++) {
+                const rem = dist - Math.abs(dx);
+                const dys = rem === 0 ? [0] : [-rem, rem];
+                for (const dy of dys) {
+                  if (canPlaceStructureInPark(park, s.type, s.x + dx, s.y + dy, candRot, s.id)) {
+                    placed = { x: s.x + dx, y: s.y + dy, rotation: candRot };
+                    break;
+                  }
+                }
+              }
+            }
+            if (placed) break;
+          }
+        }
+
+        if (placed) {
+          s.x = placed.x;
+          s.y = placed.y;
+          s.rotation = placed.rotation;
+          adjustedCount += 1;
+        }
+      }
+    }
+    return adjustedCount;
   }
 
   function createCanonicalEnvelope(state, saveSeq, savedAtIso) {
@@ -1147,6 +1227,7 @@
     }
 
     const rawAframeVer = safeInt(rawData.aframeFootprintVersion, 0);
+    const rawWaitingVer = safeInt(rawData.waitingAreaVersion, 0);
 
     let sanitizedData;
     try {
@@ -1157,6 +1238,9 @@
 
     if (rawAframeVer < AFRAME_FOOTPRINT_VERSION) {
       reconcileLegacyAFramesInState(sanitizedData);
+    }
+    if (rawWaitingVer < WAITING_AREA_VERSION) {
+      reconcileLegacyWaitingAreasInState(sanitizedData);
     }
 
     const envelope = {
@@ -1502,6 +1586,7 @@
     SCHEMA_VERSION,
     MAX_SUPPORTED_SCHEMA_VERSION,
     AFRAME_FOOTPRINT_VERSION,
+    WAITING_AREA_VERSION,
     MAX_IMPORT_BYTES,
     SAVE_KEY,
     SAVE_BACKUP_KEY,
@@ -1512,6 +1597,7 @@
     sanitizeClaimedTutorialRewards,
     sanitizeGameState,
     reconcileLegacyAFramesInState,
+    reconcileLegacyWaitingAreasInState,
     createCanonicalEnvelope,
     validateAndMigrateSavePayload,
     summarizeStateData,

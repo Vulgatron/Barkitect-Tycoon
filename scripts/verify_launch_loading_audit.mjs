@@ -830,8 +830,8 @@ test('L10. Safe PWA service worker update saves progress without auto-reloading,
   const rootSw = fs.readFileSync('sw.js', 'utf8');
   assert.ok(docsSw.includes("'./loading_screen.js'"), 'docs/sw.js must precache ./loading_screen.js');
   assert.ok(rootSw.includes("'./docs/loading_screen.js'"), 'sw.js must precache ./docs/loading_screen.js');
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v33';"), 'docs/sw.js must be bumped to v33');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v33';"), 'sw.js must be bumped to v33');
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v34';"), 'docs/sw.js must be bumped to v34');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v34';"), 'sw.js must be bumped to v34');
 
   const storage = makeReturningParkStorage(1);
   const env = createLaunchSandbox({

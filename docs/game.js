@@ -60,15 +60,16 @@
       TREAT_STAND: { type: 'TREAT_STAND', name: 'Doggie Treat & Bakery', short: 'Treat Stand', cat: 'amenities', subcat: 'CONCESSION', icon: '🧁', w: 1, h: 1, cost: 340, upkeep: 14, minStars: 0, cap: 3, swatch: '#ef4444', isPlay: false, isPaidRide: false, isConcession: true, requiresAttendant: true, defaultPrice: 6, minPrice: 2, maxPrice: 30 },
       COFFEE_CART: { type: 'COFFEE_CART', name: 'Barista Coffee & Snacks', short: 'Coffee Cart', cat: 'amenities', subcat: 'CONCESSION', icon: '☕', w: 2, h: 1, cost: 440, upkeep: 18, minStars: 1.2, cap: 4, swatch: '#1f6f4a', isPlay: false, isPaidRide: false, isConcession: true, requiresAttendant: true, defaultPrice: 7, minPrice: 2, maxPrice: 35 },
       DOG_WASH: { type: 'DOG_WASH', name: 'Self-Serve Dog Wash Spa', short: 'Dog Wash', cat: 'amenities', subcat: 'CONCESSION', icon: '🛁', w: 2, h: 1, cost: 620, upkeep: 22, minStars: 1.6, cap: 3, swatch: '#0284c7', isPlay: false, isPaidRide: false, isConcession: true, requiresAttendant: true, defaultPrice: 14, minPrice: 5, maxPrice: 55 },
-      AGILITY_RAMP: { type: 'AGILITY_RAMP', name: 'Agility A-Frame Ramp', short: 'A-Frame', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '⛰', w: 1, h: 3, cost: 220, upkeep: 8, minStars: 0, cap: 3, swatch: '#d97706', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
-      WEAVE_POLES: { type: 'WEAVE_POLES', name: 'Agility Weave Poles', short: 'Weave Poles', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🚩', w: 2, h: 1, cost: 260, upkeep: 6, minStars: 0, cap: 3, swatch: '#4ade80', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
-      BALL_LAUNCHER: { type: 'BALL_LAUNCHER', name: 'Auto Fetch Ball Launcher', short: 'Ball Launcher', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🎾', w: 1, h: 1, cost: 380, upkeep: 10, minStars: 0, cap: 4, swatch: '#bef264', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
-      SPLASH_PAD: { type: 'SPLASH_PAD', name: 'Interactive Splash Pad', short: 'Splash Pad', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '💦', w: 2, h: 2, cost: 550, upkeep: 15, minStars: 1.0, cap: 8, swatch: '#0ea5e9', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
-      PUPPY_SLIDE: { type: 'PUPPY_SLIDE', name: 'Spiral Puppy Slide', short: 'Puppy Slide', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🎢', w: 3, h: 2, cost: 480, upkeep: 20, minStars: 0, cap: 6, swatch: '#f97316', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 7, minPrice: 2, maxPrice: 28 },
-      BARK_CAROUSEL: { type: 'BARK_CAROUSEL', name: 'Bark Carousel', short: 'Bark Carousel', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🎠', w: 3, h: 3, cost: 620, upkeep: 26, minStars: 1.5, cap: 8, swatch: '#ef4444', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 9, minPrice: 3, maxPrice: 32 },
-      SPLASH_FLUME: { type: 'SPLASH_FLUME', name: 'Splash Flume Water Slide', short: 'Splash Flume', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🌊', w: 3, h: 2, cost: 700, upkeep: 30, minStars: 2.0, cap: 6, swatch: '#0284c7', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 10, minPrice: 3, maxPrice: 36 },
-      PAW_COASTER: { type: 'PAW_COASTER', name: 'Paw-Coaster Mini Track', short: 'Paw-Coaster', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '⚡', w: 4, h: 3, cost: 780, upkeep: 38, minStars: 2.5, cap: 9, swatch: '#a855f7', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 12, minPrice: 4, maxPrice: 40 }
+      AGILITY_RAMP: { type: 'AGILITY_RAMP', name: 'Agility A-Frame Ramp', short: 'A-Frame', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '⛰', w: 2, h: 3, cost: 220, upkeep: 8, minStars: 0, cap: 3, swatch: '#d97706', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0, waitingArea: { side: 'E', equipW: 1, equipH: 3, baseQueueCap: 5, style: 'aframe', upgradeCosts: [130, 240] } },
+      WEAVE_POLES: { type: 'WEAVE_POLES', name: 'Agility Weave Poles', short: 'Weave Poles', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🚩', w: 2, h: 2, cost: 260, upkeep: 6, minStars: 0, cap: 3, swatch: '#4ade80', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0, waitingArea: { side: 'S', equipW: 2, equipH: 1, baseQueueCap: 4, style: 'lane', upgradeCosts: [125, 230] } },
+      BALL_LAUNCHER: { type: 'BALL_LAUNCHER', name: 'Auto Fetch Ball Launcher', short: 'Ball Launcher', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🎾', w: 1, h: 2, cost: 380, upkeep: 10, minStars: 0, cap: 4, swatch: '#bef264', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0, waitingArea: { side: 'S', equipW: 1, equipH: 1, baseQueueCap: 3, style: 'compact', upgradeCosts: [110, 210] } },
+      SPLASH_PAD: { type: 'SPLASH_PAD', name: 'Interactive Splash Pad', short: 'Splash Pad', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '💦', w: 2, h: 3, cost: 550, upkeep: 15, minStars: 1.0, cap: 8, swatch: '#0ea5e9', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0, waitingArea: { side: 'S', equipW: 2, equipH: 2, baseQueueCap: 6, style: 'deck', upgradeCosts: [150, 275] } },
+      PUPPY_SLIDE: { type: 'PUPPY_SLIDE', name: 'Spiral Puppy Slide', short: 'Puppy Slide', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🎢', w: 3, h: 3, cost: 480, upkeep: 20, minStars: 0, cap: 6, swatch: '#f97316', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 7, minPrice: 2, maxPrice: 28, waitingArea: { side: 'S', equipW: 3, equipH: 2, baseQueueCap: 7, style: 'plaza', upgradeCosts: [170, 310] } },
+      BARK_CAROUSEL: { type: 'BARK_CAROUSEL', name: 'Bark Carousel', short: 'Bark Carousel', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🎠', w: 3, h: 4, cost: 620, upkeep: 26, minStars: 1.5, cap: 8, swatch: '#ef4444', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 9, minPrice: 3, maxPrice: 32, waitingArea: { side: 'S', equipW: 3, equipH: 3, baseQueueCap: 8, style: 'promenade', upgradeCosts: [200, 370] } },
+      SPLASH_FLUME: { type: 'SPLASH_FLUME', name: 'Splash Flume Water Slide', short: 'Splash Flume', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🌊', w: 3, h: 3, cost: 700, upkeep: 30, minStars: 2.0, cap: 6, swatch: '#0284c7', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 10, minPrice: 3, maxPrice: 36, waitingArea: { side: 'S', equipW: 3, equipH: 2, baseQueueCap: 7, style: 'boardwalk', upgradeCosts: [185, 340] } },
+      PAW_COASTER: { type: 'PAW_COASTER', name: 'Paw-Coaster Mini Track', short: 'Paw-Coaster', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '⚡', w: 4, h: 4, cost: 780, upkeep: 38, minStars: 2.5, cap: 9, swatch: '#a855f7', isPlay: true, isPaidRide: true, isConcession: false, requiresAttendant: true, defaultPrice: 12, minPrice: 4, maxPrice: 40, waitingArea: { side: 'S', equipW: 4, equipH: 3, baseQueueCap: 10, style: 'station', upgradeCosts: [230, 420] } }
     },
+    WAITING_TIER_NAMES: ['Basic Waiting Apron', 'Shaded Viewing Deck', 'Deluxe Comfort Lounge'],
     TIER_NAMES: {
       WATER_BOWL: ['Steel Bowl', 'Twin Basin', 'Stone Fountain', 'Filtered Oasis', 'Smart Hydro Bar'],
       AGILITY_RAMP: ['Pine Ramp', 'Painted A-Frame', 'Pro Grip Ramp', 'Championship Arch', 'Holo-Telemetry Ramp'],
@@ -143,8 +144,204 @@
     return Math.floor(structureTierCost(type, currentTier + 1) * 0.78);
   }
 
-  function structureSellRefund(type, tier) {
-    return Math.floor(structureTierCost(type, tier) * 0.60);
+  function waitingAreaTierName(waitingTier) {
+    const idx = Math.max(0, Math.min(CATALOG.WAITING_TIER_NAMES.length - 1, (Number(waitingTier) || 1) - 1));
+    return CATALOG.WAITING_TIER_NAMES[idx];
+  }
+
+  function waitingAreaUpgradeCost(type, currentWaitingTier) {
+    const def = CATALOG.STRUCTURES[type];
+    if (!def || !def.waitingArea) return 0;
+    const wt = Math.max(1, Math.min(3, Math.trunc(Number(currentWaitingTier) || 1)));
+    if (wt >= 3) return 0;
+    const costs = def.waitingArea.upgradeCosts || [140, 260];
+    return costs[wt - 1] || 0;
+  }
+
+  function structureSellRefund(type, tier, waitingTier = 1) {
+    let spentWaiting = 0;
+    const def = CATALOG.STRUCTURES[type];
+    const wt = Math.max(1, Math.min(3, Math.trunc(Number(waitingTier) || 1)));
+    if (def && def.waitingArea && wt > 1) {
+      const costs = def.waitingArea.upgradeCosts || [140, 260];
+      for (let i = 0; i < wt - 1; i++) spentWaiting += (costs[i] || 0);
+    }
+    return Math.floor((structureTierCost(type, tier) + spentWaiting) * 0.60);
+  }
+
+  /**
+   * Evaluates hybrid built-in + adjacent build-menu waiting-area perks for any ride/attraction.
+   * Returns null for non-ride structures so amenities/concessions remain unaffected.
+   */
+  function evaluateWaitingArea(park, s) {
+    if (!park || !s) return null;
+    const layout = ParkNav.getWaitingAreaLayout(s, CATALOG);
+    if (!layout) return null;
+
+    const waitingTier = Math.max(1, Math.min(3, Math.trunc(Number(s.waitingTier) || 1)));
+    const tierName = waitingAreaTierName(waitingTier);
+    const baseCap = layout.baseQueueCap || 4;
+    const tierCapBonus = (waitingTier - 1) * 2;
+    const tierComfortBonus = waitingTier === 3 ? 35 : waitingTier === 2 ? 18 : 0;
+    const tierAppealPct = (waitingTier - 1) * 8;
+
+    // Collect orthogonal/diagonal 1-tile perimeter around the waiting strip for player-placed customizations
+    const waitKeySet = layout.waitKeySet;
+    const nearBenchIds = new Set();
+    let bestBenchTier = 1;
+    const nearWaterIds = new Set();
+    let bestWaterTier = 1;
+    const nearWasteIds = new Set();
+    let bestWasteTier = 1;
+
+    const touchesWaitingStrip = (other) => {
+      const osz = ParkNav.structSize(other, CATALOG);
+      for (let ox = other.x; ox < other.x + osz.w; ox++) {
+        for (let oy = other.y; oy < other.y + osz.h; oy++) {
+          for (const wt of layout.waitTiles) {
+            if (Math.abs(ox - wt.x) <= 1 && Math.abs(oy - wt.y) <= 1) return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    for (const other of (park.structures || [])) {
+      if (!other || other.id === s.id || other.isBroken) continue;
+      if (other.type !== 'BENCH' && other.type !== 'WATER_BOWL' && other.type !== 'WASTE_STATION') continue;
+      if (!touchesWaitingStrip(other)) continue;
+      const ot = Math.max(1, Math.min(5, Number(other.tier) || 1));
+      if (other.type === 'BENCH') {
+        nearBenchIds.add(other.id);
+        if (ot > bestBenchTier) bestBenchTier = ot;
+      } else if (other.type === 'WATER_BOWL') {
+        nearWaterIds.add(other.id);
+        if (ot > bestWaterTier) bestWaterTier = ot;
+      } else if (other.type === 'WASTE_STATION') {
+        nearWasteIds.add(other.id);
+        if (ot > bestWasteTier) bestWasteTier = ot;
+      }
+    }
+
+    // Check paved path tiles on or bordering the waiting strip
+    let pavedAccessCount = 0;
+    let bestPathTier = 0;
+    const checkedPathKeys = new Set();
+    const dirs4 = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
+    for (const wt of layout.waitTiles) {
+      for (const [dx, dy] of dirs4) {
+        const px = wt.x + dx;
+        const py = wt.y + dy;
+        const pk = IsoMath.tileKey(px, py);
+        if (checkedPathKeys.has(pk)) continue;
+        checkedPathKeys.add(pk);
+        const pt = park.pathTiles ? (park.pathTiles[pk] || 0) : 0;
+        if (pt > 0) {
+          pavedAccessCount++;
+          if (pt > bestPathTier) bestPathTier = pt;
+        }
+      }
+    }
+
+    // Check decorative perimeter fences bordering the waiting strip
+    let borderingFenceCount = 0;
+    const fences = park.fences || {};
+    const checkedEdges = new Set();
+    for (const wt of layout.waitTiles) {
+      const candidateEdges = [
+        IsoMath.edgeKey(wt.x, wt.y, true),
+        IsoMath.edgeKey(wt.x, wt.y + 1, true),
+        IsoMath.edgeKey(wt.x, wt.y, false),
+        IsoMath.edgeKey(wt.x + 1, wt.y, false)
+      ];
+      for (const ek of candidateEdges) {
+        if (checkedEdges.has(ek)) continue;
+        checkedEdges.add(ek);
+        if (fences[ek]) borderingFenceCount++;
+      }
+    }
+
+    const benchCount = nearBenchIds.size;
+    const waterCount = nearWaterIds.size;
+    const wasteCount = nearWasteIds.size;
+
+    const benchCapBonus = Math.min(4, benchCount * 2);
+    const pathCapBonus = pavedAccessCount > 0 ? 1 : 0;
+    const synergyCapBonus = benchCapBonus + pathCapBonus;
+
+    const benchComfort = benchCount > 0 ? Math.min(30, benchCount * 15 + (bestBenchTier - 1) * 3) : 0;
+    const waterComfort = waterCount > 0 ? Math.min(16, 10 + (bestWaterTier - 1) * 2) : 0;
+    const wasteComfort = wasteCount > 0 ? Math.min(12, 8 + (bestWasteTier - 1) * 2) : 0;
+    const pathComfort = pavedAccessCount > 0 ? Math.min(14, 6 + (bestPathTier - 1) * 2) : 0;
+    const fenceComfort = borderingFenceCount > 0 ? 4 : 0;
+    const synergyComfort = benchComfort + waterComfort + wasteComfort + pathComfort + fenceComfort;
+
+    const benchAppeal = Math.min(10, benchCount * 5);
+    const waterAppeal = waterCount > 0 ? Math.min(6, 4 + Math.floor((bestWaterTier - 1) / 2)) : 0;
+    const wasteAppeal = wasteCount > 0 ? 3 : 0;
+    const pathAppeal = pavedAccessCount > 0 ? 4 : 0;
+    const fenceAppeal = borderingFenceCount > 0 ? 2 : 0;
+    const synergyAppeal = benchAppeal + waterAppeal + wasteAppeal + pathAppeal + fenceAppeal;
+
+    const queueCapacity = baseCap + tierCapBonus + synergyCapBonus;
+    const comfort = Math.max(0, Math.min(100, 40 + tierComfortBonus + synergyComfort));
+    const appealBonusPct = Math.min(35, tierAppealPct + synergyAppeal);
+    const comfortLabel = comfort >= 82 ? 'Deluxe' : comfort >= 62 ? 'Comfy' : 'Basic';
+    const nextUpgradeCost = waitingAreaUpgradeCost(s.type, waitingTier);
+
+    const linkedPerks = [];
+    if (benchCount > 0) linkedPerks.push(`🪑 ${benchCount > 1 ? benchCount + '× ' : ''}Bench (+${benchCapBonus} Cap, +${benchComfort} Comfort)`);
+    if (waterCount > 0) linkedPerks.push(`💧 Water Station (+${waterComfort} Comfort)`);
+    if (wasteCount > 0) linkedPerks.push(`🗑 Waste Bin (+${wasteComfort} Comfort)`);
+    if (pavedAccessCount > 0) linkedPerks.push(`🧱 Paved Access (+1 Cap, +${pathComfort} Comfort)`);
+    if (borderingFenceCount > 0) linkedPerks.push(`🚧 Framed Fence (+${fenceComfort} Comfort)`);
+
+    return {
+      layout,
+      waitingTier,
+      tierName,
+      baseCap,
+      tierCapBonus,
+      synergyCapBonus,
+      queueCapacity,
+      comfort,
+      comfortLabel,
+      appealBonusPct,
+      nextUpgradeCost,
+      benchCount,
+      waterCount,
+      wasteCount,
+      pavedAccessCount,
+      borderingFenceCount,
+      hasWaterSynergy: waterCount > 0,
+      linkedPerks
+    };
+  }
+
+  function upgradeWaitingArea(park, structId) {
+    if (!park || !structId) return { ok: false, reason: 'not_found' };
+    const s = (park.structures || []).find((x) => x.id === structId);
+    if (!s) return { ok: false, reason: 'not_found' };
+    const def = CATALOG.STRUCTURES[s.type];
+    if (!def || !def.waitingArea) return { ok: false, reason: 'unsupported' };
+    const curWt = Math.max(1, Math.min(3, Math.trunc(Number(s.waitingTier) || 1)));
+    if (curWt >= 3) return { ok: false, reason: 'max_tier' };
+    const cost = waitingAreaUpgradeCost(s.type, curWt);
+    if (state.cash < cost) return { ok: false, reason: 'insufficient_funds', cost };
+
+    state.cash -= cost;
+    park.todayExpense.builds = (park.todayExpense.builds || 0) + cost;
+    s.waitingTier = curWt + 1;
+
+    const layout = ParkNav.getWaitingAreaLayout(s, CATALOG);
+    if (layout) {
+      addPopup(park, layout.waitBox.x + layout.waitBox.w * 0.5, layout.waitBox.y + layout.waitBox.h * 0.5, `✨ Waiting T${s.waitingTier}!`, '#f4b942');
+    }
+    triggerHaptic('medium');
+    updateHud();
+    renderInspector();
+    saveState(true);
+    return { ok: true, waitingTier: s.waitingTier, cost };
   }
 
   function fenceSellRefund(tier, isGate) {
@@ -986,6 +1183,7 @@
       savedPhotos: [],
       unreadPhotos: 0,
       aframeFootprintVersion: 2,
+      waitingAreaVersion: 1,
       parks: {
         NEIGHBORHOOD_MEADOW: createPark('NEIGHBORHOOD_MEADOW', true),
         LAKESIDE_RETREAT: createPark('LAKESIDE_RETREAT', false),
@@ -1055,6 +1253,7 @@
       for (const s of pk.structures || []) {
         if (typeof s.totalUses !== 'number') s.totalUses = s.usesToday || 0;
         if (typeof s.totalRevenue !== 'number') s.totalRevenue = s.revToday || 0;
+        s.waitingTier = Math.max(1, Math.min(3, Math.trunc(Number(s.waitingTier) || 1)));
       }
       syncAllParkPrices(pk);
       for (const v of pk.visitors || []) {
@@ -1573,11 +1772,30 @@
     if (!chosen && candidates.length > 0) {
       const rides = candidates.filter((s) => CATALOG.STRUCTURES[s.type].isPlay);
       const pool = rides.length > 0 && Math.random() < 0.78 ? rides : candidates;
-      chosen = pool[Math.floor(Math.random() * pool.length)];
+      // Gently weight selection by waiting-area presentation & comfort appeal boost
+      const weights = pool.map((s) => {
+        const wa = evaluateWaitingArea(park, s);
+        const existingQ = park.visitors.filter((o) => o.activity === 'QUEUING' && o.queueStructureId === s.id).length;
+        const maxQ = wa ? wa.queueCapacity : 8;
+        if (existingQ >= maxQ) return 0.15;
+        return 1 + (wa ? wa.appealBonusPct / 100 : 0);
+      });
+      const totalW = weights.reduce((acc, w) => acc + w, 0);
+      let r = Math.random() * totalW;
+      chosen = pool[pool.length - 1];
+      for (let pi = 0; pi < pool.length; pi++) {
+        r -= weights[pi];
+        if (r <= 0) {
+          chosen = pool[pi];
+          break;
+        }
+      }
     }
 
     if (chosen) {
-      const qSlots = ParkNav.computeQueueSlots(navCache, park, chosen, CATALOG, 8);
+      const waStats = evaluateWaitingArea(park, chosen);
+      const maxQ = waStats ? waStats.queueCapacity : 8;
+      const qSlots = ParkNav.computeQueueSlots(navCache, park, chosen, CATALOG, maxQ);
       const existingQ = park.visitors.filter((o) => o.activity === 'QUEUING' && o.queueStructureId === chosen.id).length;
       let goalTiles = navCache.interactionTilesByStruct.get(chosen.id);
       if (qSlots.length > 0) {
@@ -1834,11 +2052,13 @@
           const s = park.structures.find((x) => x.id === v.targetStructId);
           if (s && !s.isBroken) {
             const cap = ParkNav.structureCapacity(s, CATALOG);
+            const waStats = evaluateWaitingArea(park, s);
+            const maxQueueCap = waStats ? waStats.queueCapacity : 8;
             const activeCount = countActiveUsers(park, s.id);
             const queueCount = park.visitors.filter((o) => o.activity === 'QUEUING' && o.queueStructureId === s.id).length;
             if (queueCount === 0 && activeCount < cap) {
               enterStructureNow(v, s, park);
-            } else if (queueCount < 8) {
+            } else if (queueCount < maxQueueCap) {
               v.activity = 'QUEUING';
               v.queueStructureId = s.id;
               v.queueSlotIndex = queueCount;
@@ -1957,13 +2177,21 @@
       if (state.activeModal === 'banned') openModal('banned');
     }
 
-    // Recompute Park Rating smoothly
+    // Recompute Park Rating smoothly (with balanced presentation bonus from upgraded/decorated ride waiting areas)
     const broken = park.structures.filter((s) => s.isBroken).length;
     const trainers = park.staff.filter((e) => e.role === 'TRAINER').length;
     const variety = new Set(park.structures.map((s) => s.type)).size;
+    let waitingPresentationBonus = 0;
+    for (const s of park.structures) {
+      if (s.isBroken) continue;
+      const wa = evaluateWaitingArea(park, s);
+      if (!wa) continue;
+      waitingPresentationBonus += (wa.waitingTier - 1) * 0.04 + (wa.comfort >= 70 ? 0.03 : 0);
+    }
+    waitingPresentationBonus = Math.min(0.35, waitingPresentationBonus);
     const targetRating = Math.max(
       0.5,
-      Math.min(5.0, 1.1 + variety * 0.34 + trainers * 0.25 + park.ownedPlots.length * 0.18 - broken * 0.35 - park.litter.length * 0.08 - park.blockedStructureIds.length * 0.2)
+      Math.min(5.0, 1.1 + variety * 0.34 + trainers * 0.25 + park.ownedPlots.length * 0.18 + waitingPresentationBonus - broken * 0.35 - park.litter.length * 0.08 - park.blockedStructureIds.length * 0.2)
     );
     park.rating += (targetRating - park.rating) * Math.min(1, simDt * 0.25);
   }
@@ -2000,11 +2228,39 @@
     const tierTitle = structureTierName(s.type, s.tier);
     if (def.isPlay) {
       const { w, h } = ParkNav.structSize(s, CATALOG);
-      v.returnTile = { x: Math.floor(v.fx), y: Math.floor(v.fy) };
-      v.ownerFx = v.returnTile.x + 0.5;
-      v.ownerFy = v.returnTile.y + 0.5;
-      v.fx = s.x + w * 0.5;
-      v.fy = s.y + h * 0.5;
+      const layout = ParkNav.getWaitingAreaLayout(s, CATALOG);
+      if (layout) {
+        const eqCx = layout.equipBox.x + layout.equipBox.w * 0.5;
+        const eqCy = layout.equipBox.y + layout.equipBox.h * 0.5;
+        const activeIdx = countActiveUsers(park, s.id);
+        const reachableWaits = layout.waitTiles.filter((wt) => navCache && navCache.reachable.has(IsoMath.tileKey(wt.x, wt.y)));
+        const viewPool = reachableWaits.length >= 3
+          ? reachableWaits.slice(0, reachableWaits.length - 1)
+          : (reachableWaits.length > 0 ? reachableWaits : [layout.viewTile]);
+        const viewSpot = viewPool[activeIdx % viewPool.length] || layout.viewTile;
+        const exitReachable = layout.exitTile && navCache && navCache.reachable.has(IsoMath.tileKey(layout.exitTile.x, layout.exitTile.y));
+        const dismountTile = exitReachable
+          ? { x: layout.exitTile.x, y: layout.exitTile.y }
+          : (viewSpot ? { x: viewSpot.x, y: viewSpot.y } : { x: Math.floor(v.fx), y: Math.floor(v.fy) });
+
+        // Spread watching owners gently along the waiting strip so they watch comfortably without blocking dog exit
+        const lateralJitter = ((activeIdx % 3) - 1) * 0.16;
+        const alongX = -layout.outDir[1];
+        const alongY = layout.outDir[0];
+        v.returnTile = dismountTile;
+        v.ownerFx = viewSpot.x + 0.5 + alongX * lateralJitter + layout.outDir[0] * 0.14;
+        v.ownerFy = viewSpot.y + 0.5 + alongY * lateralJitter + layout.outDir[1] * 0.14;
+        v.ownerYaw = Math.atan2(eqCy - v.ownerFy, eqCx - v.ownerFx);
+        v.ownerMovingNow = false;
+        v.fx = eqCx;
+        v.fy = eqCy;
+      } else {
+        v.returnTile = { x: Math.floor(v.fx), y: Math.floor(v.fy) };
+        v.ownerFx = v.returnTile.x + 0.5;
+        v.ownerFy = v.returnTile.y + 0.5;
+        v.fx = s.x + w * 0.5;
+        v.fy = s.y + h * 0.5;
+      }
       v.activeRideStructureId = s.id;
       v.activity = 'PLAYING';
       v.actionTimer = def.isPaidRide ? 8.5 : 5.5;
@@ -2103,7 +2359,9 @@
       }
 
       list.sort((a, b) => (a.queueSlotIndex - b.queueSlotIndex) || String(a.id).localeCompare(String(b.id)));
-      const slots = ParkNav.computeQueueSlots(navCache, park, s, CATALOG, Math.max(8, list.length));
+      const waStats = evaluateWaitingArea(park, s);
+      const maxQSlots = Math.max(waStats ? waStats.queueCapacity : 8, list.length);
+      const slots = ParkNav.computeQueueSlots(navCache, park, s, CATALOG, maxQSlots);
       if (slots.length === 0) {
         for (const v of list) {
           v.queueStructureId = null;
@@ -2136,6 +2394,15 @@
       const moveStep = 1.45 * dt;
       for (let qIdx = startIdx; qIdx < list.length; qIdx++) {
         const v = list[qIdx];
+        // Apply waiting-area comfort & water-station proximity synergy while guests wait
+        if (waStats) {
+          if (waStats.comfort >= 55) {
+            v.happiness = Math.min(100, (v.happiness ?? 75) + (waStats.comfort - 45) * 0.025 * dt);
+          }
+          if (waStats.hasWaterSynergy) {
+            v.thirst = Math.max(0, v.thirst - dt * 0.55);
+          }
+        }
         const slotIdx = Math.min(qIdx - startIdx, slots.length - 1);
         v.queueSlotIndex = slotIdx;
         const slot = slots[slotIdx];
@@ -3098,6 +3365,7 @@
         y: ty,
         rotation: state.itemRotation,
         tier: 1,
+        waitingTier: 1,
         condition: 100,
         isBroken: false,
         price: def.defaultPrice,
@@ -4591,8 +4859,10 @@
       const blocked = park.blockedStructureIds.includes(s.id);
       const upgCost = structureUpgradeCost(s.type, s.tier);
       const repCost = emergencyRepairCost(s);
-      const refund = structureSellRefund(s.type, s.tier);
+      const refund = structureSellRefund(s.type, s.tier, s.waitingTier || 1);
       const priceEval = evaluateStructurePriceValue(park, s);
+      const waStats = evaluateWaitingArea(park, s);
+      const queuedCount = park.visitors.filter((v) => v.activity === 'QUEUING' && v.queueStructureId === s.id).length;
       const riders = park.visitors.filter((v) => v.activeRideStructureId === s.id);
       const sz = ParkNav.structSize(s, CATALOG);
       title.textContent = `${structureTierName(s.type, s.tier)} (T${s.tier})`;
@@ -4605,6 +4875,23 @@
           <div class="stat-bar"><div class="stat-bar-fill" style="width:${s.condition}%;background:${s.condition < 45 ? '#e85d56' : '#4ade80'}"></div></div>
           ${riders.length > 0 ? `<div style="margin-top:4px;color:#f4b942">🐾 Riding now: ${riders.map((r) => r.dogName).join(', ')}</div>` : ''}
         </div>
+        ${waStats ? `<div class="ui-card">
+          <div class="ui-row"><span><strong>Waiting Area</strong> • ${waStats.tierName}</span><span class="pill-badge sky">T${waStats.waitingTier}/3</span></div>
+          <div class="ui-row" style="font-size:11px;color:#cbd5e1;margin-top:3px">
+            <span>Queue: <strong>${queuedCount}/${waStats.queueCapacity}</strong></span>
+            <span>Comfort: <strong>${waStats.comfort}% (${waStats.comfortLabel})</strong></span>
+            ${waStats.appealBonusPct > 0 ? `<span class="pill-badge green">+${waStats.appealBonusPct}% Appeal</span>` : ''}
+          </div>
+          <div class="stat-bar" style="margin-top:4px"><div class="stat-bar-fill" style="width:${waStats.comfort}%;background:${waStats.comfort >= 80 ? '#38bdf8' : waStats.comfort >= 60 ? '#4ade80' : '#f4b942'}"></div></div>
+          ${waStats.linkedPerks.length > 0
+            ? `<div style="font-size:10.5px;color:#86efac;margin-top:5px">${waStats.linkedPerks.join(' • ')}</div>`
+            : `<div style="font-size:10.5px;color:#a7c4b5;margin-top:5px">Tip: Place a Bench, Water Bowl, Waste Bin, or Paved Path beside the waiting strip to expand comfort &amp; capacity.</div>`}
+          <div class="ui-row" style="margin-top:6px">
+            ${waStats.waitingTier < 3
+              ? `<button class="ui-btn primary" id="insp-wa-upg">⛱ Upgrade Waiting Area ($${waStats.nextUpgradeCost})</button>`
+              : '<span class="pill-badge gold">MAX WAITING TIER</span>'}
+          </div>
+        </div>` : ''}
         ${priceEval ? `<div class="ui-card">
           <div class="ui-row"><span>Ticket / Stall Price</span><span class="pill-badge ${priceEval.badgeCls}">$${s.price} • ${priceEval.badge}</span></div>
           <div style="font-size:11px;color:#a7c4b5">${priceEval.reason}</div>
@@ -4621,6 +4908,17 @@
           <button class="ui-btn" id="insp-move">✥ Move</button>
           <button class="ui-btn coral" id="insp-sell">Sell (+$${refund})</button>
         </div>`;
+      if (document.getElementById('insp-wa-upg')) {
+        document.getElementById('insp-wa-upg').onclick = () => {
+          if (!TutorialGate.isInspectorActionAllowed('upgrade')) return tutorialLockNotice();
+          const res = upgradeWaitingArea(park, s.id);
+          if (!res.ok && res.reason === 'insufficient_funds') {
+            showToast(`Need $${res.cost} to upgrade Waiting Area!`);
+          } else if (res.ok) {
+            showToast(`Upgraded waiting area to ${waitingAreaTierName(res.waitingTier)}!`);
+          }
+        };
+      }
       if (document.getElementById('insp-pr-dn')) {
         const pol = effectivePricePolicy(park, s.type);
         document.getElementById('insp-pr-dn').onclick = () => {
@@ -4685,7 +4983,7 @@
         if (!TutorialGate.isInspectorActionAllowed('sell')) return tutorialLockNotice();
         const live = park.structures.find((x) => x.id === s.id);
         if (!live) return;
-        const liveRefund = structureSellRefund(live.type, live.tier);
+        const liveRefund = structureSellRefund(live.type, live.tier, live.waitingTier || 1);
         removeStructureAndCleanup(park, live.id);
         state.cash += liveRefund;
         park.todayRefunds = (park.todayRefunds || 0) + liveRefund;

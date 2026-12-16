@@ -607,8 +607,11 @@ test('E2E-1: Complete natural gameplay journey (Steps 1–13): fresh park -> tut
   qa.confirmRotateMode();
   assert.equal(weave.rotation, (origWeaveRot + 1) % 4, 'Confirmed rotation should update structure rotation');
   const rotSz = env.ParkNav.structSize(weave, qa.CATALOG);
-  assert.equal(rotSz.w, 1, 'Rotated 2x1 Weave Poles width should become 1');
-  assert.equal(rotSz.h, 2, 'Rotated 2x1 Weave Poles height should become 2');
+  assert.equal(rotSz.w, 2, 'Weave Poles combined footprint with waiting strip remains 2x2');
+  assert.equal(rotSz.h, 2, 'Weave Poles combined footprint with waiting strip remains 2x2');
+  const rotLayout = env.ParkNav.getWaitingAreaLayout(weave, qa.CATALOG);
+  assert.equal(rotLayout.equipBox.w, 1, 'Rotated Weave Poles equipment width should become 1');
+  assert.equal(rotLayout.equipBox.h, 2, 'Rotated Weave Poles equipment height should become 2');
 
   // Step 6-7: Hire additional staff via purchase confirmation modal & verify assignments
   for (const role of ['ATTENDANT', 'CLEANER']) {
@@ -786,40 +789,40 @@ test('INT-4: Moving and rotating structures updates footprints, collision maps &
   st.cash = 3000;
 
   const paddocksBefore = park.paddocks.length;
-  // Place a 2x1 Weave Poles at (20, 20) -> occupies (20,20) and (21,20)
-  qa.setTool({ kind: 'structure', type: 'WEAVE_POLES' });
+  // Place a 1x2 Ball Launcher (equipment + built-in waiting strip) at (20, 20) -> occupies (20,20) and (20,21)
+  qa.setTool({ kind: 'structure', type: 'BALL_LAUNCHER' });
   tapWorld(20.5, 20.5);
-  const weave = park.structures.find((s) => s.type === 'WEAVE_POLES');
-  assert.ok(weave, 'Weave Poles (2x1) should be placed at (20, 20)');
-  assert.equal(qa.getNavCache().structByTile.get('20,20')?.id, weave.id);
-  assert.equal(qa.getNavCache().structByTile.get('21,20')?.id, weave.id);
+  const launcher = park.structures.find((s) => s.type === 'BALL_LAUNCHER');
+  assert.ok(launcher, 'Ball Launcher (1x2 with waiting strip) should be placed at (20, 20)');
+  assert.equal(qa.getNavCache().structByTile.get('20,20')?.id, launcher.id);
+  assert.equal(qa.getNavCache().structByTile.get('20,21')?.id, launcher.id);
 
-  // Rotate 90 degrees -> now 1x2 occupying (20,20) and (20,21); (21,20) must be freed!
-  qa.enterRotateMode(weave.id, 'inspect');
+  // Rotate 90 degrees -> now 2x1 occupying (20,20) and (21,20); (20,21) must be freed!
+  qa.enterRotateMode(launcher.id, 'inspect');
   qa.stepRotateMode(1);
   qa.confirmRotateMode();
-  assert.equal(qa.getNavCache().structByTile.get('20,20')?.id, weave.id);
-  assert.equal(qa.getNavCache().structByTile.get('20,21')?.id, weave.id);
-  assert.equal(qa.getNavCache().structByTile.get('21,20'), undefined, 'Freed tile (21,20) must no longer block placement');
+  assert.equal(qa.getNavCache().structByTile.get('20,20')?.id, launcher.id);
+  assert.equal(qa.getNavCache().structByTile.get('21,20')?.id, launcher.id);
+  assert.equal(qa.getNavCache().structByTile.get('20,21'), undefined, 'Freed tile (20,21) must no longer block placement');
 
-  // Attempt overlapping placement at newly occupied rotated tile (20,21) -> must be rejected
+  // Attempt overlapping placement at newly occupied rotated tile (21,20) -> must be rejected
   const countBeforeOverlap = park.structures.length;
   qa.setTool({ kind: 'structure', type: 'BENCH' });
-  tapWorld(20.5, 21.5);
+  tapWorld(21.5, 20.5);
   assert.equal(park.structures.length, countBeforeOverlap, 'Placement overlapping rotated footprint tile must be rejected');
 
-  // Placement at freed tile (21,20) -> must succeed
-  tapWorld(21.5, 20.5);
+  // Placement at freed tile (20,21) -> must succeed
+  tapWorld(20.5, 21.5);
   assert.equal(park.structures.length, countBeforeOverlap + 1, 'Placement at freed tile after rotation must succeed');
 
   // Move rotated structure to (22, 18) and confirm enclosure validation intact
-  qa.setTool({ kind: 'relocate', movingGate: false, structureId: weave.id });
+  qa.setTool({ kind: 'relocate', movingGate: false, structureId: launcher.id });
   tapWorld(22.5, 18.5);
-  assert.equal(weave.x, 22);
-  assert.equal(weave.y, 18);
+  assert.equal(launcher.x, 22);
+  assert.equal(launcher.y, 18);
   assert.equal(qa.getNavCache().structByTile.get('20,20'), undefined);
-  assert.equal(qa.getNavCache().structByTile.get('22,18')?.id, weave.id);
-  assert.equal(qa.getNavCache().structByTile.get('22,19')?.id, weave.id);
+  assert.equal(qa.getNavCache().structByTile.get('22,18')?.id, launcher.id);
+  assert.equal(qa.getNavCache().structByTile.get('23,18')?.id, launcher.id);
   assert.equal(park.paddocks.length, paddocksBefore, 'Moving/rotating structures must not corrupt enclosure count');
 });
 

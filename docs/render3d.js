@@ -2406,9 +2406,15 @@
 
     addStructure3D(batch, trans, s, def, elapsed, activeRiders, alpha = 1) {
       const rot = normalizeStructureRotation(s.rotation);
-      const w = (rot % 2 === 0) ? def.w : def.h;
-      const h = (rot % 2 === 0) ? def.h : def.w;
-      const x0 = s.x, y0 = s.y;
+      const waitLayout = (def && def.waitingArea && B.ParkNav && B.ParkNav.getWaitingAreaLayout)
+        ? B.ParkNav.getWaitingAreaLayout(s, { STRUCTURES: { [s.type]: def } })
+        : null;
+      const fullW = (rot % 2 === 0) ? def.w : def.h;
+      const fullH = (rot % 2 === 0) ? def.h : def.w;
+      const w = waitLayout ? waitLayout.equipBox.w : fullW;
+      const h = waitLayout ? waitLayout.equipBox.h : fullH;
+      const x0 = waitLayout ? waitLayout.equipBox.x : s.x;
+      const y0 = waitLayout ? waitLayout.equipBox.y : s.y;
       const cx = x0 + w * 0.5, cy = y0 + h * 0.5;
       const tier = s.tier || 1;
       const tAcc = TIER_ACCENTS[(tier - 1) % TIER_ACCENTS.length];
@@ -2419,7 +2425,7 @@
         return [cx + rx, cy + ry];
       };
 
-      // Soft ambient occlusion under every structure (lighter when Three.js real shadow map is active)
+      // Soft ambient occlusion under equipment footprint (lighter when Three.js real shadow map is active)
       if (alpha > 0.9) {
         trans.addCastShadow(cx + 0.06, cy + 0.06, w * 0.50, h * 0.50, this.useThree ? 0.10 : 0.20, 0.034);
       }
@@ -3222,6 +3228,187 @@
           break;
         }
       }
+
+      if (waitLayout) {
+        this.addWaitingArea3D(batch, trans, s, def, waitLayout, elapsed, alpha);
+      }
+    }
+
+    /**
+     * Renders the cel-shaded built-in waiting deck, entrance/exit markers, scale-matched queue
+     * stanchions, and Tier 2/3 shade/seating/planter upgrades strictly inside layout.waitBox.
+     */
+    addWaitingArea3D(batch, trans, s, def, layout, elapsed, alpha = 1) {
+      const wb = layout.waitBox;
+      const wcx = wb.x + wb.w * 0.5;
+      const wcy = wb.y + wb.h * 0.5;
+      const wt = Math.max(1, Math.min(3, Math.trunc(Number(s.waitingTier) || 1)));
+      const style = layout.style || 'compact';
+      const [outX, outY] = layout.outDir;
+      const alongX = -outY;
+      const alongY = outX;
+      const tileCount = layout.waitTiles.length;
+      const isBoardwalk = style === 'deck' || style === 'boardwalk';
+      const isPlaza = style === 'plaza' || style === 'promenade' || style === 'station';
+
+      // Palette tailored to ride theme & upgraded tier, clearly distinct from ride equipment & grass
+      const deckBase = isBoardwalk
+        ? (wt >= 3 ? '#c6894a' : '#b2773e')
+        : isPlaza
+          ? (wt >= 3 ? '#f3ead8' : '#dfd5c3')
+          : (wt >= 3 ? '#e8dec9' : '#d2c7b2');
+      const deckTop = isBoardwalk
+        ? (wt >= 3 ? '#e7b97c' : '#d5a162')
+        : isPlaza
+          ? (wt >= 3 ? '#fffbf0' : '#f1e8d6')
+          : (wt >= 3 ? '#f7f1e3' : '#e6dcc8');
+      const trimCol = wt >= 3 ? '#d4a024' : wt === 2 ? '#2c67a8' : (def.swatch || '#4ade80');
+      const deckMat = isBoardwalk ? MAT.WOOD : MAT.STONE;
+
+      // 1. Low walkable waiting pad + crisp contrasting border trim strip
+      const padW = Math.max(0.78, wb.w - 0.08);
+      const padH = Math.max(0.78, wb.h - 0.08);
+      batch.addBox(wcx, wcy, 0, padW, padH, 0.055, deckBase, { topColor: deckTop, mat: deckMat, alpha });
+
+      // Subtle equipment-facing curb separating waiting deck from the attraction
+      const innerX = wcx - outX * 0.41;
+      const innerY = wcy - outY * 0.41;
+      const curbW = Math.abs(outX) > 0.5 ? 0.065 : Math.max(0.68, wb.w - 0.16);
+      const curbH = Math.abs(outY) > 0.5 ? 0.065 : Math.max(0.68, wb.h - 0.16);
+      batch.addBox(innerX, innerY, 0.055, curbW, curbH, 0.045, trimCol, { topColor: '#fff7e6', alpha });
+
+      // Per-tile paver seams / boardwalk accent inlays so guests read clear queue spacing
+      for (let i = 0; i < tileCount; i++) {
+        const t = layout.waitTiles[i];
+        const tcx = t.x + 0.5;
+        const tcy = t.y + 0.5;
+        batch.addBox(tcx, tcy, 0.056, 0.68, 0.68, 0.012, deckTop, { topColor: wt >= 3 ? '#ffffff' : deckTop, mat: deckMat, alpha });
+      }
+
+      // 2. Identifiable Entrance (IN - emerald/gold) & Exit (OUT - coral/gold) markers
+      const entryT = layout.entryTile;
+      const exitT = layout.exitTile;
+      let inX, inY, outMarkX, outMarkY;
+      if (tileCount === 1) {
+        inX = entryT.x + 0.5 + outX * 0.36 - alongX * 0.28;
+        inY = entryT.y + 0.5 + outY * 0.36 - alongY * 0.28;
+        outMarkX = exitT.x + 0.5 + outX * 0.36 + alongX * 0.28;
+        outMarkY = exitT.y + 0.5 + outY * 0.36 + alongY * 0.28;
+      } else {
+        const dirEx = Math.sign(exitT.x - entryT.x);
+        const dirEy = Math.sign(exitT.y - entryT.y);
+        inX = entryT.x + 0.5 + outX * 0.37 - dirEx * 0.30;
+        inY = entryT.y + 0.5 + outY * 0.37 - dirEy * 0.30;
+        outMarkX = exitT.x + 0.5 + outX * 0.37 + dirEx * 0.30;
+        outMarkY = exitT.y + 0.5 + outY * 0.37 + dirEy * 0.30;
+      }
+
+      const postCol = wt >= 3 ? '#c8911a' : '#2e3f52';
+      const postTop = wt >= 3 ? '#fef08a' : '#64748b';
+      const entryPostH = isPlaza ? 0.68 : 0.52;
+      const exitPostH = isPlaza ? 0.56 : 0.44;
+
+      // Entry bollard + bright emerald IN beacon cap
+      batch.addCylinder(inX, inY, 0.055, 0.068, 0.056, 0.07, 8, '#94a3b8', '#e2e8f0', 0, alpha, MAT.STONE);
+      batch.addCylinder(inX, inY, 0.12, 0.044, 0.038, entryPostH, 8, postCol, postTop, 0, alpha);
+      batch.addEllipsoid(inX, inY, 0.12 + entryPostH + 0.04, 0.088, 0.088, 0.078, 5, 8, '#16a34a', { topColor: '#86efac', alpha });
+
+      // Exit bollard + warm coral/amber OUT beacon cap
+      batch.addCylinder(outMarkX, outMarkY, 0.055, 0.062, 0.052, 0.07, 8, '#94a3b8', '#e2e8f0', 0, alpha, MAT.STONE);
+      batch.addCylinder(outMarkX, outMarkY, 0.12, 0.040, 0.036, exitPostH, 8, postCol, postTop, 0, alpha);
+      batch.addEllipsoid(outMarkX, outMarkY, 0.12 + exitPostH + 0.035, 0.080, 0.080, 0.070, 5, 8, '#e85d56', { topColor: '#fde68a', alpha });
+
+      // 3. Scale-matched queue markers / stanchions along the outer edge (never blocking walk lane!)
+      if (tileCount >= 2) {
+        const ropeCol = isPlaza ? '#d9483b' : isBoardwalk ? '#0284c7' : '#f4b942';
+        for (let i = 0; i < tileCount - 1; i++) {
+          const tA = layout.waitTiles[i];
+          const tB = layout.waitTiles[i + 1];
+          const mx = (tA.x + tB.x) * 0.5 + 0.5 + outX * 0.37;
+          const my = (tA.y + tB.y) * 0.5 + 0.5 + outY * 0.37;
+          batch.addCylinder(mx, my, 0.055, 0.034, 0.028, 0.36, 7, postCol, postTop, 0, alpha);
+          batch.addEllipsoid(mx, my, 0.43, 0.046, 0.046, 0.046, 4, 6, '#f4c038', { topColor: '#fef9c3', alpha });
+          // Queue stanchion rope segment connecting entry/mid posts while leaving the exit tile opening clear
+          if (i === 0) {
+            batch.addCapsule(inX, inY, 0.36, mx, my, 0.34, 0.022, 0.022, 5, ropeCol, { alpha });
+          } else {
+            const prevT = layout.waitTiles[i - 1];
+            const pmx = (prevT.x + tA.x) * 0.5 + 0.5 + outX * 0.37;
+            const pmy = (prevT.y + tA.y) * 0.5 + 0.5 + outY * 0.37;
+            batch.addCapsule(pmx, pmy, 0.34, mx, my, 0.34, 0.022, 0.022, 5, ropeCol, { alpha });
+          }
+        }
+      }
+
+      // 4. Tier 2 Upgrade Visuals: compact viewing bench, wood planters & striped shade umbrella
+      if (wt >= 2) {
+        const midT = layout.viewTile || layout.waitTiles[Math.floor(tileCount / 2)];
+        const bx = midT.x + 0.5 + outX * 0.28;
+        const by = midT.y + 0.5 + outY * 0.28;
+        const seatSpan = tileCount >= 2 ? 0.58 : 0.42;
+        const bW = Math.abs(outX) > 0.5 ? 0.18 : seatSpan;
+        const bH = Math.abs(outY) > 0.5 ? 0.18 : seatSpan;
+        // Built-in viewing bench along outer waiting edge
+        batch.addBox(bx, by, 0.06, bW, bH, 0.16, '#8d5324', { topColor: '#c97c38', mat: MAT.WOOD, alpha });
+        batch.addBox(bx + outX * 0.06, by + outY * 0.06, 0.22, Math.abs(outX) > 0.5 ? 0.06 : seatSpan, Math.abs(outY) > 0.5 ? 0.06 : seatSpan, 0.18, '#6e3d18', { topColor: '#a6622b', mat: MAT.WOOD, alpha });
+
+        // Striped shade umbrella centered over viewing spot (T2 only; T3 upgrades to full pergola!)
+        if (wt === 2) {
+          const ux = midT.x + 0.5 + outX * 0.14;
+          const uy = midT.y + 0.5 + outY * 0.14;
+          batch.addCylinder(ux, uy, 0.06, 0.032, 0.026, 1.06, 7, '#334155', '#64748b', 0, alpha);
+          batch.addCone(ux, uy, 1.06, 0.35, 0.20, 10, trimCol, '#fff7e6', 0.25, alpha, MAT.AWNING_RED);
+          batch.addEllipsoid(ux, uy, 1.27, 0.044, 0.044, 0.044, 4, 6, '#f4c038', { topColor: '#fef9c3', alpha });
+        }
+
+        // Decorative cedar corner planter near entry post
+        const px = entryT.x + 0.5 - outX * 0.26;
+        const py = entryT.y + 0.5 - outY * 0.26;
+        batch.addBox(px, py, 0.06, 0.22, 0.22, 0.18, '#8d5324', { topColor: '#b56c32', mat: MAT.WOOD, alpha });
+        batch.addEllipsoid(px, py, 0.29, 0.14, 0.14, 0.11, 4, 7, '#2f8f4e', { topColor: '#6ad176', alpha });
+      }
+
+      // 5. Tier 3 Upgrade Visuals: overhead shade pergola, warm glowing lanterns & floral planters
+      if (wt >= 3) {
+        const canopyH = 1.26;
+        const cW = Math.max(0.72, wb.w - 0.16);
+        const cH = Math.max(0.72, wb.h - 0.16);
+        const halfX = cW * 0.5 - 0.06;
+        const halfY = cH * 0.5 - 0.06;
+        const corners = [
+          [wcx - halfX, wcy - halfY],
+          [wcx + halfX, wcy - halfY],
+          [wcx + halfX, wcy + halfY],
+          [wcx - halfX, wcy + halfY]
+        ];
+        for (const [cxp, cyp] of corners) {
+          batch.addCylinder(cxp, cyp, 0.06, 0.042, 0.036, canopyH, 7, '#7c431d', '#b86b32', 0, alpha, MAT.WOOD);
+          batch.addTorus(cxp, cyp, canopyH - 0.04, 0.048, 0.016, 8, 5, '#f4c038', { alpha });
+        }
+        // Pergola roof frame + warm striped fabric shade awning
+        batch.addBox(wcx, wcy, canopyH, cW, cH, 0.075, '#8d5324', { topColor: '#d98f46', mat: MAT.WOOD, alpha });
+        batch.addBox(wcx, wcy, canopyH + 0.075, cW * 0.88, cH * 0.88, 0.055, trimCol, { topColor: '#fffaf0', mat: MAT.AWNING_RED, alpha });
+
+        // Warm hanging golden lanterns + gentle translucent glow
+        const lanternCount = Math.min(3, tileCount);
+        for (let li = 0; li < lanternCount; li++) {
+          const lt = layout.waitTiles[Math.floor((li * tileCount) / lanternCount)];
+          const lx = lt.x + 0.5 + outX * 0.10;
+          const ly = lt.y + 0.5 + outY * 0.10;
+          const bob = Math.sin(elapsed * 2.2 + li * 1.4) * 0.015;
+          batch.addEllipsoid(lx, ly, canopyH - 0.11 + bob, 0.068, 0.068, 0.085, 4, 8, '#fde047', { topColor: '#ffffff', alpha });
+          trans.addEllipsoid(lx, ly, canopyH - 0.11 + bob, 0.16, 0.16, 0.16, 4, 8, '#facc15', { alpha: 0.24 * alpha });
+        }
+
+        // Second flowering planter on exit side for balanced symmetry
+        if (tileCount >= 2) {
+          const fx = exitT.x + 0.5 - outX * 0.26;
+          const fy = exitT.y + 0.5 - outY * 0.26;
+          batch.addBox(fx, fy, 0.06, 0.22, 0.22, 0.18, '#8d5324', { topColor: '#b56c32', mat: MAT.WOOD, alpha });
+          batch.addEllipsoid(fx, fy, 0.29, 0.14, 0.14, 0.11, 4, 7, '#2f8f4e', { topColor: '#86efac', alpha });
+          batch.addEllipsoid(fx, fy, 0.38, 0.065, 0.065, 0.048, 4, 6, '#f472b6', { topColor: '#fbcfe8', alpha });
+        }
+      }
     }
 
     isStaticStructureType(type) {
@@ -3246,7 +3433,7 @@
       const movingId = (state.tool && (state.tool.kind === 'relocate' || state.tool.kind === 'rotate')) ? (state.tool.structureId || '') : '';
       let structHash = park.structures.length;
       for (const s of park.structures) {
-        structHash = (Math.imul(structHash, 31) + hashStr(s.id) + s.x * 17 + s.y * 31 + s.rotation * 7 + s.tier * 11 + (s.isBroken ? 1 : 0)) | 0;
+        structHash = (Math.imul(structHash, 31) + hashStr(s.id) + s.x * 17 + s.y * 31 + s.rotation * 7 + s.tier * 11 + (s.waitingTier || 1) * 19 + (s.isBroken ? 1 : 0)) | 0;
       }
       const ent = park.entranceTile || { x: 0, y: 0 };
       return `${park.parkId}|${goldenHour ? 1 : 0}|${park.weather === 'RAINY' ? 1 : 0}|${showExpand ? 1 : 0}|${plotsKey}|p${pathHash}|f${fenceHash}|d${padKey}|e${ent.x},${ent.y}|m${movingId}|s${structHash}`;

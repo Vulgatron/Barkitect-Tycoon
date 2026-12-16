@@ -254,10 +254,53 @@
     ctx.restore();
   }
 
+  function drawWaitingArea2D(ctx, s, layout, cam, W, H, alpha, goldenHour) {
+    const wb = layout.waitBox;
+    const wt = Math.max(1, Math.min(3, Math.trunc(Number(s.waitingTier) || 1)));
+    const isBoardwalk = layout.style === 'deck' || layout.style === 'boardwalk';
+    const topCol = isBoardwalk
+      ? (wt >= 3 ? '#e7b97c' : '#d5a162')
+      : (wt >= 3 ? '#fffbf0' : '#ece3d0');
+    const sideL = shadeHex(topCol, 0.84);
+    const sideR = shadeHex(topCol, 0.72);
+    drawIsoBox(ctx, wb.x + 0.04, wb.y + 0.04, wb.x + wb.w - 0.04, wb.y + wb.h - 0.04, 0, 0.06, topCol, sideL, sideR, cam, W, H, alpha);
+
+    // Distinct IN (green) and OUT (coral) markers
+    const z = Math.max(0.75, Math.min(1.6, cam.zoom));
+    const [outX, outY] = layout.outDir;
+    const alongX = -outY;
+    const alongY = outX;
+    const single = layout.waitTiles.length === 1;
+    const inPt = IsoMath.worldToScreen(
+      layout.entryTile.x + 0.5 + outX * 0.34 - (single ? alongX * 0.25 : 0),
+      layout.entryTile.y + 0.5 + outY * 0.34 - (single ? alongY * 0.25 : 0),
+      0.34, cam, W, H
+    );
+    const outPt = IsoMath.worldToScreen(
+      layout.exitTile.x + 0.5 + outX * 0.34 + (single ? alongX * 0.25 : 0),
+      layout.exitTile.y + 0.5 + outY * 0.34 + (single ? alongY * 0.25 : 0),
+      0.32, cam, W, H
+    );
+    drawCircle(ctx, inPt.x, inPt.y, 4.2 * z, '#16a34a', '#ffffff', 1.1);
+    drawCircle(ctx, outPt.x, outPt.y, 3.8 * z, '#e85d56', '#fef08a', 1.1);
+
+    if (wt >= 2) {
+      const vt = layout.viewTile || layout.waitTiles[0];
+      const uPt = IsoMath.worldToScreen(vt.x + 0.5 + outX * 0.22, vt.y + 0.5 + outY * 0.22, wt >= 3 ? 1.18 : 0.96, cam, W, H);
+      drawOval(ctx, uPt.x, uPt.y, (wt >= 3 ? 18 : 13) * z, (wt >= 3 ? 9 : 6.5) * z, wt >= 3 ? 'rgba(212,160,36,0.72)' : 'rgba(56,189,248,0.68)', '#fffaf0', 1.1);
+      if (wt >= 3 && goldenHour) {
+        drawCircle(ctx, uPt.x, uPt.y + 4 * z, 9 * z, 'rgba(250,204,21,0.32)');
+      }
+    }
+  }
+
   function drawStructure(ctx, s, cam, W, H, elapsed, catalog, alpha, goldenHour, activeRiders, selectedVisitorId) {
-    const { w, h } = ParkNav.structSize(s, catalog);
-    const x0 = s.x;
-    const y0 = s.y;
+    const waitLayout = ParkNav.getWaitingAreaLayout ? ParkNav.getWaitingAreaLayout(s, catalog) : null;
+    const fullSz = ParkNav.structSize(s, catalog);
+    const w = waitLayout ? waitLayout.equipBox.w : fullSz.w;
+    const h = waitLayout ? waitLayout.equipBox.h : fullSz.h;
+    const x0 = waitLayout ? waitLayout.equipBox.x : s.x;
+    const y0 = waitLayout ? waitLayout.equipBox.y : s.y;
     const tier = s.tier;
     const z = cam.zoom;
     const accent = TIER_ACCENTS[(tier - 1) % 5];
@@ -265,7 +308,11 @@
     ctx.save();
     ctx.globalAlpha *= alpha;
 
-    // Ground AO shadow
+    if (waitLayout) {
+      drawWaitingArea2D(ctx, s, waitLayout, cam, W, H, alpha, goldenHour);
+    }
+
+    // Ground AO shadow under ride equipment
     const sh = [
       IsoMath.worldToScreen(x0 + 0.04, y0 + 0.04, 0, cam, W, H),
       IsoMath.worldToScreen(x0 + w - 0.04, y0 + 0.04, 0, cam, W, H),
@@ -851,6 +898,100 @@
     ctx.restore();
   }
 
+  /**
+   * Renders a dual-zone placement/rotation preview for attractions with built-in waiting areas:
+   * - Equipment zone in bright green (or red when invalid)
+   * - Built-in waiting strip in distinct sky-blue (or red when invalid) with crisp IN / OUT badges
+   * Falls back to standard drawPlacementFootprint for non-ride structures.
+   */
+  function drawStructurePlacementPreview(ctx, structLike, catalog, cam, W, H, valid) {
+    const layout = (ParkNav && ParkNav.getWaitingAreaLayout) ? ParkNav.getWaitingAreaLayout(structLike, catalog) : null;
+    if (!layout) {
+      const { w, h } = ParkNav.structSize(structLike, catalog);
+      drawPlacementFootprint(ctx, structLike.x, structLike.y, w, h, cam, W, H, valid);
+      return;
+    }
+
+    const eb = layout.equipBox;
+    const wb = layout.waitBox;
+    drawPlacementFootprint(ctx, eb.x, eb.y, eb.w, eb.h, cam, W, H, valid);
+
+    // Distinct sky-blue highlight for the built-in waiting area (turns red if combined placement is invalid)
+    const z = Math.max(0.8, Math.min(1.8, cam.zoom));
+    const wPts = [
+      IsoMath.worldToScreen(wb.x, wb.y, 0.048, cam, W, H),
+      IsoMath.worldToScreen(wb.x + wb.w, wb.y, 0.048, cam, W, H),
+      IsoMath.worldToScreen(wb.x + wb.w, wb.y + wb.h, 0.048, cam, W, H),
+      IsoMath.worldToScreen(wb.x, wb.y + wb.h, 0.048, cam, W, H)
+    ];
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(wPts[0].x, wPts[0].y);
+    for (let i = 1; i < wPts.length; i++) ctx.lineTo(wPts[i].x, wPts[i].y);
+    ctx.closePath();
+    ctx.fillStyle = valid ? 'rgba(56, 189, 248, 0.34)' : 'rgba(239, 68, 68, 0.34)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(7, 24, 34, 0.88)';
+    ctx.lineWidth = 4.0 * z;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.strokeStyle = valid ? '#38bdf8' : '#f87171';
+    ctx.lineWidth = 2.2 * z;
+    ctx.stroke();
+
+    if (wb.w > 1 || wb.h > 1) {
+      ctx.beginPath();
+      for (let dx = 1; dx < wb.w; dx++) {
+        const a = IsoMath.worldToScreen(wb.x + dx, wb.y, 0.048, cam, W, H);
+        const b = IsoMath.worldToScreen(wb.x + dx, wb.y + wb.h, 0.048, cam, W, H);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      for (let dy = 1; dy < wb.h; dy++) {
+        const a = IsoMath.worldToScreen(wb.x, wb.y + dy, 0.048, cam, W, H);
+        const b = IsoMath.worldToScreen(wb.x + wb.w, wb.y + dy, 0.048, cam, W, H);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      ctx.strokeStyle = valid ? 'rgba(224, 242, 254, 0.78)' : 'rgba(254, 202, 202, 0.76)';
+      ctx.lineWidth = 1.4 * z;
+      ctx.stroke();
+    }
+
+    // Crisp IN / OUT badge pills on entry and exit waiting tiles
+    const drawBadge = (wx, wy, text, bg, border) => {
+      const p = IsoMath.worldToScreen(wx, wy, 0.22, cam, W, H);
+      const bw = text.length > 2 ? 28 : 22;
+      const bh = 14;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(p.x - bw / 2, p.y - bh / 2, bw, bh, 4);
+      else ctx.rect(p.x - bw / 2, p.y - bh / 2, bw, bh);
+      ctx.fillStyle = bg;
+      ctx.fill();
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.font = '800 8.5px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(text, p.x, p.y + 0.5);
+    };
+
+    const [outX, outY] = layout.outDir;
+    const alongX = -outY;
+    const alongY = outX;
+    if (layout.waitTiles.length === 1) {
+      const t0 = layout.entryTile;
+      drawBadge(t0.x + 0.5 + outX * 0.22 - alongX * 0.24, t0.y + 0.5 + outY * 0.22 - alongY * 0.24, 'IN', 'rgba(22,163,74,0.92)', '#bbf7d0');
+      drawBadge(t0.x + 0.5 + outX * 0.22 + alongX * 0.24, t0.y + 0.5 + outY * 0.22 + alongY * 0.24, 'OUT', 'rgba(232,93,86,0.92)', '#fde68a');
+    } else {
+      drawBadge(layout.entryTile.x + 0.5 + outX * 0.20, layout.entryTile.y + 0.5 + outY * 0.20, 'IN', 'rgba(22,163,74,0.92)', '#bbf7d0');
+      drawBadge(layout.exitTile.x + 0.5 + outX * 0.20, layout.exitTile.y + 0.5 + outY * 0.20, 'OUT', 'rgba(232,93,86,0.92)', '#fde68a');
+    }
+    ctx.restore();
+  }
+
   function isConstructionGridActive(state) {
     if (!state || state.isPhotoMode || !state.tool) return false;
     return state.tool.kind === 'structure' ||
@@ -1182,9 +1323,9 @@
           );
         }
         if (isRotating) {
-          const { w, h } = ParkNav.structSize({ ...item.s, rotation: state.itemRotation }, catalog);
+          const rotPreview = { ...item.s, rotation: state.itemRotation };
           const rotValid = state.ghost ? !!state.ghost.valid : true;
-          drawPlacementFootprint(ctx, item.s.x, item.s.y, w, h, cam, W, H, rotValid);
+          drawStructurePlacementPreview(ctx, rotPreview, catalog, cam, W, H, rotValid);
         } else if (isMoving || (sel && sel.kind === 'structure' && sel.id === item.s.id)) {
           const { w, h } = ParkNav.structSize(isMoving ? { ...item.s, rotation: state.itemRotation } : item.s, catalog);
           drawSelectionDiamond(ctx, item.s.x, item.s.y, w, h, cam, W, H, isMoving ? 'rgb(250,204,21)' : 'rgb(244,185,66)');
@@ -1209,9 +1350,8 @@
       } else if (state.tool.kind === 'fence' && g.edge) {
         drawFence(ctx, { ...g.edge, tier: state.tool.tier, isGate: state.tool.isGate }, cam, W, H, catalog, null, 0.72);
       } else if (state.tool.kind === 'structure' && g.tile) {
-        const fake = { id: 'ghost', type: state.tool.type, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation, tier: 1, condition: 100 };
-        const { w, h } = ParkNav.structSize(fake, catalog);
-        drawPlacementFootprint(ctx, fake.x, fake.y, w, h, cam, W, H, g.valid);
+        const fake = { id: 'ghost', type: state.tool.type, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation, tier: 1, waitingTier: 1, condition: 100 };
+        drawStructurePlacementPreview(ctx, fake, catalog, cam, W, H, g.valid);
         drawStructure(ctx, fake, cam, W, H, elapsed, catalog, 0.66, false, [], null);
       } else if (state.tool.kind === 'relocate') {
         if (state.tool.movingGate) {
@@ -1234,8 +1374,7 @@
           const orig = park.structures.find((x) => x.id === state.tool.structureId);
           if (orig) {
             const fake = { ...orig, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation };
-            const { w, h } = ParkNav.structSize(fake, catalog);
-            drawPlacementFootprint(ctx, fake.x, fake.y, w, h, cam, W, H, g.valid);
+            drawStructurePlacementPreview(ctx, fake, catalog, cam, W, H, g.valid);
             drawStructure(ctx, fake, cam, W, H, elapsed, catalog, 0.68, false, [], null);
           }
         }
@@ -1798,16 +1937,20 @@
     for (const s of park.structures) {
       const isMoving = state.tool.kind === 'relocate' && state.tool.structureId === s.id;
       const isRotating = state.tool.kind === 'rotate' && state.tool.structureId === s.id;
-      const { w, h } = ParkNav.structSize((isMoving || isRotating) ? { ...s, rotation: state.itemRotation } : s, catalog);
+      const previewStruct = (isMoving || isRotating) ? { ...s, rotation: state.itemRotation } : s;
+      const { w, h } = ParkNav.structSize(previewStruct, catalog);
+      const waitLayout = ParkNav.getWaitingAreaLayout ? ParkNav.getWaitingAreaLayout(previewStruct, catalog) : null;
+      const eqCx = waitLayout ? (waitLayout.equipBox.x + waitLayout.equipBox.w * 0.5) : (s.x + w * 0.5);
+      const eqCy = waitLayout ? (waitLayout.equipBox.y + waitLayout.equipBox.h * 0.5) : (s.y + h * 0.5);
       if (isRotating) {
         const rotValid = state.ghost ? !!state.ghost.valid : true;
-        drawPlacementFootprint(ctx, s.x, s.y, w, h, cam, W, H, rotValid);
+        drawStructurePlacementPreview(ctx, previewStruct, catalog, cam, W, H, rotValid);
       } else if (isMoving || (sel && sel.kind === 'structure' && sel.id === s.id)) {
         drawSelectionDiamond(ctx, s.x, s.y, w, h, cam, W, H, isMoving ? 'rgb(250,204,21)' : 'rgb(244,185,66)');
       }
-      // Animated water ripples for Water Bowls & Splash Pads
+      // Animated water ripples for Water Bowls & Splash Pads (centered on equipment!)
       if (!s.isBroken && (s.type === 'SPLASH_PAD' || s.type === 'WATER_BOWL')) {
-        const wc = IsoMath.worldToScreen(s.x + w * 0.5, s.y + h * 0.5, s.type === 'SPLASH_PAD' ? 0.25 : 0.16, cam, W, H);
+        const wc = IsoMath.worldToScreen(eqCx, eqCy, s.type === 'SPLASH_PAD' ? 0.25 : 0.16, cam, W, H);
         const rp = (elapsed * (s.type === 'SPLASH_PAD' ? 0.9 : 1.15) + s.x * 0.37) % 1;
         const radX = (s.type === 'SPLASH_PAD' ? 10 + rp * 24 : 4 + rp * 9) * z;
         drawOval(ctx, wc.x, wc.y, radX, radX * 0.5, null, `rgba(224,242,254,${((1 - rp) * 0.72).toFixed(2)})`, 1.4);
@@ -1816,7 +1959,7 @@
       const def = catalog.STRUCTURES[s.type];
       if (def) {
         const pipZ = s.type === 'WATER_BOWL' ? 0.82 : s.type === 'BARK_CAROUSEL' ? 3.15 : def.isPaidRide ? 2.45 : 1.65;
-        const bp = IsoMath.worldToScreen(s.x + w * 0.5, s.y + h * 0.5, pipZ, cam, W, H);
+        const bp = IsoMath.worldToScreen(eqCx, eqCy, pipZ, cam, W, H);
         const sc = Math.max(0.65, Math.min(1.4, bp.scale || z));
         for (let t = 0; t < s.tier; t++) {
           const px = bp.x - ((s.tier - 1) * 4 * sc) + t * 8 * sc;
@@ -1824,11 +1967,11 @@
           drawCircle(ctx, px, bp.y, 2.2 * sc, '#f4b942');
         }
         if (s.isBroken) {
-          const warn = IsoMath.worldToScreen(s.x + w * 0.5, s.y + h * 0.5, 1.5, cam, W, H);
+          const warn = IsoMath.worldToScreen(eqCx, eqCy, 1.5, cam, W, H);
           drawCircle(ctx, warn.x, warn.y, 9 * sc, '#e85d56');
           drawCircle(ctx, warn.x, warn.y, 3 * sc, '#ffffff');
         } else if (def.requiresAttendant && !s.assignedAttendantId) {
-          const warn = IsoMath.worldToScreen(s.x + w * 0.5, s.y + h * 0.5, 1.5, cam, W, H);
+          const warn = IsoMath.worldToScreen(eqCx, eqCy, 1.5, cam, W, H);
           drawCircle(ctx, warn.x, warn.y, 7.8 * sc, '#f59e0b');
           drawCircle(ctx, warn.x, warn.y, 2.6 * sc, '#13261c');
         }
@@ -1928,9 +2071,8 @@
           drawFence(ctx, { ...g.edge, tier: state.tool.tier, isGate: state.tool.isGate }, cam, W, H, catalog, null, 0.72);
         }
       } else if (state.tool.kind === 'structure' && g.tile) {
-        const fake = { id: 'ghost', type: state.tool.type, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation, tier: 1, condition: 100 };
-        const { w, h } = ParkNav.structSize(fake, catalog);
-        drawPlacementFootprint(ctx, fake.x, fake.y, w, h, cam, W, H, g.valid);
+        const fake = { id: 'ghost', type: state.tool.type, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation, tier: 1, waitingTier: 1, condition: 100 };
+        drawStructurePlacementPreview(ctx, fake, catalog, cam, W, H, g.valid);
       } else if (state.tool.kind === 'relocate') {
         if (state.tool.movingGate) {
           for (const plot of park.ownedPlots) {
@@ -1949,8 +2091,7 @@
           const orig = park.structures.find((x) => x.id === state.tool.structureId);
           if (orig) {
             const fake = { ...orig, x: g.tile.x, y: g.tile.y, rotation: state.itemRotation };
-            const { w, h } = ParkNav.structSize(fake, catalog);
-            drawPlacementFootprint(ctx, fake.x, fake.y, w, h, cam, W, H, g.valid);
+            drawStructurePlacementPreview(ctx, fake, catalog, cam, W, H, g.valid);
           }
         }
       } else if (state.tool.kind === 'bulldoze' && g.tile) {
