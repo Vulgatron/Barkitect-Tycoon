@@ -950,6 +950,7 @@
       preMenuSpeed: null,
       prePortraitSpeed: null,
       isPortraitBlocked: false,
+      isBootLoading: false,
       elapsedSec: 0,
       activeParkId: 'NEIGHBORHOOD_MEADOW',
       goldenHour: false,
@@ -1173,7 +1174,8 @@
       preDecisionSpeed: null,
       preMenuSpeed: null,
       prePortraitSpeed: null,
-      isPortraitBlocked: false
+      isPortraitBlocked: false,
+      isBootLoading: false
     }));
   }
 
@@ -1677,6 +1679,7 @@
   }
 
   function simulateTick(dt) {
+    if (state.isBootLoading) return;
     if (isTutorialIntroPaused()) return;
     if (state.simSpeed === 0) return;
     const simDt = dt * state.simSpeed;
@@ -2360,7 +2363,7 @@
   const PauseManager = {
     isBuildTool: isBuildPauseTool,
     hasExternalPause() {
-      return isTutorialIntroPaused() || state.preDecisionSpeed !== null || state.preMenuSpeed !== null || !!state.isPortraitBlocked;
+      return !!state.isBootLoading || isTutorialIntroPaused() || state.preDecisionSpeed !== null || state.preMenuSpeed !== null || !!state.isPortraitBlocked;
     },
     requestSpeed(spd) {
       if (this.hasExternalPause()) {
@@ -6960,202 +6963,411 @@
   }
 
   // ---------- BOOTSTRAP & PWA LIFECYCLE ----------
+  let bootStarted = false;
+  let bootCompleted = false;
+  let systemsWired = false;
+  let mainLoopStarted = false;
+  let autosaveIntervalId = null;
+  let swRegistered = false;
+  let appBackgrounded = false;
+  let pendingSwUpdateNotice = false;
+  let initAttemptCount = 0;
+
+  function applyFreshLaunchSimulationSpeed() {
+    if (isTutorialIntroPaused()) {
+      state.simSpeed = 0;
+      return;
+    }
+    if (state.isPortraitBlocked) {
+      state.prePortraitSpeed = 1;
+      state.simSpeed = 0;
+      return;
+    }
+    if (state.preDecisionSpeed !== null) {
+      state.preDecisionSpeed = 1;
+      state.simSpeed = 0;
+      return;
+    }
+    // Every genuine fresh launch (other than Step 0 intro pause) starts unpaused at normal 1x speed
+    state.simSpeed = 1;
+  }
+
   function start() {
-    const skyCanvas = document.getElementById('park-sky-canvas');
-    const skyCtx = skyCanvas ? skyCanvas.getContext('2d') : null;
-    const glCanvas = document.getElementById('park-gl-canvas');
-    const glRenderer = (glCanvas && B.ParkWebGLRenderer) ? new B.ParkWebGLRenderer(glCanvas) : null;
-    const canvas = document.getElementById('park-canvas');
-    const ctx = canvas.getContext('2d');
-    const hudCashEl = document.getElementById('hud-cash');
-    const hudRatingEl = document.getElementById('hud-rating');
-    const hudRatingFillEl = document.getElementById('hud-rating-fill');
-    const badgeGuestsEl = document.getElementById('badge-guests');
+    // Guard against duplicate initialization on accidental re-entry or resume events
+    if (bootStarted) return;
+    bootStarted = true;
 
-    rebuildNav();
-    initCanvasInput(canvas);
-    wireControls();
-    updateHud();
+    const testHooks = B.__BOOT_TEST_HOOKS__ || null;
+    const loadingOverlayEl = document.getElementById('launch-loading-screen');
+    const useLoadingScreen = !!(B.LoadingScreen && loadingOverlayEl && !B.LoadingScreen.hasCompleted());
 
-    window.BarkitectSaveBridge = {
-      onExportResult: (ok, cancelled, message) => {
-        if (cancelled) {
-          showToast(message || 'Export cancelled.');
-        } else if (ok) {
-          triggerHaptic('medium');
-          showToast(message || 'Save exported successfully!');
-        } else {
-          triggerHaptic('warning');
-          showToast(message || 'Save export failed.');
-        }
-      },
-      onImportResult: (ok, cancelled, rawJson, displayName, errorMessage) => {
-        if (cancelled) {
-          showToast(errorMessage || 'Import cancelled.');
-          return;
-        }
-        if (!ok) {
-          triggerHaptic('warning');
-          showToast(errorMessage || 'Could not read selected save file.');
-          return;
-        }
-        handleRawImportedSave(rawJson, displayName);
-      }
-    };
-
-    window.BarkitectApp = {
-      flushSave: () => saveState(true),
-      setPaused: (paused) => {
-        if (paused) saveState(true);
-      },
-      handleAndroidBack: () => {
-        if (state.activeModal) {
-          if (state.activeModal === 'importConfirm') {
-            pendingImportCandidate = null;
-          } else if (state.activeModal === 'hireConfirm') {
-            cancelPendingHire();
-            return true;
-          } else if (state.activeModal === 'staffPayRequest') {
-            pendingPayRequestStaffId = null;
-          }
-          closeModal();
-          return true;
-        }
-        if (state.isPhotoMode) {
-          exitPhotoMode();
-          return true;
-        }
-        if (state.tool && state.tool.kind === 'rotate') {
-          cancelRotateMode();
-          return true;
-        }
-        if (state.tool && state.tool.kind !== 'inspect') {
-          setTool({ kind: 'inspect' });
-          return true;
-        }
-        if (state.inspector) {
-          state.inspector = null;
-          renderInspector();
-          updateTutorialUI();
-          return true;
-        }
-        return false;
-      }
-    };
-
-    if (initialLoadStatus) {
-      if (initialLoadStatus.recoveredFromBackup) {
-        showToast('Recovered your park from automatic backup save!');
-      } else if (initialLoadStatus.migratedFrom === 'legacy-android') {
-        showToast('Imported your existing park into the unified save system!');
-      }
-    }
-
-    // Periodic unified autosave every 20 seconds (same pipeline as manual save & lifecycle flush)
-    setInterval(() => {
-      if (!state.isPhotoMode && state.activeModal !== 'importConfirm' && state.activeModal !== 'resetConfirm') {
-        saveState(true);
-      }
-    }, 20000);
-
-    window.addEventListener('pagehide', () => saveState(true));
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) saveState(true);
-    });
-
-    // Restore any pending decision modal cleanly across reloads
-    const curPark = activePark();
-    if (curPark.pendingBanEscalationProfileId) {
-      pauseForDecisionModal('fourthBanEscalation');
-    } else if (curPark.pendingMonthlySummary) {
-      pauseForDecisionModal('monthlySummary');
-    }
-
-    // Register Service Worker for offline + installable PWA
-    if ('serviceWorker' in navigator) {
-      const hadController = !!navigator.serviceWorker.controller;
-      let swReloading = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (!hadController || swReloading) return;
-        swReloading = true;
-        window.location.reload();
-      });
-      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-        .then((reg) => reg.update().catch(() => {}))
-        .catch(() => {});
-    }
+    let skyCanvas = null;
+    let skyCtx = null;
+    let glCanvas = null;
+    let glRenderer = null;
+    let canvas = null;
+    let ctx = null;
+    let hudCashEl = null;
+    let hudRatingEl = null;
+    let hudRatingFillEl = null;
+    let badgeGuestsEl = null;
 
     let lastTs = performance.now();
     let hudAccum = 0;
     let lastSkyKey = '';
     let lastSkyDrawTs = -1000;
-    function frame(ts) {
-      const dt = Math.min(0.05, (ts - lastTs) / 1000);
-      lastTs = ts;
 
-      // Use cached viewport dimensions from ResizeObserver/resize events (zero per-frame DOM reflow)
-      const cw = Math.max(1, state._vpW || Math.round(window.innerWidth || 1));
-      const ch = Math.max(1, state._vpH || Math.round(window.innerHeight || 1));
-      const rawDpr = window.devicePixelRatio || 1;
-      // Cap DPR at 2x to keep high-DPI mobile/Retina screens locked at 60fps with crisp visuals
-      const dpr = Math.min(rawDpr, 2, 4096 / Math.max(1, cw, ch));
-      const pw = Math.max(1, Math.round(cw * dpr));
-      const ph = Math.max(1, Math.round(ch * dpr));
-      if (canvas.width !== pw || canvas.height !== ph) {
-        canvas.width = pw;
-        canvas.height = ph;
-        if (skyCanvas) { skyCanvas.width = pw; skyCanvas.height = ph; }
-        if (glCanvas) { glCanvas.width = pw; glCanvas.height = ph; }
-        lastSkyKey = '';
-      }
+    function resetFrameClock() {
+      lastTs = performance.now();
+    }
 
-      simulateTick(dt);
+    function ensureRenderLoop() {
+      if (mainLoopStarted) return;
+      mainLoopStarted = true;
+      resetFrameClock();
 
-      if (glRenderer && glRenderer.ready && skyCtx) {
-        const pk = activePark();
-        const cam = pk.camera;
-        const skyKey = `${pk.parkId}|${pk.weather}|${state.goldenHour ? 1 : 0}|${Math.round((cam.rotationDegrees || 0) * 2)}|${Math.round((cam.pitchDegrees || 38) * 2)}|${cw}x${ch}`;
-        // Redraw horizon sky immediately on camera/weather/golden-hour change, else ~12fps for drifting clouds/glints
-        if (skyKey !== lastSkyKey || (ts - lastSkyDrawTs) >= 83) {
-          lastSkyKey = skyKey;
-          lastSkyDrawTs = ts;
-          skyCtx.save();
-          skyCtx.scale(dpr, dpr);
-          ParkRenderer.renderHorizonSky(skyCtx, cw, ch, state, CATALOG);
-          skyCtx.restore();
+      function frame(ts) {
+        const dt = appBackgrounded ? 0 : Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
+        lastTs = ts;
+
+        // Use cached viewport dimensions from ResizeObserver/resize events (zero per-frame DOM reflow)
+        const cw = Math.max(1, state._vpW || Math.round(window.innerWidth || 1));
+        const ch = Math.max(1, state._vpH || Math.round(window.innerHeight || 1));
+        const rawDpr = window.devicePixelRatio || 1;
+        // Cap DPR at 2x to keep high-DPI mobile/Retina screens locked at 60fps with crisp visuals
+        const dpr = Math.min(rawDpr, 2, 4096 / Math.max(1, cw, ch));
+        const pw = Math.max(1, Math.round(cw * dpr));
+        const ph = Math.max(1, Math.round(ch * dpr));
+        if (canvas && (canvas.width !== pw || canvas.height !== ph)) {
+          canvas.width = pw;
+          canvas.height = ph;
+          if (skyCanvas) { skyCanvas.width = pw; skyCanvas.height = ph; }
+          if (glCanvas) { glCanvas.width = pw; glCanvas.height = ph; }
+          lastSkyKey = '';
         }
 
-        glRenderer.render(cw, ch, state, CATALOG);
-
-        ctx.save();
-        ctx.scale(dpr, dpr);
-        ParkRenderer.renderOverlay2D(ctx, cw, ch, state, CATALOG);
-        ctx.restore();
-      } else {
-        ctx.save();
-        ctx.scale(dpr, dpr);
-        ParkRenderer.render(ctx, cw, ch, state, CATALOG);
-        ctx.restore();
-      }
-
-      hudAccum += dt;
-      if (hudAccum > 0.35) {
-        hudAccum = 0;
-        const pk = activePark();
-        if (hudCashEl) {
-          hudCashEl.textContent = formatHudCash(state.cash);
-          hudCashEl.classList.toggle('debt', state.cash < 0);
-          hudCashEl.classList.toggle('low-cash', state.cash >= 0 && state.cash < 100);
+        if (!appBackgrounded) {
+          simulateTick(dt);
         }
-        if (hudRatingEl) hudRatingEl.textContent = `★ ${pk.rating.toFixed(1)}`;
-        if (hudRatingFillEl) hudRatingFillEl.style.width = `${Math.min(100, Math.max(4, (pk.rating / 5) * 100)).toFixed(1)}%`;
-        if (badgeGuestsEl) badgeGuestsEl.textContent = String(pk.visitors.length);
-        updateBannedBadges(pk);
-        updateTutorialUI();
+
+        if (ctx) {
+          if (glRenderer && glRenderer.ready && skyCtx) {
+            const pk = activePark();
+            const cam = pk.camera;
+            const skyKey = `${pk.parkId}|${pk.weather}|${state.goldenHour ? 1 : 0}|${Math.round((cam.rotationDegrees || 0) * 2)}|${Math.round((cam.pitchDegrees || 38) * 2)}|${cw}x${ch}`;
+            // Redraw horizon sky immediately on camera/weather/golden-hour change, else ~12fps for drifting clouds/glints
+            if (skyKey !== lastSkyKey || (ts - lastSkyDrawTs) >= 83) {
+              lastSkyKey = skyKey;
+              lastSkyDrawTs = ts;
+              skyCtx.save();
+              skyCtx.scale(dpr, dpr);
+              ParkRenderer.renderHorizonSky(skyCtx, cw, ch, state, CATALOG);
+              skyCtx.restore();
+            }
+
+            glRenderer.render(cw, ch, state, CATALOG);
+
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ParkRenderer.renderOverlay2D(ctx, cw, ch, state, CATALOG);
+            ctx.restore();
+          } else {
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ParkRenderer.render(ctx, cw, ch, state, CATALOG);
+            ctx.restore();
+          }
+        }
+
+        hudAccum += dt;
+        if (hudAccum > 0.35) {
+          hudAccum = 0;
+          const pk = activePark();
+          if (hudCashEl) {
+            hudCashEl.textContent = formatHudCash(state.cash);
+            hudCashEl.classList.toggle('debt', state.cash < 0);
+            hudCashEl.classList.toggle('low-cash', state.cash >= 0 && state.cash < 100);
+          }
+          if (hudRatingEl) hudRatingEl.textContent = `★ ${pk.rating.toFixed(1)}`;
+          if (hudRatingFillEl) hudRatingFillEl.style.width = `${Math.min(100, Math.max(4, (pk.rating / 5) * 100)).toFixed(1)}%`;
+          if (badgeGuestsEl) badgeGuestsEl.textContent = String(pk.visitors.length);
+          updateBannedBadges(pk);
+          updateTutorialUI();
+        }
+        requestAnimationFrame(frame);
       }
       requestAnimationFrame(frame);
     }
-    requestAnimationFrame(frame);
+
+    function wireRuntimeSystemsOnce() {
+      if (systemsWired) return;
+      systemsWired = true;
+
+      initCanvasInput(canvas);
+      wireControls();
+
+      window.BarkitectSaveBridge = {
+        onExportResult: (ok, cancelled, message) => {
+          if (cancelled) {
+            showToast(message || 'Export cancelled.');
+          } else if (ok) {
+            triggerHaptic('medium');
+            showToast(message || 'Save exported successfully!');
+          } else {
+            triggerHaptic('warning');
+            showToast(message || 'Save export failed.');
+          }
+        },
+        onImportResult: (ok, cancelled, rawJson, displayName, errorMessage) => {
+          if (cancelled) {
+            showToast(errorMessage || 'Import cancelled.');
+            return;
+          }
+          if (!ok) {
+            triggerHaptic('warning');
+            showToast(errorMessage || 'Could not read selected save file.');
+            return;
+          }
+          handleRawImportedSave(rawJson, displayName);
+        }
+      };
+
+      window.BarkitectApp = {
+        flushSave: () => {
+          if (!state.isBootLoading) saveState(true);
+        },
+        setPaused: (paused) => {
+          if (paused) {
+            appBackgrounded = true;
+            if (!state.isBootLoading) saveState(true);
+          } else {
+            appBackgrounded = false;
+            resetFrameClock();
+          }
+        },
+        handleAndroidBack: () => {
+          if (state.isBootLoading) return true;
+          if (state.activeModal) {
+            if (state.activeModal === 'importConfirm') {
+              pendingImportCandidate = null;
+            } else if (state.activeModal === 'hireConfirm') {
+              cancelPendingHire();
+              return true;
+            } else if (state.activeModal === 'staffPayRequest') {
+              pendingPayRequestStaffId = null;
+            }
+            closeModal();
+            return true;
+          }
+          if (state.isPhotoMode) {
+            exitPhotoMode();
+            return true;
+          }
+          if (state.tool && state.tool.kind === 'rotate') {
+            cancelRotateMode();
+            return true;
+          }
+          if (state.tool && state.tool.kind !== 'inspect') {
+            setTool({ kind: 'inspect' });
+            return true;
+          }
+          if (state.inspector) {
+            state.inspector = null;
+            renderInspector();
+            updateTutorialUI();
+            return true;
+          }
+          return false;
+        }
+      };
+
+      // Periodic unified autosave every 20 seconds (same pipeline as manual save & lifecycle flush)
+      if (autosaveIntervalId === null) {
+        autosaveIntervalId = setInterval(() => {
+          if (!state.isBootLoading && !state.isPhotoMode && state.activeModal !== 'importConfirm' && state.activeModal !== 'resetConfirm') {
+            saveState(true);
+          }
+        }, 20000);
+      }
+
+      window.addEventListener('pagehide', () => {
+        appBackgrounded = true;
+        if (!state.isBootLoading) saveState(true);
+      });
+      window.addEventListener('pageshow', () => {
+        appBackgrounded = false;
+        resetFrameClock();
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          appBackgrounded = true;
+          if (!state.isBootLoading) saveState(true);
+        } else {
+          appBackgrounded = false;
+          resetFrameClock();
+        }
+      });
+
+      // Register Service Worker for offline + installable PWA
+      // Safe update policy: flush save and apply update on the player's next launch (no mid-session reload)
+      if ('serviceWorker' in navigator && !swRegistered) {
+        swRegistered = true;
+        const hadController = !!navigator.serviceWorker.controller;
+        let swUpdateNotified = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (!hadController || swUpdateNotified) return;
+          swUpdateNotified = true;
+          if (!state.isBootLoading) {
+            saveState(true, { force: true });
+            showToast('Update ready — new version will apply on your next launch.');
+          } else {
+            pendingSwUpdateNotice = true;
+          }
+        });
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+          .then((reg) => reg.update().catch(() => {}))
+          .catch(() => {});
+      }
+    }
+
+    function finishBootReveal() {
+      state.isBootLoading = false;
+      bootCompleted = true;
+      resetFrameClock();
+
+      // Apply fresh-launch simulation speed policy (1x unpaused unless Step 0 intro pause or blocking modal/portrait)
+      applyFreshLaunchSimulationSpeed();
+
+      // Restore any pending decision modal cleanly across reloads
+      const curPark = activePark();
+      if (curPark.pendingBanEscalationProfileId) {
+        pauseForDecisionModal('fourthBanEscalation');
+      } else if (curPark.pendingMonthlySummary) {
+        pauseForDecisionModal('monthlySummary');
+      }
+
+      updateHud();
+
+      if (initialLoadStatus) {
+        if (initialLoadStatus.recoveredFromBackup) {
+          showToast('Recovered your park from automatic backup save!');
+        } else if (initialLoadStatus.migratedFrom === 'legacy-android') {
+          showToast('Imported your existing park into the unified save system!');
+        }
+      }
+      if (pendingSwUpdateNotice) {
+        pendingSwUpdateNotice = false;
+        saveState(true, { force: true });
+        showToast('Update ready — new version will apply on your next launch.');
+      }
+    }
+
+    function runStageHook(stageKey) {
+      if (testHooks && typeof testHooks.onStage === 'function') {
+        testHooks.onStage(stageKey, initAttemptCount);
+      }
+    }
+
+    function runInitializationPipeline() {
+      initAttemptCount += 1;
+      try {
+        // Stage 1: Load / verify saved park data (preserves saves untouched on retries)
+        runStageHook('save');
+        if (initAttemptCount > 1) {
+          state = loadState();
+          if (useLoadingScreen) state.isBootLoading = true;
+        }
+        if (useLoadingScreen) {
+          B.LoadingScreen.markStageComplete('save', 'Loading saved park data…');
+        }
+
+        // Stage 2: Rebuild park world & navigation graph
+        runStageHook('world');
+        rebuildNav();
+        if (useLoadingScreen) {
+          B.LoadingScreen.markStageComplete('world', 'Building park pathways & enclosures…');
+        }
+
+        // Stage 3: Prepare 3D WebGL & 2D overlay graphics contexts
+        runStageHook('graphics');
+        skyCanvas = document.getElementById('park-sky-canvas');
+        skyCtx = skyCanvas ? skyCanvas.getContext('2d') : null;
+        glCanvas = document.getElementById('park-gl-canvas');
+        if (!glRenderer && glCanvas && B.ParkWebGLRenderer) {
+          glRenderer = new B.ParkWebGLRenderer(glCanvas);
+        }
+        canvas = document.getElementById('park-canvas');
+        ctx = canvas ? canvas.getContext('2d') : null;
+        hudCashEl = document.getElementById('hud-cash');
+        hudRatingEl = document.getElementById('hud-rating');
+        hudRatingFillEl = document.getElementById('hud-rating-fill');
+        badgeGuestsEl = document.getElementById('badge-guests');
+        if (useLoadingScreen) {
+          B.LoadingScreen.markStageComplete('graphics', 'Preparing 3D park graphics…');
+        }
+
+        // Stage 4: Wire controls, bridges, autosave & lifecycle listeners (strictly once)
+        runStageHook('systems');
+        wireRuntimeSystemsOnce();
+        if (useLoadingScreen) {
+          B.LoadingScreen.markStageComplete('systems', 'Starting park management systems…');
+        }
+
+        // Stage 5: Finalize HUD & begin rendering loop (simulation remains frozen while isBootLoading === true)
+        runStageHook('ready');
+        updateHud();
+        ensureRenderLoop();
+
+        if (useLoadingScreen) {
+          if (testHooks && typeof testHooks.deferInitComplete === 'function') {
+            B.LoadingScreen.markStageComplete('ready', 'Finalizing park scene…');
+            testHooks.deferInitComplete(() => {
+              B.LoadingScreen.markInitComplete();
+            }, (err) => {
+              const msg = (err && err.message) ? err.message : 'Unable to finish starting your park. Your saved data is safe.';
+              B.LoadingScreen.showError(msg);
+            });
+          } else {
+            B.LoadingScreen.markStageComplete('ready', 'Finalizing park scene…');
+            B.LoadingScreen.markInitComplete();
+          }
+        } else {
+          finishBootReveal();
+        }
+      } catch (err) {
+        if (typeof console !== 'undefined' && console.error) {
+          console.error('[Barkitect] Initialization error:', err);
+        }
+        if (useLoadingScreen) {
+          const msg = (err && err.message)
+            ? `Startup failed: ${err.message}. Your saved data is safe—tap Retry to try again.`
+            : 'Something went wrong while loading your park. Your saved data is safe—tap Retry to try again.';
+          B.LoadingScreen.showError(msg);
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    if (useLoadingScreen) {
+      // Freeze simulation immediately while the branded loading screen runs
+      state.isBootLoading = true;
+      B.LoadingScreen.start({
+        nowFn: testHooks && testHooks.nowFn,
+        rngFn: testHooks && testHooks.rngFn,
+        overrideMinDurationMs: testHooks && testHooks.overrideMinDurationMs,
+        onComplete: finishBootReveal,
+        onRetry: runInitializationPipeline
+      });
+      // Kick off real initialization immediately in parallel with the loading animation
+      if (typeof Promise !== 'undefined' && Promise.resolve) {
+        Promise.resolve().then(runInitializationPipeline);
+      } else {
+        setTimeout(runInitializationPipeline, 0);
+      }
+    } else {
+      runInitializationPipeline();
+    }
   }
 
   window.addEventListener('DOMContentLoaded', start);

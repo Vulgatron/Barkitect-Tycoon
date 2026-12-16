@@ -507,12 +507,21 @@
 
     const activeParkId = ALL_PARK_IDS.includes(state.activeParkId) ? state.activeParkId : 'NEIGHBORHOOD_MEADOW';
     const rawProgress = isPlainObject(state.tutorialProgress) ? state.tutorialProgress : {};
+    const effectiveSimSpeed = (typeof state.preBuildSpeed === 'number')
+      ? state.preBuildSpeed
+      : (typeof state.preDecisionSpeed === 'number')
+        ? state.preDecisionSpeed
+        : (typeof state.preMenuSpeed === 'number')
+          ? state.preMenuSpeed
+          : (typeof state.prePortraitSpeed === 'number')
+            ? state.prePortraitSpeed
+            : state.simSpeed;
 
     return {
       cash: safeInt(state.cash, 0),
       dayNumber: Math.max(1, safeInt(state.dayNumber, 1)),
       dayProgress: clamp(safeNum(state.dayProgress, 0), 0, 1),
-      simSpeed: clamp(safeInt(state.simSpeed, 1), 0, 3),
+      simSpeed: clamp(safeInt(effectiveSimSpeed, 1), 0, 3),
       elapsedSec: Math.max(0, safeNum(state.elapsedSec, 0)),
       activeParkId,
       goldenHour: !!state.goldenHour,

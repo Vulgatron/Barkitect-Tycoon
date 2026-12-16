@@ -1544,7 +1544,7 @@ test('L36. Close and reopen app preserves Step 1 intro pause vs active running s
   const reopened2 = bootGame({ initialAndroidSaveJson: env2.getAndroidSavedJson() });
   assert.equal(reopened2.QA.getState().tutorialStep, 2);
   assert.equal(reopened2.QA.getState().tutorialIntroConfirmed, true);
-  assert.equal(reopened2.QA.getState().simSpeed, 2);
+  assert.equal(reopened2.QA.getState().simSpeed, 1);
 });
 
 test('L37. Legacy v1 flat saves migrate tutorial completion and partial progress cleanly without re-granting rewards', () => {

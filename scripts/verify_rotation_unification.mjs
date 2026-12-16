@@ -526,6 +526,8 @@ test('Integration check: game.js, HTML entrypoints, and service workers wire sha
   assert.ok(gameSrc.includes('rotationController.getToolbarViewState()'), 'updateHud must render toolbar from shared RotationController state');
   assert.ok(docsHtml.includes('<script src="./rotation_controller.js"></script>'), 'docs/index.html must load rotation_controller.js');
   assert.ok(rootHtml.includes('<script src="./docs/rotation_controller.js"></script>'), 'index.html must load docs/rotation_controller.js');
-  assert.ok(docsSw.includes("'./rotation_controller.js'") && docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v30';"), 'docs/sw.js must precache rotation_controller.js at v30');
-  assert.ok(rootSw.includes("'./docs/rotation_controller.js'") && rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v30';"), 'sw.js must precache docs/rotation_controller.js at v30');
+  const docsVer = docsSw.match(/const CACHE_NAME = 'barkitect-pwa-v(\d+)';/);
+  const rootVer = rootSw.match(/const CACHE_NAME = 'barkitect-pwa-v(\d+)';/);
+  assert.ok(docsSw.includes("'./rotation_controller.js'") && docsVer && Number(docsVer[1]) >= 30, 'docs/sw.js must precache rotation_controller.js at v30+');
+  assert.ok(rootSw.includes("'./docs/rotation_controller.js'") && rootVer && rootVer[1] === docsVer[1], 'sw.js must precache docs/rotation_controller.js synced with docs/sw.js');
 });

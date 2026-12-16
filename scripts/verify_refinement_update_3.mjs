@@ -557,9 +557,11 @@ test('9. Move+Rotate (direction-free), Save-before-Export, Pause freeze, 3-ban 2
   assert.ok(charSrc.includes('dogEyeCatchlight') && charSrc.includes('dogTongue') && charSrc.includes('dogRuff'), 'Missing expressive icon-matched dog features');
   assert.ok(charSrc.includes('function buildOpenFaceShellGeo('), 'Hair crown must use open-face sculpted shell clearing skull rx=0.072/ry=0.094/rz=0.081 without obstructing the face');
 
-  // 6. Service Worker caches synced at v30
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v30';"), 'docs/sw.js must be bumped to v30');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v30';"), 'sw.js must be bumped to v30');
+  // 6. Service Worker caches synced at >= v30
+  const docsVer = docsSw.match(/const CACHE_NAME = 'barkitect-pwa-v(\d+)';/);
+  const rootVer = rootSw.match(/const CACHE_NAME = 'barkitect-pwa-v(\d+)';/);
+  assert.ok(docsVer && Number(docsVer[1]) >= 30, 'docs/sw.js must be at v30 or newer');
+  assert.ok(rootVer && rootVer[1] === docsVer[1], 'sw.js must stay synchronized with docs/sw.js');
 });
 
 test('10. Two-pass high-quality cel-shading revamp + matte terrain, normalized specular, and far-horizon fog calibration', () => {
@@ -600,9 +602,11 @@ test('10. Two-pass high-quality cel-shading revamp + matte terrain, normalized s
   assert.ok(render2dSrc.includes('Cel-Shaded Storybook Cumulus Clouds'), 'Missing cel-shaded 2D sky clouds');
   assert.ok(render2dSrc.includes('const ridgeInk ='), 'Missing crisp cel ridge contours on 2D distant horizon vistas');
 
-  // 5. Service Workers synced at v30
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v30';"), 'docs/sw.js must be at v30');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v30';"), 'sw.js must be at v30');
+  // 5. Service Workers synced at >= v30
+  const docsVer2 = docsSw.match(/const CACHE_NAME = 'barkitect-pwa-v(\d+)';/);
+  const rootVer2 = rootSw.match(/const CACHE_NAME = 'barkitect-pwa-v(\d+)';/);
+  assert.ok(docsVer2 && Number(docsVer2[1]) >= 30, 'docs/sw.js must be at v30 or newer');
+  assert.ok(rootVer2 && rootVer2[1] === docsVer2[1], 'sw.js must stay synchronized with docs/sw.js');
 });
 
 test('11. Unobstructed guest & staff faces, zero bald-spot crown clearance, tilted-back hats, and live mood expressions', () => {

@@ -812,7 +812,8 @@ test('R5: Simulation settings, camera, weather, forecast & photo studio data rou
 
   assert.equal(loaded.dayNumber, 18);
   assert.equal(loaded.dayProgress, 0.64);
-  assert.equal(loaded.simSpeed, 2);
+  assert.equal(env2.qa.getSaveController().loadInitial().stateData.simSpeed, 2);
+  assert.equal(loaded.simSpeed, 1);
   assert.equal(loaded.goldenHour, true);
   assert.equal(loaded.invertRotation, false);
   assert.equal(loaded.oneFingerMode, 'PAN');
