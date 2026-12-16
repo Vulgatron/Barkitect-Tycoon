@@ -60,7 +60,7 @@
       TREAT_STAND: { type: 'TREAT_STAND', name: 'Doggie Treat & Bakery', short: 'Treat Stand', cat: 'amenities', subcat: 'CONCESSION', icon: '🧁', w: 1, h: 1, cost: 340, upkeep: 14, minStars: 0, cap: 3, swatch: '#ef4444', isPlay: false, isPaidRide: false, isConcession: true, requiresAttendant: true, defaultPrice: 6, minPrice: 2, maxPrice: 30 },
       COFFEE_CART: { type: 'COFFEE_CART', name: 'Barista Coffee & Snacks', short: 'Coffee Cart', cat: 'amenities', subcat: 'CONCESSION', icon: '☕', w: 2, h: 1, cost: 440, upkeep: 18, minStars: 1.2, cap: 4, swatch: '#1f6f4a', isPlay: false, isPaidRide: false, isConcession: true, requiresAttendant: true, defaultPrice: 7, minPrice: 2, maxPrice: 35 },
       DOG_WASH: { type: 'DOG_WASH', name: 'Self-Serve Dog Wash Spa', short: 'Dog Wash', cat: 'amenities', subcat: 'CONCESSION', icon: '🛁', w: 2, h: 1, cost: 620, upkeep: 22, minStars: 1.6, cap: 3, swatch: '#0284c7', isPlay: false, isPaidRide: false, isConcession: true, requiresAttendant: true, defaultPrice: 14, minPrice: 5, maxPrice: 55 },
-      AGILITY_RAMP: { type: 'AGILITY_RAMP', name: 'Agility A-Frame Ramp', short: 'A-Frame', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '⛰', w: 2, h: 1, cost: 220, upkeep: 8, minStars: 0, cap: 3, swatch: '#d97706', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
+      AGILITY_RAMP: { type: 'AGILITY_RAMP', name: 'Agility A-Frame Ramp', short: 'A-Frame', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '⛰', w: 1, h: 3, cost: 220, upkeep: 8, minStars: 0, cap: 3, swatch: '#d97706', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
       WEAVE_POLES: { type: 'WEAVE_POLES', name: 'Agility Weave Poles', short: 'Weave Poles', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🚩', w: 2, h: 1, cost: 260, upkeep: 6, minStars: 0, cap: 3, swatch: '#4ade80', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
       BALL_LAUNCHER: { type: 'BALL_LAUNCHER', name: 'Auto Fetch Ball Launcher', short: 'Ball Launcher', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '🎾', w: 1, h: 1, cost: 380, upkeep: 10, minStars: 0, cap: 4, swatch: '#bef264', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
       SPLASH_PAD: { type: 'SPLASH_PAD', name: 'Interactive Splash Pad', short: 'Splash Pad', cat: 'attractions', subcat: 'DOG_ATTRACTION', icon: '💦', w: 2, h: 2, cost: 550, upkeep: 15, minStars: 1.0, cap: 8, swatch: '#0ea5e9', isPlay: true, isPaidRide: false, isConcession: false, requiresAttendant: false, defaultPrice: 0, minPrice: 0, maxPrice: 0 },
@@ -985,6 +985,7 @@
       photoStamp: true,
       savedPhotos: [],
       unreadPhotos: 0,
+      aframeFootprintVersion: 2,
       parks: {
         NEIGHBORHOOD_MEADOW: createPark('NEIGHBORHOOD_MEADOW', true),
         LAKESIDE_RETREAT: createPark('LAKESIDE_RETREAT', false),
@@ -4593,8 +4594,9 @@
       const refund = structureSellRefund(s.type, s.tier);
       const priceEval = evaluateStructurePriceValue(park, s);
       const riders = park.visitors.filter((v) => v.activeRideStructureId === s.id);
+      const sz = ParkNav.structSize(s, CATALOG);
       title.textContent = `${structureTierName(s.type, s.tier)} (T${s.tier})`;
-      sub.textContent = `${def.w}×${def.h} • Uses: ${s.totalUses || s.usesToday || 0} • Rev: $${s.totalRevenue || s.revToday || 0}`;
+      sub.textContent = `${sz.w}×${sz.h} • Uses: ${s.totalUses || s.usesToday || 0} • Rev: $${s.totalRevenue || s.revToday || 0}`;
       body.innerHTML = `
         ${blocked ? `<div class="ui-card warn"><strong>⚠ Blocked Path!</strong> Guests cannot reach this structure. Add a gate or clear space around it.</div>` : ''}
         ${def.requiresAttendant && !s.assignedAttendantId ? `<div class="ui-card warn"><strong>⚠ Needs Ride Attendant!</strong> Hire an Attendant to open this ride/stand.</div>` : ''}

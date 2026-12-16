@@ -852,13 +852,23 @@
     const structCy = structure.y + h * 0.5;
     const ent = park.entranceTile || { x: 17, y: 23 };
 
-    // Choose the entrance-facing (and preferably paved) interaction tile as slot 0 anchor
+    // Choose the entrance-facing (and preferably paved) interaction tile as slot 0 anchor.
+    // For linear ramps like AGILITY_RAMP, gently favor the ramp's entry/exit end tiles
+    // along its 3-tile axis in both 1x3 and 3x1 orientations.
     let anchor = tiles[0];
     let bestScore = Infinity;
+    const isLinearRamp = structure.type === 'AGILITY_RAMP';
     for (const t of tiles) {
       const hasPath = park.pathTiles && park.pathTiles[tileKey(t.x, t.y)] ? -1.8 : 0;
+      let endBonus = 0;
+      if (isLinearRamp) {
+        const isEndTile = h > w
+          ? (t.x >= structure.x && t.x < structure.x + w && (t.y === structure.y - 1 || t.y === structure.y + h))
+          : (t.y >= structure.y && t.y < structure.y + h && (t.x === structure.x - 1 || t.x === structure.x + w));
+        if (isEndTile) endBonus = -0.9;
+      }
       const dEnt = Math.hypot(t.x - ent.x, t.y - ent.y);
-      const sc = dEnt + hasPath;
+      const sc = dEnt + hasPath + endBonus;
       if (sc < bestScore) {
         bestScore = sc;
         anchor = t;

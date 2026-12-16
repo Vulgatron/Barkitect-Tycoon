@@ -489,9 +489,11 @@ function completeFullTutorialNaturally(env) {
   qa.advanceTutorialContinue();
   assert.equal(st.tutorialStep, 5);
 
-  // Step 5: Place Dog Attraction (Agility Ramp) inside paddock
+  // Step 5: Place Dog Attraction (Agility Ramp, 3x1 rotated) inside 3x2 paddock
+  st.itemRotation = 1;
   qa.setTool({ kind: 'structure', type: 'AGILITY_RAMP' });
   tapWorld(14.5, 17.5);
+  st.itemRotation = 0;
   assert.equal(st.tutorialAwaitingContinue, true, 'Step 5 should complete after placing attraction');
   qa.advanceTutorialContinue();
   assert.equal(st.tutorialStep, 6);

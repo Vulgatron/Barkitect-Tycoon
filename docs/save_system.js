@@ -5,7 +5,26 @@
   const FORMAT_ID = 'barkitect-tycoon-save';
   const SCHEMA_VERSION = 2;
   const MAX_SUPPORTED_SCHEMA_VERSION = 2;
+  const AFRAME_FOOTPRINT_VERSION = 2;
   const MAX_IMPORT_BYTES = 12 * 1024 * 1024;
+  const PLOT_SIZE = 12;
+  const WORLD_SIZE = 36;
+  const STRUCTURE_FOOTPRINTS = {
+    WATER_BOWL: { w: 1, h: 1 },
+    BENCH: { w: 1, h: 1 },
+    WASTE_STATION: { w: 1, h: 1 },
+    TREAT_STAND: { w: 1, h: 1 },
+    COFFEE_CART: { w: 2, h: 1 },
+    DOG_WASH: { w: 2, h: 1 },
+    AGILITY_RAMP: { w: 1, h: 3 },
+    WEAVE_POLES: { w: 2, h: 1 },
+    BALL_LAUNCHER: { w: 1, h: 1 },
+    SPLASH_PAD: { w: 2, h: 2 },
+    PUPPY_SLIDE: { w: 3, h: 2 },
+    BARK_CAROUSEL: { w: 3, h: 3 },
+    SPLASH_FLUME: { w: 3, h: 2 },
+    PAW_COASTER: { w: 4, h: 3 }
+  };
   const SAVE_KEY = 'barkitect_tycoon_pwa_v1';
   const SAVE_BACKUP_KEY = 'barkitect_tycoon_pwa_v1_bak';
   const ALL_PARK_IDS = ['NEIGHBORHOOD_MEADOW', 'LAKESIDE_RETREAT', 'DOWNTOWN_ROOFTOP'];
@@ -555,8 +574,125 @@
       savedPhotos: Array.isArray(state.savedPhotos) ? JSON.parse(JSON.stringify(state.savedPhotos)) : [],
       unreadPhotos: Math.max(0, safeInt(state.unreadPhotos, 0)),
       migratedFromLegacyAndroid: !!state.migratedFromLegacyAndroid,
+      aframeFootprintVersion: AFRAME_FOOTPRINT_VERSION,
       parks
     };
+  }
+
+  function footprintSizeForSave(type, rotation) {
+    const def = STRUCTURE_FOOTPRINTS[type] || { w: 1, h: 1 };
+    const r = ((safeInt(rotation, 0) % 4) + 4) % 4;
+    return (r % 2 === 1) ? { w: def.h, h: def.w } : { w: def.w, h: def.h };
+  }
+
+  function isTileOwnedInPark(park, x, y) {
+    if (x < 0 || y < 0 || x >= WORLD_SIZE || y >= WORLD_SIZE) return false;
+    const px = Math.floor(x / PLOT_SIZE);
+    const py = Math.floor(y / PLOT_SIZE);
+    return Array.isArray(park.ownedPlots) && park.ownedPlots.some((p) => p.px === px && p.py === py);
+  }
+
+  function canPlaceStructureInPark(park, type, tx, ty, rot, ignoreId) {
+    const { w, h } = footprintSizeForSave(type, rot);
+    for (let dx = 0; dx < w; dx++) {
+      for (let dy = 0; dy < h; dy++) {
+        const cx = tx + dx;
+        const cy = ty + dy;
+        if (!isTileOwnedInPark(park, cx, cy)) return false;
+        if (park.entranceTile && cx === park.entranceTile.x && cy === park.entranceTile.y) return false;
+        for (const other of (park.structures || [])) {
+          if (!other || other.id === ignoreId) continue;
+          const sz = footprintSizeForSave(other.type, other.rotation);
+          if (cx >= other.x && cx < other.x + sz.w && cy >= other.y && cy < other.y + sz.h) {
+            return false;
+          }
+        }
+      }
+    }
+    const fences = park && park.fences ? park.fences : null;
+    if (fences && (w > 1 || h > 1)) {
+      for (let dx = 1; dx < w; dx++) {
+        for (let dy = 0; dy < h; dy++) {
+          if (fences[`${tx + dx},${ty + dy},V`]) return false;
+        }
+      }
+      for (let dx = 0; dx < w; dx++) {
+        for (let dy = 1; dy < h; dy++) {
+          if (fences[`${tx + dx},${ty + dy},H`]) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Migrates pre-1x3 saved AGILITY_RAMP structures cleanly:
+   * - Preserves each A-Frame's original park axis by rotating +90 deg once
+   *   (old 2x1 horizontal at rot=0/2 becomes 3x1 horizontal at rot=1/3;
+   *    old 1x2 vertical at rot=1/3 becomes 1x3 vertical at rot=2/0).
+   * - If the new 3rd tile hits a plot boundary, entrance, fence, or neighboring
+   *   structure, smoothly shifts to the nearest valid tile (checking 1 tile back
+   *   along its own axis first) so existing parks load without overlaps or loss.
+   */
+  function reconcileLegacyAFramesInState(stateData) {
+    if (!isPlainObject(stateData) || !isPlainObject(stateData.parks)) return 0;
+    let migratedCount = 0;
+    for (const pid of ALL_PARK_IDS) {
+      const park = stateData.parks[pid];
+      if (!park || !Array.isArray(park.structures)) continue;
+      for (const s of park.structures) {
+        if (!s || s.type !== 'AGILITY_RAMP') continue;
+        const origRot = ((safeInt(s.rotation, 0) % 4) + 4) % 4;
+        const preservedRot = (origRot + 1) % 4;
+        const isHorizontal = preservedRot % 2 === 1;
+        let placed = null;
+
+        if (canPlaceStructureInPark(park, 'AGILITY_RAMP', s.x, s.y, preservedRot, s.id)) {
+          placed = { x: s.x, y: s.y, rotation: preservedRot };
+        } else {
+          // 1. Prefer minimal shift along its own axis (e.g., shifting 1 tile back from border/neighbor)
+          const axisOffsets = isHorizontal
+            ? [[-1, 0], [-2, 0], [1, 0]]
+            : [[0, -1], [0, -2], [0, 1]];
+          for (const [dx, dy] of axisOffsets) {
+            if (canPlaceStructureInPark(park, 'AGILITY_RAMP', s.x + dx, s.y + dy, preservedRot, s.id)) {
+              placed = { x: s.x + dx, y: s.y + dy, rotation: preservedRot };
+              break;
+            }
+          }
+          // 2. Fallback: nearest valid tile in owned plots (same axis first, then perpendicular)
+          if (!placed) {
+            const tryRots = [preservedRot, origRot];
+            for (const candRot of tryRots) {
+              for (let dist = 1; dist <= 6 && !placed; dist++) {
+                for (let dx = -dist; dx <= dist && !placed; dx++) {
+                  const rem = dist - Math.abs(dx);
+                  const dys = rem === 0 ? [0] : [-rem, rem];
+                  for (const dy of dys) {
+                    if (canPlaceStructureInPark(park, 'AGILITY_RAMP', s.x + dx, s.y + dy, candRot, s.id)) {
+                      placed = { x: s.x + dx, y: s.y + dy, rotation: candRot };
+                      break;
+                    }
+                  }
+                }
+              }
+              if (placed) break;
+            }
+          }
+        }
+
+        if (placed) {
+          s.x = placed.x;
+          s.y = placed.y;
+          s.rotation = placed.rotation;
+        } else {
+          // Never delete a player's building even in an ultra-packed park
+          s.rotation = preservedRot;
+        }
+        migratedCount += 1;
+      }
+    }
+    return migratedCount;
   }
 
   function createCanonicalEnvelope(state, saveSeq, savedAtIso) {
@@ -1010,11 +1146,17 @@
       clone.tutorialV2 = true;
     }
 
+    const rawAframeVer = safeInt(rawData.aframeFootprintVersion, 0);
+
     let sanitizedData;
     try {
       sanitizedData = sanitizeGameState(clone);
     } catch (e) {
       return { ok: false, error: e && e.message ? e.message : 'Save data failed integrity validation.' };
+    }
+
+    if (rawAframeVer < AFRAME_FOOTPRINT_VERSION) {
+      reconcileLegacyAFramesInState(sanitizedData);
     }
 
     const envelope = {
@@ -1359,6 +1501,7 @@
     FORMAT_ID,
     SCHEMA_VERSION,
     MAX_SUPPORTED_SCHEMA_VERSION,
+    AFRAME_FOOTPRINT_VERSION,
     MAX_IMPORT_BYTES,
     SAVE_KEY,
     SAVE_BACKUP_KEY,
@@ -1368,6 +1511,7 @@
     buildExportFilename,
     sanitizeClaimedTutorialRewards,
     sanitizeGameState,
+    reconcileLegacyAFramesInState,
     createCanonicalEnvelope,
     validateAndMigrateSavePayload,
     summarizeStateData,

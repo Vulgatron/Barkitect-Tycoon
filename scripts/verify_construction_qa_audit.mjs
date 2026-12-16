@@ -550,7 +550,7 @@ test('A1. Valid placement places 1x1, 2x1, 2x2, 3x2, and 4x3 structures with acc
   const g = bootGame({ cash: 5000, rating: 4.0 });
   const placements = [
     { type: 'BENCH', x: 13, y: 13, w: 1, h: 1 },
-    { type: 'AGILITY_RAMP', x: 15, y: 13, w: 2, h: 1 },
+    { type: 'AGILITY_RAMP', x: 15, y: 13, w: 1, h: 3 },
     { type: 'SPLASH_PAD', x: 18, y: 13, w: 2, h: 2 },
     { type: 'PUPPY_SLIDE', x: 13, y: 16, w: 3, h: 2 },
     { type: 'PAW_COASTER', x: 17, y: 16, w: 4, h: 3 }
@@ -689,8 +689,9 @@ test('B8. Valid relocation moves structure cleanly with zero cost, updated occup
   assert.ok(g.getSaveCount() > savesBefore);
   const nav = g.qa.getNavCache();
   assert.equal(nav.occupied.has('13,13'), false);
-  assert.equal(nav.occupied.has('14,13'), false);
-  assert.ok(nav.occupied.has('18,18') && nav.occupied.has('19,18'));
+  assert.equal(nav.occupied.has('13,14'), false);
+  assert.equal(nav.occupied.has('13,15'), false);
+  assert.ok(nav.occupied.has('18,18') && nav.occupied.has('18,19') && nav.occupied.has('18,20'));
 });
 
 test('B9. Invalid relocation onto occupied tile, entrance tile, or out-of-bounds preserves original coordinates', () => {
@@ -841,13 +842,13 @@ test('C14. Unified Move and Inspect rotation left/right/multi-step/cancel produc
 
 test('C15. [Audit CB-5] Rotating a rectangular structure across an existing solid fence edge is blocked', () => {
   const g = bootGame({
-    initialStructures: [{ id: 'r1', type: 'AGILITY_RAMP', x: 15, y: 15, rotation: 0 }], // 2x1: (15,15) & (16,15)
+    initialStructures: [{ id: 'r1', type: 'AGILITY_RAMP', x: 15, y: 15, rotation: 0 }], // 1x3: (15,15), (15,16), (15,17)
     initialFences: {
-      // Horizontal fence along bottom of (15,15), between (15,15) and (15,16)
-      '15,16,H': { x: 15, y: 16, horizontal: true, tier: 1, isGate: false }
+      // Vertical fence along right edge of (15,15), between (15,15) and (16,15)
+      '16,15,V': { x: 16, y: 15, horizontal: false, tier: 1, isGate: false }
     }
   });
-  // Rotating to rot=1 makes footprint 1x2: (15,15) & (15,16), which cuts directly across '15,16,H'!
+  // Rotating to rot=1 makes footprint 3x1: (15,15), (16,15), (17,15), which cuts directly across '16,15,V'!
   g.qa.enterRotateMode('r1', 'inspect');
   const stepRes = g.qa.rotationController.step(1);
   assert.equal(stepRes.valid, false, 'Rotating a structure across an existing fence edge must be blocked');

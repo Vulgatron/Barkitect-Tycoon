@@ -294,17 +294,28 @@
       }
 
       case 'AGILITY_RAMP': {
-        const peakH = 0.78 + tier * 0.10;
-        const prim = ['#d97706', '#e11d48', '#2563eb', '#7c3aed', '#0ea5e9'][(tier - 1) % 5];
-        drawIsoBox(ctx, x0 + 0.10, y0 + 0.12, x0 + w - 0.10, y0 + h - 0.12, 0, 0.28, prim, shadeHex(prim, 0.85), shadeHex(prim, 0.70), cam, W, H, alpha);
-        drawIsoBox(ctx, x0 + 0.26, y0 + 0.18, x0 + w - 0.26, y0 + h - 0.18, 0.28, peakH, '#fde68a', prim, shadeHex(prim, 0.78), cam, W, H, alpha);
+        const peakH = 1.02 + tier * 0.08;
+        const prim = ['#2e9e5b', '#d97706', '#df5b43', '#2c67a8', '#0ea5e9'][(tier - 1) % 5];
+        const alongX = w >= h;
+        // Full 3-tile plinth + outer gold contact zones + stepped peaked A-frame center
+        drawIsoBox(ctx, x0 + 0.06, y0 + 0.06, x0 + w - 0.06, y0 + h - 0.06, 0, 0.12, '#efe7d8', '#c7baa6', '#a89a84', cam, W, H, alpha);
+        if (alongX) {
+          drawIsoBox(ctx, x0 + 0.12, y0 + 0.18, x0 + w - 0.12, y0 + h - 0.18, 0.12, 0.42, '#f4c038', '#d99b18', '#b0780c', cam, W, H, alpha);
+          drawIsoBox(ctx, x0 + 0.72, y0 + 0.18, x0 + w - 0.72, y0 + h - 0.18, 0.42, peakH * 0.78, prim, shadeHex(prim, 0.85), shadeHex(prim, 0.70), cam, W, H, alpha);
+          drawIsoBox(ctx, x0 + w * 0.5 - 0.34, y0 + 0.18, x0 + w * 0.5 + 0.34, y0 + h - 0.18, peakH * 0.78, peakH, '#fef3a0', '#f4c038', '#d99b18', cam, W, H, alpha);
+        } else {
+          drawIsoBox(ctx, x0 + 0.18, y0 + 0.12, x0 + w - 0.18, y0 + h - 0.12, 0.12, 0.42, '#f4c038', '#d99b18', '#b0780c', cam, W, H, alpha);
+          drawIsoBox(ctx, x0 + 0.18, y0 + 0.72, x0 + w - 0.18, y0 + h - 0.72, 0.42, peakH * 0.78, prim, shadeHex(prim, 0.85), shadeHex(prim, 0.70), cam, W, H, alpha);
+          drawIsoBox(ctx, x0 + 0.18, y0 + h * 0.5 - 0.34, x0 + w - 0.18, y0 + h * 0.5 + 0.34, peakH * 0.78, peakH, '#fef3a0', '#f4c038', '#d99b18', cam, W, H, alpha);
+        }
         if (alpha > 0.9 && activeRiders.length > 0) {
           activeRiders.slice(0, 3).forEach((rider, idx) => {
-            const ph = (elapsed * 0.72 + idx * 0.34) % 1;
+            const ph = (elapsed * 0.58 + idx * 0.34) % 1;
             const prog = ph < 0.5 ? ph * 2 : (1 - ph) * 2;
-            const rx = w >= h ? x0 + 0.24 + prog * (w - 0.48) : x0 + w * 0.5;
-            const ry = w >= h ? y0 + h * 0.5 : y0 + 0.24 + prog * (h - 0.48);
-            const rz = 0.28 + Math.sin(prog * Math.PI) * (peakH - 0.24) + Math.abs(Math.sin(elapsed * 9 + idx)) * 0.08;
+            const rx = alongX ? x0 + 0.20 + prog * (w - 0.40) : x0 + w * 0.5;
+            const ry = alongX ? y0 + h * 0.5 : y0 + 0.20 + prog * (h - 0.40);
+            const tri = 1 - Math.abs(prog - 0.5) * 2;
+            const rz = 0.16 + tri * (peakH - 0.12) + Math.abs(Math.sin(elapsed * 9 + idx)) * 0.06;
             const pt = IsoMath.worldToScreen(rx, ry, rz + 0.06, cam, W, H);
             drawRidingDog(ctx, rider, pt, z, elapsed, rider.id === selectedVisitorId, 1.08, ph >= 0.5);
           });
@@ -808,6 +819,25 @@
     ctx.strokeStyle = innerStroke;
     ctx.lineWidth = 2.2 * z;
     ctx.stroke();
+    // Draw per-tile interior cell dividers on multi-tile footprints so every occupied tile is unmistakable
+    if (w > 1 || h > 1) {
+      ctx.beginPath();
+      for (let dx = 1; dx < w; dx++) {
+        const a = IsoMath.worldToScreen(x + dx, y, 0.045, cam, W, H);
+        const b = IsoMath.worldToScreen(x + dx, y + h, 0.045, cam, W, H);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      for (let dy = 1; dy < h; dy++) {
+        const a = IsoMath.worldToScreen(x, y + dy, 0.045, cam, W, H);
+        const b = IsoMath.worldToScreen(x + w, y + dy, 0.045, cam, W, H);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      ctx.strokeStyle = valid ? 'rgba(220, 252, 231, 0.72)' : 'rgba(254, 202, 202, 0.76)';
+      ctx.lineWidth = 1.4 * z;
+      ctx.stroke();
+    }
     if (!valid) {
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);

@@ -2666,55 +2666,110 @@
           break;
         }
         case 'AGILITY_RAMP': {
-          // Vibrant Blueprint-Blue & Hardhat-Gold Agility Dogwalk Bridge with cedar stringers, pennant poles & sprinting dogs
-          const rotSwap = rot % 2 === 1;
+          // Proportionate 3-tile Peaked Agility A-Frame with hardhat-gold contact zones,
+          // raised wooden grip cleats, cedar A-trestle bracing, blueprint-cobalt rails & corner pennants
+          const isAlongY = h >= w;
           const L = Math.max(w, h);
-          const peak = 0.76 + tier * 0.06;
-          const pt = (u, v) => rotLocal(u - L * 0.5, v);
-          const archZ = (f) => 0.10 + Math.sin(f * Math.PI) * peak;
+          const peak = 1.04 + tier * 0.065;
+          const apexHalf = 0.045;
+          // At rot=0/2 (1x3), long axis u runs along local Y; at rot=1/3 (3x1), rotLocal maps it cleanly to world X.
+          const pt = (u, v) => rotLocal(v, u - L * 0.5);
+          const riderYaw = rotYaw + Math.PI * 0.5;
+          const rampZ = (f) => {
+            const dist = Math.abs(f - 0.5);
+            if (dist <= apexHalf) return 0.10 + peak;
+            const slopeT = Math.max(0, 1 - (dist - apexHalf) / (0.5 - apexHalf));
+            return 0.10 + slopeT * peak;
+          };
           const midCol = tier >= 4 ? '#2c67a8' : tier === 3 ? '#df5b43' : '#2e9e5b';
+          const padCol = tier >= 4 ? '#1e4a7a' : '#8c4b22';
 
+          // Full 3-tile stone/turf base plinth accurately matching the 1x3 or 3x1 footprint
           batch.addBox(cx, cy, 0, w - 0.08, h - 0.08, 0.085, '#c7baa6', { topColor: '#efe7d8', mat: MAT.STONE, alpha });
-          // Smooth curved deck with bold hardhat-gold contact zones + cel-colored center runway
-          const segs = 14;
+          batch.addBox(cx, cy, 0.075, w - 0.18, h - 0.18, 0.025, '#41a65c', { topColor: '#6ad176', mat: MAT.GRASS_A, alpha });
+
+          // Dual-slope peaked A-frame deck spanning the full 3-tile run
+          const span = L - 0.28;
+          const uStart = 0.14;
+          const deckW = 0.62;
+          const segs = 18;
           for (let i = 0; i < segs; i++) {
             const f0 = i / segs, f1 = (i + 1) / segs;
             const fm = (f0 + f1) * 0.5;
-            const u0 = 0.14 + f0 * (L - 0.28), u1 = 0.14 + f1 * (L - 0.28);
+            const u0 = uStart + f0 * span, u1 = uStart + f1 * span;
             const [p0x, p0y] = pt(u0, 0);
             const [p1x, p1y] = pt(u1, 0);
-            const z0 = archZ(f0), z1 = archZ(f1);
-            const isZone = fm < 0.25 || fm > 0.75;
-            const segCol = isZone ? '#f4c038' : midCol;
-            const topCol = isZone ? '#fef3a0' : '#fff8ea';
-            batch.addBox((p0x + p1x) * 0.5, (p0y + p1y) * 0.5, (z0 + z1) * 0.5 - 0.04,
-              rotSwap ? 0.56 : (L - 0.28) / segs + 0.035,
-              rotSwap ? (L - 0.28) / segs + 0.035 : 0.56,
-              0.085, segCol, { topColor: topCol, mat: MAT.WOOD, alpha });
+            const z0 = rampZ(f0), z1 = rampZ(f1);
+            const isZone = fm < 0.28 || fm > 0.72;
+            const isApex = Math.abs(fm - 0.5) <= 0.055;
+            const segCol = isApex ? '#f4c038' : (isZone ? '#f4c038' : midCol);
+            const topCol = isApex ? '#fff8d6' : (isZone ? '#fef3a0' : '#fff8ea');
+            const segLen = span / segs + 0.04;
+            batch.addBox(
+              (p0x + p1x) * 0.5,
+              (p0y + p1y) * 0.5,
+              (z0 + z1) * 0.5 - 0.045,
+              isAlongY ? deckW : segLen,
+              isAlongY ? segLen : deckW,
+              0.09,
+              segCol,
+              { topColor: topCol, mat: MAT.WOOD, alpha }
+            );
           }
-          // Bold blueprint-cobalt curved side rails + turned cedar support posts + start/finish pennants
-          for (const sv of [-0.28, 0.28]) {
+
+          // Raised wooden traction cleats along both climbing slopes
+          const cleatFracs = [0.09, 0.17, 0.25, 0.33, 0.41, 0.59, 0.67, 0.75, 0.83, 0.91];
+          for (const cf of cleatFracs) {
+            const [clx, cly] = pt(uStart + cf * span, 0);
+            const clz = rampZ(cf) + 0.032;
+            batch.addBox(
+              clx, cly, clz,
+              isAlongY ? deckW - 0.06 : 0.045,
+              isAlongY ? 0.045 : deckW - 0.06,
+              0.032,
+              '#fff8ea',
+              { topColor: '#ffffff', mat: MAT.WOOD, alpha }
+            );
+          }
+
+          // Sturdy cedar A-frame trestle posts & cross-bracing beneath the sloped deck
+          for (const sv of [-0.30, 0.30]) {
             batch.addSweptTube((f) => {
-              const [rx, ry] = pt(0.14 + f * (L - 0.28), sv);
-              return [rx, ry, archZ(f) + 0.15];
-            }, 14, 0.026, 7, '#2c67a8', { alpha });
-            for (const pf of [0.22, 0.50, 0.78]) {
-              const [px, py] = pt(0.14 + pf * (L - 0.28), sv);
-              batch.addCylinder(px, py, 0.08, 0.028, 0.026, archZ(pf) + 0.08, 6, '#8c4b22', '#c7722c', 0, alpha, MAT.WOOD);
+              const [rx, ry] = pt(uStart + f * span, sv);
+              return [rx, ry, rampZ(f) + 0.14];
+            }, 18, 0.026, 7, '#2c67a8', { alpha });
+            for (const pf of [0.22, 0.36, 0.50, 0.64, 0.78]) {
+              const [px, py] = pt(uStart + pf * span, sv);
+              const postH = Math.max(0.18, rampZ(pf) + 0.07);
+              batch.addCylinder(px, py, 0.08, 0.030, 0.026, postH, 6, padCol, '#c7722c', 0, alpha, MAT.WOOD);
             }
           }
-          // Cheerful agility pennants at entry & exit corners
-          for (const [pu, pv, col] of [[0.14, -0.34, '#df5b43'], [L - 0.14, 0.34, '#f4c038']]) {
-            const [fx, fy] = pt(pu, pv);
-            batch.addCylinder(fx, fy, 0.08, 0.022, 0.018, 0.72, 6, '#fff8ea', '#f4c038', 0, alpha);
-            batch.addCone(fx, fy, 0.66, 0.095, 0.18, 4, col, '#fff8ea', rotYaw, alpha);
+          // Horizontal cedar tie beams linking left & right trestle legs under the apex
+          for (const bf of [0.36, 0.50, 0.64]) {
+            const [lx, ly] = pt(uStart + bf * span, -0.30);
+            const [rx, ry] = pt(uStart + bf * span, 0.30);
+            const bz = Math.max(0.24, rampZ(bf) * 0.48);
+            batch.addCapsule(lx, ly, bz, rx, ry, bz, 0.024, 0.024, 6, '#8c4b22', { mat: MAT.WOOD, alpha });
           }
+
+          // Cheerful agility pennants framing entry & exit corners at both ends of the 3-tile ramp
+          for (const [pu, pv, col] of [
+            [0.14, -0.36, '#df5b43'],
+            [0.14, 0.36, '#f4c038'],
+            [L - 0.14, -0.36, '#f4c038'],
+            [L - 0.14, 0.36, '#df5b43']
+          ]) {
+            const [fx, fy] = pt(pu, pv);
+            batch.addCylinder(fx, fy, 0.08, 0.020, 0.016, 0.70, 6, '#fff8ea', '#f4c038', 0, alpha);
+            batch.addCone(fx, fy, 0.64, 0.085, 0.16, 4, col, '#fff8ea', riderYaw, alpha);
+          }
+
           if (alpha > 0.9 && activeRiders.length > 0) {
-            activeRiders.slice(0, 2).forEach((r, idx) => {
-              const ph = (elapsed * 0.72 + idx * 0.5) % 1;
-              const [rx, ry] = pt(0.18 + ph * (L - 0.36), 0);
-              const rz = archZ(ph) + 0.045;
-              addRider(r, rx, ry, rz, rotYaw, 1.06, false, true);
+            activeRiders.slice(0, 3).forEach((r, idx) => {
+              const ph = (elapsed * 0.58 + idx * 0.34) % 1;
+              const [rx, ry] = pt(0.20 + ph * (L - 0.40), 0);
+              const rz = rampZ(ph) + 0.05;
+              addRider(r, rx, ry, rz, riderYaw, 1.06, false, true);
             });
           }
           break;
