@@ -1,4 +1,4 @@
-const CACHE_NAME = 'barkitect-pwa-v35';
+const CACHE_NAME = 'barkitect-pwa-v36';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const PRECACHE_ASSETS = [
   './save_system.js',
   './staff_system.js',
   './rotation_controller.js',
+  './ball_launcher_fetch.js',
   './vendor/three.min.js',
   './three_characters.js',
   './render3d.js',

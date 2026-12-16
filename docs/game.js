@@ -1,6 +1,6 @@
 (function () {
   const B = (window.Barkitect = window.Barkitect || {});
-  const { IsoMath, ParkNav, ParkRenderer, SaveCore, StaffSystem, RotationController } = B;
+  const { IsoMath, ParkNav, ParkRenderer, SaveCore, StaffSystem, RotationController, BallLauncherFetch } = B;
 
   const SAVE_KEY = SaveCore ? SaveCore.SAVE_KEY : 'barkitect_tycoon_pwa_v1';
   const GATE_LOCKED_MESSAGE = 'Build your park fence before placing the entrance gate.';
@@ -1266,6 +1266,7 @@
         if (typeof v.queueStructureId === 'undefined') v.queueStructureId = null;
         if (typeof v.queueSlotIndex !== 'number') v.queueSlotIndex = -1;
       }
+      if (BallLauncherFetch) BallLauncherFetch.sanitizeParkFetchStateOnLoad(pk);
       for (const st of pk.staff || []) {
         if (typeof st.skinToneIndex !== 'number') st.skinToneIndex = Math.floor(Math.random() * 8);
         if (typeof st.hairStyleIndex !== 'number') st.hairStyleIndex = Math.floor(Math.random() * 5);
@@ -1605,11 +1606,13 @@
   }
 
   function removeStructureAndCleanup(park, structId) {
+    if (BallLauncherFetch) BallLauncherFetch.cancelFetchForStructure(park, structId, navCache);
     park.structures = park.structures.filter((x) => x.id !== structId);
     for (const v of park.visitors || []) {
-      if (v.activeRideStructureId === structId || v.targetStructureId === structId) {
+      if (v.activeRideStructureId === structId || v.targetStructureId === structId || v.targetStructId === structId) {
         v.activeRideStructureId = null;
         v.targetStructureId = null;
+        v.targetStructId = null;
         if (v.activity === 'PLAYING' || v.activity === 'QUEUING' || v.activity === 'WALKING_TO_RIDE') {
           v.activity = 'WANDERING';
           v.activityTimer = 0;
@@ -1997,6 +2000,7 @@
             setVisitorThought(park, v, `${v.ownerName} banned after 4 litter fines this week!`, 4.8);
             showToast(`Banned! ${v.ownerName} & ${v.dogName} hit 4 litter fines this week.`);
             triggerHaptic('warning');
+            if (BallLauncherFetch && v.fetchState) BallLauncherFetch.cancelFetchForVisitor(park, v);
             v.activity = 'LEAVING';
             v.stayTimer = 0;
             v.targetStructId = null;
@@ -2023,6 +2027,11 @@
         continue;
       }
 
+      if (v.activity === 'PLAYING' && v.fetchState && BallLauncherFetch) {
+        // Authoritative Ball Launcher fetch state machine drives movement, catch, ground chase & return
+        continue;
+      }
+
       if (v.activity === 'PLAYING' || v.activity === 'DRINKING' || v.activity === 'RESTING') {
         v.animPhase += simDt * 8;
         v.actionTimer -= simDt;
@@ -2045,13 +2054,14 @@
       const arrived = stepEntityAlongPath(v, 1.55, simDt, park, true);
       if (arrived) {
         if (v.activity === 'LEAVING') {
+          if (BallLauncherFetch && v.fetchState) BallLauncherFetch.cancelFetchForVisitor(park, v);
           park.visitors.splice(i, 1);
           continue;
         }
         if (v.activity === 'WALKING_TO' && v.targetStructId) {
           const s = park.structures.find((x) => x.id === v.targetStructId);
           if (s && !s.isBroken) {
-            const cap = ParkNav.structureCapacity(s, CATALOG);
+            const cap = s.type === 'BALL_LAUNCHER' ? 1 : ParkNav.structureCapacity(s, CATALOG);
             const waStats = evaluateWaitingArea(park, s);
             const maxQueueCap = waStats ? waStats.queueCapacity : 8;
             const activeCount = countActiveUsers(park, s.id);
@@ -2074,6 +2084,30 @@
           if (v.actionTimer <= 0) pickVisitorGoal(v, park);
         }
       }
+    }
+
+    // Advance authoritative Ball Launcher fetch trajectories, airborne catches, ground chases & returns
+    if (BallLauncherFetch) {
+      BallLauncherFetch.tickFetchSystem(park, simDt, navCache, CATALOG, {
+        onLaunch: (v) => {
+          if (Math.random() < 0.35) setVisitorThought(park, v, `${v.dogName} locked onto the launch! 🎾`, 3.0);
+        },
+        onCatchAirborne: (v) => {
+          addPopup(park, v.fx, v.fy, '🎾 Mid-Air Catch!', '#bef264');
+          setVisitorThought(park, v, `${v.dogName} caught it mid-air! 🎾`, 3.6);
+        },
+        onCollectGround: (v) => {
+          if (Math.random() < 0.45) setVisitorThought(park, v, `${v.dogName} chased it down! 🐾`, 3.2);
+        },
+        onVisitComplete: (v) => {
+          if (v.returnTile && navCache && navCache.isWalkable(v.returnTile.x, v.returnTile.y)) {
+            v.fx = v.returnTile.x + 0.5;
+            v.fy = v.returnTile.y + 0.5;
+          }
+          v.returnTile = null;
+          pickVisitorGoal(v, park);
+        }
+      });
     }
 
     // Advance ordered single-file ride/shop queues & smoothly step queued pairs forward
@@ -2263,7 +2297,12 @@
       }
       v.activeRideStructureId = s.id;
       v.activity = 'PLAYING';
-      v.actionTimer = def.isPaidRide ? 8.5 : 5.5;
+      if (s.type === 'BALL_LAUNCHER' && BallLauncherFetch) {
+        v.actionTimer = 30;
+        BallLauncherFetch.startFetchSession(park, v, s, navCache, CATALOG);
+      } else {
+        v.actionTimer = def.isPaidRide ? 8.5 : 5.5;
+      }
       if (priceEval && priceEval.isOverpriced) {
         setVisitorThought(park, v, `$${s.price} for ${def.short} feels steep (fair ~$${priceEval.fairPrice})`, 4.6);
       } else {
@@ -2372,7 +2411,7 @@
         continue;
       }
 
-      const cap = ParkNav.structureCapacity(s, CATALOG);
+      const cap = s.type === 'BALL_LAUNCHER' ? 1 : ParkNav.structureCapacity(s, CATALOG);
       let activeCount = countActiveUsers(park, s.id);
       let startIdx = 0;
 
@@ -2451,7 +2490,7 @@
     const actors = [];
 
     for (const v of park.visitors) {
-      const riding = v.activity === 'PLAYING' && !!v.activeRideStructureId;
+      const riding = v.activity === 'PLAYING' && !!v.activeRideStructureId && !v.fetchState;
       // Owner is always grounded on walkable park space
       actors.push({
         kind: 'OWNER',
@@ -2478,7 +2517,7 @@
           dy: 0,
           moving: !!v.isMovingNow,
           yaw: typeof v.yaw === 'number' ? v.yaw : 0,
-          weight: v.activity === 'QUEUING' ? 0.50 : 1.0
+          weight: v.fetchState ? 0.42 : (v.activity === 'QUEUING' ? 0.50 : 1.0)
         });
       }
     }
@@ -3094,7 +3133,16 @@
   }
 
   function confirmRotateMode() {
-    return rotationController.confirm().confirmed;
+    const rotatingId = state.tool && state.tool.kind === 'rotate' ? state.tool.structureId : null;
+    const confirmed = rotationController.confirm().confirmed;
+    if (confirmed && rotatingId && BallLauncherFetch) {
+      const pk = activePark();
+      const s = pk.structures.find((x) => x.id === rotatingId);
+      if (s && s.type === 'BALL_LAUNCHER') {
+        BallLauncherFetch.cancelFetchForStructure(pk, s.id, navCache);
+      }
+    }
+    return confirmed;
   }
 
   function cancelRotateMode() {
@@ -3433,6 +3481,9 @@
         ? evaluateStructurePlacement(park, orig.type, tx, ty, state.itemRotation, orig.id)
         : { valid: false, reason: 'overlap' };
       if (orig && moveCheck.valid) {
+        if (orig.type === 'BALL_LAUNCHER' && BallLauncherFetch) {
+          BallLauncherFetch.cancelFetchForStructure(park, orig.id, navCache);
+        }
         orig.x = tx;
         orig.y = ty;
         orig.rotation = ((state.itemRotation || 0) % 4 + 4) % 4;

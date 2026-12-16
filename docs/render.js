@@ -402,19 +402,6 @@
         drawCircle(ctx, hop.x, hop.y, 6.2 * z, '#1e293b');
         drawCircle(ctx, hop.x - 2 * z, hop.y - 1 * z, 2.5 * z, '#bef264');
         drawCircle(ctx, hop.x + 2 * z, hop.y + 0.5 * z, 2.5 * z, '#d9f99d');
-        const [fdx, fdy] = IsoMath.facingVector(s.rotation);
-        if (!s.isBroken && alpha > 0.9) {
-          const ph = (elapsed * 1.4 + s.x * 0.7) % 1;
-          const bp = IsoMath.worldToScreen(x0 + 0.5 + fdx * ph * 1.65, y0 + 0.5 + fdy * ph * 1.65, 0.65 + Math.sin(ph * Math.PI) * 1.2, cam, W, H);
-          drawCircle(ctx, bp.x, bp.y, 4 * z, '#d9f99d');
-        }
-        if (alpha > 0.9 && activeRiders.length > 0) {
-          activeRiders.slice(0, 2).forEach((rider, idx) => {
-            const leap = Math.abs(Math.sin(elapsed * 6.5 + idx * 1.7)) * 0.22;
-            const pt = IsoMath.worldToScreen(x0 + 0.5 + fdx * (0.45 + idx * 0.18), y0 + 0.5 + fdy * (0.45 + idx * 0.18), 0.10 + leap, cam, W, H);
-            drawRidingDog(ctx, rider, pt, z, elapsed, rider.id === selectedVisitorId, 1.08);
-          });
-        }
         break;
       }
 
@@ -743,40 +730,92 @@
     ctx.restore();
   }
 
-  function drawVisitor(ctx, v, cam, W, H, selected, elapsed, ownerOnly) {
+  function drawFetchBall2D(ctx, ball, cam, W, H, elapsed) {
+    if (!ball || ball.state === 'RETURNED') return;
+    const z = cam.zoom;
+    const isAirborne = ball.state === 'IN_FLIGHT';
+    const isLanded = ball.state === 'LANDED';
+
+    // Subtle pulsing landing ring on validated ground target
+    if (isAirborne || isLanded) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 6.5 + (ball.targetX || 0) * 1.3);
+      const lp = IsoMath.worldToScreen(ball.targetX, ball.targetY, 0.03, cam, W, H);
+      const rx = (9.5 + pulse * 3.0) * z;
+      const ry = rx * 0.48;
+      const ringAlpha = isAirborne ? (0.48 + pulse * 0.26) : (0.38 + pulse * 0.20);
+      drawOval(ctx, lp.x, lp.y, rx, ry, null, `rgba(190,242,100,${ringAlpha.toFixed(2)})`, 1.8 * z);
+      drawOval(ctx, lp.x, lp.y, rx * 0.52, ry * 0.52, null, `rgba(254,240,138,${(ringAlpha * 0.85).toFixed(2)})`, 1.2 * z);
+
+      // Synced ground shadow directly underneath authoritative (ball.x, ball.y)
+      const shPt = IsoMath.worldToScreen(ball.x, ball.y, 0.02, cam, W, H);
+      const hFrac = Math.max(0, Math.min(1, (ball.z - 0.08) / 1.85));
+      const shR = (4.8 + hFrac * 3.2) * z;
+      const shAlpha = Math.max(0.14, 0.42 - hFrac * 0.22);
+      drawOval(ctx, shPt.x, shPt.y, shR, shR * 0.48, `rgba(15,23,42,${shAlpha.toFixed(2)})`);
+    }
+
+    // Glowing flight trail
+    if ((isAirborne || isLanded) && Array.isArray(ball.trail) && ball.trail.length > 1) {
+      const n = ball.trail.length;
+      for (let i = 0; i < n; i++) {
+        const tp = ball.trail[i];
+        const frac = (i + 1) / n;
+        const ageFade = Math.max(0, 1 - (tp.age || 0) / 0.62);
+        const alpha = frac * ageFade * (isAirborne ? 0.62 : 0.30);
+        if (alpha < 0.05) continue;
+        const sp = IsoMath.worldToScreen(tp.x, tp.y, tp.z, cam, W, H);
+        drawCircle(ctx, sp.x, sp.y, (1.8 + frac * 2.5) * z, `rgba(217,249,157,${alpha.toFixed(2)})`);
+      }
+    }
+
+    // High-contrast tennis ball at exact authoritative (ball.x, ball.y, ball.z)
+    const bp = IsoMath.worldToScreen(ball.x, ball.y, ball.z, cam, W, H);
+    const r = (isAirborne ? 4.8 : isLanded ? 4.4 : 3.9) * z;
+    if (isAirborne) {
+      drawCircle(ctx, bp.x, bp.y, r * 1.55, 'rgba(217,249,157,0.34)');
+    }
+    drawCircle(ctx, bp.x, bp.y, r, '#bef264', '#1a2e05', 1.25 * z);
+    drawCircle(ctx, bp.x - r * 0.25, bp.y - r * 0.25, r * 0.36, '#f7fee7');
+  }
+
+  function drawVisitor(ctx, v, cam, W, H, selected, elapsed, ownerOnly, dogOnly) {
     const z = cam.zoom;
     const ownerPos = IsoMath.worldToScreen(v.ownerFx, v.ownerFy, 0, cam, W, H);
-    const dogPos = IsoMath.worldToScreen(v.fx, v.fy, 0, cam, W, H);
+    const leapZ = v.fetchState ? (v.fetchState.leapZ || 0) : 0;
+    const dogPos = IsoMath.worldToScreen(v.fx, v.fy, leapZ, cam, W, H);
+    const dogGroundPos = IsoMath.worldToScreen(v.fx, v.fy, 0, cam, W, H);
     const bounce = Math.abs(Math.sin(v.animPhase)) * 3.5 * z;
     const cheerHop = ownerOnly ? Math.abs(Math.sin(elapsed * 5.2 + v.ownerFx)) * 2.2 * z : 0;
 
-    if (!ownerOnly && (v.activity === 'ENTERING' || v.activity === 'LEAVING')) {
+    if (!ownerOnly && !dogOnly && (v.activity === 'ENTERING' || v.activity === 'LEAVING')) {
       drawLine(ctx, { x: ownerPos.x, y: ownerPos.y - 11 * z }, { x: dogPos.x, y: dogPos.y - 5.5 * z }, 'rgba(71,85,105,0.75)', 1.2 * z);
     }
 
-    if (selected) {
+    if (selected && !dogOnly) {
       const p = ownerOnly ? ownerPos : dogPos;
       drawCircle(ctx, p.x, p.y, 15 * z, null, '#f4b942', 2.2 * z);
     }
 
-    // Owner
-    const shirt = SHIRT_COLORS[v.shirtIdx % SHIRT_COLORS.length];
-    drawOval(ctx, ownerPos.x, ownerPos.y, 6.5 * z, 2.6 * z, 'rgba(0,0,0,0.25)');
-    const legSwing = ownerOnly ? 0 : Math.sin(v.animPhase) * 2.5 * z;
-    drawLine(ctx, { x: ownerPos.x - 2 * z, y: ownerPos.y - 8 * z }, { x: ownerPos.x - 2 * z + legSwing, y: ownerPos.y }, '#334155', 2.3 * z);
-    drawLine(ctx, { x: ownerPos.x + 2 * z, y: ownerPos.y - 8 * z }, { x: ownerPos.x + 2 * z - legSwing, y: ownerPos.y }, '#334155', 2.3 * z);
-    ctx.fillStyle = shirt;
-    ctx.fillRect(ownerPos.x - 5 * z, ownerPos.y - 17.2 * z - bounce * 0.4 - cheerHop, 10 * z, 10.2 * z);
-    if (ownerOnly) {
-      const wave = Math.sin(elapsed * 8 + v.ownerFy) * 2.2 * z;
-      drawLine(ctx, { x: ownerPos.x + 4.5 * z, y: ownerPos.y - 15.2 * z - cheerHop }, { x: ownerPos.x + 8 * z + wave, y: ownerPos.y - 22.5 * z - cheerHop }, shirt, 2.2 * z);
+    if (!dogOnly) {
+      // Owner
+      const shirt = SHIRT_COLORS[v.shirtIdx % SHIRT_COLORS.length];
+      drawOval(ctx, ownerPos.x, ownerPos.y, 6.5 * z, 2.6 * z, 'rgba(0,0,0,0.25)');
+      const legSwing = ownerOnly ? 0 : Math.sin(v.animPhase) * 2.5 * z;
+      drawLine(ctx, { x: ownerPos.x - 2 * z, y: ownerPos.y - 8 * z }, { x: ownerPos.x - 2 * z + legSwing, y: ownerPos.y }, '#334155', 2.3 * z);
+      drawLine(ctx, { x: ownerPos.x + 2 * z, y: ownerPos.y - 8 * z }, { x: ownerPos.x + 2 * z - legSwing, y: ownerPos.y }, '#334155', 2.3 * z);
+      ctx.fillStyle = shirt;
+      ctx.fillRect(ownerPos.x - 5 * z, ownerPos.y - 17.2 * z - bounce * 0.4 - cheerHop, 10 * z, 10.2 * z);
+      if (ownerOnly) {
+        const wave = Math.sin(elapsed * 8 + v.ownerFy) * 2.2 * z;
+        drawLine(ctx, { x: ownerPos.x + 4.5 * z, y: ownerPos.y - 15.2 * z - cheerHop }, { x: ownerPos.x + 8 * z + wave, y: ownerPos.y - 22.5 * z - cheerHop }, shirt, 2.2 * z);
+      }
+      const skin = skinFor(v);
+      const hair = hairFor(v.ownerName || v.id);
+      const headY = ownerPos.y - 21.2 * z - bounce * 0.4 - cheerHop;
+      drawCircle(ctx, ownerPos.x, headY, 4.3 * z, skin);
+      drawOval(ctx, ownerPos.x, headY - 2.4 * z, 4.4 * z, 2.3 * z, hair);
+      if (ownerOnly) return;
     }
-    const skin = skinFor(v);
-    const hair = hairFor(v.ownerName || v.id);
-    const headY = ownerPos.y - 21.2 * z - bounce * 0.4 - cheerHop;
-    drawCircle(ctx, ownerPos.x, headY, 4.3 * z, skin);
-    drawOval(ctx, ownerPos.x, headY - 2.4 * z, 4.4 * z, 2.3 * z, hair);
-    if (ownerOnly) return;
 
     // Ground Dog
     const coat = DOG_COATS[v.coatIdx % DOG_COATS.length];
@@ -784,7 +823,7 @@
     const accent = accents[v.coatIdx % accents.length];
     const s = v.dogSize === 'SMALL' ? 0.80 : 1.16;
     const dY = dogPos.y - bounce * 0.65;
-    drawOval(ctx, dogPos.x, dogPos.y, 7.5 * s * z, 3 * s * z, 'rgba(0,0,0,0.26)');
+    drawOval(ctx, dogGroundPos.x, dogGroundPos.y, 7.5 * s * z, 3 * s * z, 'rgba(0,0,0,0.26)');
 
     const pawStep = Math.sin(v.animPhase * 1.4) * 2.6 * s * z;
     drawLine(ctx, { x: dogPos.x - 4.2 * s * z, y: dY - 4 * s * z }, { x: dogPos.x - 4.2 * s * z + pawStep, y: dY }, coat, 2 * s * z);
@@ -1264,22 +1303,44 @@
     const ridersByStruct = new Map();
     for (const v of park.visitors) {
       if (v.activity === 'PLAYING' && v.activeRideStructureId && structIdSet.has(v.activeRideStructureId)) {
-        if (!ridersByStruct.has(v.activeRideStructureId)) ridersByStruct.set(v.activeRideStructureId, []);
-        ridersByStruct.get(v.activeRideStructureId).push(v);
+        if (!v.fetchState) {
+          if (!ridersByStruct.has(v.activeRideStructureId)) ridersByStruct.set(v.activeRideStructureId, []);
+          ridersByStruct.get(v.activeRideStructureId).push(v);
+        } else {
+          // Fetching dog moves freely in world space while owner watches from waiting area
+          queue.push({
+            kind: 'visitor',
+            depth: IsoMath.depthKey(v.fx, v.fy, rotDeg) + 0.19,
+            v,
+            ownerOnly: false,
+            dogOnly: true
+          });
+        }
         queue.push({
           kind: 'visitor',
           depth: IsoMath.depthKey(v.ownerFx, v.ownerFy, rotDeg) + 0.18,
           v,
-          ownerOnly: true
+          ownerOnly: true,
+          dogOnly: false
         });
       } else {
         queue.push({
           kind: 'visitor',
           depth: IsoMath.depthKey(v.fx, v.fy, rotDeg) + 0.18,
           v,
-          ownerOnly: false
+          ownerOnly: false,
+          dogOnly: false
         });
       }
+    }
+
+    for (const ball of park.activeFetchBalls || []) {
+      if (!ball || ball.state === 'RETURNED') continue;
+      queue.push({
+        kind: 'fetch_ball',
+        depth: IsoMath.depthKey(ball.x, ball.y, rotDeg) + (ball.state === 'IN_FLIGHT' ? 0.35 : 0.22),
+        ball
+      });
     }
 
     for (const l of park.litter) {
@@ -1336,7 +1397,9 @@
         drawCircle(ctx, p.x, p.y, 3.6 * z, '#5d3a1a');
         drawCircle(ctx, p.x, p.y - 2 * z, 2.2 * z, '#7b4d25');
       } else if (item.kind === 'visitor') {
-        drawVisitor(ctx, item.v, cam, W, H, selectedVisitorId === item.v.id, elapsed, item.ownerOnly);
+        drawVisitor(ctx, item.v, cam, W, H, selectedVisitorId === item.v.id, elapsed, item.ownerOnly, item.dogOnly);
+      } else if (item.kind === 'fetch_ball') {
+        drawFetchBall2D(ctx, item.ball, cam, W, H, elapsed);
       } else if (item.kind === 'staff') {
         drawStaff(ctx, item.st, cam, W, H, sel && sel.kind === 'staff' && sel.id === item.st.id, elapsed, catalog);
       }

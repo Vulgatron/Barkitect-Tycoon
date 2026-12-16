@@ -2819,7 +2819,7 @@
           break;
         }
         case 'BALL_LAUNCHER': {
-          // Playful Storybook Tennis-Ball Cannon: stone pad, cobalt-and-brass geared turret, lime tennis ball hopper & parabolic arc!
+          // Playful Storybook Tennis-Ball Cannon: stone pad, cobalt-and-brass geared turret, lime tennis ball hopper & dynamic aim barrel!
           batch.addCylinder(cx, cy, 0, 0.45, 0.41, 0.10, 14, '#b8b0a0', '#efe7d8', 0, alpha, MAT.STONE);
           batch.addCylinder(cx, cy, 0.10, 0.30, 0.26, 0.32, 12, '#2c67a8', '#4888cf', 0, alpha);
           batch.addTorus(cx, cy, 0.42, 0.26, 0.042, 14, 6, '#f4c038', { alpha });
@@ -2830,22 +2830,20 @@
             const a = tb * 2.1 + elapsed * 0.4;
             batch.addEllipsoid(cx + Math.cos(a) * 0.09, cy + Math.sin(a) * 0.09, 0.79, 0.058, 0.058, 0.058, 4, 7, '#a3e635', { topColor: '#ecfccb', alpha });
           }
-          // Chunky cartoon cannon barrel with brass muzzle ring
-          const [tipX, tipY] = rotLocal(0.34, 0);
+          // Chunky cartoon cannon barrel with brass muzzle ring (swivels smoothly to authoritative launch aimYaw when active!)
+          const lState = (alpha > 0.9 && this._currentPark && B.BallLauncherFetch)
+            ? B.BallLauncherFetch.getLauncherState(this._currentPark, s.id)
+            : null;
+          const [tipX, tipY] = (lState && typeof lState.aimYaw === 'number')
+            ? [cx + Math.cos(lState.aimYaw) * 0.34, cy + Math.sin(lState.aimYaw) * 0.34]
+            : rotLocal(0.34, 0);
           batch.addCapsule(cx, cy, 0.52, tipX, tipY, 0.74, 0.082, 0.075, 8, '#233142', { alpha });
           batch.addEllipsoid(tipX, tipY, 0.74, 0.088, 0.088, 0.088, 4, 8, '#f4c038', { topColor: '#fef08a', alpha });
-          if (!s.isBroken && alpha > 0.9) {
-            const bp = (elapsed * 1.55) % 1;
-            const [ballX, ballY] = rotLocal(0.30 + bp * 0.64, 0);
-            batch.addEllipsoid(ballX, ballY, 0.74 + Math.sin(bp * Math.PI) * 0.80, 0.072, 0.072, 0.072, 5, 8, '#bef264', { topColor: '#f7fee7' });
-            if (bp < 0.25) {
-              trans.addEllipsoid(tipX, tipY, 0.76, 0.11 + bp * 0.28, 0.11 + bp * 0.28, 0.10, 4, 7, '#ffffff', { alpha: (1 - bp * 4) * 0.65 });
-            }
-          }
-          if (alpha > 0.9 && activeRiders.length > 0) {
-            const leap = Math.abs(Math.sin(elapsed * 4.5)) * 0.24;
-            const [dogX, dogY] = rotLocal(0.38, 0.22);
-            addRider(activeRiders[0], dogX, dogY, 0.06 + leap, Math.PI + rotYaw, 1.06, false, true);
+          // Crisp launch muzzle puff triggered ONLY on an authoritative ball launch
+          if (!s.isBroken && alpha > 0.9 && lState && lState.muzzleFlashTimer > 0) {
+            const puffP = 1 - Math.max(0, Math.min(1, lState.muzzleFlashTimer / 0.34));
+            const rPuff = 0.11 + puffP * 0.26;
+            trans.addEllipsoid(tipX, tipY, 0.76, rPuff, rPuff, 0.11, 4, 7, '#ffffff', { alpha: (1 - puffP) * 0.72 });
           }
           break;
         }
@@ -4114,11 +4112,13 @@
         }
       }
 
-      // 3. Group Active Riding Dogs by Structure
+      this._currentPark = park;
+
+      // 3. Group Active Riding Dogs by Structure (fetching dogs stay grounded in world space!)
       const structIds = new Set(park.structures.map((s) => s.id));
       const ridersByStruct = new Map();
       for (const v of park.visitors) {
-        if (v.activity === 'PLAYING' && v.activeRideStructureId && structIds.has(v.activeRideStructureId)) {
+        if (v.activity === 'PLAYING' && v.activeRideStructureId && structIds.has(v.activeRideStructureId) && !v.fetchState) {
           if (!ridersByStruct.has(v.activeRideStructureId)) ridersByStruct.set(v.activeRideStructureId, []);
           ridersByStruct.get(v.activeRideStructureId).push(v);
         }
@@ -4163,10 +4163,62 @@
         batch.addCylinder(l.fx, l.fy, 0.035, 0.11, 0.05, 0.12, 6, '#6b4423', '#78350f');
       }
 
+      // 5b. Authoritative Live Fetch Tennis Balls (Glowing Flight Trail, Ground Shadow & Subtle Landing Ring)
+      if (Array.isArray(park.activeFetchBalls) && park.activeFetchBalls.length > 0) {
+        for (const ball of park.activeFetchBalls) {
+          if (!ball || ball.state === 'RETURNED') continue;
+          const isAirborne = ball.state === 'IN_FLIGHT';
+          const isLanded = ball.state === 'LANDED';
+          const isCarried = ball.state === 'CAUGHT_AIRBORNE' || ball.state === 'CARRIED';
+
+          // Subtle pulsing landing ring on validated ground target while ball is airborne or waiting to be collected
+          if (isAirborne || isLanded) {
+            const pulse = 0.5 + 0.5 * Math.sin(elapsed * 6.5 + (ball.targetX || 0) * 1.3);
+            const ringR = (isAirborne ? 0.24 : 0.20) + pulse * 0.06;
+            const ringAlpha = isAirborne ? (0.34 + pulse * 0.22) : (0.28 + pulse * 0.16);
+            trans.addTorus(ball.targetX, ball.targetY, 0.048, ringR, 0.022, 16, 6, '#bef264', { alpha: ringAlpha });
+            trans.addTorus(ball.targetX, ball.targetY, 0.050, ringR * 0.52, 0.014, 12, 5, '#fef08a', { alpha: ringAlpha * 0.85 });
+
+            // Synced ground shadow directly underneath authoritative (ball.x, ball.y)
+            const heightRatio = Math.max(0, Math.min(1, (ball.z - 0.08) / 1.85));
+            const shRad = 0.13 + heightRatio * 0.12;
+            const shAlpha = Math.max(0.14, 0.42 - heightRatio * 0.24);
+            trans.addCastShadow(ball.x, ball.y, shRad, shRad * 0.85, shAlpha, 0.036);
+          }
+
+          // Glowing motion trail tracing authoritative ballistic arc
+          if ((isAirborne || isLanded) && Array.isArray(ball.trail) && ball.trail.length > 1) {
+            const tLen = ball.trail.length;
+            for (let ti = 0; ti < tLen; ti++) {
+              const pt = ball.trail[ti];
+              const frac = (ti + 1) / tLen;
+              const ageFade = Math.max(0, 1 - (pt.age || 0) / 0.62);
+              const tAlpha = frac * ageFade * (isAirborne ? 0.52 : 0.26);
+              if (tAlpha < 0.04) continue;
+              const rTrail = 0.032 + frac * 0.044;
+              trans.addEllipsoid(pt.x, pt.y, pt.z, rTrail, rTrail, rTrail, 4, 6, '#d9f99d', { topColor: '#fef9c3', alpha: tAlpha });
+            }
+          }
+
+          // High-contrast tennis ball rendered at exact authoritative world coordinates (ball.x, ball.y, ball.z)
+          const bRad = isAirborne ? 0.096 : (isLanded ? 0.090 : 0.082);
+          batch.addEllipsoid(ball.x, ball.y, ball.z, bRad, bRad, bRad, 6, 10, '#a3e635', { topColor: '#f7fee7' });
+          // Crisp white tennis-ball seam accent for clear contrast against grass & paths
+          batch.addTorus(ball.x, ball.y, ball.z, bRad * 0.92, 0.015, 10, 5, '#ffffff', {});
+          if (isAirborne) {
+            trans.addEllipsoid(ball.x, ball.y, ball.z, bRad * 1.48, bRad * 1.48, bRad * 1.48, 4, 7, '#ecfccb', { alpha: 0.28 });
+          } else if (isCarried) {
+            trans.addEllipsoid(ball.x, ball.y, ball.z, bRad * 1.25, bRad * 1.25, bRad * 1.25, 4, 7, '#fef08a', { alpha: 0.22 });
+          }
+        }
+      }
+
       // 6. Lifelike Articulated 3D Visitors (Three.js PBR Rigs + Breed-Accurate Dogs + 3D Catenary Leashes)
       const leashCols = ['#5a3a22', '#3f2e21', '#7c2d12', '#263a4d'];
       for (const v of park.visitors) {
+        const isFetching = !!v.fetchState;
         const isRiding = v.activity === 'PLAYING' && v.activeRideStructureId && structIds.has(v.activeRideStructureId);
+        const dogMountedOnRide = isRiding && !isFetching;
         const isDrinking = v.activity === 'DRINKING';
         const isLeashed = !isRiding && v.activity !== 'PLAYING';
         const h = hashStr(v.id);
@@ -4198,17 +4250,19 @@
             v.ownerFx, v.ownerFy, ownerYaw,
             v.animPhase || 0, elapsed, ownerMoving, isRiding, isLeashed, park.weather || 'SUNNY', guestMood
           );
-          if (!isRiding) {
+          if (!dogMountedOnRide) {
             const dogScale = v.dogSize === 'SMALL' ? 0.84 : 1.14;
             const dogYaw = typeof v.yaw === 'number'
               ? v.yaw
               : (wp ? Math.atan2(wp.y + 0.5 - v.fy, wp.x + 0.5 - v.fx) : ownerYaw);
-            const leapZ = v.activity === 'PLAYING' ? Math.abs(Math.sin((v.animPhase || 0) * 1.4)) * 0.22 : 0;
+            const leapZ = isFetching
+              ? (v.fetchState.leapZ || 0)
+              : (v.activity === 'PLAYING' ? Math.abs(Math.sin((v.animPhase || 0) * 1.4)) * 0.22 : 0);
             const collarPt = this.charSys.syncDog(
               `dog_${v.id}`,
-              { seed: h, coatIdx: v.coatIdx || 0, breed: v.breed || v.dogBreed || '', perkedEars: !!v.perkedEars },
+              { seed: h, coatIdx: v.coatIdx || 0, breed: v.breed || v.dogBreed || '', perkedEars: !!v.perkedEars || isFetching },
               v.fx, v.fy, leapZ, dogYaw, dogScale,
-              v.animPhase || 0, elapsed, dogMoving, false, isDrinking, false
+              v.animPhase || 0, elapsed, dogMoving, isFetching, isDrinking, false
             );
             if (isLeashed) {
               this.charSys.syncLeash(`leash_${v.id}`, leashCols[h % leashCols.length], handPt, collarPt, elapsed, h * 0.13);
@@ -4221,17 +4275,19 @@
             v.animPhase || 0, elapsed, isRiding, null, trans,
             ownerMoving, isLeashed, park.weather || 'SUNNY'
           );
-          if (!isRiding) {
+          if (!dogMountedOnRide) {
             const coat = DOG_COATS[(v.coatIdx || 0) % DOG_COATS.length];
             const accent = DOG_ACCENTS[(v.coatIdx || 0) % DOG_ACCENTS.length];
             const dogScale = v.dogSize === 'SMALL' ? 0.84 : 1.16;
             const dogYaw = typeof v.yaw === 'number'
               ? v.yaw
               : (wp ? Math.atan2(wp.y + 0.5 - v.fy, wp.x + 0.5 - v.fx) : ownerYaw);
-            const leapZ = v.activity === 'PLAYING' ? Math.abs(Math.sin((v.animPhase || 0) * 1.4)) * 0.22 : 0;
+            const leapZ = isFetching
+              ? (v.fetchState.leapZ || 0)
+              : (v.activity === 'PLAYING' ? Math.abs(Math.sin((v.animPhase || 0) * 1.4)) * 0.22 : 0);
             const collarPt = batch.addDog(
               v.fx, v.fy, leapZ, dogYaw, coat, accent, dogScale,
-              v.animPhase || 0, elapsed, dogMoving, false, !!v.perkedEars,
+              v.animPhase || 0, elapsed, dogMoving, isFetching, !!v.perkedEars || isFetching,
               trans, v.breed || v.dogBreed || '', isDrinking, false, h
             );
             if (isLeashed) {

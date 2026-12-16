@@ -465,7 +465,28 @@
       ridePricePolicies: sanitizePolicyMap(park.ridePricePolicies),
       concessionPricePolicies: sanitizePolicyMap(park.concessionPricePolicies),
       staff: Array.isArray(park.staff) ? park.staff.map(sanitizeStaff).filter(Boolean) : [],
-      visitors: Array.isArray(park.visitors) ? park.visitors.map(sanitizeVisitor).filter(Boolean) : [],
+      visitors: (() => {
+        const launcherIds = new Set(structures.filter((s) => s && s.type === 'BALL_LAUNCHER').map((s) => s.id));
+        const list = Array.isArray(park.visitors) ? park.visitors.map(sanitizeVisitor).filter(Boolean) : [];
+        for (const v of list) {
+          if (v.activity === 'PLAYING' && v.activeRideStructureId && launcherIds.has(v.activeRideStructureId)) {
+            if (v.returnTile) {
+              v.fx = v.returnTile.x + 0.5;
+              v.fy = v.returnTile.y + 0.5;
+            } else {
+              v.fx = v.ownerFx;
+              v.fy = v.ownerFy;
+            }
+            v.activeRideStructureId = null;
+            v.targetStructId = null;
+            v.returnTile = null;
+            v.path = [];
+            v.activity = 'ROAMING';
+            v.actionTimer = 0.35;
+          }
+        }
+        return list;
+      })(),
       guestProfiles: Array.isArray(park.guestProfiles) ? JSON.parse(JSON.stringify(park.guestProfiles)) : [],
       bannedGuests: Array.isArray(park.bannedGuests) ? JSON.parse(JSON.stringify(park.bannedGuests)) : [],
       totalFinesCollected: Math.max(0, safeInt(park.totalFinesCollected, 0)),
