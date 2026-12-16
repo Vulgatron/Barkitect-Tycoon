@@ -7159,16 +7159,27 @@
     let lastVpW = 0;
     let lastVpH = 0;
     function getTrueViewportSize() {
+      if (window.BarkitectViewport && typeof window.BarkitectViewport.measure === 'function') {
+        return window.BarkitectViewport.measure();
+      }
       const vv = window.visualViewport;
       const winW = Math.round(window.innerWidth || 0);
-      const docW = Math.round(document.documentElement.clientWidth || 0);
-      const vvW = vv ? Math.round(vv.width * (vv.scale || 1)) : 0;
       const winH = Math.round(window.innerHeight || 0);
+      const docW = Math.round(document.documentElement.clientWidth || 0);
       const docH = Math.round(document.documentElement.clientHeight || 0);
-      const vvH = vv ? Math.round(vv.height * (vv.scale || 1)) : 0;
+      const vvW = (vv && vv.width > 0) ? Math.round(vv.width * (vv.scale || 1)) : 0;
+      const vvH = (vv && vv.height > 0) ? Math.round(vv.height * (vv.scale || 1)) : 0;
+      let w = vvW || winW || docW || 1;
+      let h = vvH || winH || docH || 1;
+      // On iOS standalone PWA unfold, visualViewport or innerWidth may expand a frame before the other settles;
+      // when both shrink together on fold, |winW - vvW| stays small so dimensions shrink cleanly too.
+      if (winW > 0 && vvW > 0 && Math.abs(winW - vvW) > 24) {
+        w = Math.max(winW, vvW);
+        h = Math.max(winH, vvH);
+      }
       return {
-        w: Math.max(1, winW, docW, vvW),
-        h: Math.max(1, winH, docH, vvH)
+        w: Math.max(1, w),
+        h: Math.max(1, h)
       };
     }
 
@@ -7179,6 +7190,15 @@
       const ua = navigator.userAgent || '';
       const mobileUa = /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(ua);
       return mobileUa || (coarse && touchPts && noHover);
+    }
+
+    function isUnfoldedOrNearSquareDisplay(w, h) {
+      if (w <= 0 || h <= 0) return false;
+      const minDim = Math.min(w, h);
+      const aspect = w / h;
+      // Unfolded foldable inner displays (e.g. iPhone Duo inner screen) & tablets have a wide shorter edge (>= 560px)
+      // or near-square proportions (>= 0.78) and should adapt smoothly rather than showing a phone portrait block.
+      return minDim >= 560 || aspect >= 0.78;
     }
 
     function tryLockLandscapeOrientation() {
@@ -7194,7 +7214,8 @@
     function syncOrientationGuard(w, h) {
       const overlay = document.getElementById('portrait-rotate-overlay');
       const isNativeAndroid = !!window.BarkitectNative;
-      const shouldBlock = !isNativeAndroid && isMobileTouchDevice() && h > w;
+      const isNarrowPortraitPhone = h > w && !isUnfoldedOrNearSquareDisplay(w, h);
+      const shouldBlock = !isNativeAndroid && isMobileTouchDevice() && isNarrowPortraitPhone;
       if (overlay) {
         overlay.classList.toggle('hidden', !shouldBlock);
       }
@@ -7213,8 +7234,10 @@
       if (w !== lastVpW || h !== lastVpH) {
         lastVpW = w;
         lastVpH = h;
-        document.documentElement.style.setProperty('--vp-w', `${w}px`);
-        document.documentElement.style.setProperty('--vp-h', `${h}px`);
+        if (document.documentElement && document.documentElement.style && typeof document.documentElement.style.setProperty === 'function') {
+          document.documentElement.style.setProperty('--vp-w', `${w}px`);
+          document.documentElement.style.setProperty('--vp-h', `${h}px`);
+        }
         updateHud();
       }
       return { w, h };
@@ -7225,11 +7248,16 @@
       syncViewportLayout();
       for (const tid of vpTimers) clearTimeout(tid);
       vpTimers = [
-        setTimeout(syncViewportLayout, 120),
-        setTimeout(syncViewportLayout, 350)
+        setTimeout(syncViewportLayout, 60),
+        setTimeout(syncViewportLayout, 180),
+        setTimeout(syncViewportLayout, 420),
+        setTimeout(syncViewportLayout, 750)
       ];
     }
 
+    if (window.BarkitectViewport && typeof window.BarkitectViewport.onChange === 'function') {
+      window.BarkitectViewport.onChange(syncViewportLayout);
+    }
     window.addEventListener('resize', scheduleViewportSync);
     window.addEventListener('orientationchange', () => {
       tryLockLandscapeOrientation();
@@ -7296,6 +7324,13 @@
     // Guard against duplicate initialization on accidental re-entry or resume events
     if (bootStarted) return;
     bootStarted = true;
+
+    // Synchronize viewport CSS variables immediately before splash rendering begins
+    if (window.BarkitectViewport && typeof window.BarkitectViewport.sync === 'function') {
+      const vp = window.BarkitectViewport.sync();
+      state._vpW = vp.w;
+      state._vpH = vp.h;
+    }
 
     const testHooks = B.__BOOT_TEST_HOOKS__ || null;
     const loadingOverlayEl = document.getElementById('launch-loading-screen');

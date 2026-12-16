@@ -1,0 +1,515 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const docsHtml = fs.readFileSync('docs/index.html', 'utf8');
+const rootHtml = fs.readFileSync('index.html', 'utf8');
+const cssSrc = fs.readFileSync('docs/styles.css', 'utf8');
+const navSrc = fs.readFileSync('docs/nav.js', 'utf8');
+const saveSrc = fs.readFileSync('docs/save_system.js', 'utf8');
+const staffSrc = fs.readFileSync('docs/staff_system.js', 'utf8');
+const rotSrc = fs.readFileSync('docs/rotation_controller.js', 'utf8');
+const renderSrc = fs.readFileSync('docs/render.js', 'utf8');
+const loadingSrc = fs.readFileSync('docs/loading_screen.js', 'utf8');
+const gameSrcRaw = fs.readFileSync('docs/game.js', 'utf8');
+
+// Extract the actual inline early-viewport-bootstrap script from docs/index.html
+function extractInlineBootstrap(html) {
+  const m = /<script id="early-viewport-bootstrap">([\s\S]*?)<\/script>/.exec(html);
+  assert.ok(m && m[1], 'Missing #early-viewport-bootstrap inline script');
+  return m[1];
+}
+
+const earlyBootstrapSrc = extractInlineBootstrap(docsHtml);
+
+const qaHookSnippet = `
+  B.__DUO_QA__ = {
+    getState: () => state,
+    activePark,
+    saveState,
+    getBootMeta: () => ({ bootStarted, bootCompleted })
+  };
+  window.addEventListener('DOMContentLoaded', start);
+})();`;
+
+const gameSrc = gameSrcRaw.replace(
+  /\s*window\.addEventListener\('DOMContentLoaded',\s*start\);\s*\}\)\(\);\s*$/,
+  qaHookSnippet
+);
+assert.ok(gameSrc.includes('B.__DUO_QA__'), 'Failed to attach __DUO_QA__ hook');
+
+function createClassList(initial = []) {
+  const set = new Set(initial.filter(Boolean));
+  return {
+    add(...cls) { cls.forEach((c) => set.add(c)); },
+    remove(...cls) { cls.forEach((c) => set.delete(c)); },
+    toggle(c, force) {
+      if (force === undefined) {
+        if (set.has(c)) { set.delete(c); return false; }
+        set.add(c); return true;
+      }
+      if (force) set.add(c); else set.delete(c);
+      return !!force;
+    },
+    contains(c) { return set.has(c); }
+  };
+}
+
+function createFakeCtx() {
+  return {
+    save() {}, restore() {}, scale() {}, clearRect() {}, fillRect() {},
+    beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {},
+    ellipse() {}, roundRect() {}, fill() {}, stroke() {}, fillText() {},
+    createLinearGradient() { return { addColorStop() {} }; },
+    createRadialGradient() { return { addColorStop() {} }; },
+    measureText(t) { return { width: String(t || '').length * 7 }; },
+    setLineDash() {}
+  };
+}
+
+function createIphoneDuoSandbox(opts = {}) {
+  let virtualNow = 1000;
+  let nextTimerId = 1;
+  let nextRafId = 1;
+  const timeouts = new Map();
+  const intervals = new Map();
+  const rafs = new Map();
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const vvListeners = new Map();
+  const oriListeners = new Map();
+  const storageMap = new Map(Object.entries(opts.initialStorage || {}));
+  const cssVars = new Map();
+  const elementsById = new Map();
+
+  function makeEl(tag, id = '', classes = []) {
+    const attrs = new Map();
+    const listeners = new Map();
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      id,
+      classList: createClassList(classes),
+      style: {
+        setProperty(k, v) { cssVars.set(k, String(v)); },
+        removeProperty(k) { cssVars.delete(k); }
+      },
+      dataset: {},
+      textContent: '',
+      innerHTML: '',
+      width: 0,
+      height: 0,
+      children,
+      get firstChild() { return children[0] || null; },
+      appendChild(c) { children.push(c); return c; },
+      removeChild(c) { const idx = children.indexOf(c); if (idx >= 0) children.splice(idx, 1); return c; },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      addEventListener(ev, fn) {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      removeEventListener() {},
+      click() { (listeners.get('click') || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {} })); },
+      getBoundingClientRect() { return { left: 0, top: 0, width: windowObj.innerWidth, height: windowObj.innerHeight }; },
+      getContext(kind) { return kind === '2d' ? createFakeCtx() : null; },
+      querySelector() { return null; },
+      querySelectorAll() { return []; }
+    };
+    if (id) elementsById.set(id, el);
+    return el;
+  }
+
+  for (const id of [
+    'app', 'park-sky-canvas', 'park-gl-canvas', 'park-canvas',
+    'launch-loading-screen', 'loading-progress-fill', 'loading-progress-track',
+    'loading-progress-pct', 'loading-stage-label', 'loading-humor-message',
+    'loading-error-panel', 'loading-error-text', 'loading-retry-btn',
+    'loading-letters-layer', 'loading-dog-mascot', 'loading-dog-body',
+    'loading-dog-head', 'loading-dog-tail', 'loading-dog-leg-fl',
+    'loading-dog-leg-fr', 'loading-dog-leg-bl', 'loading-dog-leg-br',
+    'loading-dog-carry', 'loading-dog-carry-char', 'loading-celebration-sparkles',
+    'portrait-rotate-overlay', 'hud-cash', 'hud-rating', 'hud-rating-fill',
+    'badge-guests', 'toast-banner', 'modal-backdrop'
+  ]) {
+    const cls = ['loading-error-panel', 'portrait-rotate-overlay', 'toast-banner', 'modal-backdrop'].includes(id) ? ['hidden'] : [];
+    makeEl(id.includes('canvas') ? 'canvas' : 'div', id, cls);
+  }
+
+  const docEl = {
+    clientWidth: opts.clientWidth ?? opts.innerWidth ?? 1180,
+    clientHeight: opts.clientHeight ?? opts.innerHeight ?? 820,
+    style: {
+      setProperty(k, v) { cssVars.set(k, String(v)); },
+      getPropertyValue(k) { return cssVars.get(k) || ''; }
+    }
+  };
+
+  const documentObj = {
+    hidden: false,
+    documentElement: docEl,
+    body: makeEl('body', 'body'),
+    getElementById(id) { return elementsById.get(id) || makeEl('div', id); },
+    createElement(tag) { return makeEl(tag); },
+    createElementNS(_ns, tag) { return makeEl(tag); },
+    querySelector(sel) { return sel.startsWith('#') ? (elementsById.get(sel.slice(1)) || null) : null; },
+    querySelectorAll() { return []; },
+    addEventListener(ev, fn) {
+      if (!docListeners.has(ev)) docListeners.set(ev, []);
+      docListeners.get(ev).push(fn);
+    },
+    removeEventListener() {}
+  };
+
+  const visualViewport = {
+    width: opts.vvWidth ?? opts.innerWidth ?? 1180,
+    height: opts.vvHeight ?? opts.innerHeight ?? 820,
+    scale: opts.vvScale ?? 1,
+    addEventListener(ev, fn) {
+      if (!vvListeners.has(ev)) vvListeners.set(ev, []);
+      vvListeners.get(ev).push(fn);
+    }
+  };
+
+  const windowObj = {
+    innerWidth: opts.innerWidth ?? 1180,
+    innerHeight: opts.innerHeight ?? 820,
+    devicePixelRatio: opts.dpr ?? 3,
+    scrollX: 0,
+    scrollY: 0,
+    scrollTo() {},
+    visualViewport,
+    document: documentObj,
+    localStorage: {
+      getItem(k) { return storageMap.has(k) ? storageMap.get(k) : null; },
+      setItem(k, v) { storageMap.set(k, String(v)); },
+      removeItem(k) { storageMap.delete(k); },
+      clear() { storageMap.clear(); }
+    },
+    navigator: {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+      standalone: true,
+      maxTouchPoints: 5,
+      vibrate() {}
+    },
+    screen: {
+      orientation: {
+        lock() { return Promise.resolve(); },
+        addEventListener(ev, fn) {
+          if (!oriListeners.has(ev)) oriListeners.set(ev, []);
+          oriListeners.get(ev).push(fn);
+        }
+      }
+    },
+    matchMedia(q) {
+      if (q === '(pointer: coarse)' || q === '(hover: none)' || q === '(display-mode: standalone)') {
+        return { matches: true, addEventListener() {} };
+      }
+      return { matches: false, addEventListener() {} };
+    },
+    performance: { now: () => virtualNow },
+    addEventListener(ev, fn) {
+      if (!winListeners.has(ev)) winListeners.set(ev, []);
+      winListeners.get(ev).push(fn);
+    },
+    removeEventListener() {},
+    requestAnimationFrame(cb) {
+      const id = nextRafId++;
+      rafs.set(id, cb);
+      return id;
+    },
+    cancelAnimationFrame(id) { rafs.delete(id); },
+    setTimeout(fn, ms = 0) {
+      const id = nextTimerId++;
+      timeouts.set(id, { fn, at: virtualNow + Math.max(0, ms) });
+      return id;
+    },
+    clearTimeout(id) { timeouts.delete(id); },
+    setInterval(fn, ms = 16) {
+      const id = nextTimerId++;
+      intervals.set(id, { fn, every: Math.max(1, ms), nextAt: virtualNow + Math.max(1, ms) });
+      return id;
+    },
+    clearInterval(id) { intervals.delete(id); }
+  };
+  windowObj.window = windowObj;
+  windowObj.self = windowObj;
+
+  const sandbox = vm.createContext({
+    window: windowObj,
+    self: windowObj,
+    document: documentObj,
+    navigator: windowObj.navigator,
+    localStorage: windowObj.localStorage,
+    performance: windowObj.performance,
+    screen: windowObj.screen,
+    requestAnimationFrame: windowObj.requestAnimationFrame,
+    cancelAnimationFrame: windowObj.cancelAnimationFrame,
+    setTimeout: windowObj.setTimeout,
+    clearTimeout: windowObj.clearTimeout,
+    setInterval: windowObj.setInterval,
+    clearInterval: windowObj.clearInterval,
+    console: { log() {}, warn() {}, error() {} },
+    Math, Date, JSON, Object, Array, Set, Map, Number, String, Boolean, RegExp, Error, Promise, parseInt, parseFloat, isNaN, isFinite
+  });
+
+  // 1. Run early inline viewport bootstrap FIRST (before any game scripts load, exact browser order)
+  vm.runInContext(earlyBootstrapSrc, sandbox, { filename: 'early-viewport-bootstrap' });
+  const earlyVpAfterBootstrap = {
+    w: cssVars.get('--vp-w'),
+    h: cssVars.get('--vp-h')
+  };
+
+  // 2. Load game scripts
+  vm.runInContext(navSrc, sandbox);
+  vm.runInContext(saveSrc, sandbox);
+  vm.runInContext(staffSrc, sandbox);
+  vm.runInContext(rotSrc, sandbox);
+  vm.runInContext(renderSrc, sandbox);
+  vm.runInContext(loadingSrc, sandbox);
+  windowObj.Barkitect.__BOOT_TEST_HOOKS__ = Object.assign({ nowFn: () => virtualNow }, opts.bootHooks || {});
+  vm.runInContext(gameSrc, sandbox);
+
+  function flushMicrotasks() {
+    return new Promise((resolve) => setImmediate(resolve));
+  }
+
+  function advanceTime(ms) {
+    const target = virtualNow + ms;
+    const step = 40;
+    while (virtualNow < target) {
+      virtualNow = Math.min(target, virtualNow + step);
+      for (const [id, entry] of Array.from(timeouts.entries())) {
+        if (entry.at <= virtualNow) {
+          timeouts.delete(id);
+          entry.fn();
+        }
+      }
+      for (const [id, entry] of Array.from(intervals.entries())) {
+        if (!intervals.has(id)) continue;
+        if (entry.nextAt <= virtualNow) {
+          entry.nextAt += entry.every;
+          entry.fn();
+        }
+      }
+      const pendingRafs = Array.from(rafs.entries());
+      rafs.clear();
+      for (const [, cb] of pendingRafs) cb(virtualNow);
+    }
+  }
+
+  function setViewport(w, h, extra = {}) {
+    windowObj.innerWidth = w;
+    windowObj.innerHeight = h;
+    docEl.clientWidth = extra.clientWidth ?? w;
+    docEl.clientHeight = extra.clientHeight ?? h;
+    visualViewport.width = extra.vvWidth ?? w;
+    visualViewport.height = extra.vvHeight ?? h;
+    visualViewport.scale = extra.vvScale ?? 1;
+    for (const fn of (vvListeners.get('resize') || []).slice()) fn({ type: 'resize' });
+    for (const fn of (winListeners.get('resize') || []).slice()) fn({ type: 'resize' });
+    if (extra.orientationChange) {
+      for (const fn of (winListeners.get('orientationchange') || []).slice()) fn({ type: 'orientationchange' });
+      for (const fn of (oriListeners.get('change') || []).slice()) fn({ type: 'change' });
+    }
+  }
+
+  async function boot() {
+    for (const fn of (winListeners.get('DOMContentLoaded') || []).slice()) fn();
+    await flushMicrotasks();
+  }
+
+  return {
+    window: windowObj,
+    document: documentObj,
+    cssVars,
+    earlyVpAfterBootstrap,
+    QA: windowObj.Barkitect.__DUO_QA__,
+    LoadingScreen: windowObj.Barkitect.LoadingScreen,
+    boot,
+    advanceTime,
+    setViewport,
+    dispatchVisibility(hidden) {
+      documentObj.hidden = hidden;
+      for (const fn of (docListeners.get('visibilitychange') || []).slice()) fn({ type: 'visibilitychange' });
+      if (!hidden) {
+        for (const fn of (winListeners.get('pageshow') || []).slice()) fn({ type: 'pageshow', persisted: true });
+      }
+    }
+  };
+}
+
+test('ID1. HTML viewport unlocks iOS standalone scale, paints #0B1F16 immediately, and preserves BARKITECT-only splash branding', () => {
+  for (const [name, html] of [['docs/index.html', docsHtml], ['index.html', rootHtml]]) {
+    const vpMatch = /<meta\s+name="viewport"\s+content="([^"]+)"/i.exec(html);
+    assert.ok(vpMatch, `${name} missing viewport meta tag`);
+    const vpContent = vpMatch[1];
+    assert.ok(vpContent.includes('width=device-width'), `${name} missing width=device-width`);
+    assert.ok(vpContent.includes('viewport-fit=cover'), `${name} missing viewport-fit=cover`);
+    assert.ok(!vpContent.includes('maximum-scale=1'), `${name} must not lock maximum-scale=1.0 (traps iOS standalone unfold width)`);
+    assert.ok(!vpContent.includes('minimum-scale=1'), `${name} must not lock minimum-scale=1.0 (traps iOS standalone unfold width)`);
+
+    // Initial dark-green pre-paint backdrop (eliminates black flash)
+    assert.ok(html.includes('id="critical-launch-css"'), `${name} missing inline critical launch CSS`);
+    assert.ok(html.includes('background-color: #0b1f16'), `${name} critical CSS must paint #0b1f16 dark green immediately`);
+    assert.ok(html.includes('rel="apple-touch-startup-image"'), `${name} missing iOS standalone dark-green startup image`);
+    assert.ok(html.includes('id="early-viewport-bootstrap"'), `${name} missing early viewport bootstrap script`);
+    assert.ok(html.includes('<title>Barkitect Tycoon</title>'), `${name} must preserve Barkitect Tycoon in-game title`);
+
+    // Splash branding strictly BARKITECT only (never TYCOON)
+    const splashIdx = html.indexOf('id="launch-loading-screen"');
+    assert.ok(splashIdx > 0);
+    assert.ok(!/Tycoon/i.test(html.slice(splashIdx)), `${name} splash screen must display BARKITECT only`);
+  }
+});
+
+test('ID2. CSS removes fixed-body iOS trap and scales splash proportionally with safe-area padding across unfolded & closed displays', () => {
+  const bodyBlock = /body\s*\{([^}]+)\}/.exec(cssSrc);
+  assert.ok(bodyBlock, 'Missing body rule in styles.css');
+  assert.ok(!/position\s*:\s*fixed/.test(bodyBlock[1]), 'body must not use position: fixed (traps iOS standalone viewport width on unfold)');
+
+  const splashBlock = /\.launch-loading-screen\s*\{([^}]+)\}/.exec(cssSrc);
+  assert.ok(splashBlock, 'Missing .launch-loading-screen rule');
+  assert.ok(splashBlock[1].includes('width: var(--vp-w, 100%)'), 'Splash overlay must track live --vp-w');
+  assert.ok(splashBlock[1].includes('min-width: 100%'), 'Splash overlay must never render narrower than 100% of active viewport');
+  assert.ok(splashBlock[1].includes('var(--safe-left)') && splashBlock[1].includes('var(--safe-right)'), 'Splash overlay must respect horizontal safe areas');
+
+  const svgBlock = /\.loading-scene-svg\s*\{([^}]+)\}/.exec(cssSrc);
+  assert.ok(svgBlock, 'Missing .loading-scene-svg rule');
+  assert.ok(svgBlock[1].includes('aspect-ratio: 920 / 315'), 'Splash SVG must preserve natural 920:315 aspect ratio without stretching');
+  assert.ok(!svgBlock[1].includes('305px'), 'Splash SVG must not be artificially capped at 305px on unfolded displays');
+  assert.ok(cssSrc.includes('@media (min-width: 700px) and (min-height: 580px)'), 'Missing unfolded inner-display responsive rule');
+  assert.ok(cssSrc.includes('@media (max-height: 440px)'), 'Missing compact landscape mobile rule');
+});
+
+test('ID3. iPhone Duo unfolded inner display (landscape, near-square, and iOS standalone desync) fills full viewport from Frame 0', async () => {
+  // Case A: Unfolded inner landscape (e.g. 1180x820)
+  const envLand = createIphoneDuoSandbox({ innerWidth: 1180, innerHeight: 820, bootHooks: { overrideMinDurationMs: 2600 } });
+  assert.equal(envLand.earlyVpAfterBootstrap.w, '1180px', 'Early bootstrap must set full unfolded width before game.js loads');
+  assert.equal(envLand.earlyVpAfterBootstrap.h, '820px', 'Early bootstrap must set full unfolded height before game.js loads');
+  await envLand.boot();
+  assert.equal(envLand.QA.getState()._vpW, 1180);
+  assert.equal(envLand.QA.getState()._vpH, 820);
+  assert.equal(envLand.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true);
+
+  // Case B: Unfolded near-square inner display (e.g. 780x860) -> allowed cleanly without Rotate-to-Landscape block
+  const envSquare = createIphoneDuoSandbox({ innerWidth: 780, innerHeight: 860, bootHooks: { overrideMinDurationMs: 2600 } });
+  await envSquare.boot();
+  assert.equal(envSquare.cssVars.get('--vp-w'), '780px');
+  assert.equal(envSquare.cssVars.get('--vp-h'), '860px');
+  assert.equal(envSquare.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true, 'Unfolded near-square inner screen must not be blocked by portrait guard');
+  assert.equal(envSquare.QA.getState().isPortraitBlocked, false);
+
+  // Case C: iOS standalone unfold launch where innerWidth briefly lags at 430 while visualViewport is already 1024
+  const envDesync = createIphoneDuoSandbox({
+    innerWidth: 430,
+    innerHeight: 820,
+    clientWidth: 430,
+    clientHeight: 820,
+    vvWidth: 1024,
+    vvHeight: 820,
+    bootHooks: { overrideMinDurationMs: 2600 }
+  });
+  assert.equal(envDesync.earlyVpAfterBootstrap.w, '1024px', 'Early bootstrap must recover full unfolded visualViewport width instead of locking to 430px');
+  await envDesync.boot();
+  assert.equal(envDesync.QA.getState()._vpW, 1024);
+});
+
+test('ID4. Live folding & unfolding during splash and gameplay expands and shrinks cleanly, with narrow outer portrait guard intact', async () => {
+  const env = createIphoneDuoSandbox({ innerWidth: 1180, innerHeight: 820, dpr: 3, bootHooks: { overrideMinDurationMs: 3000 } });
+  await env.boot();
+  assert.equal(env.LoadingScreen.isActive(), true);
+  assert.equal(env.cssVars.get('--vp-w'), '1180px');
+
+  // Fold mid-splash -> closed outer display in landscape (844x390): MUST shrink cleanly (not stay stuck at 1180px!)
+  env.setViewport(844, 390, { orientationChange: true });
+  assert.equal(env.cssVars.get('--vp-w'), '844px', 'Folding to outer landscape must shrink --vp-w cleanly');
+  assert.equal(env.cssVars.get('--vp-h'), '390px', 'Folding to outer landscape must shrink --vp-h cleanly');
+  assert.equal(env.QA.getState()._vpW, 844);
+  assert.equal(env.QA.getState()._vpH, 390);
+  assert.equal(env.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true);
+
+  // Rotate closed outer display to tall narrow portrait (390x844) -> Rotate-to-Landscape prompt engages
+  env.setViewport(390, 844, { orientationChange: true });
+  assert.equal(env.cssVars.get('--vp-w'), '390px');
+  assert.equal(env.cssVars.get('--vp-h'), '844px');
+  assert.equal(env.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), false, 'Tall narrow outer portrait phone must show Rotate-to-Landscape guard');
+  assert.equal(env.QA.getState().isPortraitBlocked, true);
+
+  // Unfold back into inner near-square display (820x880) -> clears guard and expands immediately
+  env.setViewport(820, 880, { orientationChange: true });
+  assert.equal(env.cssVars.get('--vp-w'), '820px');
+  assert.equal(env.cssVars.get('--vp-h'), '880px');
+  assert.equal(env.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true, 'Unfolding to near-square inner screen must dismiss portrait guard');
+  assert.equal(env.QA.getState().isPortraitBlocked, false);
+
+  // Finish splash and confirm active gameplay canvases scale to unfolded inner landscape (1180x820 @ capped 2x DPR)
+  env.setViewport(1180, 820, { orientationChange: true });
+  env.advanceTime(3500);
+  assert.equal(env.LoadingScreen.isActive(), false);
+  const glCanvas = env.document.getElementById('park-gl-canvas');
+  assert.equal(glCanvas.width, 2360, '3D canvas backing width must match unfolded 1180 * 2x capped DPR');
+  assert.equal(glCanvas.height, 1640, '3D canvas backing height must match unfolded 820 * 2x capped DPR');
+
+  // Background & resume must refresh viewport without replaying splash screen
+  env.dispatchVisibility(true);
+  env.advanceTime(800);
+  env.setViewport(844, 390);
+  env.dispatchVisibility(false);
+  env.advanceTime(200);
+  assert.equal(env.LoadingScreen.isActive(), false, 'Returning from background must never replay splash screen');
+  assert.equal(env.cssVars.get('--vp-w'), '844px', 'Returning from background in folded state must sync viewport cleanly');
+});
+
+test('ID5. Progress bar paces smoothly without jumping to 68% on fast init, stays honest on slow init, and keeps dog/letter animation intact', async () => {
+  // Fast init case (completes in <20ms inside a 4000ms launch window)
+  const envFast = createIphoneDuoSandbox({ innerWidth: 1180, innerHeight: 820, bootHooks: { overrideMinDurationMs: 4000 } });
+  await envFast.boot();
+
+  // Immediately after fast init finishes (~0ms elapsed), progress MUST NOT jump to 68%
+  const earlyDiag = envFast.LoadingScreen.getDiagnostics();
+  assert.equal(earlyDiag.initComplete, true);
+  assert.ok(earlyDiag.lastProgressPct <= 15, `Progress must not jump abruptly after fast init (got ${earlyDiag.lastProgressPct}%)`);
+
+  // Sample progress across the 4000ms launch window: strictly monotonic and smoothly paced
+  const samples = [earlyDiag.lastProgressPct];
+  for (const step of [400, 800, 800, 800, 800]) {
+    envFast.advanceTime(step);
+    const snap = envFast.LoadingScreen.getDiagnostics();
+    samples.push(snap.lastProgressPct);
+  }
+  for (let i = 1; i < samples.length; i++) {
+    assert.ok(samples[i] >= samples[i - 1], `Progress must never move backward (${samples.join(' -> ')})`);
+  }
+  assert.ok(samples[1] >= 12 && samples[1] <= 38, `At 400ms/4000ms expected smooth early progress, got ${samples[1]}%`);
+  assert.ok(samples[3] >= 48 && samples[3] <= 84, `At 2000ms/4000ms expected mid-range progress, got ${samples[3]}%`);
+  assert.ok(samples[samples.length - 1] < 100, `At 3600ms/4000ms must still be <100%, got ${samples[samples.length - 1]}%`);
+
+  // Complete remaining window + fade out
+  envFast.advanceTime(900);
+  const done = envFast.LoadingScreen.getDiagnostics();
+  assert.equal(done.active, false);
+  assert.equal(done.lastProgressPct, 100);
+  assert.equal(done.animState.placedTitle, 'BARKITECT');
+
+  // Slow init case: holds honestly <= 92% past minDurationMs until init resolves
+  let finishInit = null;
+  const envSlow = createIphoneDuoSandbox({
+    innerWidth: 1180,
+    innerHeight: 820,
+    bootHooks: {
+      overrideMinDurationMs: 2200,
+      deferInitComplete(resolve) { finishInit = resolve; }
+    }
+  });
+  await envSlow.boot();
+  envSlow.advanceTime(3500);
+  const stalled = envSlow.LoadingScreen.getDiagnostics();
+  assert.equal(stalled.active, true);
+  assert.ok(stalled.lastProgressPct <= 92, `Slow init must stay <= 92% until ready (got ${stalled.lastProgressPct}%)`);
+  finishInit();
+  envSlow.advanceTime(500);
+  assert.equal(envSlow.LoadingScreen.isActive(), false);
+  assert.equal(envSlow.LoadingScreen.getDiagnostics().lastProgressPct, 100);
+});

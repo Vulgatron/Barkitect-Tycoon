@@ -34,7 +34,6 @@ html {
   padding: 0;
   width: 100%;
   height: 100%;
-  height: -webkit-fill-available;
   overflow: hidden;
   background: var(--forest-deep);
   overscroll-behavior: none;
@@ -43,12 +42,10 @@ html {
 body {
   margin: 0;
   padding: 0;
-  position: fixed;
-  inset: 0;
+  position: relative;
   width: 100%;
   height: 100%;
   min-height: 100dvh;
-  min-height: -webkit-fill-available;
   overflow: hidden;
   background: var(--forest-deep);
   color: var(--text-primary);
@@ -68,8 +65,11 @@ body {
   right: 0;
   bottom: 0;
   width: var(--vp-w, 100%);
+  min-width: 100%;
   height: var(--vp-h, 100%);
+  min-height: 100%;
   overflow: hidden;
+  background: var(--forest-deep);
 }
 
 #park-sky-canvas,
@@ -79,7 +79,9 @@ body {
   top: 0;
   left: 0;
   width: var(--vp-w, 100%);
+  min-width: 100%;
   height: var(--vp-h, 100%);
+  min-height: 100%;
   display: block;
   touch-action: none;
 }
@@ -861,11 +863,19 @@ button.chip {
 .portrait-rotate-overlay {
   position: fixed;
   inset: 0;
+  width: var(--vp-w, 100%);
+  min-width: 100%;
+  height: var(--vp-h, 100%);
+  min-height: 100%;
   z-index: 9999;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding:
+    max(20px, var(--safe-top))
+    max(20px, var(--safe-right))
+    max(20px, var(--safe-bottom))
+    max(20px, var(--safe-left));
   background: radial-gradient(circle at 50% 35%, rgba(16, 46, 33, 0.97), rgba(7, 18, 13, 0.99));
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -2545,16 +2555,23 @@ button.chip {
 /* ---------- FRESH-LAUNCH BRANDED LOADING SCREEN ---------- */
 .launch-loading-screen {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--vp-w, 100%);
+  min-width: 100%;
+  height: var(--vp-h, 100%);
+  min-height: 100%;
   z-index: 2500;
   display: flex;
   align-items: center;
   justify-content: center;
   padding:
     max(12px, var(--safe-top))
-    max(16px, var(--safe-right))
+    max(18px, var(--safe-right))
     max(12px, var(--safe-bottom))
-    max(16px, var(--safe-left));
+    max(18px, var(--safe-left));
   background:
     radial-gradient(ellipse at 50% 34%, rgba(28, 79, 54, 0.96) 0%, rgba(15, 42, 30, 0.98) 54%, #0b1f16 100%);
   overflow: hidden;
@@ -2578,6 +2595,8 @@ button.chip {
 .loading-blueprint-grid {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
   background-image:
     linear-gradient(to right, rgba(56, 189, 248, 0.085) 1px, transparent 1px),
@@ -2585,14 +2604,14 @@ button.chip {
     linear-gradient(to right, rgba(56, 189, 248, 0.16) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(56, 189, 248, 0.16) 1px, transparent 1px);
   background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
-  mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.92) 38%, rgba(0, 0, 0, 0.25) 100%);
-  -webkit-mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.92) 38%, rgba(0, 0, 0, 0.25) 100%);
+  mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.92) 42%, rgba(0, 0, 0, 0.25) 100%);
+  -webkit-mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.92) 42%, rgba(0, 0, 0, 0.25) 100%);
 }
 
 .loading-corner {
   position: absolute;
   top: max(12px, var(--safe-top));
-  font-size: 10px;
+  font-size: clamp(10px, 1.1vw, 12px);
   font-weight: 800;
   letter-spacing: 1.4px;
   color: rgba(125, 211, 252, 0.56);
@@ -2617,32 +2636,38 @@ button.chip {
   right: 0;
   bottom: 0;
   width: 100%;
-  height: clamp(54px, 14vh, 110px);
+  height: clamp(54px, 14%, 130px);
   pointer-events: none;
 }
 
 .loading-stage-shell {
   position: relative;
   z-index: 2;
-  width: min(860px, 96vw);
+  width: 100%;
+  max-width: min(1120px, 100%);
   max-height: 100%;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(8px, 2vh, 18px);
+  gap: clamp(10px, 2.2%, 24px);
 }
 
 .loading-canvas-wrap {
   width: 100%;
+  flex: 0 1 auto;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .loading-scene-svg {
-  width: min(840px, 94vw);
-  max-height: min(56vh, 305px);
+  width: min(1060px, 96%);
+  max-width: 100%;
+  max-height: min(calc(var(--vp-h, 100dvh) * 0.60), 420px);
+  aspect-ratio: 920 / 315;
   height: auto;
   display: block;
   filter: drop-shadow(0 12px 28px rgba(4, 14, 9, 0.42));
@@ -2659,11 +2684,12 @@ button.chip {
 }
 
 .loading-status-card {
-  width: min(540px, 90vw);
+  width: min(640px, 92%);
+  max-width: 100%;
   background: rgba(13, 35, 25, 0.86);
   border: 1px solid rgba(74, 222, 128, 0.28);
   border-radius: 18px;
-  padding: clamp(10px, 1.8vh, 16px) clamp(14px, 2.4vw, 22px);
+  padding: clamp(10px, 2%, 18px) clamp(14px, 2.6%, 24px);
   box-shadow:
     0 12px 28px rgba(3, 12, 8, 0.48),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -2672,6 +2698,7 @@ button.chip {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .loading-progress-meta {
@@ -2679,7 +2706,7 @@ button.chip {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font-size: clamp(11px, 1.6vw, 13px);
+  font-size: clamp(11.5px, 1.4vw, 14px);
   font-weight: 700;
 }
 
@@ -2713,7 +2740,7 @@ button.chip {
   border-radius: 999px;
   background: linear-gradient(90deg, #22c55e 0%, #4ade80 52%, #f4b942 100%);
   box-shadow: 0 0 12px rgba(74, 222, 128, 0.45);
-  transition: width 0.16s ease-out;
+  transition: width 0.14s linear;
 }
 
 .loading-message-slot {
@@ -2734,7 +2761,7 @@ button.chip {
 
 .loading-humor-message {
   margin: 0;
-  font-size: clamp(12px, 1.75vw, 14px);
+  font-size: clamp(12px, 1.55vw, 15px);
   font-weight: 700;
   color: var(--text-primary);
   line-height: 1.3;
@@ -2775,7 +2802,7 @@ button.chip {
 }
 
 .loading-retry-btn {
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 18px;
   border-radius: 10px;
   border: 1px solid #fde68a;
@@ -2792,7 +2819,25 @@ button.chip {
   transform: scale(0.97);
 }
 
-/* Compact landscape mobile heights (e.g. 360px - 420px tall phones in landscape) */
+/* Unfolded Inner Displays & Tablets (both wide landscape and near-square unfolded inner screens) */
+@media (min-width: 700px) and (min-height: 580px) {
+  .loading-stage-shell {
+    gap: clamp(16px, 2.8vh, 28px);
+  }
+  .loading-scene-svg {
+    width: min(1080px, 95%);
+    max-height: min(calc(var(--vp-h, 100dvh) * 0.62), 440px);
+  }
+  .loading-status-card {
+    width: min(680px, 88%);
+    gap: 10px;
+  }
+  .loading-progress-track {
+    height: 12px;
+  }
+}
+
+/* Compact landscape mobile heights (e.g. closed outer display or standard phones in landscape) */
 @media (max-height: 440px) {
   .loading-corner {
     display: none;
@@ -2801,9 +2846,11 @@ button.chip {
     gap: 6px;
   }
   .loading-scene-svg {
-    max-height: 53vh;
+    width: min(860px, 94%);
+    max-height: min(calc(var(--vp-h, 100dvh) * 0.52), 215px);
   }
   .loading-status-card {
+    width: min(560px, 90%);
     padding: 8px 14px;
     gap: 6px;
     border-radius: 14px;
@@ -2812,4 +2859,5 @@ button.chip {
     height: 9px;
   }
 }
+
 

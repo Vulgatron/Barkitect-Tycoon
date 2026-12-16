@@ -51,6 +51,14 @@
     ready: 0.14
   });
 
+  const STAGE_LABEL_MILESTONES = Object.freeze([
+    { minPct: 0, key: 'save', label: 'Loading saved park data…' },
+    { minPct: 22, key: 'world', label: 'Building park pathways & enclosures…' },
+    { minPct: 44, key: 'graphics', label: 'Preparing 3D park graphics…' },
+    { minPct: 68, key: 'systems', label: 'Starting park management systems…' },
+    { minPct: 86, key: 'ready', label: 'Finalizing park scene…' }
+  ]);
+
   // Title screen displays only BARKITECT (single heroic centered row)
   const TITLE_ROWS = Object.freeze(['BARKITECT']);
 
@@ -376,19 +384,40 @@
 
     function computeVisualProgressPct(elapsedMs) {
       if (initFailed) return Math.min(92, lastProgressPct);
-      const timeRatio = Math.max(0, Math.min(1, elapsedMs / Math.max(1, minDurationMs)));
+      const safeMinMs = Math.max(1, minDurationMs);
+      const timeRatio = Math.max(0, Math.min(1, elapsedMs / safeMinMs));
       const initRatio = computeInitRatio();
+
+      // Smooth visual pacing envelope tied to elapsed launch time and letter-building progress
+      // so fast initialization never jumps abruptly from 4% straight to 68% on frame 1.
+      const easedTime = 1 - Math.pow(1 - timeRatio, 1.35);
+      const letterProgress = Math.max(0, Math.min(1, elapsedMs / Math.max(1, buildDurationMs)));
+      const pacedRatio = 0.05 + (easedTime * 0.65 + letterProgress * 0.35) * 0.93;
 
       // Strictly never reach 100% until BOTH initialization is complete AND minimum display time elapsed
       if (!initComplete) {
-        const raw = Math.round((initRatio * 0.76 + timeRatio * 0.16) * 100);
+        // Real initialization ceiling: stay honest when startup is slow or waiting on a stage
+        const initCeiling = Math.min(0.92, 0.14 + initRatio * 0.78);
+        const raw = Math.round(Math.min(pacedRatio, initCeiling) * 100);
         return Math.max(lastProgressPct, Math.min(92, raw));
       }
       if (elapsedMs < minDurationMs) {
-        const raw = Math.round((0.68 + timeRatio * 0.30) * 100);
+        const raw = Math.round(pacedRatio * 100);
         return Math.max(lastProgressPct, Math.min(98, raw));
       }
       return 100;
+    }
+
+    function resolvePacedStageLabel(pct) {
+      if (pct >= 100) return 'Park ready!';
+      let chosen = STAGE_LABEL_MILESTONES[0].label;
+      for (let i = 0; i < STAGE_LABEL_MILESTONES.length; i++) {
+        const m = STAGE_LABEL_MILESTONES[i];
+        if (pct >= m.minPct && (completedStages.has(m.key) || initComplete)) {
+          chosen = m.label;
+        }
+      }
+      return chosen;
     }
 
     function updateProgressUi(pct, label) {
@@ -664,7 +693,7 @@
       const elapsedMs = Math.max(0, nowFn() - startedAt);
       updateDogAndTitleFrame(elapsedMs);
       const pct = computeVisualProgressPct(elapsedMs);
-      updateProgressUi(pct);
+      updateProgressUi(pct, resolvePacedStageLabel(pct));
       if (maybeComplete(elapsedMs)) return;
 
       if (typeof requestAnimationFrame === 'function') {
@@ -755,6 +784,9 @@
         startedAt = nowFn();
 
         buildLetterDomNodes();
+        if (window.BarkitectViewport && typeof window.BarkitectViewport.scheduleSync === 'function') {
+          window.BarkitectViewport.scheduleSync();
+        }
         if (overlayEl) {
           overlayEl.classList.remove('hidden', 'is-exiting', 'has-error');
           setAttr(overlayEl, 'aria-hidden', 'false');
@@ -809,7 +841,7 @@
         completedStages.add(stageKey);
         const elapsedMs = Math.max(0, nowFn() - startedAt);
         const pct = computeVisualProgressPct(elapsedMs);
-        updateProgressUi(pct, stageLabel);
+        updateProgressUi(pct, elapsedMs > 250 ? (stageLabel || resolvePacedStageLabel(pct)) : resolvePacedStageLabel(pct));
       },
 
       markInitComplete() {
@@ -818,7 +850,7 @@
         initComplete = true;
         const elapsedMs = Math.max(0, nowFn() - startedAt);
         const pct = computeVisualProgressPct(elapsedMs);
-        updateProgressUi(pct, elapsedMs >= minDurationMs ? 'Park ready!' : 'Finishing park preparations…');
+        updateProgressUi(pct, elapsedMs >= minDurationMs ? 'Park ready!' : resolvePacedStageLabel(pct));
         maybeComplete(elapsedMs);
       },
 
