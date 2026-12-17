@@ -425,7 +425,7 @@ test('ID3. iPhone Duo unfolded inner display (landscape, near-square, and iOS st
 });
 
 test('ID4. Live folding & unfolding during splash and gameplay expands and shrinks cleanly, with strict portrait guard and stabilized landscape return', async () => {
-  const env = createIphoneDuoSandbox({ innerWidth: 1180, innerHeight: 820, dpr: 3, bootHooks: { overrideMinDurationMs: 3000 } });
+  const env = createIphoneDuoSandbox({ innerWidth: 1180, innerHeight: 820, dpr: 3, bootHooks: { overrideMinDurationMs: 6000 } });
   await env.boot();
   assert.equal(env.LoadingScreen.isActive(), true);
   assert.equal(env.cssVars.get('--vp-w'), '1180px');
@@ -455,7 +455,7 @@ test('ID4. Live folding & unfolding during splash and gameplay expands and shrin
 
   // Finish splash and confirm active gameplay canvases scale to unfolded inner landscape (1180x820 @ capped 2x DPR)
   env.setViewport(1180, 820, { orientationChange: true });
-  env.advanceTime(3500);
+  env.advanceTime(6500);
   assert.equal(env.LoadingScreen.isActive(), false);
   const glCanvas = env.document.getElementById('park-gl-canvas');
   assert.equal(glCanvas.width, 2360, '3D canvas backing width must match unfolded 1180 * 2x capped DPR');
@@ -472,8 +472,8 @@ test('ID4. Live folding & unfolding during splash and gameplay expands and shrin
 });
 
 test('ID5. Progress bar paces smoothly without jumping to 68% on fast init, stays honest on slow init, and keeps dog/letter animation intact', async () => {
-  // Fast init case (completes in <20ms inside a 4000ms launch window)
-  const envFast = createIphoneDuoSandbox({ innerWidth: 1180, innerHeight: 820, bootHooks: { overrideMinDurationMs: 4000 } });
+  // Fast init case (completes in <20ms inside a 7000ms launch window)
+  const envFast = createIphoneDuoSandbox({ innerWidth: 1180, innerHeight: 820, bootHooks: { overrideMinDurationMs: 7000 } });
   await envFast.boot();
 
   // Immediately after fast init finishes (~0ms elapsed), progress MUST NOT jump to 68%
@@ -481,9 +481,9 @@ test('ID5. Progress bar paces smoothly without jumping to 68% on fast init, stay
   assert.equal(earlyDiag.initComplete, true);
   assert.ok(earlyDiag.lastProgressPct <= 15, `Progress must not jump abruptly after fast init (got ${earlyDiag.lastProgressPct}%)`);
 
-  // Sample progress across the 4000ms launch window: strictly monotonic and smoothly paced
+  // Sample progress across the 7000ms launch window: strictly monotonic and smoothly paced
   const samples = [earlyDiag.lastProgressPct];
-  for (const step of [400, 800, 800, 800, 800]) {
+  for (const step of [700, 1400, 1400, 1400, 1400]) {
     envFast.advanceTime(step);
     const snap = envFast.LoadingScreen.getDiagnostics();
     samples.push(snap.lastProgressPct);
@@ -491,12 +491,12 @@ test('ID5. Progress bar paces smoothly without jumping to 68% on fast init, stay
   for (let i = 1; i < samples.length; i++) {
     assert.ok(samples[i] >= samples[i - 1], `Progress must never move backward (${samples.join(' -> ')})`);
   }
-  assert.ok(samples[1] >= 12 && samples[1] <= 38, `At 400ms/4000ms expected smooth early progress, got ${samples[1]}%`);
-  assert.ok(samples[3] >= 48 && samples[3] <= 84, `At 2000ms/4000ms expected mid-range progress, got ${samples[3]}%`);
-  assert.ok(samples[samples.length - 1] < 100, `At 3600ms/4000ms must still be <100%, got ${samples[samples.length - 1]}%`);
+  assert.ok(samples[1] >= 12 && samples[1] <= 38, `At 700ms/7000ms expected smooth early progress, got ${samples[1]}%`);
+  assert.ok(samples[3] >= 48 && samples[3] <= 84, `At 3500ms/7000ms expected mid-range progress, got ${samples[3]}%`);
+  assert.ok(samples[samples.length - 1] < 100, `At 6300ms/7000ms must still be <100%, got ${samples[samples.length - 1]}%`);
 
   // Complete remaining window + fade out
-  envFast.advanceTime(900);
+  envFast.advanceTime(1300);
   const done = envFast.LoadingScreen.getDiagnostics();
   assert.equal(done.active, false);
   assert.equal(done.lastProgressPct, 100);
@@ -508,12 +508,12 @@ test('ID5. Progress bar paces smoothly without jumping to 68% on fast init, stay
     innerWidth: 1180,
     innerHeight: 820,
     bootHooks: {
-      overrideMinDurationMs: 2200,
+      overrideMinDurationMs: 6200,
       deferInitComplete(resolve) { finishInit = resolve; }
     }
   });
   await envSlow.boot();
-  envSlow.advanceTime(3500);
+  envSlow.advanceTime(7500);
   const stalled = envSlow.LoadingScreen.getDiagnostics();
   assert.equal(stalled.active, true);
   assert.ok(stalled.lastProgressPct <= 92, `Slow init must stay <= 92% until ready (got ${stalled.lastProgressPct}%)`);

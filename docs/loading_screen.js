@@ -1,8 +1,8 @@
 (function () {
   const B = (window.Barkitect = window.Barkitect || {});
 
-  const MIN_DURATION_MS = 2000;
-  const MAX_DURATION_MS = 6000;
+  const MIN_DURATION_MS = 6000;
+  const MAX_DURATION_MS = 8000;
   const MESSAGE_INTERVAL_MS = 2000;
   const MESSAGE_FADE_MS = 190;
   const FADE_OUT_MS = 320;
@@ -163,9 +163,9 @@
     let active = false;
     let hasCompletedFreshLaunch = false;
     let startedAt = 0;
-    let minDurationMs = 3500;
-    let buildDurationMs = 2400;
-    let celebrationDurationMs = 780;
+    let minDurationMs = 7000;
+    let buildDurationMs = 5040;
+    let celebrationDurationMs = 1960;
     let initComplete = false;
     let initFailed = false;
     let dismissalScheduled = false;
@@ -735,6 +735,7 @@
           hasCompletedFreshLaunch,
           minDurationMs,
           buildDurationMs,
+          celebrationDurationMs,
           initComplete,
           initFailed,
           dismissalScheduled,
@@ -789,9 +790,10 @@
           ? Math.max(MIN_DURATION_MS, Math.min(MAX_DURATION_MS, Math.round(options.overrideMinDurationMs)))
           : pickRandomMinDurationMs(rngFn);
 
-        // Scale dog build choreography gracefully within the chosen 2-6s launch window
-        buildDurationMs = Math.max(1400, Math.min(3200, Math.round(minDurationMs * 0.68)));
-        celebrationDurationMs = Math.min(860, Math.max(460, minDurationMs - buildDurationMs));
+        // Scale Barkedore's letter-building choreography cleanly across the 6-8s launch window:
+        // relaxed 4.5-5.5s letter build followed by a 1.5-2.2s proud celebration beat
+        buildDurationMs = Math.max(4500, Math.min(5500, Math.round(minDurationMs * 0.72)));
+        celebrationDurationMs = Math.min(2200, Math.max(1500, minDurationMs - buildDurationMs));
         startedAt = nowFn();
 
         buildLetterDomNodes();

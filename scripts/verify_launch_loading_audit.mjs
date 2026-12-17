@@ -450,7 +450,7 @@ function makeReturningParkStorage(savedSimSpeed = 0, extra = {}) {
   const storage = createStorageMock();
   const seed = createLaunchSandbox({
     storage,
-    bootHooks: { overrideMinDurationMs: 2000 }
+    bootHooks: { overrideMinDurationMs: 6000 }
   });
   // Put game into a returning park state (Day 5, tutorial completed, $1450 cash)
   const st = seed.QA.getState();
@@ -467,7 +467,7 @@ function makeReturningParkStorage(savedSimSpeed = 0, extra = {}) {
   return storage;
 }
 
-test('L1. Fresh launch displays branded loading screen with random 2-6s duration across launches', async () => {
+test('L1. Fresh launch displays branded loading screen with random 6-8s duration across launches', async () => {
   const env = createLaunchSandbox();
   const LS = env.LoadingScreen;
 
@@ -475,12 +475,12 @@ test('L1. Fresh launch displays branded loading screen with random 2-6s duration
   const samples = [];
   for (let i = 0; i < 50; i++) {
     const d = LS.pickRandomMinDurationMs();
-    assert.ok(d >= 2000 && d <= 6000, `Duration ${d}ms out of [2000, 6000] bounds`);
+    assert.ok(d >= 6000 && d <= 8000, `Duration ${d}ms out of [6000, 8000] bounds`);
     samples.push(d);
   }
   const uniqueCount = new Set(samples).size;
   assert.ok(uniqueCount >= 20, `Expected high random duration variety, got ${uniqueCount} unique values`);
-  assert.ok(Math.min(...samples) < 3500 && Math.max(...samples) > 4500, 'Random durations should span lower and upper ranges');
+  assert.ok(Math.min(...samples) < 6750 && Math.max(...samples) > 7250, 'Random durations should span lower and upper ranges');
 
   await env.bootFreshLaunch();
   const overlay = env.document.getElementById('launch-loading-screen');
@@ -489,11 +489,11 @@ test('L1. Fresh launch displays branded loading screen with random 2-6s duration
   assert.equal(env.getAudioCalls(), 0, 'Loading screen must remain strictly silent (zero audio calls)');
 });
 
-test('L2. Fast initialization runs in parallel and waits cleanly for the random 2-6s minimum duration without faking 100%', async () => {
+test('L2. Fast initialization runs in parallel and waits cleanly for the random 6-8s minimum duration without faking 100%', async () => {
   const stagesSeen = [];
   const env = createLaunchSandbox({
     bootHooks: {
-      overrideMinDurationMs: 3600,
+      overrideMinDurationMs: 7000,
       onStage(stageKey) { stagesSeen.push(stageKey); }
     }
   });
@@ -504,14 +504,14 @@ test('L2. Fast initialization runs in parallel and waits cleanly for the random 
   assert.equal(env.LoadingScreen.isActive(), true, 'Must stay visible while minimum duration has not elapsed');
   assert.equal(env.QA.getState().isBootLoading, true, 'Simulation boot gate must stay locked during loading');
 
-  // At 2000ms (< 3600ms), progress must be below 100% and loading screen still active
-  env.advanceTime(2000);
+  // At 4000ms (< 7000ms), progress must be below 100% and loading screen still active
+  env.advanceTime(4000);
   const mid = env.LoadingScreen.getDiagnostics();
   assert.equal(mid.active, true);
   assert.ok(mid.lastProgressPct > 0 && mid.lastProgressPct < 100, `Expected honest <100% progress, got ${mid.lastProgressPct}%`);
 
-  // Once 3600ms + 320ms fade-out elapses, loading screen finishes and cleans up cleanly
-  env.advanceTime(2100);
+  // Once 7000ms + 320ms fade-out elapses, loading screen finishes and cleans up cleanly
+  env.advanceTime(3500);
   const done = env.LoadingScreen.getDiagnostics();
   assert.equal(done.active, false);
   assert.equal(done.hasCompletedFreshLaunch, true);
@@ -527,7 +527,7 @@ test('L3. Slow initialization extends cleanly past minimum duration and never fa
   let finishDeferredInit = null;
   const env = createLaunchSandbox({
     bootHooks: {
-      overrideMinDurationMs: 2200,
+      overrideMinDurationMs: 6200,
       deferInitComplete(resolveInit) {
         finishDeferredInit = resolveInit;
       }
@@ -536,8 +536,8 @@ test('L3. Slow initialization extends cleanly past minimum duration and never fa
   await env.bootFreshLaunch();
   assert.equal(typeof finishDeferredInit, 'function');
 
-  // Advance well past 2200ms while real initialization is still pending
-  env.advanceTime(4200);
+  // Advance well past 6200ms while real initialization is still pending
+  env.advanceTime(8200);
   const stillLoading = env.LoadingScreen.getDiagnostics();
   assert.equal(stillLoading.active, true, 'Loading screen must stay visible past min duration while init is incomplete');
   assert.equal(stillLoading.initComplete, false);
@@ -578,7 +578,7 @@ test('L4. Icon-exact articulated hard-hat puppy physically builds BARKITECT (onl
   let releaseInit = null;
   const env = createLaunchSandbox({
     bootHooks: {
-      overrideMinDurationMs: 5200,
+      overrideMinDurationMs: 7200,
       deferInitComplete(resolveInit) { releaseInit = resolveInit; }
     }
   });
@@ -587,6 +587,8 @@ test('L4. Icon-exact articulated hard-hat puppy physically builds BARKITECT (onl
   assert.deepEqual(Array.from(env.LoadingScreen.TITLE_ROWS), ['BARKITECT'], 'Title screen must only build BARKITECT');
   const diagStart = env.LoadingScreen.getDiagnostics();
   assert.equal(diagStart.animState.phase, 'building');
+  assert.ok(diagStart.buildDurationMs >= 4500 && diagStart.buildDurationMs <= 5500, `Expected relaxed 4.5-5.5s build, got ${diagStart.buildDurationMs}ms`);
+  assert.ok(diagStart.celebrationDurationMs >= 1500 && diagStart.celebrationDurationMs <= 2200, `Expected 1.5-2.2s celebration, got ${diagStart.celebrationDurationMs}ms`);
 
   // Verify letters actively transition through carrying (moving visibly toward target) -> placed
   let sawCarryingInMotion = false;
@@ -615,14 +617,14 @@ test('L4. Icon-exact articulated hard-hat puppy physically builds BARKITECT (onl
   assert.equal(cel.sparklesVisible, true);
 
   // If loading stays visible longer than celebration -> transitions smoothly into calm idle state
-  env.LoadingScreen.stepForTest(diagStart.buildDurationMs + 2500);
+  env.LoadingScreen.stepForTest(diagStart.buildDurationMs + diagStart.celebrationDurationMs + 250);
   const idle = env.LoadingScreen.getDiagnostics().animState;
   assert.equal(idle.phase, 'idle');
   assert.equal(idle.placedTitle, 'BARKITECT');
   assert.equal(env.getAudioCalls(), 0, 'Title animation and celebration must remain silent');
 
   releaseInit();
-  env.advanceTime(6000);
+  env.advanceTime(8000);
   assert.equal(env.LoadingScreen.isActive(), false);
 });
 
@@ -665,7 +667,7 @@ test('L6. Initialization failure displays clear Retry UI, preserves saved data, 
   const env = createLaunchSandbox({
     storage,
     bootHooks: {
-      overrideMinDurationMs: 2100,
+      overrideMinDurationMs: 6000,
       onStage(stageKey) {
         if (stageKey === 'world' && failOnce) {
           failOnce = false;
@@ -686,7 +688,7 @@ test('L6. Initialization failure displays clear Retry UI, preserves saved data, 
   // Tap Retry -> recovers cleanly, preserves $1450 Day 5 park, and finishes without duplicating systems
   env.document.getElementById('loading-retry-btn').click();
   assert.equal(errPanel.classList.contains('hidden'), true, 'Error panel must hide when Retry starts');
-  env.advanceTime(2600);
+  env.advanceTime(6600);
 
   const st = env.QA.getState();
   const meta = env.QA.getBootMeta();
@@ -705,7 +707,7 @@ test('L7. Simulation stays frozen during loading, returning parks start at 1x (e
   const stalePausedStorage = makeReturningParkStorage(0);
   const envA = createLaunchSandbox({
     storage: stalePausedStorage,
-    bootHooks: { overrideMinDurationMs: 2200 }
+    bootHooks: { overrideMinDurationMs: 6000 }
   });
   await envA.bootFreshLaunch();
 
@@ -717,7 +719,7 @@ test('L7. Simulation stays frozen during loading, returning parks start at 1x (e
   assert.equal(envA.QA.getState().elapsedSec, elapsedBefore, 'elapsedSec must not advance during loading screen');
 
   // After loading screen completes -> normal 1x unpaused!
-  envA.advanceTime(2700);
+  envA.advanceTime(6600);
   assert.equal(envA.QA.getState().isBootLoading, false);
   assert.equal(envA.QA.getState().simSpeed, 1, 'Returning fresh launch must start at normal 1x speed (not paused)');
   const activeSpeedBtn = envA.speedBtns.find((b) => b.classList.contains('active'));
@@ -731,10 +733,10 @@ test('L7. Simulation stays frozen during loading, returning parks start at 1x (e
   // Case B: Brand-new park with Tutorial Step 0 active keeps Step 0 intro pause until "Let's Go"
   const envFresh = createLaunchSandbox({
     storage: createStorageMock(),
-    bootHooks: { overrideMinDurationMs: 2000 }
+    bootHooks: { overrideMinDurationMs: 6000 }
   });
   await envFresh.bootFreshLaunch();
-  envFresh.advanceTime(2600);
+  envFresh.advanceTime(6600);
   assert.equal(envFresh.QA.getState().tutorialStep, 0);
   assert.equal(envFresh.QA.getState().tutorialIntroConfirmed, false);
   assert.equal(envFresh.QA.getState().simSpeed, 0, 'Brand-new Step 0 intro pause must be preserved');
@@ -747,10 +749,10 @@ test('L7. Simulation stays frozen during loading, returning parks start at 1x (e
   });
   const envModal = createLaunchSandbox({
     storage: pendingSummaryStorage,
-    bootHooks: { overrideMinDurationMs: 2000 }
+    bootHooks: { overrideMinDurationMs: 6000 }
   });
   await envModal.bootFreshLaunch();
-  envModal.advanceTime(2600);
+  envModal.advanceTime(6600);
   assert.equal(envModal.QA.getState().activeModal, 'monthlySummary');
   assert.equal(envModal.QA.getState().simSpeed, 0);
   envModal.QA.closeModal();
@@ -761,10 +763,10 @@ test('L8. Effective speed serialization prevents temporary build/menu pauses fro
   const storage = makeReturningParkStorage(1);
   const env = createLaunchSandbox({
     storage,
-    bootHooks: { overrideMinDurationMs: 2000 }
+    bootHooks: { overrideMinDurationMs: 6000 }
   });
   await env.bootFreshLaunch();
-  env.advanceTime(2600);
+  env.advanceTime(6600);
 
   // Player sets speed to 3x, enters build mode (auto-paused to 0x), and autosave fires
   env.QA.PauseManager.requestSpeed(3);
@@ -782,10 +784,10 @@ test('L9. Background/resume (visibilitychange, pageshow, Android onPause/onResum
   const storage = makeReturningParkStorage(1);
   const env = createLaunchSandbox({
     storage,
-    bootHooks: { overrideMinDurationMs: 2000 }
+    bootHooks: { overrideMinDurationMs: 6000 }
   });
   await env.bootFreshLaunch();
-  env.advanceTime(2600);
+  env.advanceTime(6600);
   assert.equal(env.LoadingScreen.isActive(), false);
   assert.equal(env.QA.getState().simSpeed, 1);
 
@@ -842,12 +844,12 @@ test('L10. Safe PWA service worker update saves progress without auto-reloading,
   const storage = makeReturningParkStorage(1);
   const env = createLaunchSandbox({
     storage,
-    bootHooks: { overrideMinDurationMs: 2000 },
+    bootHooks: { overrideMinDurationMs: 6000 },
     withServiceWorker: true,
     hasSwController: true
   });
   await env.bootFreshLaunch();
-  env.advanceTime(2600);
+  env.advanceTime(6600);
 
   // Trigger a duplicate DOMContentLoaded -> must be ignored by single-init guard
   const attemptsBefore = env.QA.getBootMeta().initAttemptCount;

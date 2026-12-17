@@ -326,7 +326,7 @@ function createOrientationSandbox(opts = {}) {
 
   windowObj.Barkitect.__BOOT_TEST_HOOKS__ = {
     nowFn: () => virtualNow,
-    overrideMinDurationMs: opts.overrideMinDurationMs ?? 2400,
+    overrideMinDurationMs: opts.overrideMinDurationMs ?? 6000,
     ...(opts.bootHooks || {})
   };
 
@@ -399,7 +399,7 @@ function createOrientationSandbox(opts = {}) {
     await Promise.resolve();
     await Promise.resolve();
     if (finishSplash) {
-      advanceTime(3200, 20);
+      advanceTime(6600, 20);
     }
   }
 
@@ -685,7 +685,7 @@ test('M5. Portrait transitions preserve open menus, decision modals, build/reloc
 // M6. Portrait on Application Launch (Immediate Even on Launch Splash!)
 // =========================================================================
 test('M6. Launching in portrait shows rotate warning immediately even over launch splash and stays paused until rotated to landscape', async () => {
-  const env = createOrientationSandbox({ innerWidth: 390, innerHeight: 844, overrideMinDurationMs: 2500 });
+  const env = createOrientationSandbox({ innerWidth: 390, innerHeight: 844, overrideMinDurationMs: 6000 });
   await env.boot(false); // Frame 0 while splash is active!
 
   const st = env.QA.getState();
@@ -696,7 +696,7 @@ test('M6. Launching in portrait shows rotate warning immediately even over launc
   assert.equal(st.simSpeed, 0);
 
   // Let boot splash finish while STILL in portrait
-  env.advanceTime(3200, 20);
+  env.advanceTime(6600, 20);
   assert.equal(st.isBootLoading, false);
   assert.equal(st.isPortraitBlocked, true);
   assert.equal(st.simSpeed, 0);

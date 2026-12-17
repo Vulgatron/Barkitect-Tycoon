@@ -836,8 +836,8 @@ test('10. Saving & reloading mid-tutorial restores exact Barkedore step state; R
 
 // 17. PWA sync & mobile landscape styling checks
 test('11. PWA service workers, HTML entries, and mobile landscape CSS are synchronized for Barkedore', () => {
-  assert.ok(docsSw.includes("barkitect-pwa-v40") && docsSw.includes("'./barkedore.js'"));
-  assert.ok(rootSw.includes("barkitect-pwa-v40") && rootSw.includes("'./docs/barkedore.js'"));
+  assert.ok(docsSw.includes("barkitect-pwa-v41") && docsSw.includes("'./barkedore.js'"));
+  assert.ok(rootSw.includes("barkitect-pwa-v41") && rootSw.includes("'./docs/barkedore.js'"));
   for (const layer of ['barkedore_full.png', 'barkedore_tail.png', 'barkedore_body.png', 'barkedore_head.png']) {
     assert.ok(docsSw.includes(`./icons/${layer}`), `docs/sw.js must precache ${layer}`);
     assert.ok(rootSw.includes(`./docs/icons/${layer}`), `sw.js must precache ${layer}`);
