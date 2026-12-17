@@ -643,10 +643,10 @@
               <path d="M 532 206 L 534.5 212 L 540.5 214.5 L 534.5 217 L 532 223 L 529.5 217 L 523.5 214.5 L 529.5 212 Z" fill="#38bdf8" stroke="#3a190a" stroke-width="1.3"/>
             </g>
 
-            <!-- Official Icon-Exact Articulated Barkedore Mascot Rig (3 extracted transparent cutout layers) -->
+            <!-- Official Icon-Exact Articulated Walking Barkedore Mascot Rig (6 extracted transparent cutout layers) -->
             <g id="loading-dog-mascot" data-mascot="barkedore" data-art-source="icon-cutout-rig" transform="translate(118, 232)">
-              <!-- Ground contact shadow -->
-              <ellipse cx="-2" cy="48" rx="42" ry="8" fill="rgba(6, 18, 28, 0.42)"/>
+              <!-- Dynamic ground contact shadow -->
+              <ellipse id="loading-dog-shadow" cx="-2" cy="48" rx="42" ry="8" fill="rgba(6, 18, 28, 0.42)"/>
 
               <!-- Articulated Plumed Tail Cutout Layer (exact pivot at 36.3, 8.9) -->
               <g id="loading-dog-tail" data-layer="tail">
@@ -658,16 +658,35 @@
               <!-- Leg compatibility anchor for loading_screen.js -->
               <g id="loading-dog-leg-br" aria-hidden="true"></g>
 
-              <!-- Articulated Seated Body, Chest Mane, Royal-Blue Collar & Gold Tag Cutout Layer -->
+              <!-- Articulated Torso & Stepping Paws (exact icon silhouette at 0 deg; alternating walk stride in motion) -->
               <g id="loading-dog-body" data-layer="body">
-                <g transform="translate(-41, -86) scale(0.28)">
-                  <g class="loading-dog-breathe">
-                    <image href="./icons/barkedore_body.png" x="0" y="0" width="376" height="488" preserveAspectRatio="xMidYMid meet"/>
+                <!-- Front-Left Stepping Paw (tucked cleanly behind chest mane; shoulder pivot -14.1, 12.6) -->
+                <g id="loading-dog-leg-fl" data-layer="leg-fl">
+                  <g transform="translate(-41, -86) scale(0.28)">
+                    <image href="./icons/barkedore_leg_fl.png" x="0" y="0" width="376" height="488" preserveAspectRatio="xMidYMid meet"/>
                   </g>
                 </g>
-                <g id="loading-dog-leg-bl" aria-hidden="true"></g>
-                <g id="loading-dog-leg-fl" aria-hidden="true"></g>
-                <g id="loading-dog-leg-fr" aria-hidden="true"></g>
+
+                <!-- Upper Torso, Chest Mane, Royal-Blue Collar & Gold Tag -->
+                <g transform="translate(-41, -86) scale(0.28)">
+                  <g class="loading-dog-breathe">
+                    <image href="./icons/barkedore_torso.png" x="0" y="0" width="376" height="488" preserveAspectRatio="xMidYMid meet"/>
+                  </g>
+                </g>
+
+                <!-- Rounded Hind Haunch & Back Paw (hip pivot 26.8, 15.9) -->
+                <g id="loading-dog-leg-bl" data-layer="leg-hind">
+                  <g transform="translate(-41, -86) scale(0.28)">
+                    <image href="./icons/barkedore_leg_hind.png" x="0" y="0" width="376" height="488" preserveAspectRatio="xMidYMid meet"/>
+                  </g>
+                </g>
+
+                <!-- Front-Right Stepping Paw (feathered shoulder blend; pivot 6.0, 9.8) -->
+                <g id="loading-dog-leg-fr" data-layer="leg-fr">
+                  <g transform="translate(-41, -86) scale(0.28)">
+                    <image href="./icons/barkedore_leg_fr.png" x="0" y="0" width="376" height="488" preserveAspectRatio="xMidYMid meet"/>
+                  </g>
+                </g>
               </g>
 
               <!-- Articulated Head, Yellow Ribbed Hard Hat & Tucked Drafting Pencil Cutout Layer -->

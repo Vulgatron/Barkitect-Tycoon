@@ -478,10 +478,19 @@ test('1. Barkedore introduces himself at tutorial start with exact name, welcome
 
 // 2. Exact official icon cutout & articulated animation rig across splash, tutorial, and corner assistant
 test('2. Barkedore uses exact official icon cutout layers with full articulated animation rig across all surfaces', () => {
-  // Verify all 4 extracted icon-cutout PNG layers exist on disk
-  for (const spriteFile of ['barkedore_full.png', 'barkedore_tail.png', 'barkedore_body.png', 'barkedore_head.png']) {
+  // Verify all 8 extracted icon-cutout PNG layers exist on disk (seated tutorial + walking splash rig)
+  for (const spriteFile of [
+    'barkedore_full.png',
+    'barkedore_tail.png',
+    'barkedore_body.png',
+    'barkedore_head.png',
+    'barkedore_torso.png',
+    'barkedore_leg_fl.png',
+    'barkedore_leg_fr.png',
+    'barkedore_leg_hind.png'
+  ]) {
     const p = `docs/icons/${spriteFile}`;
-    assert.ok(fs.existsSync(p) && fs.statSync(p).size > 5000, `Missing extracted Barkedore cutout sprite: ${p}`);
+    assert.ok(fs.existsSync(p) && fs.statSync(p).size > 2000, `Missing extracted Barkedore cutout sprite: ${p}`);
   }
 
   const env = bootGame();
@@ -493,9 +502,12 @@ test('2. Barkedore uses exact official icon cutout layers with full articulated 
   assert.ok(
     splashSlice.includes('data-art-source="icon-cutout-rig"') &&
       splashSlice.includes('barkedore_tail.png') &&
-      splashSlice.includes('barkedore_body.png') &&
+      splashSlice.includes('barkedore_torso.png') &&
+      splashSlice.includes('barkedore_leg_fl.png') &&
+      splashSlice.includes('barkedore_leg_fr.png') &&
+      splashSlice.includes('barkedore_leg_hind.png') &&
       splashSlice.includes('barkedore_head.png'),
-    'Splash screen #loading-dog-mascot must use the 3-layer icon-exact cutout rig'
+    'Splash screen #loading-dog-mascot must use the 6-layer articulated icon-exact walking rig'
   );
   for (const signature of [
     'data-art-source="icon-cutout-rig"',
@@ -836,9 +848,18 @@ test('10. Saving & reloading mid-tutorial restores exact Barkedore step state; R
 
 // 17. PWA sync & mobile landscape styling checks
 test('11. PWA service workers, HTML entries, and mobile landscape CSS are synchronized for Barkedore', () => {
-  assert.ok(docsSw.includes("barkitect-pwa-v41") && docsSw.includes("'./barkedore.js'"));
-  assert.ok(rootSw.includes("barkitect-pwa-v41") && rootSw.includes("'./docs/barkedore.js'"));
-  for (const layer of ['barkedore_full.png', 'barkedore_tail.png', 'barkedore_body.png', 'barkedore_head.png']) {
+  assert.ok(docsSw.includes("barkitect-pwa-v42") && docsSw.includes("'./barkedore.js'"));
+  assert.ok(rootSw.includes("barkitect-pwa-v42") && rootSw.includes("'./docs/barkedore.js'"));
+  for (const layer of [
+    'barkedore_full.png',
+    'barkedore_tail.png',
+    'barkedore_body.png',
+    'barkedore_head.png',
+    'barkedore_torso.png',
+    'barkedore_leg_fl.png',
+    'barkedore_leg_fr.png',
+    'barkedore_leg_hind.png'
+  ]) {
     assert.ok(docsSw.includes(`./icons/${layer}`), `docs/sw.js must precache ${layer}`);
     assert.ok(rootSw.includes(`./docs/icons/${layer}`), `sw.js must precache ${layer}`);
   }

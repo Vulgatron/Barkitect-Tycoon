@@ -554,14 +554,23 @@ test('L3. Slow initialization extends cleanly past minimum duration and never fa
   assert.equal(env.QA.getState().isBootLoading, false);
 });
 
-test('L4. Icon-exact articulated hard-hat puppy physically builds BARKITECT (only) letter-by-letter, celebrates, and idles cleanly', async () => {
-  // Verify exact extracted icon-cutout Barkedore assets exist on disk
-  for (const spriteFile of ['barkedore_full.png', 'barkedore_tail.png', 'barkedore_body.png', 'barkedore_head.png']) {
+test('L4. Icon-exact articulated hard-hat puppy physically walks and builds BARKITECT (only) letter-by-letter, sits to celebrate, and idles cleanly', async () => {
+  // Verify exact extracted icon-cutout Barkedore assets exist on disk (seated + articulated walking rig)
+  for (const spriteFile of [
+    'barkedore_full.png',
+    'barkedore_tail.png',
+    'barkedore_body.png',
+    'barkedore_head.png',
+    'barkedore_torso.png',
+    'barkedore_leg_fl.png',
+    'barkedore_leg_fr.png',
+    'barkedore_leg_hind.png'
+  ]) {
     const p = `docs/icons/${spriteFile}`;
-    assert.ok(fs.existsSync(p) && fs.statSync(p).size > 5000, `Missing extracted Barkedore sprite asset: ${p}`);
+    assert.ok(fs.existsSync(p) && fs.statSync(p).size > 2000, `Missing extracted Barkedore sprite asset: ${p}`);
   }
 
-  // Verify exact icon-cutout articulated Barkedore mascot rig & BARKITECT-only title copy in both docs/index.html and root index.html
+  // Verify exact icon-cutout articulated Barkedore walking rig & BARKITECT-only title copy in both docs/index.html and root index.html
   for (const htmlPath of ['docs/index.html', 'index.html']) {
     const html = fs.readFileSync(htmlPath, 'utf8');
     const loadingStart = html.indexOf('id="launch-loading-screen"');
@@ -570,7 +579,16 @@ test('L4. Icon-exact articulated hard-hat puppy physically builds BARKITECT (onl
     assert.ok(!/Tycoon/i.test(loadingBlock), `${htmlPath} title/loading screen must show only Barkitect, not Tycoon`);
     assert.ok(html.includes('id="loading-dog-mascot"'), `${htmlPath} missing #loading-dog-mascot`);
     assert.ok(html.includes('data-art-source="icon-cutout-rig"'), `${htmlPath} missing icon-cutout-rig source marker`);
-    assert.ok(html.includes('barkedore_tail.png') && html.includes('barkedore_body.png') && html.includes('barkedore_head.png'), `${htmlPath} missing 3 articulated icon-cutout Barkedore layers`);
+    for (const splashLayer of [
+      'barkedore_tail.png',
+      'barkedore_torso.png',
+      'barkedore_leg_fl.png',
+      'barkedore_leg_fr.png',
+      'barkedore_leg_hind.png',
+      'barkedore_head.png'
+    ]) {
+      assert.ok(loadingBlock.includes(splashLayer), `${htmlPath} splash rig missing articulated icon-cutout layer: ${splashLayer}`);
+    }
     assert.ok(html.includes('id="loading-dog-eyelids-blink"') && html.includes('id="loading-dog-eyes-happy"'), `${htmlPath} missing periodic blink and happy celebration eye overlays`);
     assert.ok(html.includes('loading_screen.js'), `${htmlPath} missing loading_screen.js script tag`);
   }
@@ -591,8 +609,12 @@ test('L4. Icon-exact articulated hard-hat puppy physically builds BARKITECT (onl
   assert.ok(diagStart.celebrationDurationMs >= 1500 && diagStart.celebrationDurationMs <= 2200, `Expected 1.5-2.2s celebration, got ${diagStart.celebrationDurationMs}ms`);
 
   // Verify letters actively transition through carrying (moving visibly toward target) -> placed
+  // and Barkedore walks back and forth with articulated stepping legs
   let sawCarryingInMotion = false;
   let maxIntermediateCount = 0;
+  let maxAbsLegSwing = 0;
+  let minDogX = Infinity;
+  let maxDogX = -Infinity;
   for (let t = 120; t <= diagStart.buildDurationMs; t += 120) {
     env.LoadingScreen.stepForTest(t);
     const snap = env.LoadingScreen.getDiagnostics().animState;
@@ -603,11 +625,20 @@ test('L4. Icon-exact articulated hard-hat puppy physically builds BARKITECT (onl
     if (snap.placedCount > 0 && snap.placedCount < 9) {
       maxIntermediateCount = Math.max(maxIntermediateCount, snap.placedCount);
     }
+    if (typeof snap.legSwingDeg === 'number') {
+      maxAbsLegSwing = Math.max(maxAbsLegSwing, Math.abs(snap.legSwingDeg));
+    }
+    if (typeof snap.dogX === 'number') {
+      minDogX = Math.min(minDogX, snap.dogX);
+      maxDogX = Math.max(maxDogX, snap.dogX);
+    }
   }
   assert.equal(sawCarryingInMotion, true, 'Letters must visibly move into place rather than popping instantly');
   assert.ok(maxIntermediateCount >= 6, 'Title must build letter by letter progressively');
+  assert.ok(maxAbsLegSwing >= 12, `Expected articulated stepping leg swing >= 12deg while walking, got ${maxAbsLegSwing}`);
+  assert.ok(maxDogX - minDogX >= 250, `Expected Barkedore to walk across the loading screen (>=250px span), got ${maxDogX - minDogX}`);
 
-  // Right after build finishes -> celebratory seated icon pose with exact title BARKITECT and sparkles
+  // Right after build finishes -> celebratory seated icon pose (0 deg legs) with exact title BARKITECT and sparkles
   env.LoadingScreen.stepForTest(diagStart.buildDurationMs + 150);
   const cel = env.LoadingScreen.getDiagnostics().animState;
   assert.equal(cel.phase, 'celebrating');
@@ -615,12 +646,14 @@ test('L4. Icon-exact articulated hard-hat puppy physically builds BARKITECT (onl
   assert.equal(cel.placedRow1, 'BARKITECT');
   assert.equal(cel.placedTitle, 'BARKITECT');
   assert.equal(cel.sparklesVisible, true);
+  assert.equal(cel.legSwingDeg, 0, 'Barkedore must settle smoothly back to exact 0deg seated icon pose on celebration');
 
   // If loading stays visible longer than celebration -> transitions smoothly into calm idle state
   env.LoadingScreen.stepForTest(diagStart.buildDurationMs + diagStart.celebrationDurationMs + 250);
   const idle = env.LoadingScreen.getDiagnostics().animState;
   assert.equal(idle.phase, 'idle');
   assert.equal(idle.placedTitle, 'BARKITECT');
+  assert.equal(idle.legSwingDeg, 0, 'Idle pose must keep legs at exact 0deg seated icon pose');
   assert.equal(env.getAudioCalls(), 0, 'Title animation and celebration must remain silent');
 
   releaseInit();

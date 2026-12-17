@@ -1,4 +1,4 @@
-const CACHE_NAME = 'barkitect-pwa-v41';
+const CACHE_NAME = 'barkitect-pwa-v42';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -23,6 +23,10 @@ const PRECACHE_ASSETS = [
   './icons/barkedore_tail.png',
   './icons/barkedore_body.png',
   './icons/barkedore_head.png',
+  './icons/barkedore_torso.png',
+  './icons/barkedore_leg_fl.png',
+  './icons/barkedore_leg_fr.png',
+  './icons/barkedore_leg_hind.png',
   './textures/tex_park_grass.jpg',
   './textures/tex_park_brick.jpg',
   './textures/tex_park_wood.jpg',

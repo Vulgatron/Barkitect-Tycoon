@@ -208,6 +208,7 @@
     let dogCarryLetterEl = null;
     let dogHappyEyesEl = null;
     let dogBlinkEyelidsEl = null;
+    let dogShadowEl = null;
     let sparklesGroupEl = null;
     let letterEls = [];
 
@@ -225,6 +226,7 @@
       dogY: 224,
       dogFacing: 1,
       tailAngle: 0,
+      legSwingDeg: 0,
       sparklesVisible: false,
       letterPositions: slots.map((s) => ({
         char: s.char,
@@ -260,6 +262,7 @@
       dogCarryLetterEl = document.getElementById('loading-dog-carry-char');
       dogHappyEyesEl = document.getElementById('loading-dog-eyes-happy');
       dogBlinkEyelidsEl = document.getElementById('loading-dog-eyelids-blink');
+      dogShadowEl = document.getElementById('loading-dog-shadow');
       sparklesGroupEl = document.getElementById('loading-celebration-sparkles');
     }
 
@@ -465,37 +468,45 @@
         let carrying = false;
         let trotSpeed = 1;
 
+        let strideAmp = 1;
         if (localT < 0.64) {
           const moveT = easeInOutCubic(localT / 0.64);
           dogX = dockX + (activeSlot.x - 10 - dockX) * moveT;
-          dogY = dockY - Math.sin(moveT * Math.PI) * 10;
+          dogY = dockY - Math.sin(moveT * Math.PI) * 8;
           facing = 1;
           carrying = true;
           trotSpeed = 1.15;
+          // Gently ramp stride in/out at dock pickup and slot arrival
+          strideAmp = Math.sin(Math.min(1, localT / 0.64) * Math.PI * 0.85 + 0.15);
         } else if (localT < 0.80) {
           const placeT = (localT - 0.64) / 0.16;
           dogX = activeSlot.x - 10;
-          dogY = dockY - Math.sin(placeT * Math.PI) * 14;
+          dogY = dockY - Math.sin(placeT * Math.PI) * 12;
           facing = 1;
           carrying = false;
           trotSpeed = 0.25;
+          strideAmp = 0.18;
         } else {
           const retT = easeInOutCubic((localT - 0.80) / 0.20);
           if (activeIdx === totalLetters - 1) {
             dogX = (activeSlot.x - 10) + (celebrateX - (activeSlot.x - 10)) * retT;
             dogY = dockY + (celebrateY - dockY) * retT;
-            facing = 1;
+            // Face travel direction while walking back to center, easing smoothly into seated pose
+            facing = (celebrateX >= activeSlot.x - 10) ? 1 : -1;
+            strideAmp = Math.max(0, 1 - retT);
           } else {
             dogX = (activeSlot.x - 10) + (dockX - (activeSlot.x - 10)) * retT;
             dogY = dockY;
             facing = -1;
+            strideAmp = Math.sin(retT * Math.PI * 0.85 + 0.15);
           }
           carrying = false;
-          trotSpeed = 1.35;
+          trotSpeed = 1.3;
         }
 
-        const stride = Math.sin((elapsedMs / 1000) * 18 * trotSpeed);
-        const bob = Math.abs(Math.cos((elapsedMs / 1000) * 18 * trotSpeed)) * (trotSpeed > 0.4 ? 6 : 1.5);
+        const walkPhase = (elapsedMs / 1000) * 14.5 * Math.max(0.85, trotSpeed);
+        const stride = Math.sin(walkPhase) * strideAmp;
+        const bob = Math.abs(Math.cos(walkPhase)) * (strideAmp > 0.3 ? 5.5 * strideAmp : 1.2);
         const tailAngle = Math.sin((elapsedMs / 1000) * 13) * 15;
 
         animState.dogX = Math.round(dogX);
@@ -560,7 +571,7 @@
         animState.placedRow1 = r1;
         animState.placedTitle = r1;
 
-        applyDogTransform(dogX, dogY - bob, facing, stride, tailAngle, false, carrying ? activeSlot.char : null);
+        applyDogTransform(dogX, dogY - bob, facing, stride, tailAngle, false, carrying ? activeSlot.char : null, strideAmp, bob);
       } else {
         // All 9 letters of BARKITECT placed! Proud seated icon pose + tail wag + sparkles, then calm idle
         const postMs = elapsedMs - buildDurationMs;
@@ -600,7 +611,7 @@
         animState.dogFacing = 1; // Exact iconic seated front-3/4 orientation from the uploaded app icon
         animState.tailAngle = Math.round(tailAngle);
 
-        applyDogTransform(celebrateX, celebrateY - hop, 1, 0, tailAngle, true, null);
+        applyDogTransform(celebrateX, celebrateY - hop, 1, 0, tailAngle, true, null, 0, hop);
       }
 
       if (sparklesGroupEl) {
@@ -608,10 +619,12 @@
       }
     }
 
-    function applyDogTransform(x, y, facing, stride, tailAngle, proudSit, carryChar) {
-      // Keep the icon's exact iconic left-to-right pencil & seated pose when proudSit is true;
-      // gently flip horizontally only when trotting back left to pick up the next letter
-      const scaleX = proudSit ? 1 : (facing < 0 ? -1 : 1);
+    function applyDogTransform(x, y, facing, stride, tailAngle, proudSit, carryChar, strideAmp = 0, bobPx = 0) {
+      // Official icon faces 3/4 LEFT (nose on left, tail on right):
+      // - When walking RIGHT (facing > 0): flip horizontally (scaleX = -1) so nose leads forward toward the letter slot!
+      // - When walking LEFT (facing < 0): scaleX = 1 so nose leads back toward the supply dock!
+      // - When sitting proudly (proudSit): scaleX = 1 for the exact pixel-identical official icon pose!
+      const scaleX = proudSit ? 1 : (facing > 0 ? -1 : 1);
       if (dogGroupEl) {
         setAttr(dogGroupEl, 'transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${scaleX}, 1)`);
       }
@@ -619,18 +632,39 @@
         setAttr(dogTailEl, 'transform', `rotate(${tailAngle.toFixed(1)} 36.3 8.9)`);
       }
       if (dogHeadEl) {
-        const tilt = proudSit ? Math.sin(tailAngle * 0.08) * 3.2 : stride * 2.6;
+        const tilt = proudSit ? Math.sin(tailAngle * 0.08) * 3.2 : stride * 3.4;
         setAttr(dogHeadEl, 'transform', `rotate(${tilt.toFixed(1)} -4.0 -21.0)`);
       }
       if (dogBodyEl) {
-        const lean = proudSit ? 0 : 4.2;
+        // Gentle forward walking lean toward Barkedore's nose (-deg in unflipped space); exact 0 deg when seated
+        const lean = proudSit ? 0 : (-4.5 * strideAmp);
         setAttr(dogBodyEl, 'transform', `rotate(${lean.toFixed(1)} 1.0 47.3)`);
       }
-      const legSwing = proudSit ? 0 : stride * 13;
-      if (dogLegFL) setAttr(dogLegFL, 'transform', `rotate(${legSwing.toFixed(1)} -18 22)`);
-      if (dogLegFR) setAttr(dogLegFR, 'transform', `rotate(${(-legSwing).toFixed(1)} 4 22)`);
-      if (dogLegBL) setAttr(dogLegBL, 'transform', `rotate(${(-legSwing * 0.6).toFixed(1)} 20 26)`);
-      if (dogLegBR) setAttr(dogLegBR, 'transform', `rotate(${(legSwing * 0.6).toFixed(1)} 16 26)`);
+
+      // Articulated icon-cutout stepping legs: opposite-phase front paws with vertical paw lift + hind push;
+      // returns cleanly to exact 0 deg in proudSit so seated silhouette matches the official icon pixel-for-pixel!
+      const legSwing = proudSit ? 0 : (stride * 22);
+      const liftFL = proudSit ? 0 : Math.max(0, stride) * 3.6;
+      const liftFR = proudSit ? 0 : Math.max(0, -stride) * 3.6;
+      const hindSwing = proudSit ? 0 : (stride * 14);
+      animState.legSwingDeg = Math.round(legSwing);
+
+      if (dogLegFL) {
+        setAttr(dogLegFL, 'transform', `translate(0, ${(-liftFL).toFixed(1)}) rotate(${legSwing.toFixed(1)} -14.1 12.6)`);
+      }
+      if (dogLegFR) {
+        setAttr(dogLegFR, 'transform', `translate(0, ${(-liftFR).toFixed(1)}) rotate(${(-legSwing).toFixed(1)} 6.0 9.8)`);
+      }
+      if (dogLegBL) {
+        setAttr(dogLegBL, 'transform', `rotate(${hindSwing.toFixed(1)} 26.8 15.9)`);
+      }
+      if (dogLegBR) {
+        setAttr(dogLegBR, 'transform', `rotate(${(-hindSwing * 0.5).toFixed(1)} 16 26)`);
+      }
+      if (dogShadowEl) {
+        const shadowRx = Math.max(30, 42 - Math.abs(bobPx) * 0.65);
+        setAttr(dogShadowEl, 'rx', shadowRx.toFixed(1));
+      }
       if (dogHappyEyesEl) {
         const showHappy = !!(proudSit && animState.sparklesVisible);
         setAttr(dogHappyEyesEl, 'opacity', showHappy ? '1' : '0');
@@ -754,6 +788,7 @@
             carryingChar: animState.carryingChar,
             dogX: animState.dogX,
             dogY: animState.dogY,
+            legSwingDeg: animState.legSwingDeg,
             sparklesVisible: animState.sparklesVisible,
             letterPositions: animState.letterPositions.map((p) => Object.assign({}, p))
           }

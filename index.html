@@ -629,7 +629,7 @@
             </g>
 
             <g id="loading-dog-mascot" data-mascot="barkedore" data-art-source="icon-cutout-rig" transform="translate(118, 232)">
-              <ellipse cx="-2" cy="48" rx="42" ry="8" fill="rgba(6, 18, 28, 0.42)"/>
+              <ellipse id="loading-dog-shadow" cx="-2" cy="48" rx="42" ry="8" fill="rgba(6, 18, 28, 0.42)"/>
 
               <g id="loading-dog-tail" data-layer="tail">
                 <g transform="translate(-41, -86) scale(0.28)">
@@ -640,14 +640,29 @@
               <g id="loading-dog-leg-br" aria-hidden="true"></g>
 
               <g id="loading-dog-body" data-layer="body">
-                <g transform="translate(-41, -86) scale(0.28)">
-                  <g class="loading-dog-breathe">
-                    <image href="./docs/icons/barkedore_body.png" x="0" y="0" width="376" height="488" preserveAspectRatio="xMidYMid meet"/>
+                <g id="loading-dog-leg-fl" data-layer="leg-fl">
+                  <g transform="translate(-41, -86) scale(0.28)">
+                    <image href="./docs/icons/barkedore_leg_fl.png" x="0" y="0" width="376" height="488" preserveAspectRatio="xMidYMid meet"/>
                   </g>
                 </g>
-                <g id="loading-dog-leg-bl" aria-hidden="true"></g>
-                <g id="loading-dog-leg-fl" aria-hidden="true"></g>
-                <g id="loading-dog-leg-fr" aria-hidden="true"></g>
+
+                <g transform="translate(-41, -86) scale(0.28)">
+                  <g class="loading-dog-breathe">
+                    <image href="./docs/icons/barkedore_torso.png" x="0" y="0" width="376" height="488" preserveAspectRatio="xMidYMid meet"/>
+                  </g>
+                </g>
+
+                <g id="loading-dog-leg-bl" data-layer="leg-hind">
+                  <g transform="translate(-41, -86) scale(0.28)">
+                    <image href="./docs/icons/barkedore_leg_hind.png" x="0" y="0" width="376" height="488" preserveAspectRatio="xMidYMid meet"/>
+                  </g>
+                </g>
+
+                <g id="loading-dog-leg-fr" data-layer="leg-fr">
+                  <g transform="translate(-41, -86) scale(0.28)">
+                    <image href="./docs/icons/barkedore_leg_fr.png" x="0" y="0" width="376" height="488" preserveAspectRatio="xMidYMid meet"/>
+                  </g>
+                </g>
               </g>
 
               <g id="loading-dog-head" data-layer="head">
