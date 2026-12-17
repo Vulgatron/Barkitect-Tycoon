@@ -476,21 +476,55 @@ test('1. Barkedore introduces himself at tutorial start with exact name, welcome
   assert.equal(env.QA.isTutorialIntroPaused(), true, 'Tutorial must remain paused until Let\'s Go is tapped');
 });
 
-// 2. Exact splash screen mascot artwork reuse
-test('2. Barkedore reuses exact splash screen Golden Retriever hard-hat puppy artwork & articulated rig', () => {
+// 2. Exact official icon cutout & articulated animation rig across splash, tutorial, and corner assistant
+test('2. Barkedore uses exact official icon cutout layers with full articulated animation rig across all surfaces', () => {
+  // Verify all 4 extracted icon-cutout PNG layers exist on disk
+  for (const spriteFile of ['barkedore_full.png', 'barkedore_tail.png', 'barkedore_body.png', 'barkedore_head.png']) {
+    const p = `docs/icons/${spriteFile}`;
+    assert.ok(fs.existsSync(p) && fs.statSync(p).size > 5000, `Missing extracted Barkedore cutout sprite: ${p}`);
+  }
+
   const env = bootGame();
   const tutSvg = env.document.getElementById('barkedore-tutorial-avatar').innerHTML;
   const fabSvg = env.document.getElementById('barkedore-fab-avatar').innerHTML;
 
-  // Verify exact cel-shaded splash screen palette & anatomy paths are preserved
+  // Verify splash screen, docked tutorial companion, and corner assistant icon all use the exact icon-cutout rig
   const splashSlice = docsHtml.slice(docsHtml.indexOf('id="loading-dog-mascot"'));
-  assert.ok(splashSlice.includes('#f5b64c') && splashSlice.includes('#ffd038') && splashSlice.includes('#2668b3'));
-  for (const signature of ['#f5b64c', '#ffd038', '#3a190a', '#2668b3', '#e6a93c', '#ef8696', 'bd-tail', 'bd-head', 'bd-body', 'bd-hardhat']) {
-    assert.ok(tutSvg.includes(signature), `Docked Barkedore SVG must preserve splash rig token: ${signature}`);
+  assert.ok(
+    splashSlice.includes('data-art-source="icon-cutout-rig"') &&
+      splashSlice.includes('barkedore_tail.png') &&
+      splashSlice.includes('barkedore_body.png') &&
+      splashSlice.includes('barkedore_head.png'),
+    'Splash screen #loading-dog-mascot must use the 3-layer icon-exact cutout rig'
+  );
+  for (const signature of [
+    'data-art-source="icon-cutout-rig"',
+    'barkedore_tail.png',
+    'barkedore_body.png',
+    'barkedore_head.png',
+    'bd-tail',
+    'bd-body',
+    'bd-head',
+    'bd-eyelids-blink',
+    'bd-eyes-happy'
+  ]) {
+    assert.ok(tutSvg.includes(signature), `Docked Barkedore SVG must include articulated icon-cutout token: ${signature}`);
   }
-  for (const signature of ['#f5b64c', '#ffd038', '#3a190a', '#e6a93c', 'bd-head', 'bd-hardhat']) {
-    assert.ok(fabSvg.includes(signature), `Assistant portrait SVG must preserve splash head & hard hat token: ${signature}`);
+  for (const signature of [
+    'data-art-source="icon-cutout-rig"',
+    'barkedore_head.png',
+    'bd-head',
+    'bd-eyelids-blink',
+    'bd-eyes-happy'
+  ]) {
+    assert.ok(fabSvg.includes(signature), `Assistant corner portrait SVG must include animated icon head token: ${signature}`);
   }
+
+  // Verify frameless transparent tutorial cutout & full animation keyframes in CSS
+  assert.ok(docsCss.includes('background: transparent;'), 'Docked tutorial Barkedore must render as a clean frameless transparent cutout');
+  assert.ok(docsCss.includes('@keyframes barkedoreBlink'), 'Natural periodic blinking keyframes must exist');
+  assert.ok(docsCss.includes('@keyframes barkedoreBreathe'), 'Gentle breathing keyframes must exist');
+  assert.ok(docsCss.includes('@keyframes barkedoreCornerHeadIdle'), 'Subtle corner-icon head tilt keyframes must exist');
 });
 
 // 3. Consistent naming across HTML, JS, and UI surfaces
@@ -802,8 +836,12 @@ test('10. Saving & reloading mid-tutorial restores exact Barkedore step state; R
 
 // 17. PWA sync & mobile landscape styling checks
 test('11. PWA service workers, HTML entries, and mobile landscape CSS are synchronized for Barkedore', () => {
-  assert.ok(docsSw.includes("barkitect-pwa-v39") && docsSw.includes("'./barkedore.js'"));
-  assert.ok(rootSw.includes("barkitect-pwa-v39") && rootSw.includes("'./docs/barkedore.js'"));
+  assert.ok(docsSw.includes("barkitect-pwa-v40") && docsSw.includes("'./barkedore.js'"));
+  assert.ok(rootSw.includes("barkitect-pwa-v40") && rootSw.includes("'./docs/barkedore.js'"));
+  for (const layer of ['barkedore_full.png', 'barkedore_tail.png', 'barkedore_body.png', 'barkedore_head.png']) {
+    assert.ok(docsSw.includes(`./icons/${layer}`), `docs/sw.js must precache ${layer}`);
+    assert.ok(rootSw.includes(`./docs/icons/${layer}`), `sw.js must precache ${layer}`);
+  }
   assert.ok(docsHtml.includes('<script src="./barkedore.js"></script>'));
   assert.ok(rootHtml.includes('<script src="./docs/barkedore.js"></script>'));
   assert.ok(docsCss.includes('@media (max-height: 440px), (max-width: 840px)'));

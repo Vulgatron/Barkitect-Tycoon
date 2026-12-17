@@ -554,8 +554,14 @@ test('L3. Slow initialization extends cleanly past minimum duration and never fa
   assert.equal(env.QA.getState().isBootLoading, false);
 });
 
-test('L4. Cel-shaded app-icon hard-hat puppy physically builds BARKITECT (only) letter-by-letter, celebrates, and idles cleanly', async () => {
-  // Verify exact cel-shaded icon dog mascot artwork & BARKITECT-only title copy in both docs/index.html and root index.html
+test('L4. Icon-exact articulated hard-hat puppy physically builds BARKITECT (only) letter-by-letter, celebrates, and idles cleanly', async () => {
+  // Verify exact extracted icon-cutout Barkedore assets exist on disk
+  for (const spriteFile of ['barkedore_full.png', 'barkedore_tail.png', 'barkedore_body.png', 'barkedore_head.png']) {
+    const p = `docs/icons/${spriteFile}`;
+    assert.ok(fs.existsSync(p) && fs.statSync(p).size > 5000, `Missing extracted Barkedore sprite asset: ${p}`);
+  }
+
+  // Verify exact icon-cutout articulated Barkedore mascot rig & BARKITECT-only title copy in both docs/index.html and root index.html
   for (const htmlPath of ['docs/index.html', 'index.html']) {
     const html = fs.readFileSync(htmlPath, 'utf8');
     const loadingStart = html.indexOf('id="launch-loading-screen"');
@@ -563,11 +569,9 @@ test('L4. Cel-shaded app-icon hard-hat puppy physically builds BARKITECT (only) 
     assert.ok(loadingStart >= 0, `${htmlPath} missing #launch-loading-screen`);
     assert.ok(!/Tycoon/i.test(loadingBlock), `${htmlPath} title/loading screen must show only Barkitect, not Tycoon`);
     assert.ok(html.includes('id="loading-dog-mascot"'), `${htmlPath} missing #loading-dog-mascot`);
-    assert.ok(html.includes('stroke="#3a190a"'), `${htmlPath} missing bold cel-shaded #3a190a ink outlines`);
-    assert.ok(html.includes('#ffd038') && html.includes('#fff49c') && html.includes('#e49b1b'), `${htmlPath} missing 3-band cel-shaded yellow hard hat`);
-    assert.ok(html.includes('#e57b88') && html.includes('#9eaab8'), `${htmlPath} missing tucked wooden pencil with pink eraser & ferrule`);
-    assert.ok(html.includes('#2668b3') && html.includes('#ffd23f'), `${htmlPath} missing royal-blue collar & round gold tag`);
-    assert.ok(html.includes('#f5b64c') && html.includes('#fff0b0') && html.includes('#d47f26'), `${htmlPath} missing 3-band cel-shaded Golden Retriever fur palette`);
+    assert.ok(html.includes('data-art-source="icon-cutout-rig"'), `${htmlPath} missing icon-cutout-rig source marker`);
+    assert.ok(html.includes('barkedore_tail.png') && html.includes('barkedore_body.png') && html.includes('barkedore_head.png'), `${htmlPath} missing 3 articulated icon-cutout Barkedore layers`);
+    assert.ok(html.includes('id="loading-dog-eyelids-blink"') && html.includes('id="loading-dog-eyes-happy"'), `${htmlPath} missing periodic blink and happy celebration eye overlays`);
     assert.ok(html.includes('loading_screen.js'), `${htmlPath} missing loading_screen.js script tag`);
   }
 

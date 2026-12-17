@@ -206,6 +206,8 @@
     let dogLegBR = null;
     let dogCarryGroupEl = null;
     let dogCarryLetterEl = null;
+    let dogHappyEyesEl = null;
+    let dogBlinkEyelidsEl = null;
     let sparklesGroupEl = null;
     let letterEls = [];
 
@@ -256,6 +258,8 @@
       dogLegBR = document.getElementById('loading-dog-leg-br');
       dogCarryGroupEl = document.getElementById('loading-dog-carry');
       dogCarryLetterEl = document.getElementById('loading-dog-carry-char');
+      dogHappyEyesEl = document.getElementById('loading-dog-eyes-happy');
+      dogBlinkEyelidsEl = document.getElementById('loading-dog-eyelids-blink');
       sparklesGroupEl = document.getElementById('loading-celebration-sparkles');
     }
 
@@ -612,21 +616,28 @@
         setAttr(dogGroupEl, 'transform', `translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${scaleX}, 1)`);
       }
       if (dogTailEl) {
-        setAttr(dogTailEl, 'transform', `rotate(${tailAngle.toFixed(1)} 30 22)`);
+        setAttr(dogTailEl, 'transform', `rotate(${tailAngle.toFixed(1)} 36.3 8.9)`);
       }
       if (dogHeadEl) {
-        const tilt = proudSit ? Math.sin(tailAngle * 0.08) * 2.5 : stride * 2.4;
-        setAttr(dogHeadEl, 'transform', `rotate(${tilt.toFixed(1)} -2 -26)`);
+        const tilt = proudSit ? Math.sin(tailAngle * 0.08) * 3.2 : stride * 2.6;
+        setAttr(dogHeadEl, 'transform', `rotate(${tilt.toFixed(1)} -4.0 -21.0)`);
       }
       if (dogBodyEl) {
-        const lean = proudSit ? 0 : 4;
-        setAttr(dogBodyEl, 'transform', `rotate(${lean} 0 12)`);
+        const lean = proudSit ? 0 : 4.2;
+        setAttr(dogBodyEl, 'transform', `rotate(${lean.toFixed(1)} 1.0 47.3)`);
       }
       const legSwing = proudSit ? 0 : stride * 13;
       if (dogLegFL) setAttr(dogLegFL, 'transform', `rotate(${legSwing.toFixed(1)} -18 22)`);
       if (dogLegFR) setAttr(dogLegFR, 'transform', `rotate(${(-legSwing).toFixed(1)} 4 22)`);
       if (dogLegBL) setAttr(dogLegBL, 'transform', `rotate(${(-legSwing * 0.6).toFixed(1)} 20 26)`);
       if (dogLegBR) setAttr(dogLegBR, 'transform', `rotate(${(legSwing * 0.6).toFixed(1)} 16 26)`);
+      if (dogHappyEyesEl) {
+        const showHappy = !!(proudSit && animState.sparklesVisible);
+        setAttr(dogHappyEyesEl, 'opacity', showHappy ? '1' : '0');
+        if (dogBlinkEyelidsEl) {
+          setAttr(dogBlinkEyelidsEl, 'opacity', showHappy ? '0' : '1');
+        }
+      }
       if (dogCarryGroupEl) {
         setAttr(dogCarryGroupEl, 'opacity', carryChar ? '0.95' : '0');
       }

@@ -2922,32 +2922,32 @@ button.chip {
 .barkedore-tutorial-avatar {
   pointer-events: auto;
   position: relative;
-  width: 74px;
-  height: 82px;
+  width: 86px;
+  height: 112px;
   min-width: 48px;
   min-height: 48px;
-  padding: 2px;
+  padding: 0;
+  margin-bottom: -4px;
   flex-shrink: 0;
-  border-radius: 18px;
-  border: 1.5px solid rgba(244, 185, 66, 0.85);
-  background: radial-gradient(circle at 50% 38%, rgba(44, 114, 72, 0.92) 0%, rgba(13, 30, 22, 0.96) 78%);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 245, 190, 0.24);
+  border-radius: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
   cursor: pointer;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
   overflow: visible;
-  transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), filter 0.22s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 .barkedore-tutorial-avatar:hover {
-  transform: translateY(-2px) scale(1.03);
-  border-color: #fde68a;
+  transform: translateY(-3px) scale(1.04);
 }
 
 .barkedore-tutorial-avatar:active {
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 
 .barkedore-svg {
@@ -2955,29 +2955,48 @@ button.chip {
   width: 100%;
   height: 100%;
   overflow: visible;
-  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.32));
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.44)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+
+.barkedore-svg .bd-layer-img {
+  image-rendering: auto;
+}
+
+/* Unified 376x488 Articulated Puppet Rig Pivots (fill-box locks pivots identically across full, portrait & splash viewBoxes) */
+.barkedore-svg .bd-rig {
+  transform-box: fill-box;
+  transform-origin: 39.9% 97.5%;
+  animation: barkedoreGentleBounce 3.6s ease-in-out infinite;
 }
 
 .barkedore-svg .bd-tail {
   transform-box: fill-box;
-  transform-origin: 18% 82%;
-  animation: barkedoreTailIdle 2.2s ease-in-out infinite;
+  transform-origin: 73.4% 69.5%;
+  animation: barkedoreTailIdle 2.1s ease-in-out infinite;
+}
+
+.barkedore-svg .bd-body {
+  transform-box: fill-box;
+  transform-origin: 39.9% 97.5%;
+  animation: barkedoreBreathe 3.2s ease-in-out infinite;
 }
 
 .barkedore-svg .bd-head {
   transform-box: fill-box;
-  transform-origin: 50% 82%;
-  animation: barkedoreHeadIdle 3.4s ease-in-out infinite;
+  transform-origin: 35.1% 47.5%;
+  animation: barkedoreHeadIdle 3.8s ease-in-out infinite;
+}
+
+/* Natural periodic blinking across tutorial, assistant icon, and splash screen */
+.barkedore-svg .bd-eyelids-blink,
+#loading-dog-mascot .bd-eyelids-blink {
+  opacity: 0;
+  animation: barkedoreBlink 4.4s linear infinite;
 }
 
 .barkedore-svg .bd-eyes-happy {
   opacity: 0;
-  transition: opacity 0.18s ease;
-}
-
-.barkedore-svg .bd-eyes-normal {
-  opacity: 1;
-  transition: opacity 0.18s ease;
+  transition: opacity 0.16s ease;
 }
 
 .barkedore-svg .bd-sparkles {
@@ -2985,6 +3004,13 @@ button.chip {
   transform-box: fill-box;
   transform-origin: center;
   transition: opacity 0.2s ease;
+}
+
+/* Subtle breathing on splash screen body (exact planted-paw pivot inside 376x488 layer) */
+#loading-dog-mascot .loading-dog-breathe {
+  transform-box: fill-box;
+  transform-origin: 39.9% 97.5%;
+  animation: barkedoreBreathe 2.9s ease-in-out infinite;
 }
 
 /* Expressive Mood Animations (GPU transforms only) */
@@ -2995,7 +3021,7 @@ button.chip {
 }
 
 .barkedore-mood-welcome .bd-head {
-  animation: barkedoreHeadWelcome 1.1s ease-in-out infinite;
+  animation: barkedoreHeadWelcome 1.2s ease-in-out infinite;
 }
 
 .barkedore-mood-welcome .bd-sparkles,
@@ -3007,8 +3033,6 @@ button.chip {
 
 .barkedore-mood-celebrate .bd-rig,
 .barkedore-mood-proud .bd-rig {
-  transform-box: fill-box;
-  transform-origin: 50% 90%;
   animation: barkedoreHappyHop 0.72s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
 }
 
@@ -3017,13 +3041,14 @@ button.chip {
   opacity: 1;
 }
 
-.barkedore-mood-celebrate .bd-eyes-normal,
-.barkedore-mood-proud .bd-eyes-normal {
-  opacity: 0;
+.barkedore-mood-celebrate .bd-eyelids-blink,
+.barkedore-mood-proud .bd-eyelids-blink {
+  opacity: 0 !important;
+  animation: none;
 }
 
 .barkedore-mood-encourage .bd-head {
-  animation: barkedoreHeadTiltEncourage 1.3s ease-in-out infinite;
+  animation: barkedoreHeadTiltEncourage 1.35s ease-in-out infinite;
 }
 
 .barkedore-mood-encourage .bd-tail {
@@ -3031,18 +3056,16 @@ button.chip {
 }
 
 .barkedore-mood-hint .bd-head {
-  animation: barkedoreHeadTiltHint 1.6s ease-in-out infinite;
+  animation: barkedoreHeadTiltHint 1.65s ease-in-out infinite;
 }
 
-.barkedore-mood-hint.barkedore-tutorial-avatar {
-  border-color: #7dd3fc;
-  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.28), 0 10px 24px rgba(0, 0, 0, 0.44);
+.barkedore-mood-hint.barkedore-tutorial-avatar .barkedore-svg {
+  filter: drop-shadow(0 0 8px rgba(125, 211, 252, 0.72)) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.48));
 }
 
-.barkedore-mood-celebrate.barkedore-tutorial-avatar,
-.barkedore-mood-proud.barkedore-tutorial-avatar {
-  border-color: var(--meadow);
-  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.3), 0 10px 24px rgba(0, 0, 0, 0.44);
+.barkedore-mood-celebrate.barkedore-tutorial-avatar .barkedore-svg,
+.barkedore-mood-proud.barkedore-tutorial-avatar .barkedore-svg {
+  filter: drop-shadow(0 0 9px rgba(74, 222, 128, 0.68)) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.48));
 }
 
 /* Speech Bubble Presentation Layer (wraps existing #tutorial-card) */
@@ -3179,13 +3202,30 @@ button.chip {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 42%, rgba(44, 114, 72, 0.95) 0%, rgba(15, 38, 27, 0.98) 80%);
-  border: 1.5px solid rgba(255, 224, 120, 0.72);
+  background: radial-gradient(circle at 50% 42%, rgba(36, 98, 160, 0.92) 0%, rgba(15, 42, 74, 0.98) 82%);
+  border: 1.5px solid rgba(255, 224, 120, 0.78);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   flex-shrink: 0;
+}
+
+/* Subtle periodic blinking & gentle head tilt right inside the bottom-right corner icon */
+.barkedore-fab-avatar .barkedore-svg {
+  filter: none;
+}
+
+.barkedore-fab-avatar .bd-rig {
+  animation: none;
+}
+
+.barkedore-fab-avatar .bd-head {
+  animation: barkedoreCornerHeadIdle 4.8s ease-in-out infinite;
+}
+
+.barkedore-fab-avatar .bd-eyelids-blink {
+  animation: barkedoreBlink 4.8s linear infinite;
 }
 
 .barkedore-fab-label {
@@ -3232,16 +3272,24 @@ button.chip {
 }
 
 .barkedore-assistant-avatar {
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 40%, rgba(44, 114, 72, 0.95) 0%, rgba(15, 38, 27, 0.98) 80%);
+  background: radial-gradient(circle at 50% 40%, rgba(36, 98, 160, 0.92) 0%, rgba(15, 42, 74, 0.98) 82%);
   border: 1.5px solid rgba(244, 185, 66, 0.85);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   overflow: hidden;
+}
+
+.barkedore-assistant-avatar .barkedore-svg {
+  filter: none;
+}
+
+.barkedore-assistant-avatar .bd-rig {
+  animation: none;
 }
 
 .barkedore-assistant-title-wrap {
@@ -3320,39 +3368,59 @@ button.chip {
   }
 }
 
+@keyframes barkedoreGentleBounce {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes barkedoreBreathe {
+  0%, 100% { transform: scaleY(1) scaleX(1); }
+  50% { transform: scaleY(1.022) scaleX(0.99); }
+}
+
+@keyframes barkedoreBlink {
+  0%, 88%, 95%, 100% { opacity: 0; }
+  90.5%, 93% { opacity: 1; }
+}
+
 @keyframes barkedoreTailIdle {
-  0%, 100% { transform: rotate(-4deg); }
-  50% { transform: rotate(8deg); }
+  0%, 100% { transform: rotate(-5deg); }
+  50% { transform: rotate(9deg); }
 }
 
 @keyframes barkedoreTailWagFast {
-  0%, 100% { transform: rotate(-14deg); }
-  50% { transform: rotate(16deg); }
+  0%, 100% { transform: rotate(-15deg); }
+  50% { transform: rotate(17deg); }
 }
 
 @keyframes barkedoreHeadIdle {
-  0%, 100% { transform: rotate(0deg) translateY(0px); }
-  50% { transform: rotate(2.5deg) translateY(-1.2px); }
+  0%, 100% { transform: rotate(-1deg) translateY(0px); }
+  50% { transform: rotate(3.2deg) translateY(-2.5px); }
+}
+
+@keyframes barkedoreCornerHeadIdle {
+  0%, 100% { transform: rotate(-1.5deg); }
+  50% { transform: rotate(3.5deg); }
 }
 
 @keyframes barkedoreHeadWelcome {
-  0%, 100% { transform: rotate(-5deg) translateY(0px); }
-  50% { transform: rotate(6deg) translateY(-2.5px); }
+  0%, 100% { transform: rotate(-5.5deg) translateY(0px); }
+  50% { transform: rotate(6.5deg) translateY(-4px); }
 }
 
 @keyframes barkedoreHeadTiltEncourage {
-  0%, 100% { transform: rotate(-7deg) translateY(0px); }
-  50% { transform: rotate(-2deg) translateY(-1px); }
+  0%, 100% { transform: rotate(-8deg) translateY(0px); }
+  50% { transform: rotate(-2.5deg) translateY(-2px); }
 }
 
 @keyframes barkedoreHeadTiltHint {
-  0%, 100% { transform: rotate(7deg) translateY(0px); }
-  50% { transform: rotate(11deg) translateY(-1.8px); }
+  0%, 100% { transform: rotate(6.5deg) translateY(0px); }
+  50% { transform: rotate(11deg) translateY(-3px); }
 }
 
 @keyframes barkedoreHappyHop {
   0%, 100% { transform: translateY(0px) scale(1); }
-  45% { transform: translateY(-6px) scale(1.03); }
+  45% { transform: translateY(-16px) scale(1.035); }
 }
 
 @keyframes barkedoreSparklePop {
@@ -3373,13 +3441,13 @@ button.chip {
 /* Compact Mobile Landscape Safety (phones in landscape <= 440px height or <= 840px width) */
 @media (max-height: 440px), (max-width: 840px) {
   .barkedore-tutorial-wrap {
-    gap: 7px;
-    max-width: min(460px, 100%);
+    gap: 6px;
+    max-width: min(468px, 100%);
   }
   .barkedore-tutorial-avatar {
-    width: 56px;
-    height: 62px;
-    border-radius: 14px;
+    width: 62px;
+    height: 80px;
+    margin-bottom: -3px;
   }
   .barkedore-speech-bubble::before {
     bottom: 16px;
@@ -3416,9 +3484,13 @@ button.chip {
 
 @media (prefers-reduced-motion: reduce) {
   .barkedore-svg .bd-tail,
+  .barkedore-svg .bd-body,
   .barkedore-svg .bd-head,
   .barkedore-svg .bd-rig,
+  .barkedore-svg .bd-eyelids-blink,
   .barkedore-svg .bd-sparkles,
+  #loading-dog-mascot .bd-eyelids-blink,
+  #loading-dog-mascot .loading-dog-breathe,
   .barkedore-assistant-fab.is-waving {
     animation: none !important;
   }
