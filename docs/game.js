@@ -1,6 +1,6 @@
 (function () {
   const B = (window.Barkitect = window.Barkitect || {});
-  const { IsoMath, ParkNav, ParkRenderer, SaveCore, StaffSystem, RotationController, BallLauncherFetch } = B;
+  const { IsoMath, ParkNav, ParkRenderer, SaveCore, StaffSystem, RotationController, BallLauncherFetch, Barkedore } = B;
 
   const SAVE_KEY = SaveCore ? SaveCore.SAVE_KEY : 'barkitect_tycoon_pwa_v1';
   const GATE_LOCKED_MESSAGE = 'Build your park fence before placing the entrance gate.';
@@ -3556,12 +3556,16 @@
         triggerHaptic('warning');
         if (edgeCheck.reason === 'outside_bounds') {
           showToast('Cannot place fence outside owned park boundaries!');
+          if (Barkedore && isTutorialActive()) Barkedore.onPlayerMistake('Try placing that fence inside your bright owned meadow borders!');
         } else if (edgeCheck.reason === 'cuts_structure') {
           showToast('Cannot place a fence through an existing building!');
+          if (Barkedore && isTutorialActive()) Barkedore.onPlayerMistake('Ruff fit! Route your fence cleanly around existing buildings.');
         } else if (edgeCheck.reason === 'off_enclosure') {
           showToast('Gates must be placed on or closing a valid 2×3+ fenced enclosure.');
+          if (Barkedore && isTutorialActive()) Barkedore.onPlayerMistake('Good try! Place your Fence Gate right on an edge of your 2×3+ fenced loop.');
         } else {
           showToast(edgeCheck.feedbackMessage || GATE_LOCKED_MESSAGE);
+          if (Barkedore && isTutorialActive()) Barkedore.onPlayerMistake(edgeCheck.feedbackMessage || 'Finish enclosing at least a 2×3 fenced yard first, then add your Gate!');
         }
         return;
       }
@@ -3609,13 +3613,21 @@
       if (state.cash < def.cost) return showToast(`Need $${def.cost}!`);
       const placeCheck = evaluateStructurePlacement(park, tool.type, tx, ty, state.itemRotation);
       if (!placeCheck.valid) {
-        return showToast(
-          placeCheck.reason === 'outside_bounds'
-            ? 'Outside owned buildable land!'
-            : placeCheck.reason === 'fence_overlap'
-              ? 'Cannot build across an existing fence!'
-              : 'Space is blocked by another object!'
-        );
+        const reasonMsg = placeCheck.reason === 'outside_bounds'
+          ? 'Outside owned buildable land!'
+          : placeCheck.reason === 'fence_overlap'
+            ? 'Cannot build across an existing fence!'
+            : 'Space is blocked by another object!';
+        if (Barkedore && isTutorialActive()) {
+          Barkedore.onPlayerMistake(
+            placeCheck.reason === 'outside_bounds'
+              ? 'Sniff closer to the meadow! Place it inside your owned green grass tiles.'
+              : placeCheck.reason === 'fence_overlap'
+                ? 'Mind the fence! Pick a clear grass tile beside your fenced yard.'
+                : 'Spot is taken! Try a clear open grass tile nearby.'
+          );
+        }
+        return showToast(reasonMsg);
       }
       state.cash -= def.cost;
       park.todayExpense.builds += def.cost;
@@ -4358,6 +4370,7 @@
     if (!isTutorialIntroPaused()) return;
     state.tutorialIntroConfirmed = true;
     state.simSpeed = 1;
+    if (Barkedore) Barkedore.onIntroConfirmed();
     triggerHaptic('medium');
     saveState(true);
     updateHud();
@@ -4376,6 +4389,7 @@
       showToast('Tap "Let\'s Go" on the tutorial card to start your park!');
       return;
     }
+    if (Barkedore) Barkedore.onPlayerMistake();
     showToast(customMsg || `Tutorial Step ${state.tutorialStep + 1}/${TUTORIAL_STEPS.length}: ${spec.title} (or tap Skip)`);
   }
 
@@ -4546,6 +4560,7 @@
     triggerHaptic('medium');
 
     const isFinalStep = expectedStep >= TUTORIAL_STEPS.length - 1;
+    if (Barkedore) Barkedore.onStepCompleted(expectedStep, isFinalStep);
     const grantTxt = awardedGrant > 0
       ? (isFinalStep ? ` +$${awardedGrant} Graduation Bonus` : ` +$${awardedGrant} Grant`)
       : '';
@@ -4569,7 +4584,8 @@
     if (state.tutorialStep >= TUTORIAL_STEPS.length) {
       state.inspector = null;
       renderInspector();
-      showToast('🎉 Tutorial Complete! Full Park Unlocked!');
+      if (Barkedore) Barkedore.onTutorialFinished();
+      showToast('🎉 Tutorial Complete! Full Park Unlocked — tap Barkedore anytime for tips!');
       saveState(true);
       updateHud();
       return;
@@ -4648,6 +4664,32 @@
     }
   }
 
+  function buildBarkedoreContext(park) {
+    const active = isTutorialActive();
+    const activeStep = active ? state.tutorialStep : TUTORIAL_STEPS.length;
+    const viewStep = active ? getTutorialViewStep() : TUTORIAL_STEPS.length - 1;
+    const isReviewing = active && viewStep < activeStep;
+    const isAwaiting = active && !isReviewing && !!state.tutorialAwaitingContinue;
+    return {
+      state,
+      park,
+      catalog: CATALOG,
+      isTutorialActive: active,
+      isIntroPaused: isTutorialIntroPaused(),
+      isAwaiting,
+      isReviewing,
+      activeStep,
+      viewStep,
+      totalSteps: TUTORIAL_STEPS.length,
+      spec: active ? TUTORIAL_STEPS[viewStep] : null,
+      activeSpec: active ? TUTORIAL_STEPS[activeStep] : null,
+      nextSpec: active ? (TUTORIAL_STEPS[activeStep + 1] || null) : null,
+      gateStatus: park ? getGatePrerequisite(park) : { unlocked: false, solidFenceCount: 0 },
+      emergencyRepairCost,
+      nextPlotCost
+    };
+  }
+
   function updateTutorialUI() {
     document.querySelectorAll('.tutorial-spotlight').forEach((el) => el.classList.remove('tutorial-spotlight'));
     const card = document.getElementById('tutorial-card');
@@ -4657,6 +4699,9 @@
 
     if (!isTutorialActive() || state.isPhotoMode) {
       card.classList.add('hidden');
+      const bdWrap = document.getElementById('barkedore-tutorial-wrap');
+      if (bdWrap) bdWrap.classList.add('hidden');
+      if (Barkedore) Barkedore.syncTutorialPresentation(buildBarkedoreContext(park));
       return;
     }
     const activeStep = state.tutorialStep;
@@ -4763,6 +4808,10 @@
       document.querySelectorAll(sel).forEach((el) => {
         if (!el.classList.contains('hidden')) el.classList.add('tutorial-spotlight');
       });
+    }
+
+    if (Barkedore) {
+      Barkedore.syncTutorialPresentation(buildBarkedoreContext(park));
     }
   }
 
@@ -5429,6 +5478,7 @@
       tutorialLockNotice();
       return;
     }
+    if (Barkedore) Barkedore.closeAssistant();
     const prevModal = state.activeModal;
     if (prevModal && prevModal !== kind) {
       if (prevModal === 'importConfirm') {
@@ -6605,6 +6655,7 @@
         state.tool = { kind: 'inspect' };
         state.ghost = null;
         // Preserve claimedTutorialRewards so replaying never double-awards grants
+        if (Barkedore) Barkedore.onTutorialReplayed();
         saveState(true);
         closeModal();
         renderInspector();
@@ -6814,6 +6865,7 @@
         state.tool = { kind: 'inspect' };
         state.ghost = null;
         closeModal();
+        if (Barkedore) Barkedore.onTutorialSkipped();
         if (state.simSpeed === 0 && !PauseManager.hasExternalPause()) state.simSpeed = 1;
         showToast('Tutorial skipped — full park controls unlocked!');
         saveState(true);
@@ -7526,6 +7578,9 @@
       if (!isTutorialActive()) return;
       openModal('skipTutorialConfirm');
     };
+    if (Barkedore) {
+      Barkedore.wireDomEvents();
+    }
     const importFileInput = document.getElementById('save-import-file-input');
     if (importFileInput) {
       importFileInput.addEventListener('change', (e) => {
@@ -7841,6 +7896,7 @@
     if (portraitNow) {
       // Immediately cancel any in-flight landscape resume, abort any active object drag, & lock simulation in portrait
       if (abortActiveObjectDragRef) abortActiveObjectDragRef(true);
+      if (Barkedore) Barkedore.closeAssistant();
       clearLandscapeStabilizeTimer();
       if (overlay) overlay.classList.remove('hidden');
       const wasBlocked = !!state.isPortraitBlocked;
@@ -8098,6 +8154,9 @@
 
         if (!appBackgrounded) {
           simulateTick(dt);
+          if (Barkedore) {
+            Barkedore.tick(dt, buildBarkedoreContext(activePark()));
+          }
         }
 
         syncCanvasAndRenderFrame(cw, ch, ts, false);

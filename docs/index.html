@@ -340,31 +340,42 @@
         <button id="rotate-cancel-btn" class="banner-btn coral hidden" type="button">Cancel</button>
       </div>
       <div id="event-banner" class="banner banner-event hidden"></div>
-      <div id="tutorial-card" class="tutorial-card hidden" role="status" aria-live="polite">
-        <div class="tutorial-top">
-          <span id="tutorial-badge" class="tutorial-badge">STEP 1/12</span>
-          <strong id="tutorial-title" class="tutorial-title">Open for Business</strong>
-          <span id="tutorial-grant" class="tutorial-grant-pill hidden">Grant +$50</span>
-          <button id="tutorial-skip-btn" class="tutorial-skip-btn" type="button">Skip</button>
-        </div>
-        <div id="tutorial-body" class="tutorial-body"></div>
-        <div id="tutorial-visual-hint" class="tutorial-visual-hint hidden" aria-hidden="true"></div>
-        <div id="tutorial-progress-row" class="tutorial-progress-row hidden">
-          <div class="tutorial-progress-track"><div id="tutorial-progress-fill" class="tutorial-progress-fill" style="width:0%"></div></div>
-          <span id="tutorial-progress-lbl" class="tutorial-progress-lbl">$0 / $10</span>
-        </div>
-        <div id="tutorial-nav-row" class="tutorial-nav-row hidden">
-          <button id="tutorial-back-btn" class="tutorial-nav-btn" type="button">← Back</button>
-          <span id="tutorial-review-pill" class="tutorial-review-pill hidden">Reviewing Step</span>
-          <button id="tutorial-next-btn" class="tutorial-nav-btn primary hidden" type="button">Next →</button>
-        </div>
-        <div id="tutorial-confirm-row" class="tutorial-confirm-row hidden">
-          <span class="tutorial-paused-pill">⏸ Paused</span>
-          <button id="tutorial-confirm-btn" class="tutorial-confirm-btn" type="button">Let's Go</button>
-        </div>
-        <div id="tutorial-continue-row" class="tutorial-confirm-row hidden">
-          <span id="tutorial-complete-pill" class="tutorial-complete-pill">✓ Step Complete</span>
-          <button id="tutorial-continue-btn" class="tutorial-confirm-btn" type="button">Continue →</button>
+      <div id="barkedore-tutorial-wrap" class="barkedore-tutorial-wrap hidden">
+        <button id="barkedore-tutorial-avatar" class="barkedore-tutorial-avatar" type="button" title="Tap Barkedore for a hint!" aria-label="Barkedore, your park companion. Tap for a contextual hint."></button>
+        <div id="tutorial-card" class="tutorial-card barkedore-speech-bubble hidden" role="status" aria-live="polite">
+          <div id="barkedore-speaker-row" class="barkedore-speaker-row">
+            <span class="barkedore-paw-dot" aria-hidden="true">🐾</span>
+            <span id="barkedore-speaker-name" class="barkedore-speaker-name">Barkedore • Official Park Companion</span>
+          </div>
+          <div class="tutorial-top">
+            <span id="tutorial-badge" class="tutorial-badge">STEP 1/12</span>
+            <strong id="tutorial-title" class="tutorial-title">Open for Business</strong>
+            <span id="tutorial-grant" class="tutorial-grant-pill hidden">Grant +$50</span>
+            <button id="tutorial-skip-btn" class="tutorial-skip-btn" type="button">Skip</button>
+          </div>
+          <div id="tutorial-body" class="tutorial-body"></div>
+          <div id="barkedore-hint-strip" class="barkedore-hint-strip hidden" role="note">
+            <span class="barkedore-hint-ico" aria-hidden="true">💡</span>
+            <span id="barkedore-hint-text" class="barkedore-hint-text"></span>
+          </div>
+          <div id="tutorial-visual-hint" class="tutorial-visual-hint hidden" aria-hidden="true"></div>
+          <div id="tutorial-progress-row" class="tutorial-progress-row hidden">
+            <div class="tutorial-progress-track"><div id="tutorial-progress-fill" class="tutorial-progress-fill" style="width:0%"></div></div>
+            <span id="tutorial-progress-lbl" class="tutorial-progress-lbl">$0 / $10</span>
+          </div>
+          <div id="tutorial-nav-row" class="tutorial-nav-row hidden">
+            <button id="tutorial-back-btn" class="tutorial-nav-btn" type="button">← Back</button>
+            <span id="tutorial-review-pill" class="tutorial-review-pill hidden">Reviewing Step</span>
+            <button id="tutorial-next-btn" class="tutorial-nav-btn primary hidden" type="button">Next →</button>
+          </div>
+          <div id="tutorial-confirm-row" class="tutorial-confirm-row hidden">
+            <span class="tutorial-paused-pill">⏸ Paused</span>
+            <button id="tutorial-confirm-btn" class="tutorial-confirm-btn" type="button">Let's Go</button>
+          </div>
+          <div id="tutorial-continue-row" class="tutorial-confirm-row hidden">
+            <span id="tutorial-complete-pill" class="tutorial-complete-pill">✓ Step Complete</span>
+            <button id="tutorial-continue-btn" class="tutorial-confirm-btn" type="button">Continue →</button>
+          </div>
         </div>
       </div>
       <div id="toast-banner" class="banner banner-toast hidden"></div>
@@ -472,6 +483,24 @@
       </div>
       <div id="photo-flash" class="photo-flash hidden"></div>
     </div>
+
+    <!-- Optional Post-Tutorial Barkedore Park Assistant (Bottom-Right Companion Badge & Popover) -->
+    <button id="barkedore-assistant-fab" class="barkedore-assistant-fab hidden" type="button" title="Ask Barkedore for Park Tips" aria-label="Ask Barkedore for Park Tips" aria-expanded="false" aria-controls="barkedore-assistant-panel">
+      <span id="barkedore-fab-avatar" class="barkedore-fab-avatar" aria-hidden="true"></span>
+      <span class="barkedore-fab-label">Barkedore</span>
+    </button>
+    <aside id="barkedore-assistant-panel" class="barkedore-assistant-panel hidden" role="dialog" aria-label="Barkedore Park Companion Tips">
+      <div class="barkedore-assistant-header">
+        <div id="barkedore-assistant-avatar" class="barkedore-assistant-avatar" aria-hidden="true"></div>
+        <div class="barkedore-assistant-title-wrap">
+          <strong class="barkedore-assistant-name">Barkedore</strong>
+          <span class="barkedore-assistant-role">Park Companion &amp; Tips</span>
+        </div>
+        <button id="barkedore-assistant-close" class="icon-close barkedore-assistant-close" type="button" aria-label="Close Barkedore tips">✕</button>
+      </div>
+      <div id="barkedore-assistant-tip" class="barkedore-assistant-tip"></div>
+      <div id="barkedore-assistant-topics" class="barkedore-assistant-topics" role="tablist" aria-label="Barkedore help topics"></div>
+    </aside>
 
     <!-- Unified Modal Dialog Container -->
     <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
@@ -814,6 +843,7 @@
   <script src="./render3d.js"></script>
   <script src="./render.js"></script>
   <script src="./loading_screen.js"></script>
+  <script src="./barkedore.js"></script>
   <script src="./game.js"></script>
 </body>
 </html>

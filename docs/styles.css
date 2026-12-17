@@ -2900,4 +2900,529 @@ button.chip {
   }
 }
 
+/* ============================================================================
+ * BARKEDORE — OFFICIAL PARK MASCOT, TUTORIAL COMPANION & POST-TUTORIAL ASSISTANT
+ * ============================================================================ */
+
+.barkedore-tutorial-wrap {
+  pointer-events: none;
+  align-self: flex-start;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: min(560px, 100%);
+  width: fit-content;
+  animation: barkedoreBubbleIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.barkedore-tutorial-wrap.hidden {
+  display: none !important;
+}
+
+.barkedore-tutorial-avatar {
+  pointer-events: auto;
+  position: relative;
+  width: 74px;
+  height: 82px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 2px;
+  flex-shrink: 0;
+  border-radius: 18px;
+  border: 1.5px solid rgba(244, 185, 66, 0.85);
+  background: radial-gradient(circle at 50% 38%, rgba(44, 114, 72, 0.92) 0%, rgba(13, 30, 22, 0.96) 78%);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 245, 190, 0.24);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.barkedore-tutorial-avatar:hover {
+  transform: translateY(-2px) scale(1.03);
+  border-color: #fde68a;
+}
+
+.barkedore-tutorial-avatar:active {
+  transform: scale(0.96);
+}
+
+.barkedore-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.32));
+}
+
+.barkedore-svg .bd-tail {
+  transform-box: fill-box;
+  transform-origin: 18% 82%;
+  animation: barkedoreTailIdle 2.2s ease-in-out infinite;
+}
+
+.barkedore-svg .bd-head {
+  transform-box: fill-box;
+  transform-origin: 50% 82%;
+  animation: barkedoreHeadIdle 3.4s ease-in-out infinite;
+}
+
+.barkedore-svg .bd-eyes-happy {
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.barkedore-svg .bd-eyes-normal {
+  opacity: 1;
+  transition: opacity 0.18s ease;
+}
+
+.barkedore-svg .bd-sparkles {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: opacity 0.2s ease;
+}
+
+/* Expressive Mood Animations (GPU transforms only) */
+.barkedore-mood-welcome .bd-tail,
+.barkedore-mood-celebrate .bd-tail,
+.barkedore-mood-proud .bd-tail {
+  animation: barkedoreTailWagFast 0.42s ease-in-out infinite;
+}
+
+.barkedore-mood-welcome .bd-head {
+  animation: barkedoreHeadWelcome 1.1s ease-in-out infinite;
+}
+
+.barkedore-mood-welcome .bd-sparkles,
+.barkedore-mood-celebrate .bd-sparkles,
+.barkedore-mood-proud .bd-sparkles {
+  opacity: 1;
+  animation: barkedoreSparklePop 1.1s ease-in-out infinite;
+}
+
+.barkedore-mood-celebrate .bd-rig,
+.barkedore-mood-proud .bd-rig {
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+  animation: barkedoreHappyHop 0.72s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+
+.barkedore-mood-celebrate .bd-eyes-happy,
+.barkedore-mood-proud .bd-eyes-happy {
+  opacity: 1;
+}
+
+.barkedore-mood-celebrate .bd-eyes-normal,
+.barkedore-mood-proud .bd-eyes-normal {
+  opacity: 0;
+}
+
+.barkedore-mood-encourage .bd-head {
+  animation: barkedoreHeadTiltEncourage 1.3s ease-in-out infinite;
+}
+
+.barkedore-mood-encourage .bd-tail {
+  animation: barkedoreTailIdle 1.4s ease-in-out infinite;
+}
+
+.barkedore-mood-hint .bd-head {
+  animation: barkedoreHeadTiltHint 1.6s ease-in-out infinite;
+}
+
+.barkedore-mood-hint.barkedore-tutorial-avatar {
+  border-color: #7dd3fc;
+  box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.28), 0 10px 24px rgba(0, 0, 0, 0.44);
+}
+
+.barkedore-mood-celebrate.barkedore-tutorial-avatar,
+.barkedore-mood-proud.barkedore-tutorial-avatar {
+  border-color: var(--meadow);
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.3), 0 10px 24px rgba(0, 0, 0, 0.44);
+}
+
+/* Speech Bubble Presentation Layer (wraps existing #tutorial-card) */
+.barkedore-speech-bubble {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.barkedore-speech-bubble::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  bottom: 22px;
+  width: 14px;
+  height: 14px;
+  background: rgba(13, 30, 22, 0.96);
+  border-left: 1.5px solid rgba(244, 185, 66, 0.85);
+  border-bottom: 1.5px solid rgba(244, 185, 66, 0.85);
+  transform: rotate(45deg);
+  border-bottom-left-radius: 3px;
+  pointer-events: none;
+}
+
+.barkedore-speech-bubble.barkedore-mood-celebrate,
+.barkedore-speech-bubble.barkedore-mood-proud {
+  border-color: rgba(74, 222, 128, 0.9);
+}
+
+.barkedore-speech-bubble.barkedore-mood-celebrate::before,
+.barkedore-speech-bubble.barkedore-mood-proud::before {
+  border-left-color: rgba(74, 222, 128, 0.9);
+  border-bottom-color: rgba(74, 222, 128, 0.9);
+}
+
+.barkedore-speaker-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: -1px;
+}
+
+.barkedore-paw-dot {
+  font-size: 10.5px;
+  line-height: 1;
+}
+
+.barkedore-speaker-name {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
+.barkedore-hint-strip {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(125, 211, 252, 0.5);
+  color: #e0f2fe;
+  font-size: 11px;
+  line-height: 1.35;
+  animation: barkedoreBubbleIn 0.22s ease both;
+}
+
+.barkedore-hint-strip.is-encourage {
+  background: rgba(244, 185, 66, 0.15);
+  border-color: rgba(244, 185, 66, 0.58);
+  color: #fef3c7;
+}
+
+.barkedore-hint-ico {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.barkedore-hint-pulse {
+  animation: barkedoreSpotlightPulse 0.9s ease-in-out 3 !important;
+}
+
+/* ---------- OPTIONAL POST-TUTORIAL BARKEDORE ASSISTANT (BOTTOM-RIGHT) ---------- */
+.barkedore-assistant-fab {
+  position: fixed;
+  right: calc(var(--safe-right) + 10px);
+  bottom: calc(var(--safe-bottom) + 64px);
+  z-index: 26;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 4px 11px 4px 5px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(244, 185, 66, 0.88);
+  background: rgba(13, 30, 22, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #fef3c7;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 244, 180, 0.12) inset;
+  transition: transform 0.18s ease, bottom 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.barkedore-assistant-fab.hidden {
+  display: none !important;
+}
+
+.barkedore-assistant-fab.dock-raised {
+  bottom: calc(var(--safe-bottom) + 168px);
+}
+
+.barkedore-assistant-fab:hover {
+  transform: translateY(-2px);
+  border-color: #fde68a;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48), 0 0 14px rgba(244, 185, 66, 0.28);
+}
+
+.barkedore-assistant-fab.is-open {
+  border-color: var(--meadow);
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.26), 0 10px 24px rgba(0, 0, 0, 0.46);
+}
+
+.barkedore-assistant-fab.is-waving {
+  animation: barkedoreFabWave 1.4s ease-in-out infinite;
+}
+
+.barkedore-fab-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 42%, rgba(44, 114, 72, 0.95) 0%, rgba(15, 38, 27, 0.98) 80%);
+  border: 1.5px solid rgba(255, 224, 120, 0.72);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.barkedore-fab-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  color: #fde68a;
+  white-space: nowrap;
+}
+
+.barkedore-assistant-panel {
+  position: fixed;
+  right: calc(var(--safe-right) + 10px);
+  bottom: calc(var(--safe-bottom) + 120px);
+  z-index: 44;
+  width: min(356px, calc(100vw - var(--safe-left) - var(--safe-right) - 20px));
+  max-height: min(330px, calc(100dvh - var(--safe-top) - var(--safe-bottom) - 132px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 16px;
+  background: rgba(13, 30, 22, 0.96);
+  border: 1.5px solid rgba(244, 185, 66, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.54);
+  overflow-y: auto;
+  animation: barkedoreBubbleIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.barkedore-assistant-panel.hidden {
+  display: none !important;
+}
+
+.barkedore-assistant-panel.dock-raised {
+  bottom: calc(var(--safe-bottom) + 224px);
+}
+
+.barkedore-assistant-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.barkedore-assistant-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 40%, rgba(44, 114, 72, 0.95) 0%, rgba(15, 38, 27, 0.98) 80%);
+  border: 1.5px solid rgba(244, 185, 66, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.barkedore-assistant-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.barkedore-assistant-name {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #fde68a;
+  line-height: 1.15;
+}
+
+.barkedore-assistant-role {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.barkedore-assistant-close {
+  min-width: 36px;
+  min-height: 36px;
+}
+
+.barkedore-assistant-tip {
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(167, 196, 181, 0.24);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.42;
+}
+
+.barkedore-assistant-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bd-topic-chip {
+  border: 1px solid rgba(167, 196, 181, 0.34);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.bd-topic-chip:hover {
+  border-color: rgba(244, 185, 66, 0.72);
+}
+
+.bd-topic-chip.active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--forest-deep);
+}
+
+/* ---------- BARKEDORE KEYFRAMES ---------- */
+@keyframes barkedoreBubbleIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes barkedoreTailIdle {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(8deg); }
+}
+
+@keyframes barkedoreTailWagFast {
+  0%, 100% { transform: rotate(-14deg); }
+  50% { transform: rotate(16deg); }
+}
+
+@keyframes barkedoreHeadIdle {
+  0%, 100% { transform: rotate(0deg) translateY(0px); }
+  50% { transform: rotate(2.5deg) translateY(-1.2px); }
+}
+
+@keyframes barkedoreHeadWelcome {
+  0%, 100% { transform: rotate(-5deg) translateY(0px); }
+  50% { transform: rotate(6deg) translateY(-2.5px); }
+}
+
+@keyframes barkedoreHeadTiltEncourage {
+  0%, 100% { transform: rotate(-7deg) translateY(0px); }
+  50% { transform: rotate(-2deg) translateY(-1px); }
+}
+
+@keyframes barkedoreHeadTiltHint {
+  0%, 100% { transform: rotate(7deg) translateY(0px); }
+  50% { transform: rotate(11deg) translateY(-1.8px); }
+}
+
+@keyframes barkedoreHappyHop {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  45% { transform: translateY(-6px) scale(1.03); }
+}
+
+@keyframes barkedoreSparklePop {
+  0%, 100% { transform: scale(0.86); opacity: 0.72; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes barkedoreFabWave {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes barkedoreSpotlightPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(244, 185, 66, 0.85), 0 0 16px rgba(74, 222, 128, 0.55); }
+  50% { box-shadow: 0 0 0 5px rgba(125, 211, 252, 0.95), 0 0 24px rgba(244, 185, 66, 0.9); }
+}
+
+/* Compact Mobile Landscape Safety (phones in landscape <= 440px height or <= 840px width) */
+@media (max-height: 440px), (max-width: 840px) {
+  .barkedore-tutorial-wrap {
+    gap: 7px;
+    max-width: min(460px, 100%);
+  }
+  .barkedore-tutorial-avatar {
+    width: 56px;
+    height: 62px;
+    border-radius: 14px;
+  }
+  .barkedore-speech-bubble::before {
+    bottom: 16px;
+    width: 11px;
+    height: 11px;
+    left: -6px;
+  }
+  .barkedore-assistant-fab {
+    padding: 4px;
+    right: calc(var(--safe-right) + 8px);
+    bottom: calc(var(--safe-bottom) + 56px);
+  }
+  .barkedore-assistant-fab.dock-raised {
+    bottom: calc(var(--safe-bottom) + 150px);
+  }
+  .barkedore-fab-label {
+    display: none;
+  }
+  .barkedore-assistant-panel {
+    right: calc(var(--safe-right) + 8px);
+    bottom: calc(var(--safe-bottom) + 110px);
+    width: min(332px, calc(100vw - var(--safe-left) - var(--safe-right) - 16px));
+    padding: 9px 10px;
+    gap: 6px;
+  }
+  .barkedore-assistant-panel.dock-raised {
+    bottom: calc(var(--safe-bottom) + 202px);
+  }
+  .barkedore-assistant-tip {
+    font-size: 11.5px;
+    padding: 7px 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barkedore-svg .bd-tail,
+  .barkedore-svg .bd-head,
+  .barkedore-svg .bd-rig,
+  .barkedore-svg .bd-sparkles,
+  .barkedore-assistant-fab.is-waving {
+    animation: none !important;
+  }
+}
+
+
 
