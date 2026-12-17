@@ -462,10 +462,10 @@ test('M1. Mandatory rotate warning markup, CSS, safe-area padding, z-index above
   assert.ok(androidManifest.includes('android:screenOrientation="sensorLandscape"'), 'AndroidManifest must keep sensorLandscape');
 
   // Service worker cache versions bumped and synced
-  const mDocs = /CACHE_NAME\s*=\s*'([^']+)'/.exec(docsSw);
-  const mRoot = /CACHE_NAME\s*=\s*'([^']+)'/.exec(rootSw);
+  const mDocs = /CACHE_NAME\s*=\s*'barkitect-pwa-v(\d+)'/.exec(docsSw);
+  const mRoot = /CACHE_NAME\s*=\s*'barkitect-pwa-v(\d+)'/.exec(rootSw);
   assert.ok(mDocs && mRoot && mDocs[1] === mRoot[1], 'docs/sw.js and sw.js CACHE_NAME must match');
-  assert.equal(mDocs[1], 'barkitect-pwa-v37', 'Service worker cache must be bumped to barkitect-pwa-v37');
+  assert.ok(Number(mDocs[1]) >= 37, `Service worker cache must be >= v37 (got v${mDocs[1]})`);
 });
 
 // =========================================================================

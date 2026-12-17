@@ -1174,6 +1174,7 @@
       tool: { kind: 'inspect' },
       itemRotation: 0,
       ghost: null,
+      moveSession: null,
       inspector: null,
       activeModal: null,
       isPhotoMode: false,
@@ -3086,11 +3087,202 @@
       return;
     }
     const prevTool = state.tool;
+    if (abortActiveObjectDragRef && (!tool || tool.kind !== 'relocate' ||
+      (prevTool && prevTool.kind === 'relocate' && (prevTool.structureId !== tool.structureId || !!prevTool.movingGate !== !!tool.movingGate)))) {
+      abortActiveObjectDragRef(false);
+    }
     if (rotationController) rotationController.clearSessionIfToolLeft(tool);
     PauseManager.syncForToolChange(prevTool, tool);
     state.tool = tool;
     state.ghost = null;
+    if (tool && tool.kind === 'relocate' && (tool.structureId || tool.movingGate)) {
+      state.moveSession = null;
+      const pk = activePark();
+      ensureMoveSession(pk);
+    } else {
+      state.moveSession = null;
+    }
     updateHud();
+  }
+
+  // ---------- MOVE STAGING & DRAG-AND-DROP SESSION ----------
+  let abortActiveObjectDragRef = null;
+
+  function evaluateMoveCandidate(park, session, tx, ty, rot) {
+    if (!park || !session) return { valid: false, reason: 'invalid' };
+    if (session.targetKind === 'entrance') {
+      const isEdge = ParkNav.isBoundaryEdgeTile(park, tx, ty);
+      if (!isEdge) return { valid: false, reason: 'outside_bounds' };
+      const isCurrentGate = park.entranceTile && tx === park.entranceTile.x && ty === park.entranceTile.y;
+      const blocked = !isCurrentGate && navCache.occupied.has(IsoMath.tileKey(tx, ty));
+      return { valid: !blocked, reason: blocked ? 'overlap' : 'ok' };
+    }
+    const orig = park.structures.find((x) => x.id === session.structureId);
+    if (!orig) return { valid: false, reason: 'not_found' };
+    return evaluateStructurePlacement(park, orig.type, tx, ty, rot, orig.id);
+  }
+
+  function ensureMoveSession(park) {
+    if (!park || !state.tool || state.tool.kind !== 'relocate') {
+      state.moveSession = null;
+      return null;
+    }
+    if (state.tool.movingGate) {
+      if (state.moveSession && state.moveSession.targetKind === 'entrance') {
+        return state.moveSession;
+      }
+      const ent = park.entranceTile || { x: 17, y: 23 };
+      const orig = { x: ent.x, y: ent.y, rotation: 0 };
+      state.moveSession = {
+        targetKind: 'entrance',
+        structureId: null,
+        original: { ...orig },
+        staged: { ...orig, valid: true, reason: 'ok' },
+        lastValid: { ...orig },
+        hasStagedDrop: false,
+        isDragging: false
+      };
+      state.ghost = { tile: { x: orig.x, y: orig.y }, edge: null, valid: true, reason: 'ok' };
+      return state.moveSession;
+    }
+    if (state.tool.structureId) {
+      if (state.moveSession && state.moveSession.targetKind === 'structure' && state.moveSession.structureId === state.tool.structureId) {
+        return state.moveSession;
+      }
+      const s = park.structures.find((x) => x.id === state.tool.structureId);
+      if (!s) {
+        state.moveSession = null;
+        return null;
+      }
+      const rot = RotationController.normalizeRotation(s.rotation);
+      const orig = { x: s.x, y: s.y, rotation: rot };
+      state.itemRotation = rot;
+      state.moveSession = {
+        targetKind: 'structure',
+        structureId: s.id,
+        original: { ...orig },
+        staged: { ...orig, valid: true, reason: 'ok' },
+        lastValid: { ...orig },
+        hasStagedDrop: false,
+        isDragging: false
+      };
+      state.ghost = { tile: { x: orig.x, y: orig.y }, edge: null, valid: true, reason: 'ok' };
+      return state.moveSession;
+    }
+    state.moveSession = null;
+    return null;
+  }
+
+  function applyMovePreview(park, session, tx, ty, rot) {
+    if (!park || !session) return { valid: false, reason: 'invalid' };
+    const normRot = session.targetKind === 'entrance' ? 0 : RotationController.normalizeRotation(rot);
+    const check = evaluateMoveCandidate(park, session, tx, ty, normRot);
+    session.staged = { x: tx, y: ty, rotation: normRot, valid: !!check.valid, reason: check.reason || 'ok' };
+    if (check.valid) {
+      session.lastValid = { x: tx, y: ty, rotation: normRot };
+    }
+    if (session.targetKind === 'structure') {
+      state.itemRotation = normRot;
+    }
+    state.ghost = { tile: { x: tx, y: ty }, edge: null, valid: !!check.valid, reason: check.reason || 'ok' };
+    return check;
+  }
+
+  function getMoveBlockedMessage(session, reason) {
+    if (session && session.targetKind === 'entrance') {
+      return reason === 'outside_bounds'
+        ? 'Entrance Gate must sit on an empty outer edge tile!'
+        : 'That outer edge tile is blocked by another object!';
+    }
+    if (reason === 'outside_bounds') return 'Destination is outside owned park land!';
+    if (reason === 'fence_overlap') return 'Destination crosses an existing fence!';
+    return 'Destination is blocked by another object!';
+  }
+
+  function commitStagedMove() {
+    const park = activePark();
+    const session = ensureMoveSession(park);
+    if (!session) {
+      setTool({ kind: 'inspect' });
+      return false;
+    }
+    if (abortActiveObjectDragRef) abortActiveObjectDragRef(false);
+    const target = session.staged;
+    const check = evaluateMoveCandidate(park, session, target.x, target.y, target.rotation);
+    if (!check.valid) {
+      session.staged.valid = false;
+      session.staged.reason = check.reason;
+      state.ghost = { tile: { x: target.x, y: target.y }, edge: null, valid: false, reason: check.reason };
+      triggerHaptic('warning');
+      showToast(getMoveBlockedMessage(session, check.reason));
+      updateHud();
+      return false;
+    }
+    if (session.targetKind === 'entrance') {
+      park.entranceTile = { x: target.x, y: target.y };
+      rebuildNav();
+      state.moveSession = null;
+      setTool({ kind: 'inspect' });
+      triggerHaptic('medium');
+      showToast('Moved Park Entrance Gate!');
+      saveState(true);
+      return true;
+    }
+    const orig = park.structures.find((x) => x.id === session.structureId);
+    if (!orig) {
+      cancelMoveMode();
+      return false;
+    }
+    if (orig.type === 'BALL_LAUNCHER' && BallLauncherFetch) {
+      BallLauncherFetch.cancelFetchForStructure(park, orig.id, navCache);
+    }
+    orig.x = target.x;
+    orig.y = target.y;
+    orig.rotation = RotationController.normalizeRotation(target.rotation);
+    rebuildNav();
+    state.moveSession = null;
+    setTool({ kind: 'inspect' });
+    triggerHaptic('medium');
+    showToast(`Moved ${CATALOG.STRUCTURES[orig.type].name}!`);
+    saveState(true);
+    return true;
+  }
+
+  function cancelMoveMode() {
+    const session = state.moveSession;
+    const hadStaged = !!(session && (session.hasStagedDrop || session.isDragging));
+    if (abortActiveObjectDragRef) abortActiveObjectDragRef(false);
+    if (session && session.targetKind === 'structure') {
+      state.itemRotation = RotationController.normalizeRotation(session.original.rotation);
+    }
+    state.moveSession = null;
+    state.ghost = null;
+    setTool({ kind: 'inspect' });
+    if (hadStaged) {
+      triggerHaptic('light');
+      showToast('Move cancelled — original placement restored.');
+    }
+    return true;
+  }
+
+  function isPointerOnSelectedMoveTarget(park, session, worldX, worldY, pointerType) {
+    if (!park || !session) return false;
+    const anchor = (session.hasStagedDrop || session.isDragging) ? session.staged : session.original;
+    let w = 1;
+    let h = 1;
+    if (session.targetKind === 'structure') {
+      const orig = park.structures.find((x) => x.id === session.structureId);
+      if (!orig) return false;
+      const sz = ParkNav.structSize({ ...orig, rotation: anchor.rotation }, CATALOG);
+      w = sz.w;
+      h = sz.h;
+    }
+    const isTouch = pointerType === 'touch';
+    const pad = isTouch ? ((w <= 1 && h <= 1) ? 0.42 : 0.22) : 0.08;
+    return worldX >= (anchor.x - pad) &&
+      worldX <= (anchor.x + w + pad) &&
+      worldY >= (anchor.y - pad) &&
+      worldY <= (anchor.y + h + pad);
   }
 
   function evaluateStructurePlacement(park, type, tx, ty, rot, ignoreId = null) {
@@ -3158,7 +3350,25 @@
     const tool = state.tool;
     if (!tool) return false;
 
-    // All existing-object rotations (both Inspect -> Rotate and Move -> Rotate) use the single shared RotationController
+    // If an object has been dragged to a staged location in Move mode, rotate right at the staged tile
+    // using the exact same shared RotationController placement validator so the player can keep dragging or tap Done!
+    if (tool.kind === 'relocate' && tool.structureId && !tool.movingGate) {
+      const session = state.moveSession;
+      if (session && session.targetKind === 'structure' && session.structureId === tool.structureId && (session.hasStagedDrop || session.isDragging)) {
+        const nextRot = RotationController.normalizeRotation((session.staged.rotation || 0) + delta);
+        const check = applyMovePreview(park, session, session.staged.x, session.staged.y, nextRot);
+        if (!check.valid) {
+          triggerHaptic('warning');
+          showToast(RotationController.getInvalidReasonMessage(check.reason));
+        } else {
+          triggerHaptic('light');
+        }
+        updateHud();
+        return true;
+      }
+    }
+
+    // All un-staged existing-object rotations (both Inspect -> Rotate and Move -> Rotate) use the single shared RotationController
     if (
       (tool.kind === 'rotate' && tool.structureId) ||
       (tool.kind === 'relocate' && tool.structureId && !tool.movingGate)
@@ -3454,7 +3664,9 @@
       if (!tool.structureId && !tool.movingGate) {
         if (!isTutorialActive() && tx === park.entranceTile.x && ty === park.entranceTile.y) {
           state.tool = { kind: 'relocate', movingGate: true, structureId: null };
-          showToast('Tap any green outer park edge tile for Entrance Gate');
+          state.moveSession = null;
+          ensureMoveSession(park);
+          showToast('Drag the Entrance Gate or tap any green outer edge tile');
           updateHud();
           return;
         }
@@ -3462,10 +3674,25 @@
         if (s) {
           state.tool = { kind: 'relocate', movingGate: false, structureId: s.id };
           state.itemRotation = ((s.rotation || 0) % 4 + 4) % 4;
-          state.ghost = { tile: { x: s.x, y: s.y }, edge: null, valid: true };
-          showToast(`Moving ${CATALOG.STRUCTURES[s.type].name} — tap new spot or Rotate`);
+          state.moveSession = null;
+          ensureMoveSession(park);
+          showToast(`Moving ${CATALOG.STRUCTURES[s.type].name} — drag it, tap a new spot, or Rotate`);
           updateHud();
         }
+        return;
+      }
+      const session = ensureMoveSession(park);
+      // If the player has already staged a drag placement, tapping repositions the staged preview
+      // so they can continue adjusting and confirm with Done (or Cancel).
+      if (session && session.hasStagedDrop) {
+        const check = applyMovePreview(park, session, tx, ty, session.staged.rotation);
+        if (!check.valid) {
+          triggerHaptic('warning');
+          showToast(getMoveBlockedMessage(session, check.reason));
+        } else {
+          triggerHaptic('light');
+        }
+        updateHud();
         return;
       }
       if (tool.movingGate) {
@@ -3474,6 +3701,7 @@
         }
         park.entranceTile = { x: tx, y: ty };
         rebuildNav();
+        state.moveSession = null;
         setTool({ kind: 'inspect' });
         showToast('Moved Park Entrance Gate!');
         saveState(true);
@@ -3491,6 +3719,7 @@
         orig.y = ty;
         orig.rotation = ((state.itemRotation || 0) % 4 + 4) % 4;
         rebuildNav();
+        state.moveSession = null;
         setTool({ kind: 'inspect' });
         showToast(`Moved ${CATALOG.STRUCTURES[orig.type].name}!`);
         saveState(true);
@@ -3661,24 +3890,49 @@
       }
     } else if (state.tool.kind === 'relocate') {
       moveBanner.classList.remove('hidden');
-      moveBanner.classList.remove('blocked');
       const s = state.tool.structureId ? park.structures.find((x) => x.id === state.tool.structureId) : null;
       const showMoveRotate = !!(s && !state.tool.movingGate);
+      const session = (s || state.tool.movingGate) ? ensureMoveSession(park) : null;
+      const stagedActive = !!(session && (session.hasStagedDrop || session.isDragging));
+      const stagedValid = !!(session && session.staged && session.staged.valid);
+      const targetName = state.tool.movingGate
+        ? 'Park Entrance Gate'
+        : (s ? (CATALOG.STRUCTURES[s.type]?.short || s.type) : '');
+      moveBanner.classList.toggle('blocked', stagedActive && !stagedValid);
       if (bannerText) {
-        bannerText.textContent = state.tool.movingGate
-          ? 'MOVING: Park Entrance Gate — Tap Green Outer Edge'
-          : s
-            ? `MOVING: ${CATALOG.STRUCTURES[s.type]?.short || s.type} — Tap Destination`
-            : 'MOVE MODE (Auto-Paused) — Tap Structure or Entrance Gate';
+        if (stagedActive) {
+          if (session.isDragging) {
+            bannerText.textContent = stagedValid
+              ? `DRAGGING: ${targetName} — Release to Position`
+              : `BLOCKED: ${targetName} — Drag to Open Space`;
+          } else {
+            bannerText.textContent = stagedValid
+              ? `MOVING: ${targetName} — Drag, ${showMoveRotate ? 'Rotate, ' : ''}or Tap ✓ Done`
+              : `BLOCKED: ${targetName} — Drag to Open Space or Cancel`;
+          }
+        } else {
+          bannerText.textContent = state.tool.movingGate
+            ? 'MOVING: Park Entrance Gate — Drag or Tap Green Edge'
+            : s
+              ? `MOVING: ${targetName} — Drag Object or Tap Destination`
+              : 'MOVE MODE (Auto-Paused) — Tap Structure or Entrance Gate';
+        }
       }
       if (rotCcw) rotCcw.classList.toggle('hidden', !showMoveRotate);
       if (rotCw) rotCw.classList.toggle('hidden', !showMoveRotate);
-      if (rotCancel) rotCancel.classList.add('hidden');
+      if (rotCancel) rotCancel.classList.toggle('hidden', !stagedActive);
       if (moveDone) {
-        moveDone.textContent = 'Done';
-        moveDone.classList.remove('primary');
-        moveDone.classList.add('coral');
-        moveDone.disabled = false;
+        if (stagedActive) {
+          moveDone.textContent = '✓ Done';
+          moveDone.classList.remove('coral');
+          moveDone.classList.add('primary');
+          moveDone.disabled = !stagedValid;
+        } else {
+          moveDone.textContent = 'Done';
+          moveDone.classList.remove('primary');
+          moveDone.classList.add('coral');
+          moveDone.disabled = false;
+        }
       }
     } else if (state.tool.kind === 'structure' && state.tool.type) {
       const def = CATALOG.STRUCTURES[state.tool.type];
@@ -6777,7 +7031,7 @@
     saveState(true);
   }
 
-  // ---------- INPUT & EVENT WIRING ----------
+  // ---------- INPUT & EVENT WIRING (UNIFIED POINTER EVENTS) ----------
   function initCanvasInput(canvas) {
     const pointers = new Map();
     let downPt = null;
@@ -6787,11 +7041,99 @@
     let pinchMid = null;
     let gestureWasMulti = false;
 
+    // Dedicated single-pointer object drag state (mouse, touch, stylus via Pointer Events)
+    let activeDragPointerId = null;
+    let dragGrabOffset = { dx: 0, dy: 0 };
+    let dragStartScreen = { x: 0, y: 0 };
+    let dragMoved = false;
+    let lastDragEvalKey = '';
+
+    function releaseCaptureSafely(pointerId) {
+      if (pointerId === null || pointerId === undefined) return;
+      try {
+        if (typeof canvas.hasPointerCapture !== 'function' || canvas.hasPointerCapture(pointerId)) {
+          if (typeof canvas.releasePointerCapture === 'function') {
+            canvas.releasePointerCapture(pointerId);
+          }
+        }
+      } catch (_) {}
+    }
+
+    function setDragVisualClasses(dragging, canGrab) {
+      if (!canvas || !canvas.classList) return;
+      canvas.classList.toggle('is-dragging-object', !!dragging);
+      canvas.classList.toggle('can-grab-object', !dragging && !!canGrab);
+      const appEl = document.getElementById('app');
+      if (appEl && appEl.classList) appEl.classList.toggle('is-dragging-object', !!dragging);
+    }
+
+    function abortActiveObjectDrag(revertToLastValid) {
+      if (activeDragPointerId === null && !(state.moveSession && state.moveSession.isDragging)) {
+        setDragVisualClasses(false, false);
+        return;
+      }
+      const prevId = activeDragPointerId;
+      activeDragPointerId = null;
+      dragMoved = false;
+      lastDragEvalKey = '';
+      releaseCaptureSafely(prevId);
+      setDragVisualClasses(false, false);
+      const session = state.moveSession;
+      if (session) {
+        session.isDragging = false;
+        if (revertToLastValid) {
+          const park = activePark();
+          const fallback = session.hasStagedDrop ? session.lastValid : session.original;
+          applyMovePreview(park, session, fallback.x, fallback.y, fallback.rotation);
+        }
+      }
+      updateHud();
+    }
+    abortActiveObjectDragRef = abortActiveObjectDrag;
+
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     canvas.addEventListener('pointerdown', (e) => {
       if (state.isPortraitBlocked) return;
-      canvas.setPointerCapture(e.pointerId);
+
+      // Strict pointerId isolation: while an object drag is active, ignore any second finger or unrelated pointer
+      if (activeDragPointerId !== null) {
+        return;
+      }
+
+      const rect = canvas.getBoundingClientRect();
+      const park = activePark();
+      const cam = park.camera;
+      const isPrimaryInput = e.pointerType !== 'mouse' || e.button === 0;
+
+      // Direct drag-and-drop initiation when pressing on the selected object (or its staged preview) in Move mode
+      if (
+        isPrimaryInput &&
+        pointers.size === 0 &&
+        state.tool &&
+        state.tool.kind === 'relocate' &&
+        (state.tool.structureId || state.tool.movingGate)
+      ) {
+        const session = ensureMoveSession(park);
+        const w = IsoMath.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, cam, rect.width, rect.height);
+        if (session && isPointerOnSelectedMoveTarget(park, session, w.x, w.y, e.pointerType)) {
+          try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+          activeDragPointerId = e.pointerId;
+          const anchor = (session.hasStagedDrop || session.isDragging) ? session.staged : session.original;
+          dragGrabOffset = { dx: w.x - anchor.x, dy: w.y - anchor.y };
+          dragStartScreen = { x: e.clientX, y: e.clientY };
+          dragMoved = false;
+          lastDragEvalKey = '';
+          session.isDragging = true;
+          applyMovePreview(park, session, anchor.x, anchor.y, anchor.rotation);
+          setDragVisualClasses(true, false);
+          triggerHaptic('light');
+          updateHud();
+          return;
+        }
+      }
+
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button });
       if (pointers.size === 1) {
         downPt = { x: e.clientX, y: e.clientY };
@@ -6810,33 +7152,75 @@
     });
 
     canvas.addEventListener('pointermove', (e) => {
+      if (state.isPortraitBlocked) return;
       const rect = canvas.getBoundingClientRect();
       const park = activePark();
       const cam = park.camera;
+
+      // Active single-pointer object drag tracking
+      if (activeDragPointerId !== null) {
+        if (e.pointerId !== activeDragPointerId) return;
+        const session = state.moveSession;
+        if (!session || state.tool.kind !== 'relocate') {
+          abortActiveObjectDrag(false);
+          return;
+        }
+        if (!dragMoved && Math.hypot(e.clientX - dragStartScreen.x, e.clientY - dragStartScreen.y) > 4) {
+          dragMoved = true;
+        }
+        const w = IsoMath.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, cam, rect.width, rect.height);
+        const tx = Math.round(w.x - dragGrabOffset.dx);
+        const ty = Math.round(w.y - dragGrabOffset.dy);
+        const evalKey = `${tx},${ty},${session.staged.rotation}`;
+        if (evalKey !== lastDragEvalKey) {
+          const prevValid = session.staged.valid;
+          lastDragEvalKey = evalKey;
+          const check = applyMovePreview(park, session, tx, ty, session.staged.rotation);
+          if (check.valid !== prevValid) {
+            updateHud();
+          }
+        }
+        return;
+      }
 
       if (pointers.size === 0) {
         if (state.tool.kind !== 'inspect' && state.tool.kind !== 'rotate') {
           const w = IsoMath.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, cam, rect.width, rect.height);
           const tile = { x: Math.floor(w.x), y: Math.floor(w.y) };
           const edge = IsoMath.nearestEdge(w.x, w.y);
+          if (state.tool.kind === 'relocate') {
+            const session = (state.tool.structureId || state.tool.movingGate) ? ensureMoveSession(park) : null;
+            const overSelected = !!(session && isPointerOnSelectedMoveTarget(park, session, w.x, w.y, e.pointerType));
+            setDragVisualClasses(false, overSelected);
+            // Keep staged drop preview anchored instead of letting mouse hover overwrite it
+            if (session && session.hasStagedDrop) {
+              return;
+            }
+            if (state.tool.movingGate) {
+              const valid = ParkNav.isBoundaryEdgeTile(park, tile.x, tile.y) && !navCache.occupied.has(IsoMath.tileKey(tile.x, tile.y));
+              state.ghost = { tile, edge, valid };
+            } else if (state.tool.structureId) {
+              const orig = park.structures.find((x) => x.id === state.tool.structureId);
+              const valid = orig ? canPlaceStructure(park, orig.type, tile.x, tile.y, state.itemRotation, orig.id) : false;
+              state.ghost = { tile, edge, valid };
+            }
+            return;
+          }
+          setDragVisualClasses(false, false);
           let valid = ParkNav.isTileOwned(park, tile.x, tile.y);
           if (state.tool.kind === 'structure') {
             valid = canPlaceStructure(park, state.tool.type, tile.x, tile.y, state.itemRotation);
           } else if (state.tool.kind === 'fence') {
             valid = ParkNav.evaluateFenceEdgePlacement(park, CATALOG, edge, !!state.tool.isGate, state.tool.tier).valid;
-          } else if (state.tool.kind === 'relocate') {
-            if (state.tool.movingGate) {
-              valid = ParkNav.isBoundaryEdgeTile(park, tile.x, tile.y) && !navCache.occupied.has(IsoMath.tileKey(tile.x, tile.y));
-            } else if (state.tool.structureId) {
-              const orig = park.structures.find((x) => x.id === state.tool.structureId);
-              valid = orig ? canPlaceStructure(park, orig.type, tile.x, tile.y, state.itemRotation, orig.id) : false;
-            }
           }
           state.ghost = { tile, edge, valid };
+        } else {
+          setDragVisualClasses(false, false);
         }
         return;
       }
 
+      if (!pointers.has(e.pointerId)) return;
       const prev = pointers.get(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: prev ? prev.button : e.button });
 
@@ -6881,7 +7265,8 @@
             cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + dy * 0.16);
             if (state.tutorialStep === 1 && moved > 24) completeTutorialStep(1);
             updateCameraHud();
-          } else if (state.isPhotoMode || state.tool.kind === 'inspect') {
+          } else if (state.isPhotoMode || state.tool.kind === 'inspect' || state.tool.kind === 'relocate') {
+            // Outside an active object drag (including empty ground in Move mode), camera moves normally
             if (state.oneFingerMode === 'ROTATE') {
               IsoMath.rotateAroundFocus(cam, (cam.rotationDegrees || 0) + dx * ENFORCEMENT.CAMERA_ORBIT_SENSITIVITY * (state.invertRotation ? -1 : 1));
               cam.pitchDegrees = IsoMath.clampPitch((cam.pitchDegrees ?? IsoMath.DEFAULT_PITCH) + dy * 0.16);
@@ -6905,24 +7290,88 @@
     });
 
     const release = (e) => {
+      if (activeDragPointerId !== null) {
+        if (e.pointerId !== activeDragPointerId) return;
+        const rect = canvas.getBoundingClientRect();
+        const park = activePark();
+        const cam = park.camera;
+        const session = state.moveSession;
+        const wasDragged = dragMoved;
+        activeDragPointerId = null;
+        dragMoved = false;
+        lastDragEvalKey = '';
+        releaseCaptureSafely(e.pointerId);
+        setDragVisualClasses(false, true);
+
+        if (session && state.tool.kind === 'relocate') {
+          const w = IsoMath.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, cam, rect.width, rect.height);
+          const tx = Math.round(w.x - dragGrabOffset.dx);
+          const ty = Math.round(w.y - dragGrabOffset.dy);
+          session.isDragging = false;
+          if (wasDragged || session.hasStagedDrop) {
+            const check = applyMovePreview(park, session, tx, ty, session.staged.rotation);
+            session.hasStagedDrop = true;
+            if (!check.valid) {
+              triggerHaptic('warning');
+              showToast(`${getMoveBlockedMessage(session, check.reason)} Drag to a green spot or tap Cancel.`);
+            } else {
+              triggerHaptic('light');
+            }
+          }
+          updateHud();
+        }
+        return;
+      }
+
+      if (!pointers.has(e.pointerId)) return;
       const rect = canvas.getBoundingClientRect();
       if (pointers.size === 1 && !gestureWasMulti && downPt && moved < 12 && downButton !== 2) {
         handleCanvasTap(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
       }
       pointers.delete(e.pointerId);
+      releaseCaptureSafely(e.pointerId);
       if (pointers.size < 2) { pinchDist = null; pinchMid = null; }
       if (pointers.size === 0) { gestureWasMulti = false; downPt = null; }
     };
+
     const cancelPointer = (e) => {
+      if (activeDragPointerId !== null && e.pointerId === activeDragPointerId) {
+        abortActiveObjectDrag(true);
+        return;
+      }
       pointers.delete(e.pointerId);
+      releaseCaptureSafely(e.pointerId);
       if (pointers.size < 2) { pinchDist = null; pinchMid = null; }
       if (pointers.size === 0) { gestureWasMulti = false; downPt = null; moved = 0; }
     };
+
+    const handleLostCapture = (e) => {
+      if (activeDragPointerId !== null && e.pointerId === activeDragPointerId) {
+        abortActiveObjectDrag(true);
+        return;
+      }
+      if (pointers.has(e.pointerId)) {
+        pointers.delete(e.pointerId);
+        if (pointers.size < 2) { pinchDist = null; pinchMid = null; }
+        if (pointers.size === 0) { gestureWasMulti = false; downPt = null; moved = 0; }
+      }
+    };
+
     canvas.addEventListener('pointerup', release);
     canvas.addEventListener('pointercancel', cancelPointer);
+    canvas.addEventListener('lostpointercapture', handleLostCapture);
+    window.addEventListener('blur', () => {
+      if (activeDragPointerId !== null) abortActiveObjectDrag(true);
+      pointers.clear();
+      pinchDist = null;
+      pinchMid = null;
+      gestureWasMulti = false;
+      downPt = null;
+    });
 
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
+      if (activeDragPointerId !== null) return;
       const cam = activePark().camera;
       cam.zoom = Math.max(0.5, Math.min(3.5, cam.zoom * (e.deltaY < 0 ? 1.12 : 0.89)));
       if (state.tutorialStep === 1) completeTutorialStep(1);
@@ -7131,11 +7580,21 @@
     const moveDoneBtn = document.getElementById('move-done-btn');
     if (rotCcwBtn) rotCcwBtn.onclick = () => tryRotateActivePlacement(-1);
     if (rotCwBtn) rotCwBtn.onclick = () => tryRotateActivePlacement(1);
-    if (rotCancelBtn) rotCancelBtn.onclick = () => cancelRotateMode();
+    if (rotCancelBtn) {
+      rotCancelBtn.onclick = () => {
+        if (state.tool.kind === 'rotate') cancelRotateMode();
+        else if (state.tool.kind === 'relocate') cancelMoveMode();
+      };
+    }
     if (moveDoneBtn) {
       moveDoneBtn.onclick = () => {
-        if (state.tool.kind === 'rotate') confirmRotateMode();
-        else setTool({ kind: 'inspect' });
+        if (state.tool.kind === 'rotate') {
+          confirmRotateMode();
+        } else if (state.tool.kind === 'relocate' && state.moveSession && (state.moveSession.hasStagedDrop || state.moveSession.isDragging)) {
+          commitStagedMove();
+        } else {
+          setTool({ kind: 'inspect' });
+        }
       };
     }
 
@@ -7185,6 +7644,8 @@
         tryRotateActivePlacement(e.shiftKey ? -1 : 1);
       } else if (e.key === 'Enter' && state.tool.kind === 'rotate') {
         confirmRotateMode();
+      } else if (e.key === 'Enter' && state.tool.kind === 'relocate' && state.moveSession && state.moveSession.hasStagedDrop) {
+        commitStagedMove();
       } else if (e.key === ' ') {
         const baseSpd = PauseManager.isBuildTool(state.tool)
           ? (state.preBuildSpeed !== null ? state.preBuildSpeed : state.simSpeed)
@@ -7199,6 +7660,8 @@
           closeModal();
         } else if (state.tool.kind === 'rotate') {
           cancelRotateMode();
+        } else if (state.tool.kind === 'relocate') {
+          cancelMoveMode();
         } else {
           setTool({ kind: 'inspect' });
         }
@@ -7376,7 +7839,8 @@
     const immediate = !!(opts && opts.immediate);
 
     if (portraitNow) {
-      // Immediately cancel any in-flight landscape resume & lock simulation/display in portrait
+      // Immediately cancel any in-flight landscape resume, abort any active object drag, & lock simulation in portrait
+      if (abortActiveObjectDragRef) abortActiveObjectDragRef(true);
       clearLandscapeStabilizeTimer();
       if (overlay) overlay.classList.remove('hidden');
       const wasBlocked = !!state.isPortraitBlocked;
@@ -7724,6 +8188,10 @@
           }
           if (state.tool && state.tool.kind === 'rotate') {
             cancelRotateMode();
+            return true;
+          }
+          if (state.tool && state.tool.kind === 'relocate') {
+            cancelMoveMode();
             return true;
           }
           if (state.tool && state.tool.kind !== 'inspect') {

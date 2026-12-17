@@ -3429,12 +3429,44 @@
       }
       const padKey = (park.paddocks || []).map((p) => `${p.rule}:${p.tiles.length}`).join(';');
       const movingId = (state.tool && (state.tool.kind === 'relocate' || state.tool.kind === 'rotate')) ? (state.tool.structureId || '') : '';
+      const movingGateFlag = (state.tool && state.tool.kind === 'relocate' && state.tool.movingGate) ? 1 : 0;
       let structHash = park.structures.length;
       for (const s of park.structures) {
         structHash = (Math.imul(structHash, 31) + hashStr(s.id) + s.x * 17 + s.y * 31 + s.rotation * 7 + s.tier * 11 + (s.waitingTier || 1) * 19 + (s.isBroken ? 1 : 0)) | 0;
       }
       const ent = park.entranceTile || { x: 0, y: 0 };
-      return `${park.parkId}|${goldenHour ? 1 : 0}|${park.weather === 'RAINY' ? 1 : 0}|${showExpand ? 1 : 0}|${plotsKey}|p${pathHash}|f${fenceHash}|d${padKey}|e${ent.x},${ent.y}|m${movingId}|s${structHash}`;
+      return `${park.parkId}|${goldenHour ? 1 : 0}|${park.weather === 'RAINY' ? 1 : 0}|${showExpand ? 1 : 0}|${plotsKey}|p${pathHash}|f${fenceHash}|d${padKey}|e${ent.x},${ent.y}|g${movingGateFlag}|m${movingId}|s${structHash}`;
+    }
+
+    addEntranceGate3D(targetBatch, targetTrans, ent, alpha = 1) {
+      if (!ent) return;
+      const aOpt = alpha < 0.99 ? { alpha } : {};
+      targetTrans.addCastShadow(ent.x + 0.55, ent.y + 0.68, 0.74, 0.44, 0.24 * alpha);
+      // Cel-shaded cobblestone welcome threshold apron + brass border inlay beneath archway
+      targetBatch.addBox(ent.x + 0.50, ent.y + 0.64, 0.02, 1.12, 0.76, 0.045, '#b8a996', { topColor: '#e5dac8', mat: MAT.COBBLE, ...aOpt });
+      targetBatch.addCylinder(ent.x + 0.50, ent.y + 0.64, 0.028, 0.54, 0.52, 0.056, 16, '#b5a28c', '#f5c045', 0, alpha, MAT.STONE);
+      for (const lx of [ent.x + 0.13, ent.x + 0.87]) {
+        targetBatch.addBox(lx, ent.y + 0.68, 0.04, 0.32, 0.32, 0.18, '#dcd2c2', { topColor: '#f5efe6', mat: MAT.STONE, ...aOpt });
+        targetBatch.addBox(lx, ent.y + 0.68, 0.22, 0.25, 0.25, 1.06, '#d45f42', { topColor: '#e67859', mat: MAT.BRICK, ...aOpt });
+        targetBatch.addBox(lx, ent.y + 0.68, 1.28, 0.32, 0.32, 0.08, '#e8dece', { topColor: '#fffaf0', mat: MAT.STONE, ...aOpt });
+        targetBatch.addEllipsoid(lx, ent.y + 0.68, 1.44, 0.092, 0.092, 0.11, 6, 9, '#fef08a', { topColor: '#ffffff', ...aOpt });
+        targetBatch.addCone(lx, ent.y + 0.68, 1.53, 0.125, 0.095, 6, '#285e42', '#387d58', 0, alpha);
+        targetTrans.addEllipsoid(lx, ent.y + 0.68, 1.44, 0.19, 0.19, 0.19, 5, 8, '#facc15', { alpha: 0.26 * alpha });
+        const fx = lx < ent.x + 0.5 ? lx - 0.18 : lx + 0.18;
+        targetBatch.addBox(fx, ent.y + 0.82, 0.04, 0.16, 0.16, 0.16, '#a85a32', { topColor: '#7c4122', mat: MAT.WOOD, ...aOpt });
+        targetBatch.addEllipsoid(fx, ent.y + 0.82, 0.22, 0.10, 0.10, 0.08, 4, 7, '#2d8c4c', { topColor: '#6ad176', ...aOpt });
+        targetBatch.addEllipsoid(fx, ent.y + 0.82, 0.28, 0.042, 0.042, 0.032, 4, 6, '#facc15', { topColor: '#fef9c3', ...aOpt });
+      }
+      targetBatch.addSweptTube((f) => {
+        const a = f * Math.PI;
+        return [ent.x + 0.50 - Math.cos(a) * 0.39, ent.y + 0.68, 1.28 + Math.sin(a) * 0.44];
+      }, 16, 0.092, 8, '#236342', { mat: MAT.WOOD, ...aOpt });
+      targetBatch.addSweptTube((f) => {
+        const a = f * Math.PI;
+        return [ent.x + 0.50 - Math.cos(a) * 0.39, ent.y + 0.68, 1.38 + Math.sin(a) * 0.44];
+      }, 16, 0.036, 7, '#f5c045', aOpt);
+      targetBatch.addEllipsoid(ent.x + 0.50, ent.y + 0.68, 1.80, 0.13, 0.06, 0.13, 5, 10, '#f5c045', { topColor: '#fef08a', ...aOpt });
+      targetBatch.addEllipsoid(ent.x + 0.50, ent.y + 0.72, 1.80, 0.075, 0.03, 0.075, 4, 8, '#2864a8', { topColor: '#60a5fa', ...aOpt });
     }
 
     addParkSurroundingWorldStatic(batch, trans, parkId, goldenHour) {
@@ -3907,37 +3939,10 @@
       }
 
       // 3. Revamped Storybook Brick-and-Timber Park Entrance Archway with Planters, Glowing Lanterns & Gold Paw Crest
-      const ent = park.entranceTile;
-      sTrans.addCastShadow(ent.x + 0.55, ent.y + 0.68, 0.74, 0.44, 0.24);
-      // Cel-shaded cobblestone welcome threshold apron + brass border inlay beneath archway
-      sBatch.addBox(ent.x + 0.50, ent.y + 0.64, 0.02, 1.12, 0.76, 0.045, '#b8a996', { topColor: '#e5dac8', mat: MAT.COBBLE });
-      sBatch.addCylinder(ent.x + 0.50, ent.y + 0.64, 0.028, 0.54, 0.52, 0.056, 16, '#b5a28c', '#f5c045', 0, 1, MAT.STONE);
-      for (const lx of [ent.x + 0.13, ent.x + 0.87]) {
-        // Tiered limestone plinth + terracotta brick column + carved cap
-        sBatch.addBox(lx, ent.y + 0.68, 0.04, 0.32, 0.32, 0.18, '#dcd2c2', { topColor: '#f5efe6', mat: MAT.STONE });
-        sBatch.addBox(lx, ent.y + 0.68, 0.22, 0.25, 0.25, 1.06, '#d45f42', { topColor: '#e67859', mat: MAT.BRICK });
-        sBatch.addBox(lx, ent.y + 0.68, 1.28, 0.32, 0.32, 0.08, '#e8dece', { topColor: '#fffaf0', mat: MAT.STONE });
-        // Storybook brass-capped lantern
-        sBatch.addEllipsoid(lx, ent.y + 0.68, 1.44, 0.092, 0.092, 0.11, 6, 9, '#fef08a', { topColor: '#ffffff' });
-        sBatch.addCone(lx, ent.y + 0.68, 1.53, 0.125, 0.095, 6, '#285e42', '#387d58', 0, 1);
-        sTrans.addEllipsoid(lx, ent.y + 0.68, 1.44, 0.19, 0.19, 0.19, 5, 8, '#facc15', { alpha: 0.26 });
-        // Flanking entrance flower planter box
-        const fx = lx < ent.x + 0.5 ? lx - 0.18 : lx + 0.18;
-        sBatch.addBox(fx, ent.y + 0.82, 0.04, 0.16, 0.16, 0.16, '#a85a32', { topColor: '#7c4122', mat: MAT.WOOD });
-        sBatch.addEllipsoid(fx, ent.y + 0.82, 0.22, 0.10, 0.10, 0.08, 4, 7, '#2d8c4c', { topColor: '#6ad176' });
-        sBatch.addEllipsoid(fx, ent.y + 0.82, 0.28, 0.042, 0.042, 0.032, 4, 6, '#facc15', { topColor: '#fef9c3' });
+      const isMovingGate = !!(state.tool && state.tool.kind === 'relocate' && state.tool.movingGate);
+      if (!isMovingGate && park.entranceTile) {
+        this.addEntranceGate3D(sBatch, sTrans, park.entranceTile, 1);
       }
-      // Swept emerald timber welcome arch + gold top rib + central paw crest medallion
-      sBatch.addSweptTube((f) => {
-        const a = f * Math.PI;
-        return [ent.x + 0.50 - Math.cos(a) * 0.39, ent.y + 0.68, 1.28 + Math.sin(a) * 0.44];
-      }, 16, 0.092, 8, '#236342', { mat: MAT.WOOD });
-      sBatch.addSweptTube((f) => {
-        const a = f * Math.PI;
-        return [ent.x + 0.50 - Math.cos(a) * 0.39, ent.y + 0.68, 1.38 + Math.sin(a) * 0.44];
-      }, 16, 0.036, 7, '#f5c045');
-      sBatch.addEllipsoid(ent.x + 0.50, ent.y + 0.68, 1.80, 0.13, 0.06, 0.13, 5, 10, '#f5c045', { topColor: '#fef08a' });
-      sBatch.addEllipsoid(ent.x + 0.50, ent.y + 0.72, 1.80, 0.075, 0.03, 0.075, 4, 8, '#2864a8', { topColor: '#60a5fa' });
 
       // 4. Revamped Cel-Shaded Tier 1–5 Fences & Storybook Gates
       const fenceCols = ['#b58250', '#fffaf0', '#9a5828', '#334155', '#2563eb'];
@@ -4140,6 +4145,12 @@
           this.addStructure3D(trans, trans, previewStruct, def, elapsed, [], 0.72);
         } else {
           this.addStructure3D(batch, trans, s, def, elapsed, ridersByStruct.get(s.id) || [], 1);
+        }
+      }
+      if (!state.isPhotoMode && state.tool && state.tool.kind === 'relocate' && state.tool.movingGate) {
+        const previewGateTile = (state.ghost && state.ghost.tile) ? state.ghost.tile : park.entranceTile;
+        if (previewGateTile) {
+          this.addEntranceGate3D(trans, trans, previewGateTile, 0.74);
         }
       }
       if (!state.isPhotoMode && state.tool && state.tool.kind === 'structure' && state.ghost && state.ghost.tile) {

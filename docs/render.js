@@ -1357,7 +1357,10 @@
 
     for (const item of queue) {
       if (item.kind === 'entrance') {
-        drawEntranceGate(ctx, item.tile, cam, W, H, state.goldenHour, 1);
+        const movingGateAtGhost = state.tool.kind === 'relocate' && state.tool.movingGate && state.ghost && state.ghost.tile;
+        if (!movingGateAtGhost) {
+          drawEntranceGate(ctx, item.tile, cam, W, H, state.goldenHour, 1);
+        }
         if ((sel && sel.kind === 'entrance') || (state.tool.kind === 'relocate' && state.tool.movingGate)) {
           drawSelectionDiamond(ctx, item.tile.x, item.tile.y, 1, 1, cam, W, H, 'rgb(250,204,21)');
         }
