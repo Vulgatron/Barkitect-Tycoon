@@ -29,10 +29,18 @@ jobs:
       - name: Verify PWA bundle syntax, manifest, and relative asset paths
         run: |
           node --check docs/nav.js
+          node --check docs/save_system.js
+          node --check docs/staff_system.js
+          node --check docs/rotation_controller.js
+          node --check docs/ball_launcher_fetch.js
+          node --check docs/three_characters.js
           node --check docs/render3d.js
           node --check docs/render.js
+          node --check docs/loading_screen.js
+          node --check docs/barkedore.js
           node --check docs/game.js
           node --check docs/sw.js
+          node --check sw.js
           node -e '
             const fs = require("fs");
             const path = require("path");
@@ -45,15 +53,31 @@ jobs:
               const target = path.join("docs", icon.src.replace(/^\.\//, ""));
               if (!fs.existsSync(target)) throw new Error("Missing manifest icon: " + target);
             }
-            const sw = fs.readFileSync("docs/sw.js", "utf8");
-            const arrMatch = sw.match(/PRECACHE_ASSETS\s*=\s*\[([\s\S]*?)\]/);
-            if (!arrMatch) throw new Error("Missing PRECACHE_ASSETS in docs/sw.js");
-            const assets = [...arrMatch[1].matchAll(/[\x27"]([^\x27"]+)[\x27"]/g)].map(m => m[1]);
-            for (const item of assets) {
-              if (!item.startsWith("./")) throw new Error("SW asset must be relative: " + item);
+            function extractPrecacheAssets(source, label) {
+              const coreMatch = source.match(/CORE_PRECACHE_ASSETS\s*=\s*\[([\s\S]*?)\];/);
+              const optMatch = source.match(/OPTIONAL_PRECACHE_ASSETS\s*=\s*\[([\s\S]*?)\];/);
+              if (!coreMatch || !optMatch) {
+                throw new Error(label + " must define CORE_PRECACHE_ASSETS and OPTIONAL_PRECACHE_ASSETS");
+              }
+              const core = [...coreMatch[1].matchAll(/[\x27"]([^\x27"]+)[\x27"]/g)].map(m => m[1]);
+              const opt = [...optMatch[1].matchAll(/[\x27"]([^\x27"]+)[\x27"]/g)].map(m => m[1]);
+              return [...core, ...opt];
+            }
+            const docsSw = fs.readFileSync("docs/sw.js", "utf8");
+            const rootSw = fs.readFileSync("sw.js", "utf8");
+            const docsAssets = extractPrecacheAssets(docsSw, "docs/sw.js");
+            const rootAssets = extractPrecacheAssets(rootSw, "sw.js");
+            for (const item of docsAssets) {
+              if (!item.startsWith("./")) throw new Error("docs/sw.js asset must be relative: " + item);
               if (item === "./") continue;
               const target = path.join("docs", item.replace(/^\.\//, ""));
-              if (!fs.existsSync(target)) throw new Error("Missing SW asset: " + target);
+              if (!fs.existsSync(target)) throw new Error("Missing docs/sw.js asset: " + target);
+            }
+            for (const item of rootAssets) {
+              if (!item.startsWith("./")) throw new Error("sw.js asset must be relative: " + item);
+              if (item === "./") continue;
+              const target = path.join(".", item.replace(/^\.\//, ""));
+              if (!fs.existsSync(target)) throw new Error("Missing sw.js asset: " + target);
             }
             const html = fs.readFileSync("docs/index.html", "utf8");
             const refs = [...html.matchAll(/(?:src|href)=["\x27]([^"\x27]+)["\x27]/g)].map(m => m[1])
@@ -63,8 +87,49 @@ jobs:
               const target = path.join("docs", ref.split("?")[0].replace(/^\.\//, ""));
               if (!fs.existsSync(target)) throw new Error("Missing HTML ref: " + target);
             }
-            console.log("PWA verification passed:", assets.length, "SW assets,", refs.length, "HTML refs");
+            console.log("PWA verification passed:", docsAssets.length, "SW assets,", refs.length, "HTML refs");
           '
+
+      - name: Verify service worker alignment, safeguards, and regression tests
+        run: |
+          node -e '
+            const fs = require("fs");
+            const docsSw = fs.readFileSync("docs/sw.js", "utf8");
+            const rootSw = fs.readFileSync("sw.js", "utf8");
+            const docsVer = docsSw.match(/const CACHE_NAME = \x27(barkitect-pwa-v\d+)\x27;/);
+            const rootVer = rootSw.match(/const CACHE_NAME = \x27(barkitect-pwa-v\d+)\x27;/);
+            if (!docsVer || !rootVer) {
+              throw new Error("Both docs/sw.js and sw.js must declare barkitect-pwa-v<N> CACHE_NAME");
+            }
+            if (docsVer[1] !== rootVer[1]) {
+              throw new Error("Service worker version mismatch: docs/sw.js=" + docsVer[1] + " vs sw.js=" + rootVer[1]);
+            }
+            if (docsSw !== rootSw.replace(/\x27\.\/docs\//g, "\x27./")) {
+              throw new Error("docs/sw.js and root sw.js implementations have diverged");
+            }
+            for (const [label, src] of [["docs/sw.js", docsSw], ["sw.js", rootSw]]) {
+              if (!src.includes("const OWNED_CACHE_PATTERN = /^barkitect-pwa-v\\d+$/;")) {
+                throw new Error(label + " missing strict OWNED_CACHE_PATTERN cache isolation guard");
+              }
+              if (/\bcaches\.match\s*\(/.test(src) || /\bcaches\.clear\s*\(/.test(src)) {
+                throw new Error(label + " must not use origin-wide caches.match() or caches.clear()");
+              }
+              if (!src.includes("request.mode === \x27navigate\x27 || request.destination === \x27document\x27")) {
+                throw new Error(label + " missing strict navigation classification guard");
+              }
+              if (!src.includes("text/plain; charset=utf-8") || !src.includes("status: 503") || !src.includes("no-store")) {
+                throw new Error(label + " missing 503 text/plain no-store missing-asset safeguard");
+              }
+            }
+            for (const testFile of ["scripts/verify_sw_cache_isolation.mjs", "scripts/verify_sw_offline_assets.mjs"]) {
+              const testSrc = fs.readFileSync(testFile, "utf8");
+              if (!testSrc.includes("docs/sw.js")) {
+                throw new Error(testFile + " must cover deployed docs/sw.js");
+              }
+            }
+            console.log("Service worker alignment verified:", docsVer[1]);
+          '
+          node --test scripts/verify_sw_cache_isolation.mjs scripts/verify_sw_offline_assets.mjs
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

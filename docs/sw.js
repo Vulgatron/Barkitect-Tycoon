@@ -8,6 +8,7 @@ const OWNED_CACHE_PATTERN = /^barkitect-pwa-v\d+$/;
 const CORE_PRECACHE_ASSETS = [
   './',
   './index.html',
+  './manifest.webmanifest',
   './styles.css',
   './nav.js',
   './save_system.js',
@@ -20,8 +21,7 @@ const CORE_PRECACHE_ASSETS = [
   './render.js',
   './loading_screen.js',
   './barkedore.js',
-  './game.js',
-  './manifest.webmanifest'
+  './game.js'
 ];
 
 const OPTIONAL_PRECACHE_ASSETS = [

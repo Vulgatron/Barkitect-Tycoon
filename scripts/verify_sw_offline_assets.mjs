@@ -328,6 +328,14 @@ for (const target of TARGETS) {
     assert.equal(cachedHtml.includes('Foreign App'), false);
     assert.equal(offlineHitSw.calls.globalMatch.length, 0);
 
+    // 2b. Verify mode === 'navigate' alone and destination === 'document' alone both receive cached HTML fallback
+    const navModeOnly = await offlineHitSw.dispatchFetch('./', { mode: 'navigate', destination: '' });
+    assert.equal(navModeOnly.response.status, 200);
+    assert.ok((await navModeOnly.response.text()).includes('Cached Barkitect App'));
+    const docDestOnly = await offlineHitSw.dispatchFetch('./index.html', { mode: 'same-origin', destination: 'document' });
+    assert.equal(docDestOnly.response.status, 200);
+    assert.ok((await docDestOnly.response.text()).includes('Cached Barkitect App'));
+
     // 3. Offline navigation when Barkitect cache has NO valid HTML (empty or poisoned non-HTML) returns deliberate 503 offline HTML
     const offlineMissSw = createSwHarness({
       swSource: target.source,
@@ -394,6 +402,7 @@ for (const target of TARGETS) {
       const res = await swOffline.dispatchFetch(c.url, { mode: 'cors', destination: c.destination });
       assert.equal(res.intercepted, true, `${c.name}: should be intercepted`);
       assert.equal(res.response.status, 503, `${c.name}: offline miss must return 503`);
+      assert.equal(res.response.headers.get('content-type'), 'text/plain; charset=utf-8', `${c.name}: missing asset must return text/plain; charset=utf-8`);
       assert.equal(res.response.headers.get('cache-control'), 'no-store');
       const body = await res.response.text();
       assertNotHtmlResponse(res.response, body, `${c.name} offline miss`);
@@ -417,6 +426,8 @@ for (const target of TARGETS) {
     for (const c of cases) {
       const res = await swSoft404.dispatchFetch(c.url, { mode: 'cors', destination: c.destination });
       assert.equal(res.response.status, 503, `${c.name}: 200 text/html soft-404 must be rejected with 503`);
+      assert.equal(res.response.headers.get('content-type'), 'text/plain; charset=utf-8', `${c.name}: soft-404 rejection must return text/plain; charset=utf-8`);
+      assert.equal(res.response.headers.get('cache-control'), 'no-store');
       const body = await res.response.text();
       assertNotHtmlResponse(res.response, body, `${c.name} soft-404`);
       assert.equal(
@@ -644,7 +655,14 @@ for (const target of TARGETS) {
   });
 }
 
-test('14. Precache integrity: all 32 configured precache paths in both docs/sw.js and sw.js exist on disk and match real project assets', () => {
+test('14. Precache integrity: all 32 configured precache paths in both docs/sw.js and sw.js exist on disk, match logically, and cover both workers independently', () => {
+  assert.deepEqual(
+    TARGETS.map((t) => t.label),
+    ['docs/sw.js', 'sw.js'],
+    'Both deployed docs/sw.js and root sw.js must be covered independently'
+  );
+
+  const normalizedSets = {};
   for (const target of TARGETS) {
     const coreMatch = target.source.match(/CORE_PRECACHE_ASSETS\s*=\s*\[([\s\S]*?)\];/);
     const optMatch = target.source.match(/OPTIONAL_PRECACHE_ASSETS\s*=\s*\[([\s\S]*?)\];/);
@@ -654,10 +672,19 @@ test('14. Precache integrity: all 32 configured precache paths in both docs/sw.j
     assert.equal(coreItems.length, 16, `${target.label} must have 16 core shell assets`);
     assert.equal(optItems.length, 16, `${target.label} must have 16 optional visual assets`);
 
-    for (const item of [...coreItems, ...optItems]) {
+    const allItems = [...coreItems, ...optItems];
+    normalizedSets[target.label] = allItems.map((item) => item.replace(/^\.\/docs\//, './'));
+
+    for (const item of allItems) {
       if (item === './') continue;
       const diskPath = path.join(target.baseDir, item);
       assert.equal(fs.existsSync(diskPath), true, `${target.label}: precache asset missing on disk: ${diskPath}`);
     }
   }
+
+  assert.deepEqual(
+    normalizedSets['docs/sw.js'],
+    normalizedSets['sw.js'],
+    'docs/sw.js and root sw.js must precache the exact same 32 logical assets'
+  );
 });

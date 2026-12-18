@@ -540,14 +540,37 @@ for (const target of TARGET_WORKERS) {
   });
 }
 
-test('6. Both service workers maintain strict parity, zero origin-wide caches.match()/caches.clear(), and unchanged registration scope & update behavior', () => {
+test('6. Both service workers maintain strict version/logic parity, zero origin-wide caches.match()/caches.clear(), and unchanged registration scope & update behavior', () => {
+  assert.deepEqual(
+    TARGET_WORKERS.map((w) => w.label),
+    ['docs/sw.js', 'sw.js'],
+    'Both deployed docs/sw.js and root sw.js must be tested independently'
+  );
+
+  const versions = {};
   for (const { label, source } of TARGET_WORKERS) {
     assert.ok(source.includes("const CACHE_PREFIX = 'barkitect-pwa-v';"), `${label} must define CACHE_PREFIX`);
-    assert.ok(source.includes("const CACHE_NAME = 'barkitect-pwa-v43';"), `${label} must be at v43`);
+    const verMatch = source.match(/const CACHE_NAME = '(barkitect-pwa-v\d+)';/);
+    assert.ok(verMatch, `${label} must declare CACHE_NAME using barkitect-pwa-v<N>`);
+    versions[label] = verMatch[1];
+    assert.equal(verMatch[1], 'barkitect-pwa-v43', `${label} must be at barkitect-pwa-v43`);
     assert.ok(source.includes('const OWNED_CACHE_PATTERN = /^barkitect-pwa-v\\d+$/;'), `${label} must use strict ownership regex`);
     assert.equal(/\bcaches\.match\s*\(/.test(source), false, `${label} must have zero origin-wide caches.match() calls`);
     assert.equal(/\bcaches\.clear\s*\(/.test(source), false, `${label} must have zero caches.clear() calls`);
   }
+
+  // Deployed docs/sw.js and root sw.js must have identical version and equivalent normalized implementation
+  assert.equal(
+    versions['docs/sw.js'],
+    versions['sw.js'],
+    'docs/sw.js and root sw.js cache versions must never diverge'
+  );
+  const normalizedRootSw = rootSwSrc.replace(/'\.\/docs\//g, "'./");
+  assert.equal(
+    docsSwSrc,
+    normalizedRootSw,
+    'docs/sw.js and root sw.js must remain behaviorally identical apart from ./ vs ./docs/ asset path prefixes'
+  );
 
   // Registration URL, updateViaCache, and safe update notice in docs/game.js remain unchanged
   assert.ok(
