@@ -548,6 +548,7 @@
     const rangerCount = staff.filter((e) => e.role === 'CLEANER').length;
     const scooperCount = staff.filter((e) => e.role === 'SCOOPER').length;
     const attendantCount = staff.filter((e) => e.role === 'ATTENDANT').length;
+    const trainerCount = staff.filter((e) => e.role === 'TRAINER').length;
     const weather = park.weather || 'SUNNY';
     const weatherLabels = { SUNNY: 'sunny', CLOUDY: 'cloudy', RAINY: 'rainy', BREEZY: 'breezy', HEATWAVE: 'heatwave' };
     const parkMeta = catalog && catalog.PARKS ? catalog.PARKS[park.parkId] : null;
@@ -561,6 +562,7 @@
       rangerCount,
       scooperCount,
       attendantCount,
+      trainerCount,
       staffCount: staff.length,
       structureCount: structures.length,
       weather,
@@ -599,7 +601,8 @@
 
     // 2. Role-specific workload & staffing pressure
     if (st.role === 'SCOOPER' || st.role === 'CLEANER') {
-      const litterPerCleaner = snap.litterCount / Math.max(1, snap.scooperCount + snap.rangerCount);
+      const cleanerCrew = Math.max(1, snap.scooperCount + snap.rangerCount);
+      const litterPerCleaner = snap.litterCount / cleanerCrew;
       if (snap.litterCount >= 8 || litterPerCleaner >= 5) {
         const d = -5.5;
         delta += d;
@@ -610,6 +613,18 @@
         factors.push({ code: 'litter', label: `Messy paths (${snap.litterCount} spots)`, delta: d, severity: 1 });
       } else if (snap.litterCount <= 1) {
         delta += 1.5;
+      }
+      if (snap.guestCount >= 40) {
+        const guestsPerCleaner = snap.guestCount / cleanerCrew;
+        if (guestsPerCleaner >= 42) {
+          const d = -4.5;
+          delta += d;
+          factors.push({ code: 'workload', label: `Mega-park crowd (${snap.guestCount} guests for ${cleanerCrew} cleanup staff)`, delta: d, severity: 2 });
+        } else if (guestsPerCleaner >= 28) {
+          const d = -2.5;
+          delta += d;
+          factors.push({ code: 'workload', label: `Bustling crowd (${snap.guestCount} guests) keeping cleanup crew busy`, delta: d, severity: 1 });
+        }
       }
     }
 
@@ -626,10 +641,20 @@
     }
 
     if (st.role === 'ATTENDANT') {
+      const attCrew = Math.max(1, snap.attendantCount);
+      const guestsPerAttendant = snap.guestCount / attCrew;
       if (snap.unstaffedCount >= 2) {
         const d = -4.5;
         delta += d;
         factors.push({ code: 'staffing', label: `${snap.unstaffedCount} unstaffed rides/stalls adding crowd strain`, delta: d, severity: 2 });
+      } else if (snap.guestCount >= 36 && guestsPerAttendant >= 36) {
+        const d = -4.5;
+        delta += d;
+        factors.push({ code: 'workload', label: `Overwhelmed queues (${snap.guestCount} guests across ${attCrew} attendants)`, delta: d, severity: 2 });
+      } else if (snap.guestCount >= 36 && guestsPerAttendant >= 24) {
+        const d = -2.5;
+        delta += d;
+        factors.push({ code: 'workload', label: `Heavy queue volume (${snap.guestCount} guests)`, delta: d, severity: 1 });
       } else if (snap.guestCount >= 16 && snap.attendantCount <= 1) {
         const d = -3.5;
         delta += d;
@@ -648,6 +673,14 @@
         delta += d;
         factors.push({ code: 'litter', label: `Messy turf interfering with training`, delta: d, severity: 2 });
       }
+      if (snap.guestCount >= 45) {
+        const trainerCrew = Math.max(1, snap.trainerCount || 1);
+        if (snap.guestCount / trainerCrew >= 45) {
+          const d = -3.0;
+          delta += d;
+          factors.push({ code: 'workload', label: `Huge dog crowd (${snap.guestCount} guests) stretching trainer coverage`, delta: d, severity: 1 });
+        }
+      }
     }
 
     // 3. Visitor mood & overall park conditions
@@ -657,6 +690,11 @@
       factors.push({ code: 'guests', label: 'Unhappy visitors straining staff', delta: d, severity: 2 });
     } else if (snap.guestCount >= 4 && snap.avgVisitorHappiness >= 80) {
       delta += personality.id === 'SOCIABLE' ? 3 : 1.5;
+      if (snap.guestCount >= 45 && snap.litterCount <= 6 && snap.brokenCount === 0) {
+        const d = 1.5;
+        delta += d;
+        factors.push({ code: 'crowd_pride', label: `Thriving mega-park crowd energy (${snap.guestCount} happy guests)`, delta: d, severity: 0 });
+      }
     }
 
     // 4. Harsh weather minor strain

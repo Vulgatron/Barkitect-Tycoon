@@ -299,7 +299,11 @@
     const fenceAppeal = borderingFenceCount > 0 ? 2 : 0;
     const synergyAppeal = benchAppeal + waterAppeal + wasteAppeal + pathAppeal + fenceAppeal;
 
-    const queueCapacity = baseCap + tierCapBonus + synergyCapBonus;
+    const activeCrowdCount = Array.isArray(park.visitors) ? park.visitors.length : 0;
+    const crowdOverflowBonus = activeCrowdCount >= 35
+      ? (waitingTier === 3 ? 4 : waitingTier === 2 ? 2 : 0)
+      : 0;
+    const queueCapacity = baseCap + tierCapBonus + synergyCapBonus + crowdOverflowBonus;
     const comfort = Math.max(0, Math.min(100, 40 + tierComfortBonus + synergyComfort));
     const appealBonusPct = Math.min(35, tierAppealPct + synergyAppeal);
     const comfortLabel = comfort >= 82 ? 'Deluxe' : comfort >= 62 ? 'Comfy' : 'Basic';
@@ -311,6 +315,7 @@
     if (wasteCount > 0) linkedPerks.push(`🗑 Waste Bin (+${wasteComfort} Comfort)`);
     if (pavedAccessCount > 0) linkedPerks.push(`🧱 Paved Access (+1 Cap, +${pathComfort} Comfort)`);
     if (borderingFenceCount > 0) linkedPerks.push(`🚧 Framed Fence (+${fenceComfort} Comfort)`);
+    if (crowdOverflowBonus > 0) linkedPerks.push(`🐾 Mega-Park Queue Expansion (+${crowdOverflowBonus} Cap)`);
 
     return {
       layout,
@@ -319,6 +324,7 @@
       baseCap,
       tierCapBonus,
       synergyCapBonus,
+      crowdOverflowBonus,
       queueCapacity,
       comfort,
       comfortLabel,
@@ -466,7 +472,7 @@
     MAX_EXTRA_REQUEST: 150,
     MIN_ACCEPTANCE_ODDS: 0.05,
     DEFAULT_ROSTER_SIZE: 24,
-    MAX_ROSTER_SIZE: 44,
+    MAX_ROSTER_SIZE: 240,
     PERSONAS: [
       { id: 'VIP_PAMPERER', label: 'VIP Pamperer', delta: 15, factor: 1.30 },
       { id: 'COFFEE_CONNOISSEUR', label: 'Coffee Lover', delta: 5, factor: 1.10 },
@@ -503,6 +509,151 @@
       const def = CATALOG.STRUCTURES[s.type];
       return def && def.subcat === 'DOG_ATTRACTION' && !s.isBroken;
     }).length;
+  }
+
+  // ---------- MEGA-PARK CROWD SCALING ENGINE ----------
+  const CROWD_SIZE_PRESETS = {
+    AUTO: { id: 'AUTO', label: 'Auto', desc: 'Adapts ceiling to device capability' },
+    COZY: { id: 'COZY', label: 'Cozy (36)', cap: 36, desc: 'Lighter crowds for maximum battery & FPS' },
+    BUSY: { id: 'BUSY', label: 'Busy (75)', cap: 75, desc: 'Bustling crowds with smooth performance' },
+    MEGA: { id: 'MEGA', label: 'Mega (120)', cap: 120, desc: 'Full 120-guest mega-park festival crowds' }
+  };
+
+  const CROWD_MILESTONES = [
+    { tier: 1, stars: 2.0, title: 'Neighborhood Favorite' },
+    { tier: 2, stars: 3.0, title: 'Regional Hotspot' },
+    { tier: 3, stars: 4.0, title: 'Premier Destination' },
+    { tier: 4, stars: 5.0, title: 'Barkitect Mega-Park' }
+  ];
+
+  const CROWD_MIN_CAP = 10;
+  const CROWD_HARD_MAX_CAP = 120;
+
+  function resolveCrowdSizeCeiling(preset) {
+    const key = typeof preset === 'string' ? preset.trim().toUpperCase() : 'AUTO';
+    if (key === 'COZY') return CROWD_SIZE_PRESETS.COZY.cap;
+    if (key === 'BUSY') return CROWD_SIZE_PRESETS.BUSY.cap;
+    if (key === 'MEGA') return CROWD_SIZE_PRESETS.MEGA.cap;
+    // AUTO: choose 75 on lower-RAM / low-core mobile devices, 120 on capable phones/tablets/desktops
+    try {
+      if (typeof navigator !== 'undefined' && navigator) {
+        const mem = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null;
+        const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : null;
+        if ((mem !== null && mem <= 4) || (cores !== null && cores <= 4)) return 75;
+        const isSmallTouch = typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 0
+          && typeof window !== 'undefined'
+          && Math.min(window.innerWidth || 999, window.innerHeight || 999) <= 500;
+        if (isSmallTouch && (mem === null || mem < 6)) return 75;
+      }
+    } catch (_) {}
+    return CROWD_HARD_MAX_CAP;
+  }
+
+  function countOperationalStructures(park) {
+    return ((park && park.structures) || []).filter((s) => {
+      if (!s || s.isBroken) return false;
+      const def = CATALOG.STRUCTURES[s.type];
+      if (def && def.requiresAttendant && !s.assignedAttendantId) return false;
+      return true;
+    }).length;
+  }
+
+  function computeCrowdMilestoneTier(rating) {
+    const r = Number(rating) || 1.0;
+    let tier = 0;
+    for (const m of CROWD_MILESTONES) {
+      if (r >= m.stars) tier = m.tier;
+    }
+    return tier;
+  }
+
+  function computeParkGuestCapacity(park, presetOverride) {
+    const base = 8;
+    const rating = Math.max(0.5, Math.min(5.0, Number(park && park.rating) || 1.0));
+    const ratingBonus = Math.floor(rating * 10) + (rating >= 4.0 ? 4 : 0) + (rating >= 5.0 ? 6 : 0);
+    const plotCount = Math.max(1, Math.min(9, Array.isArray(park && park.ownedPlots) ? park.ownedPlots.length : 1));
+    const plotBonus = (plotCount - 1) * 4;
+    const operationalCount = countOperationalStructures(park);
+    const structureBonus = Math.min(20, operationalCount);
+    const potentialCap = Math.max(CROWD_MIN_CAP, Math.min(CROWD_HARD_MAX_CAP, base + ratingBonus + plotBonus + structureBonus));
+
+    const rawPreset = typeof presetOverride === 'string'
+      ? presetOverride.trim().toUpperCase()
+      : ((typeof state !== 'undefined' && state && state.crowdSizePreset) ? String(state.crowdSizePreset).trim().toUpperCase() : 'AUTO');
+    const preset = CROWD_SIZE_PRESETS[rawPreset] ? rawPreset : 'AUTO';
+    const presetCeiling = resolveCrowdSizeCeiling(preset);
+    const effectiveCap = Math.max(CROWD_MIN_CAP, Math.min(potentialCap, presetCeiling));
+    const isThrottledBySetting = potentialCap > presetCeiling;
+    const nextMilestone = CROWD_MILESTONES.find((m) => rating < m.stars) || null;
+
+    return {
+      base,
+      ratingBonus,
+      plotBonus,
+      plotCount,
+      structureBonus,
+      operationalCount,
+      potentialCap,
+      presetCeiling,
+      effectiveCap,
+      preset,
+      isThrottledBySetting,
+      nextMilestone
+    };
+  }
+
+  function computeDynamicLitterCap(park) {
+    const guestCount = Array.isArray(park && park.visitors) ? park.visitors.length : 0;
+    const plotCount = Math.max(1, Array.isArray(park && park.ownedPlots) ? park.ownedPlots.length : 1);
+    return Math.max(24, Math.min(56, 24 + Math.max(0, Math.floor((guestCount - 28) * 0.28)) + Math.max(0, plotCount - 1) * 2));
+  }
+
+  function enforceCrowdCapGracefully(park, targetCap) {
+    if (!park || !Array.isArray(park.visitors)) return 0;
+    const cap = Math.max(CROWD_MIN_CAP, Math.trunc(Number(targetCap) || CROWD_HARD_MAX_CAP));
+    const nonLeaving = park.visitors.filter((v) => v && v.activity !== 'LEAVING');
+    let excess = nonLeaving.length - cap;
+    if (excess <= 0) return 0;
+
+    let transitioned = 0;
+    // Prefer gently sending roaming/walking/queuing guests home first; leave riding dogs to finish
+    for (let i = park.visitors.length - 1; i >= 0 && excess > 0; i--) {
+      const v = park.visitors[i];
+      if (!v || v.activity === 'LEAVING' || v.activity === 'PLAYING') continue;
+      if (BallLauncherFetch && v.fetchState) BallLauncherFetch.cancelFetchForVisitor(park, v);
+      v.activity = 'LEAVING';
+      v.stayTimer = 0;
+      v.targetStructId = null;
+      v.activeRideStructureId = null;
+      v.queueStructureId = null;
+      v.queueSlotIndex = -1;
+      if (navCache && park.entranceTile) {
+        const exitPath = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), [park.entranceTile]);
+        v.path = exitPath ? exitPath.slice(1) : [];
+      } else {
+        v.path = [];
+      }
+      excess--;
+      transitioned++;
+    }
+    return transitioned;
+  }
+
+  function checkCrowdRatingMilestone(park) {
+    if (!park || (typeof state !== 'undefined' && state && state.isBootLoading)) return null;
+    const currentTier = computeCrowdMilestoneTier(park.rating);
+    const prevTier = typeof park.highestCrowdMilestone === 'number' ? park.highestCrowdMilestone : 0;
+    if (currentTier <= prevTier) return null;
+    park.highestCrowdMilestone = currentTier;
+    const achieved = CROWD_MILESTONES.find((m) => m.tier === currentTier);
+    if (!achieved) return null;
+    const capInfo = computeParkGuestCapacity(park);
+    const capText = capInfo.isThrottledBySetting
+      ? `Cap ${capInfo.effectiveCap} (${capInfo.potentialCap} potential)`
+      : `Guest capacity is now ${capInfo.effectiveCap}`;
+    showToast(`🌟 ${achieved.stars.toFixed(1)}★ ${achieved.title}! ${capText}.`);
+    triggerHaptic('medium');
+    return achieved;
   }
 
   function fairAdmissionFee(park) {
@@ -1095,6 +1246,7 @@
       entranceTile: { x: 17, y: 23 },
       admissionFee: 8,
       rating: 1.0,
+      highestCrowdMilestone: 0,
       weather: 'SUNNY',
       forecast: ['SUNNY', 'CLOUDY', 'SUNNY'],
       activeEvent: null,
@@ -1170,6 +1322,7 @@
       invertRotation: true,
       oneFingerMode: 'ROTATE',
       muted: false,
+      crowdSizePreset: 'AUTO',
       activeTab: 'paths',
       dockExpanded: false,
       railCollapsed: false,
@@ -1215,7 +1368,9 @@
     staffTab: 'roster',
     staffRole: 'ALL',
     feedMood: 'all',
-    feedTopic: 'all'
+    feedTopic: 'all',
+    visitorFilter: 'ALL',
+    visitorLimit: 25
   };
 
   let state = loadState();
@@ -1322,7 +1477,14 @@
         if (!Array.isArray(post.comments)) post.comments = [];
       }
       if (typeof pk.spawnAccumulator !== 'number') pk.spawnAccumulator = 0;
+      if (typeof pk.highestCrowdMilestone !== 'number' || !Number.isFinite(pk.highestCrowdMilestone)) {
+        pk.highestCrowdMilestone = computeCrowdMilestoneTier(pk.rating || 1.0);
+      } else {
+        pk.highestCrowdMilestone = Math.max(0, Math.min(4, Math.trunc(pk.highestCrowdMilestone)));
+      }
     }
+    const normCrowdPreset = typeof loaded.crowdSizePreset === 'string' ? loaded.crowdSizePreset.trim().toUpperCase() : 'AUTO';
+    loaded.crowdSizePreset = CROWD_SIZE_PRESETS[normCrowdPreset] ? normCrowdPreset : 'AUTO';
     if (typeof loaded.tutorialStep !== 'number') {
       loaded.tutorialStep = 12;
       loaded.tutorialV2 = true;
@@ -1702,8 +1864,11 @@
   }
 
   // ---------- SIMULATION LOOP ----------
+  let activeTickPathBudget = null;
+
   function spawnVisitor(park) {
-    if (park.visitors.length >= Math.min(28, 7 + Math.floor(park.rating * 4) + park.structures.length)) return;
+    const capInfo = computeParkGuestCapacity(park);
+    if (park.visitors.length >= capInfo.effectiveCap) return;
     const ex = park.entranceTile.x + 0.5;
     const ey = park.entranceTile.y + 0.5;
     const profile = selectEligibleProfile(park);
@@ -1768,7 +1933,7 @@
       unscoopedWaste: null,
       weeklyFineCount: recentFinesCount(profile, state.dayNumber),
       energy: 80,
-      stayTimer: 65 + Math.random() * 45,
+      stayTimer: 65 + Math.max(0, ((park.rating || 1) - 1) * 9) + Math.max(0, ((park.ownedPlots || []).length - 1) * 5) + Math.random() * 45,
       animPhase: Math.random() * 6,
       thoughtBubble: null
     });
@@ -1816,6 +1981,15 @@
       const path = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), [park.entranceTile]);
       v.path = path ? path.slice(1) : [];
       return;
+    }
+
+    if (activeTickPathBudget !== null) {
+      if (activeTickPathBudget <= 0) {
+        v.activity = 'ROAMING';
+        v.actionTimer = 0.25 + Math.random() * 0.35;
+        return;
+      }
+      activeTickPathBudget--;
     }
 
     // Prefer water when thirsty, otherwise rides/attractions & shops!
@@ -1996,15 +2170,20 @@
       onNewDay(park);
     }
 
-    // Spawn visitors smoothly (prompt neighborhood walkers even in a brand-new $0 empty park)
+    // Spawn visitors smoothly (scales with rating, structures, and remaining crowd headroom)
+    const crowdCapInfo = computeParkGuestCapacity(park);
     const earlyBoost = park.structures.length === 0 && park.visitors.length < 6 ? 0.34 : 0;
-    park.spawnAccumulator = (park.spawnAccumulator || 0) + simDt * (0.34 + earlyBoost + park.rating * 0.14 + park.structures.length * 0.05);
+    const headroom = Math.max(0, crowdCapInfo.effectiveCap - park.visitors.length);
+    const crowdRamp = headroom > 0 ? Math.min(1.6, headroom * 0.025) : 0;
+    park.spawnAccumulator = (park.spawnAccumulator || 0) + simDt * (0.34 + earlyBoost + park.rating * 0.14 + Math.min(24, park.structures.length) * 0.05 + crowdRamp);
     if (park.spawnAccumulator >= 2.6) {
-      park.spawnAccumulator = 0;
+      park.spawnAccumulator = Math.min(park.spawnAccumulator - 2.6, 1.3);
       spawnVisitor(park);
     }
 
-    // Update Visitors
+    // Update Visitors (stagger A* goal repathing across ticks during mega-park crowds)
+    activeTickPathBudget = park.visitors.length > 40 ? 10 : null;
+    const dynamicLitterCap = computeDynamicLitterCap(park);
     for (let i = park.visitors.length - 1; i >= 0; i--) {
       const v = park.visitors[i];
       v.stayTimer -= simDt;
@@ -2037,7 +2216,7 @@
           addPopup(park, v.ownerFx, v.ownerFy, 'Scooped!', '#86efac');
           setVisitorThought(park, v, `${v.ownerName} scooped up after ${v.dogName}!`, 3.4);
         } else {
-          if (park.litter.length < 24) {
+          if (park.litter.length < dynamicLitterCap) {
             park.litter.push({ id: uid('lit'), fx: v.fx, fy: v.fy });
           }
           v.unscoopedWaste = { fx: v.fx, fy: v.fy };
@@ -2146,6 +2325,8 @@
       }
     }
 
+    activeTickPathBudget = null;
+
     // Advance authoritative Ball Launcher fetch trajectories, airborne catches, ground chases & returns
     if (BallLauncherFetch) {
       BallLauncherFetch.tickFetchSystem(park, simDt, navCache, CATALOG, {
@@ -2173,7 +2354,8 @@
     // Advance ordered single-file ride/shop queues & smoothly step queued pairs forward
     advanceStructureQueues(park, simDt);
 
-    // Update Staff
+    // Update Staff (coordinate nearest unclaimed litter so multiple Scoopers spread out across mega-parks)
+    const claimedLitterIds = new Set();
     for (const st of park.staff) {
       if (!navCache.isWalkable(Math.floor(st.fx), Math.floor(st.fy))) {
         const safe = ParkNav.findNearestReachable(navCache, st.fx, st.fy);
@@ -2220,9 +2402,24 @@
           continue;
         }
         if (park.litter.length > 0 && (st.role === 'SCOOPER' || st.duty === 'CLEANING' || !park.structures.some((s) => s.condition < 65))) {
-          const target = park.litter[0];
-          const path = ParkNav.findPath(navCache, park, Math.floor(st.fx), Math.floor(st.fy), [{ x: Math.floor(target.fx), y: Math.floor(target.fy) }]);
-          if (path) { st.path = path.slice(1); continue; }
+          let bestUnclaimed = null;
+          let bestUnclaimedDist = Infinity;
+          let bestAny = null;
+          let bestAnyDist = Infinity;
+          for (const lit of park.litter) {
+            const d = Math.hypot(lit.fx - st.fx, lit.fy - st.fy);
+            if (d < bestAnyDist) { bestAnyDist = d; bestAny = lit; }
+            if (!claimedLitterIds.has(lit.id) && d < bestUnclaimedDist) {
+              bestUnclaimedDist = d;
+              bestUnclaimed = lit;
+            }
+          }
+          const target = bestUnclaimed || bestAny;
+          if (target) {
+            claimedLitterIds.add(target.id);
+            const path = ParkNav.findPath(navCache, park, Math.floor(st.fx), Math.floor(st.fy), [{ x: Math.floor(target.fx), y: Math.floor(target.fy) }]);
+            if (path) { st.path = path.slice(1); continue; }
+          }
         }
       }
 
@@ -2283,11 +2480,17 @@
       waitingPresentationBonus += (wa.waitingTier - 1) * 0.04 + (wa.comfort >= 70 ? 0.03 : 0);
     }
     waitingPresentationBonus = Math.min(0.35, waitingPresentationBonus);
+    const litterScale = Math.max(
+      1,
+      1 + Math.max(0, (park.ownedPlots || []).length - 1) * 0.18 + Math.max(0, park.visitors.length - 28) * 0.012
+    );
+    const litterRatingPenalty = Math.min(1.8, (park.litter.length / litterScale) * 0.08);
     const targetRating = Math.max(
       0.5,
-      Math.min(5.0, 1.1 + variety * 0.34 + trainers * 0.25 + park.ownedPlots.length * 0.18 + waitingPresentationBonus - broken * 0.35 - park.litter.length * 0.08 - park.blockedStructureIds.length * 0.2)
+      Math.min(5.0, 1.1 + variety * 0.34 + trainers * 0.25 + park.ownedPlots.length * 0.18 + waitingPresentationBonus - broken * 0.35 - litterRatingPenalty - park.blockedStructureIds.length * 0.2)
     );
     park.rating += (targetRating - park.rating) * Math.min(1, simDt * 0.25);
+    checkCrowdRatingMilestone(park);
   }
 
   function countActiveUsers(park, structId) {
@@ -2361,7 +2564,15 @@
         v.actionTimer = 30;
         BallLauncherFetch.startFetchSession(park, v, s, navCache, CATALOG);
       } else {
-        v.actionTimer = def.isPaidRide ? 8.5 : 5.5;
+        let playDuration = def.isPaidRide ? 8.5 : 5.5;
+        if (def.isPaidRide && s.assignedAttendantId) {
+          const att = (park.staff || []).find((e) => e.id === s.assignedAttendantId);
+          const attLvl = att ? Math.max(1, Math.min(5, att.level || 1)) : 1;
+          const wt = Math.max(1, Math.min(3, Math.trunc(Number(s.waitingTier) || 1)));
+          const speedUp = Math.min(0.22, (wt - 1) * 0.06 + (attLvl - 1) * 0.03);
+          playDuration = Number((playDuration * (1 - speedUp)).toFixed(2));
+        }
+        v.actionTimer = playDuration;
       }
       if (priceEval && priceEval.isOverpriced) {
         setVisitorThought(park, v, `$${s.price} for ${def.short} feels steep (fair ~$${priceEval.fairPrice})`, 4.6);
@@ -2608,44 +2819,69 @@
       return 0.56;
     };
 
+    // Uniform 2D spatial hash grid (cellSize = 1.0 > max pairRadius 0.62) for O(N) mega-park separation
+    const spatialGrid = new Map();
+    const cellKey = (cx, cy) => ((cx + 64) << 8) | ((cy + 64) & 255);
+    for (let i = 0; i < actors.length; i++) {
+      const cx = Math.floor(actors[i].x);
+      const cy = Math.floor(actors[i].y);
+      const k = cellKey(cx, cy);
+      let bucket = spatialGrid.get(k);
+      if (!bucket) {
+        bucket = [];
+        spatialGrid.set(k, bucket);
+      }
+      bucket.push(i);
+    }
+
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
-      for (let j = i + 1; j < actors.length; j++) {
-        const b = actors[j];
-        const minR = pairRadius(a, b);
-        let rx = a.x - b.x;
-        let ry = a.y - b.y;
-        let dist = Math.hypot(rx, ry);
-        if (dist >= minR) continue;
-        if (dist < 0.001) {
-          // Deterministic tie-breaker so stacked spawns separate immediately
-          const ang = ((i * 1.7 + j * 2.3) % 6.283);
-          rx = Math.cos(ang);
-          ry = Math.sin(ang);
-          dist = 0.001;
-        } else {
-          rx /= dist;
-          ry /= dist;
-        }
-        const overlap = minR - dist;
-        const force = Math.min(maxPush, overlap * 0.58);
-        const wSum = a.weight + b.weight || 1;
-        const wa = a.weight / wSum;
-        const wb = b.weight / wSum;
-        a.dx += rx * force * wa;
-        a.dy += ry * force * wa;
-        b.dx -= rx * force * wb;
-        b.dy -= ry * force * wb;
+      const cx = Math.floor(a.x);
+      const cy = Math.floor(a.y);
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          const bucket = spatialGrid.get(cellKey(cx + ox, cy + oy));
+          if (!bucket) continue;
+          for (let bi = 0; bi < bucket.length; bi++) {
+            const j = bucket[bi];
+            if (j <= i) continue;
+            const b = actors[j];
+            const minR = pairRadius(a, b);
+            let rx = a.x - b.x;
+            let ry = a.y - b.y;
+            let dist = Math.hypot(rx, ry);
+            if (dist >= minR) continue;
+            if (dist < 0.001) {
+              // Deterministic tie-breaker so stacked spawns separate immediately
+              const ang = ((i * 1.7 + j * 2.3) % 6.283);
+              rx = Math.cos(ang);
+              ry = Math.sin(ang);
+              dist = 0.001;
+            } else {
+              rx /= dist;
+              ry /= dist;
+            }
+            const overlap = minR - dist;
+            const force = Math.min(maxPush, overlap * 0.58);
+            const wSum = a.weight + b.weight || 1;
+            const wa = a.weight / wSum;
+            const wb = b.weight / wSum;
+            a.dx += rx * force * wa;
+            a.dy += ry * force * wa;
+            b.dx -= rx * force * wb;
+            b.dy -= ry * force * wb;
 
-        // Subtle polite right-hand sidestep when two walking entities pass head-on
-        if (a.moving && b.moving && a.id !== b.id) {
-          const dotDir = Math.cos(a.yaw) * Math.cos(b.yaw) + Math.sin(a.yaw) * Math.sin(b.yaw);
-          if (dotDir < -0.35) {
-            const side = force * 0.28;
-            a.dx += -Math.sin(a.yaw) * side;
-            a.dy += Math.cos(a.yaw) * side;
-            b.dx += -Math.sin(b.yaw) * side;
-            b.dy += Math.cos(b.yaw) * side;
+            // Subtle polite right-hand sidestep when two walking entities pass head-on
+            if (a.moving && b.moving && a.id !== b.id) {
+              const dotDir = Math.cos(a.yaw) * Math.cos(b.yaw) + Math.sin(a.yaw) * Math.sin(b.yaw);
+              if (dotDir < -0.35) {
+                const side = force * 0.28;
+                a.dx += -Math.sin(a.yaw) * side;
+                a.dy += Math.cos(a.yaw) * side;
+                b.dx += -Math.sin(b.yaw) * side;
+                b.dy += Math.cos(b.yaw) * side;
+              }
+            }
           }
         }
       }
@@ -3907,7 +4143,16 @@
       staffBadge.textContent = staffAlerts > 0 ? `!${staffAlerts}` : String(park.staff.length);
       staffBadge.classList.toggle('alert', staffAlerts > 0);
     }
-    document.getElementById('badge-guests').textContent = String(park.visitors.length);
+    const guestsCapInfo = computeParkGuestCapacity(park);
+    const guestsBadgeEl = document.getElementById('badge-guests');
+    if (guestsBadgeEl) {
+      guestsBadgeEl.textContent = String(park.visitors.length);
+      const guestsBtn = typeof guestsBadgeEl.closest === 'function' ? guestsBadgeEl.closest('button') : null;
+      if (guestsBtn) {
+        guestsBtn.title = `Guests (${park.visitors.length} / ${guestsCapInfo.effectiveCap})`;
+        guestsBtn.setAttribute('aria-label', `Guests: ${park.visitors.length} of ${guestsCapInfo.effectiveCap}`);
+      }
+    }
 
     const socBadge = document.getElementById('badge-social');
     socBadge.textContent = String(park.unreadSocial);
@@ -6253,21 +6498,123 @@
         };
       });
     } else if (kind === 'visitors') {
-      setHeader('🐕', 'sky', `Visiting Dogs & Owners`, `${park.visitors.length} guests currently enjoying ${theme.name}`);
-      body.innerHTML = park.visitors.length === 0
+      const capInfo = computeParkGuestCapacity(park);
+      const fillPct = Math.min(100, Math.round((park.visitors.length / Math.max(1, capInfo.effectiveCap)) * 100));
+      setHeader('🐕', 'sky', `Visiting Dogs & Owners`, `${park.visitors.length} / ${capInfo.effectiveCap} guests • ${theme.name}`);
+
+      const profileById = new Map((park.guestProfiles || []).map((gp) => [gp.profileId, gp]));
+      const activeFilter = uiFilters.visitorFilter || 'ALL';
+      const limit = Math.max(25, Number(uiFilters.visitorLimit) || 25);
+
+      const getStrikes = (v) => {
+        const prof = profileById.get(v.profileId);
+        return prof ? recentFinesCount(prof, state.dayNumber) : (v.weeklyFineCount || 0);
+      };
+      const matchesFilter = (v, flt) => {
+        if (flt === 'PLAYING') return v.activity === 'PLAYING' || v.activity === 'DRINKING' || v.activity === 'RESTING';
+        if (flt === 'QUEUING') return v.activity === 'QUEUING';
+        if (flt === 'ROAMING') return v.activity === 'ROAMING' || v.activity === 'WALKING_TO' || v.activity === 'LEAVING';
+        if (flt === 'FINED') return getStrikes(v) > 0 || !!v.permanentDoubleEntry;
+        return true;
+      };
+
+      const counts = {
+        ALL: park.visitors.length,
+        PLAYING: park.visitors.filter((v) => matchesFilter(v, 'PLAYING')).length,
+        QUEUING: park.visitors.filter((v) => matchesFilter(v, 'QUEUING')).length,
+        ROAMING: park.visitors.filter((v) => matchesFilter(v, 'ROAMING')).length,
+        FINED: park.visitors.filter((v) => matchesFilter(v, 'FINED')).length
+      };
+      const filteredVisitors = park.visitors.filter((v) => matchesFilter(v, activeFilter));
+      const visibleVisitors = filteredVisitors.slice(0, limit);
+
+      const nextGrowthHint = (() => {
+        if (capInfo.isThrottledBySetting) {
+          const presetLabel = CROWD_SIZE_PRESETS[capInfo.preset] ? CROWD_SIZE_PRESETS[capInfo.preset].label : capInfo.preset;
+          return `<span>Capped by Settings (<strong>${escapeHtml(presetLabel)}</strong> • Park potential: ${capInfo.potentialCap})</span><button class="ui-btn gold" id="btn-crowd-open-settings">⚙ Crowd Settings</button>`;
+        }
+        if (capInfo.potentialCap >= CROWD_HARD_MAX_CAP) {
+          return '<span>🎉 Maximum 120-guest Mega-Park capacity reached!</span>';
+        }
+        const hints = [];
+        if (capInfo.nextMilestone) {
+          hints.push(`Reach ${capInfo.nextMilestone.stars.toFixed(1)}★ (${capInfo.nextMilestone.title})`);
+        }
+        if (capInfo.plotCount < 9) {
+          hints.push('unlock land plots (+4 each)');
+        }
+        if (capInfo.structureBonus < 20) {
+          hints.push('build attractions (+1 each)');
+        }
+        return `<span>Grow capacity: ${escapeHtml(hints.join(' • '))}</span>`;
+      })();
+
+      const capCardHtml = `
+        <div class="fg-card crowd-cap-card" id="crowd-capacity-summary">
+          <div class="fg-row">
+            <strong>🐾 Park Crowd Capacity</strong>
+            <span class="pill-badge ${fillPct >= 90 ? 'gold' : 'sky'}">${park.visitors.length} / ${capInfo.effectiveCap} guests (${fillPct}%)</span>
+          </div>
+          <div class="crowd-cap-bar-track" aria-label="Crowd fill ${fillPct}%">
+            <div class="crowd-cap-bar-fill" style="width:${fillPct}%"></div>
+          </div>
+          <div class="fg-tier-pills">
+            <span class="fg-tier-pill">Base +${capInfo.base}</span>
+            <span class="fg-tier-pill owned">★ Rating +${capInfo.ratingBonus}</span>
+            <span class="fg-tier-pill">🗺 Plots +${capInfo.plotBonus} (${capInfo.plotCount}/9)</span>
+            <span class="fg-tier-pill">🎡 Structures +${capInfo.structureBonus}</span>
+          </div>
+          <div class="fg-reason-bar crowd-cap-hint">${nextGrowthHint}</div>
+        </div>
+        <div class="fg-filter-strip" id="visitor-filter-strip">
+          <button class="fg-filter-chip ${activeFilter === 'ALL' ? 'active' : ''}" data-vfilter="ALL">All (${counts.ALL})</button>
+          <button class="fg-filter-chip ${activeFilter === 'PLAYING' ? 'active' : ''}" data-vfilter="PLAYING">Playing (${counts.PLAYING})</button>
+          <button class="fg-filter-chip ${activeFilter === 'QUEUING' ? 'active' : ''}" data-vfilter="QUEUING">Queuing (${counts.QUEUING})</button>
+          <button class="fg-filter-chip ${activeFilter === 'ROAMING' ? 'active' : ''}" data-vfilter="ROAMING">Roaming (${counts.ROAMING})</button>
+          <button class="fg-filter-chip gold ${activeFilter === 'FINED' ? 'active' : ''}" data-vfilter="FINED">Fined (${counts.FINED})</button>
+        </div>`;
+
+      const listHtml = park.visitors.length === 0
         ? '<p>Waiting for dogs to arrive at the Entrance Gate!</p>'
-        : park.visitors.map((v) => {
-          const prof = (park.guestProfiles || []).find((gp) => gp.profileId === v.profileId);
-          const strikes = prof ? recentFinesCount(prof, state.dayNumber) : (v.weeklyFineCount || 0);
-          const hasDoubleEntry = !!(v.permanentDoubleEntry || (prof && prof.permanentDoubleEntry));
-          return `
-          <div class="fg-card">
-            <div class="fg-row"><strong>🐾 ${escapeHtml(v.dogName)} (${escapeHtml(v.breed)})</strong>
-              <div>${hasDoubleEntry ? '<span class="pill-badge gold">2× Entry</span> ' : ''}${strikes > 0 ? `<span class="pill-badge ${strikes >= 3 ? 'coral' : 'gold'}">${strikes}/4 fines</span> ` : ''}<span class="pill-badge sky">${escapeHtml(v.activity)}</span></div>
-            </div>
-            <div class="fg-row"><span>Owner: ${escapeHtml(v.ownerName)} • Fun ${Math.round(clampPct(v.fun))}%</span><button class="ui-btn" data-jump-v="${escapeHtml(v.id)}">🎯 Find</button></div>
-          </div>`;
-        }).join('');
+        : (filteredVisitors.length === 0
+          ? '<p>No guests match this activity filter right now.</p>'
+          : visibleVisitors.map((v) => {
+            const prof = profileById.get(v.profileId);
+            const strikes = prof ? recentFinesCount(prof, state.dayNumber) : (v.weeklyFineCount || 0);
+            const hasDoubleEntry = !!(v.permanentDoubleEntry || (prof && prof.permanentDoubleEntry));
+            return `
+            <div class="fg-card">
+              <div class="fg-row"><strong>🐾 ${escapeHtml(v.dogName)} (${escapeHtml(v.breed)})</strong>
+                <div>${hasDoubleEntry ? '<span class="pill-badge gold">2× Entry</span> ' : ''}${strikes > 0 ? `<span class="pill-badge ${strikes >= 3 ? 'coral' : 'gold'}">${strikes}/4 fines</span> ` : ''}<span class="pill-badge sky">${escapeHtml(v.activity)}</span></div>
+              </div>
+              <div class="fg-row"><span>Owner: ${escapeHtml(v.ownerName)} • Fun ${Math.round(clampPct(v.fun))}%</span><button class="ui-btn" data-jump-v="${escapeHtml(v.id)}">🎯 Find</button></div>
+            </div>`;
+          }).join(''));
+
+      const showMoreHtml = filteredVisitors.length > visibleVisitors.length
+        ? `<div class="crowd-pagination-row"><button class="ui-btn gold" id="btn-visitors-show-more">Show More (${visibleVisitors.length} of ${filteredVisitors.length} shown)</button></div>`
+        : '';
+
+      body.innerHTML = capCardHtml + listHtml + showMoreHtml;
+
+      const openSettingsBtn = document.getElementById('btn-crowd-open-settings');
+      if (openSettingsBtn) {
+        openSettingsBtn.onclick = () => openModal('settings');
+      }
+      body.querySelectorAll('[data-vfilter]').forEach((b) => {
+        b.onclick = () => {
+          uiFilters.visitorFilter = b.dataset.vfilter || 'ALL';
+          uiFilters.visitorLimit = 25;
+          openModal('visitors');
+        };
+      });
+      const showMoreBtn = document.getElementById('btn-visitors-show-more');
+      if (showMoreBtn) {
+        showMoreBtn.onclick = () => {
+          uiFilters.visitorLimit = limit + 25;
+          openModal('visitors');
+        };
+      }
       body.querySelectorAll('[data-jump-v]').forEach((b) => {
         b.onclick = () => {
           const v = park.visitors.find((x) => x.id === b.dataset.jumpV);
@@ -6707,6 +7054,9 @@
         : (lastSavedAtIso
           ? `Last saved: ${new Date(lastSavedAtIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Save #${saveController.getCurrentSeq()}`
           : `Autosave active • Schema v${SaveCore.SCHEMA_VERSION}`);
+      const capInfo = computeParkGuestCapacity(park);
+      const autoCeiling = resolveCrowdSizeCeiling('AUTO');
+      const activeCrowdPreset = capInfo.preset;
       const subBtnCls = (sub) => (tutActive && !TutorialGate.isModalAllowed(sub) ? ' tutorial-locked' : '');
       const extraBtnCls = tutActive ? ' tutorial-locked' : '';
       setHeader('⚙', 'green', 'Park Hub, Camera & Save', `${theme.name} • Day ${state.dayNumber}`);
@@ -6735,6 +7085,19 @@
             <button class="ui-btn ${state.goldenHour ? 'gold' : ''}" id="set-golden">Golden Hour: ${state.goldenHour ? 'ON' : 'OFF'}</button>
           </div>
           <div style="font-size:11px;color:#a7c4b5">Pinch with 2 fingers to zoom in either mode.</div>
+        </div>
+        <div class="ui-card" id="settings-crowd-card">
+          <div class="ui-row">
+            <strong>Crowd Size &amp; Performance</strong>
+            <span class="pill-badge sky">Cap: ${capInfo.effectiveCap} / ${capInfo.potentialCap} potential</span>
+          </div>
+          <div class="ui-row" style="margin-top:6px">
+            <button class="ui-btn ${activeCrowdPreset === 'AUTO' ? 'primary' : ''}" data-crowd-preset="AUTO">Auto (${autoCeiling})</button>
+            <button class="ui-btn ${activeCrowdPreset === 'COZY' ? 'primary' : ''}" data-crowd-preset="COZY">Cozy (36)</button>
+            <button class="ui-btn ${activeCrowdPreset === 'BUSY' ? 'primary' : ''}" data-crowd-preset="BUSY">Busy (75)</button>
+            <button class="ui-btn ${activeCrowdPreset === 'MEGA' ? 'primary' : ''}" data-crowd-preset="MEGA">Mega (120)</button>
+          </div>
+          <div style="font-size:11px;color:#a7c4b5;margin-top:4px">${escapeHtml((CROWD_SIZE_PRESETS[activeCrowdPreset] || CROWD_SIZE_PRESETS.AUTO).desc)}. Lowering the limit lets extra guests stroll out naturally.</div>
         </div>
         <div class="ui-card">
           <div class="ui-row">
@@ -6771,6 +7134,21 @@
       document.getElementById('set-1f-pan').onclick = () => { state.oneFingerMode = 'PAN'; saveState(true); openModal('settings'); };
       document.getElementById('set-inv-rot').onclick = () => { state.invertRotation = !state.invertRotation; saveState(true); openModal('settings'); };
       document.getElementById('set-golden').onclick = () => { state.goldenHour = !state.goldenHour; saveState(true); openModal('settings'); };
+      body.querySelectorAll('[data-crowd-preset]').forEach((b) => {
+        b.onclick = () => {
+          const nextPreset = b.dataset.crowdPreset;
+          if (!CROWD_SIZE_PRESETS[nextPreset]) return;
+          state.crowdSizePreset = nextPreset;
+          const updatedCap = computeParkGuestCapacity(park);
+          const sentHome = enforceCrowdCapGracefully(park, updatedCap.effectiveCap);
+          saveState(true);
+          updateHud();
+          openModal('settings');
+          if (sentHome > 0) {
+            showToast(`Crowd limit set to ${CROWD_SIZE_PRESETS[nextPreset].label} — ${sentHome} guest${sentHome === 1 ? '' : 's'} heading to the gate.`);
+          }
+        };
+      });
       document.getElementById('btn-replay-tutorial').onclick = () => {
         const prevTool = state.tool;
         if (rotationController) rotationController.clearSessionIfToolLeft({ kind: 'inspect' });
@@ -8601,6 +8979,20 @@
       runInitializationPipeline();
     }
   }
+
+  B.CrowdCapacity = {
+    CROWD_SIZE_PRESETS,
+    CROWD_MILESTONES,
+    CROWD_MIN_CAP,
+    CROWD_HARD_MAX_CAP,
+    resolveCrowdSizeCeiling,
+    computeParkGuestCapacity,
+    computeDynamicLitterCap,
+    computeCrowdMilestoneTier,
+    enforceCrowdCapGracefully,
+    applyCrowdSeparation,
+    checkCrowdRatingMilestone
+  };
 
   window.addEventListener('DOMContentLoaded', start);
 })();

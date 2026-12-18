@@ -3496,5 +3496,41 @@ button.chip {
   }
 }
 
+/* Mega-Park Crowd Capacity Summary & Pagination (Guests Modal) */
+.crowd-cap-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-color: rgba(103, 232, 249, 0.34);
+  background: linear-gradient(155deg, rgba(16, 46, 33, 0.96), rgba(11, 31, 22, 0.94));
+}
+
+.crowd-cap-bar-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(11, 31, 22, 0.78);
+  border: 1px solid rgba(134, 239, 172, 0.22);
+}
+
+.crowd-cap-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4ade80, #38bdf8 65%, #f4b942);
+  transition: width 0.25s ease-out;
+}
+
+.crowd-cap-hint {
+  flex-wrap: wrap;
+}
+
+.crowd-pagination-row {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 2px;
+}
+
+
 
 

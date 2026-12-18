@@ -609,7 +609,7 @@
   // Interleaved vertex format: [x, y, z, nx, ny, nz, u, v, r, g, b, a] = 12 floats/vert
   const FLOATS_PER_VERT = 12;
   class MeshBatch {
-    constructor(initialVerts = 28000) {
+    constructor(initialVerts = 40000) {
       this.data = new Float32Array(initialVerts * FLOATS_PER_VERT);
       this.vertCount = 0;
     }
@@ -2027,9 +2027,9 @@
       // Split geometry into cached static VBOs (rebuilt only on park layout/weather change) and fast dynamic VBOs
       this.staticOpaque = new MeshBatch(82000);
       this.staticTrans = new MeshBatch(12000);
-      this.opaque = new MeshBatch(54000);
+      this.opaque = new MeshBatch(72000);
       this.dynFoliage = new MeshBatch(16000);
-      this.translucent = new MeshBatch(12000);
+      this.translucent = new MeshBatch(14000);
       this.lastStaticKey = '';
       this.staticOpaqueCount = 0;
       this.staticTransCount = 0;
@@ -4045,6 +4045,7 @@
 
     render(W, H, state, catalog) {
       if (!this.ready) return false;
+      this._frameCounter = (this._frameCounter || 0) + 1;
       const gl = this.gl;
       const park = state.parks[state.activeParkId];
       const theme = catalog.PARKS[park.parkId];
@@ -4226,13 +4227,45 @@
 
       // 6. Lifelike Articulated 3D Visitors (Three.js PBR Rigs + Breed-Accurate Dogs + 3D Catenary Leashes)
       const leashCols = ['#5a3a22', '#3f2e21', '#7c2d12', '#263a4d'];
+      const visitorCount = park.visitors.length;
+      const canProjectCull = !!(B.IsoMath && typeof B.IsoMath.worldToScreen === 'function' && W > 0 && H > 0);
+      const cullMargin = 180;
+      const lodZoomedOut = visitorCount > 50 && cam.zoom < 0.92;
+      const skipLeashForLod = visitorCount > 60 && cam.zoom < 0.78;
+      const lodEdgeRadius = Math.min(W, H) * 0.42;
+      const halfW = W * 0.5;
+      const halfH = H * 0.5;
+
       for (const v of park.visitors) {
+        const h = hashStr(v.id);
+        let distFromCenter = 0;
+        if (canProjectCull) {
+          const sp = B.IsoMath.worldToScreen(v.fx, v.fy, 0, cam, W, H);
+          const dogOff = sp.x < -cullMargin || sp.x > W + cullMargin || sp.y < -cullMargin || sp.y > H + cullMargin;
+          let offScreen = dogOff;
+          if (dogOff) {
+            const osp = B.IsoMath.worldToScreen(v.ownerFx, v.ownerFy, 0, cam, W, H);
+            offScreen = osp.x < -cullMargin || osp.x > W + cullMargin || osp.y < -cullMargin || osp.y > H + cullMargin;
+          }
+          if (offScreen) {
+            if (this.useThree && this.charSys) {
+              this.charSys.cullVisitor(`vis_${v.id}`, `dog_${v.id}`, `leash_${v.id}`);
+            }
+            continue;
+          }
+          distFromCenter = Math.hypot(sp.x - halfW, sp.y - halfH);
+        }
+
         const isFetching = !!v.fetchState;
         const isRiding = v.activity === 'PLAYING' && v.activeRideStructureId && structIds.has(v.activeRideStructureId);
         const dogMountedOnRide = isRiding && !isFetching;
         const isDrinking = v.activity === 'DRINKING';
         const isLeashed = !isRiding && v.activity !== 'PLAYING';
-        const h = hashStr(v.id);
+        const drawLeash = isLeashed && !skipLeashForLod && !dogMountedOnRide;
+        const lodReduced = visitorCount > 50
+          && (((this._frameCounter + h) & 1) === 1)
+          && (lodZoomedOut || distFromCenter > lodEdgeRadius);
+
         const skinIdx = typeof v.skinToneIndex === 'number' ? v.skinToneIndex : (h % SKIN_TONES.length);
         const hairStyleIdx = typeof v.hairStyleIndex === 'number' ? v.hairStyleIndex : (Math.floor(h / 11) % 8);
         const hairColorIdx = hashStr(v.ownerName) % HAIR_COLORS.length;
@@ -4259,7 +4292,8 @@
             `vis_${v.id}`,
             { seed: h, skinIdx, hairColIdx: hairColorIdx, hairStyleIdx, shirtIdx: v.shirtIdx || 0, staffRole: null },
             v.ownerFx, v.ownerFy, ownerYaw,
-            v.animPhase || 0, elapsed, ownerMoving, isRiding, isLeashed, park.weather || 'SUNNY', guestMood
+            v.animPhase || 0, elapsed, ownerMoving, isRiding, isLeashed, park.weather || 'SUNNY', guestMood,
+            lodReduced, drawLeash
           );
           if (!dogMountedOnRide) {
             const dogScale = v.dogSize === 'SMALL' ? 0.84 : 1.14;
@@ -4273,10 +4307,13 @@
               `dog_${v.id}`,
               { seed: h, coatIdx: v.coatIdx || 0, breed: v.breed || v.dogBreed || '', perkedEars: !!v.perkedEars || isFetching },
               v.fx, v.fy, leapZ, dogYaw, dogScale,
-              v.animPhase || 0, elapsed, dogMoving, isFetching, isDrinking, false
+              v.animPhase || 0, elapsed, dogMoving, isFetching, isDrinking, false,
+              lodReduced, drawLeash
             );
-            if (isLeashed) {
+            if (drawLeash) {
               this.charSys.syncLeash(`leash_${v.id}`, leashCols[h % leashCols.length], handPt, collarPt, elapsed, h * 0.13);
+            } else if (isLeashed) {
+              this.charSys.hideLeash(`leash_${v.id}`);
             }
           }
         } else {
@@ -4301,7 +4338,7 @@
               v.animPhase || 0, elapsed, dogMoving, isFetching, !!v.perkedEars || isFetching,
               trans, v.breed || v.dogBreed || '', isDrinking, false, h
             );
-            if (isLeashed) {
+            if (drawLeash) {
               batch.addLeash(handPt, collarPt, elapsed, h * 0.13, leashCols[h % leashCols.length]);
             }
           }

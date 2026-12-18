@@ -193,6 +193,14 @@
     return typeof value === 'string' && ID_PATTERN.test(value) && !FORBIDDEN_KEYS.has(value);
   }
 
+  const VALID_CROWD_SIZE_PRESETS = new Set(['AUTO', 'COZY', 'BUSY', 'MEGA']);
+
+  function sanitizeCrowdSizePreset(raw) {
+    if (typeof raw !== 'string') return 'AUTO';
+    const upper = raw.trim().toUpperCase();
+    return VALID_CROWD_SIZE_PRESETS.has(upper) ? upper : 'AUTO';
+  }
+
   function sanitizePhotoFilter(raw) {
     if (typeof raw !== 'string') return 'none';
     const trimmed = raw.trim();
@@ -1088,6 +1096,13 @@
       unlocked: typeof park.unlocked === 'boolean' ? park.unlocked : parkId === 'NEIGHBORHOOD_MEADOW',
       admissionFee: clamp(safeInt(park.admissionFee, 8), 0, 100),
       rating: clamp(safeNum(park.rating, 1.0), 0.5, 5.0),
+      highestCrowdMilestone: (() => {
+        const sanitizedRating = clamp(safeNum(park.rating, 1.0), 0.5, 5.0);
+        const fallbackTier = sanitizedRating >= 5.0 ? 4 : sanitizedRating >= 4.0 ? 3 : sanitizedRating >= 3.0 ? 2 : sanitizedRating >= 2.0 ? 1 : 0;
+        return typeof park.highestCrowdMilestone === 'number' && Number.isFinite(park.highestCrowdMilestone)
+          ? clamp(Math.trunc(park.highestCrowdMilestone), 0, 4)
+          : fallbackTier;
+      })(),
       entranceTile: {
         x: clamp(safeInt(ent.x, 17), 0, WORLD_SIZE - 1),
         y: clamp(safeInt(ent.y, 23), 0, WORLD_SIZE - 1)
@@ -1219,6 +1234,7 @@
       invertRotation: typeof state.invertRotation === 'boolean' ? state.invertRotation : true,
       oneFingerMode: state.oneFingerMode === 'PAN' ? 'PAN' : 'ROTATE',
       muted: !!state.muted,
+      crowdSizePreset: sanitizeCrowdSizePreset(state.crowdSizePreset),
       activeTab,
       dockExpanded: !!state.dockExpanded,
       railCollapsed: !!state.railCollapsed,

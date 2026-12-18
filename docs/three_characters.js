@@ -1750,87 +1750,91 @@
 
     return {
       root,
-      update(fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather, mood = 'happy') {
+      update(fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather, mood = 'happy', lodReduced = false, needWorldAnchor = true) {
         // Barkitect (fx, fy, z=0) -> Three.js Y-up (X=fx, Y=0, Z=fy)
         root.position.set(fx, 0, fy);
         root.rotation.y = Math.PI * 0.5 - yaw;
 
-        // Swap cached facial expression material only when mood tier changes
-        const nextMood = (mood === 'upset' || mood === 'neutral') ? mood : 'happy';
-        if (nextMood !== activeMood) {
-          activeMood = nextMood;
-          cranium.material = faceMatByMood[nextMood];
-        }
-
-        if (sunglassesGroup) {
-          sunglassesGroup.visible = (weather === 'SUNNY' || weather === 'BREEZY' || weather === 'HEATWAVE');
-        }
-
-        const walking = isMoving && !isCheering;
-        const s = walking ? Math.sin(animPhase) : 0;
-        const c = walking ? Math.cos(animPhase) : 0;
-        const breath = Math.sin(elapsed * 2.1 + seed * 0.7) * 0.004;
-
-        // Vertical stride bob
-        bodyPivot.position.y = walking
-          ? Math.abs(s) * 0.018
-          : (isCheering ? Math.abs(Math.sin(elapsed * 4.2 + seed)) * 0.014 : breath * 0.4);
-
-        // Subtle pelvis sway & torso counter-twist
-        bodyPivot.rotation.z = walking ? s * 0.025 : 0;
-        upperPivot.rotation.y = walking ? -s * 0.09 : 0;
-        upperPivot.rotation.x = walking ? 0.035 : (isCheering ? 0.04 : 0.01);
-
-        // Anatomical Leg Stride (knees bend cleanly backward only)
-        legL.hip.rotation.x = -s * 0.44;
-        legR.hip.rotation.x = s * 0.44;
-        legL.knee.rotation.x = walking ? Math.max(0.04, c * 0.52) : 0.03;
-        legR.knee.rotation.x = walking ? Math.max(0.04, -c * 0.52) : 0.03;
-
-        // Natural, relaxed arm poses (ZERO zombie arms!)
-        if (isCheering) {
-          // Warm relaxed applause tucked naturally near lower chest, or casual one-hand wave
-          if (seed % 3 === 0) {
-            // Casual friendly wave with right hand, left arm relaxed at side
-            const wave = Math.sin(elapsed * 6.5 + seed) * 0.16;
-            armL.shoulder.rotation.set(-0.06, 0, -0.06);
-            armL.elbow.rotation.x = -0.18;
-            armR.shoulder.rotation.set(-0.55, 0, 0.24 + wave);
-            armR.elbow.rotation.x = -1.45;
-          } else {
-            // Natural gentle clapping tucked close to the chest (elbows down & inward!)
-            const clap = Math.sin(elapsed * 7.2 + seed) * 0.12;
-            armL.shoulder.rotation.set(-0.26, 0.22 + clap, -0.14);
-            armL.elbow.rotation.x = -1.18;
-            armR.shoulder.rotation.set(-0.26, -0.22 - clap, 0.14);
-            armR.elbow.rotation.x = -1.18;
+        if (!lodReduced) {
+          // Swap cached facial expression material only when mood tier changes
+          const nextMood = (mood === 'upset' || mood === 'neutral') ? mood : 'happy';
+          if (nextMood !== activeMood) {
+            activeMood = nextMood;
+            cranium.material = faceMatByMood[nextMood];
           }
-        } else {
-          armL.shoulder.rotation.set(s * 0.32, 0, -0.06);
-          armL.elbow.rotation.x = walking ? -0.18 - Math.max(0, s) * 0.20 : -0.12;
 
-          if (holdingLeash) {
-            // Relaxed natural leash grip at waist/hip height
-            const lb = walking ? s * 0.07 : Math.sin(elapsed * 2.0 + seed) * 0.025;
-            armR.shoulder.rotation.set(-0.18 + lb, 0, 0.06);
-            armR.elbow.rotation.x = -0.44;
-          } else {
-            armR.shoulder.rotation.set(-s * 0.32, 0, 0.06);
-            armR.elbow.rotation.x = walking ? -0.18 - Math.max(0, -s) * 0.20 : -0.12;
+          if (sunglassesGroup) {
+            sunglassesGroup.visible = (weather === 'SUNNY' || weather === 'BREEZY' || weather === 'HEATWAVE');
           }
+
+          const walking = isMoving && !isCheering;
+          const s = walking ? Math.sin(animPhase) : 0;
+          const c = walking ? Math.cos(animPhase) : 0;
+          const breath = Math.sin(elapsed * 2.1 + seed * 0.7) * 0.004;
+
+          // Vertical stride bob
+          bodyPivot.position.y = walking
+            ? Math.abs(s) * 0.018
+            : (isCheering ? Math.abs(Math.sin(elapsed * 4.2 + seed)) * 0.014 : breath * 0.4);
+
+          // Subtle pelvis sway & torso counter-twist
+          bodyPivot.rotation.z = walking ? s * 0.025 : 0;
+          upperPivot.rotation.y = walking ? -s * 0.09 : 0;
+          upperPivot.rotation.x = walking ? 0.035 : (isCheering ? 0.04 : 0.01);
+
+          // Anatomical Leg Stride (knees bend cleanly backward only)
+          legL.hip.rotation.x = -s * 0.44;
+          legR.hip.rotation.x = s * 0.44;
+          legL.knee.rotation.x = walking ? Math.max(0.04, c * 0.52) : 0.03;
+          legR.knee.rotation.x = walking ? Math.max(0.04, -c * 0.52) : 0.03;
+
+          // Natural, relaxed arm poses (ZERO zombie arms!)
+          if (isCheering) {
+            // Warm relaxed applause tucked naturally near lower chest, or casual one-hand wave
+            if (seed % 3 === 0) {
+              // Casual friendly wave with right hand, left arm relaxed at side
+              const wave = Math.sin(elapsed * 6.5 + seed) * 0.16;
+              armL.shoulder.rotation.set(-0.06, 0, -0.06);
+              armL.elbow.rotation.x = -0.18;
+              armR.shoulder.rotation.set(-0.55, 0, 0.24 + wave);
+              armR.elbow.rotation.x = -1.45;
+            } else {
+              // Natural gentle clapping tucked close to the chest (elbows down & inward!)
+              const clap = Math.sin(elapsed * 7.2 + seed) * 0.12;
+              armL.shoulder.rotation.set(-0.26, 0.22 + clap, -0.14);
+              armL.elbow.rotation.x = -1.18;
+              armR.shoulder.rotation.set(-0.26, -0.22 - clap, 0.14);
+              armR.elbow.rotation.x = -1.18;
+            }
+          } else {
+            armL.shoulder.rotation.set(s * 0.32, 0, -0.06);
+            armL.elbow.rotation.x = walking ? -0.18 - Math.max(0, s) * 0.20 : -0.12;
+
+            if (holdingLeash) {
+              // Relaxed natural leash grip at waist/hip height
+              const lb = walking ? s * 0.07 : Math.sin(elapsed * 2.0 + seed) * 0.025;
+              armR.shoulder.rotation.set(-0.18 + lb, 0, 0.06);
+              armR.elbow.rotation.x = -0.44;
+            } else {
+              armR.shoulder.rotation.set(-s * 0.32, 0, 0.06);
+              armR.elbow.rotation.x = walking ? -0.18 - Math.max(0, -s) * 0.20 : -0.12;
+            }
+          }
+
+          // Gentle natural head glance + subtle upward tilt so smiles read clearly from angled camera
+          headPivot.rotation.y = isCheering
+            ? Math.sin(elapsed * 2.2 + seed) * 0.12
+            : (!walking ? Math.sin(elapsed * 0.7 + seed * 1.3) * 0.18 : s * 0.04);
+          headPivot.rotation.x = isCheering
+            ? -0.07
+            : (nextMood === 'upset' ? 0.05 : (nextMood === 'happy' ? -0.04 : -0.01));
         }
 
-        // Gentle natural head glance + subtle upward tilt so smiles read clearly from angled camera
-        headPivot.rotation.y = isCheering
-          ? Math.sin(elapsed * 2.2 + seed) * 0.12
-          : (!walking ? Math.sin(elapsed * 0.7 + seed * 1.3) * 0.18 : s * 0.04);
-        headPivot.rotation.x = isCheering
-          ? -0.07
-          : (nextMood === 'upset' ? 0.05 : (nextMood === 'happy' ? -0.04 : -0.01));
-
-        // Compute accurate world right-hand position for leash attachment
-        root.updateMatrixWorld(true);
-        armR.handAnchor.getWorldPosition(worldHand);
+        // Compute accurate world right-hand position only when needed (e.g. leashed guests)
+        if (needWorldAnchor) {
+          root.updateMatrixWorld(true);
+          armR.handAnchor.getWorldPosition(worldHand);
+        }
         return worldHand;
       }
     };
@@ -2179,76 +2183,80 @@
 
     return {
       root,
-      update(fx, fy, zBase, yaw, scale, animPhase, elapsed, isMoving, isRiding, isDrinking, isSitting) {
+      update(fx, fy, zBase, yaw, scale, animPhase, elapsed, isMoving, isRiding, isDrinking, isSitting, lodReduced = false, needWorldAnchor = true) {
         root.position.set(fx, zBase, fy);
         root.rotation.y = Math.PI * 0.5 - yaw;
         bodyGroup.scale.setScalar(scale * 0.96);
 
-        const activeTrot = isMoving && !isSitting && !isDrinking;
-        const trot = activeTrot ? animPhase * 1.45 : 0;
-        const sA = activeTrot ? Math.sin(trot) : 0;
-        const sB = activeTrot ? Math.sin(trot + Math.PI) : 0;
+        if (!lodReduced) {
+          const activeTrot = isMoving && !isSitting && !isDrinking;
+          const trot = activeTrot ? animPhase * 1.45 : 0;
+          const sA = activeTrot ? Math.sin(trot) : 0;
+          const sB = activeTrot ? Math.sin(trot + Math.PI) : 0;
 
-        if (isSitting) {
-          torsoPivot.position.y = legH * 0.72 + 0.036;
-          torsoPivot.rotation.x = -0.52;
-          neckPivot.rotation.x = 0.44;
-          headPivot.rotation.x = 0.06;
-          legFL.sh.rotation.x = 0.45;
-          legFL.elbow.rotation.x = 0.06;
-          legFR.sh.rotation.x = 0.45;
-          legFR.elbow.rotation.x = 0.06;
-          legBL.hip.rotation.x = -0.88;
-          legBL.hock.rotation.x = 1.25;
-          legBR.hip.rotation.x = -0.88;
-          legBR.hock.rotation.x = 1.25;
-        } else {
-          const bounce = activeTrot ? Math.abs(Math.sin(trot)) * 0.020 : Math.sin(elapsed * 2.4 + seed) * 0.004;
-          torsoPivot.position.y = legH + 0.036 + bounce;
-          torsoPivot.rotation.x = isDrinking ? 0.22 : (activeTrot ? Math.sin(trot * 2) * 0.028 : 0);
-
-          // Diagonal quadruped trot: FL + BR together, FR + BL together
-          legFL.sh.rotation.x = sA * 0.48;
-          legFL.elbow.rotation.x = activeTrot ? Math.max(0, -Math.cos(trot)) * 0.44 : 0;
-          legBR.hip.rotation.x = sA * 0.44;
-          legBR.hock.rotation.x = activeTrot ? Math.max(0, Math.cos(trot)) * 0.34 : 0;
-
-          legFR.sh.rotation.x = sB * 0.48;
-          legFR.elbow.rotation.x = activeTrot ? Math.max(0, Math.cos(trot)) * 0.44 : 0;
-          legBL.hip.rotation.x = sB * 0.44;
-          legBL.hock.rotation.x = activeTrot ? Math.max(0, -Math.cos(trot)) * 0.34 : 0;
-
-          if (isDrinking) {
-            neckPivot.rotation.x = 0.70 + Math.sin(elapsed * 8.5 + seed) * 0.06;
-            headPivot.rotation.x = 0.36;
-            headPivot.rotation.y = 0;
+          if (isSitting) {
+            torsoPivot.position.y = legH * 0.72 + 0.036;
+            torsoPivot.rotation.x = -0.52;
+            neckPivot.rotation.x = 0.44;
+            headPivot.rotation.x = 0.06;
+            legFL.sh.rotation.x = 0.45;
+            legFL.elbow.rotation.x = 0.06;
+            legFR.sh.rotation.x = 0.45;
+            legFR.elbow.rotation.x = 0.06;
+            legBL.hip.rotation.x = -0.88;
+            legBL.hock.rotation.x = 1.25;
+            legBR.hip.rotation.x = -0.88;
+            legBR.hock.rotation.x = 1.25;
           } else {
-            neckPivot.rotation.x = 0.0;
-            headPivot.rotation.x = activeTrot ? -0.04 : 0.02;
-            headPivot.rotation.y = activeTrot ? 0 : Math.sin(elapsed * 1.1 + seed) * 0.20;
+            const bounce = activeTrot ? Math.abs(Math.sin(trot)) * 0.020 : Math.sin(elapsed * 2.4 + seed) * 0.004;
+            torsoPivot.position.y = legH + 0.036 + bounce;
+            torsoPivot.rotation.x = isDrinking ? 0.22 : (activeTrot ? Math.sin(trot * 2) * 0.028 : 0);
+
+            // Diagonal quadruped trot: FL + BR together, FR + BL together
+            legFL.sh.rotation.x = sA * 0.48;
+            legFL.elbow.rotation.x = activeTrot ? Math.max(0, -Math.cos(trot)) * 0.44 : 0;
+            legBR.hip.rotation.x = sA * 0.44;
+            legBR.hock.rotation.x = activeTrot ? Math.max(0, Math.cos(trot)) * 0.34 : 0;
+
+            legFR.sh.rotation.x = sB * 0.48;
+            legFR.elbow.rotation.x = activeTrot ? Math.max(0, Math.cos(trot)) * 0.44 : 0;
+            legBL.hip.rotation.x = sB * 0.44;
+            legBL.hock.rotation.x = activeTrot ? Math.max(0, -Math.cos(trot)) * 0.34 : 0;
+
+            if (isDrinking) {
+              neckPivot.rotation.x = 0.70 + Math.sin(elapsed * 8.5 + seed) * 0.06;
+              headPivot.rotation.x = 0.36;
+              headPivot.rotation.y = 0;
+            } else {
+              neckPivot.rotation.x = 0.0;
+              headPivot.rotation.x = activeTrot ? -0.04 : 0.02;
+              headPivot.rotation.y = activeTrot ? 0 : Math.sin(elapsed * 1.1 + seed) * 0.20;
+            }
           }
+
+          // Lively ear twitch & trot bounce
+          const earTwitch = Math.pow(Math.max(0, Math.sin(elapsed * 1.9 + seed * 0.5)), 16) * 0.16;
+          const earBounce = activeTrot ? Math.sin(trot * 2) * 0.07 : 0;
+          earL.rotation.z = (bp.perked ? 0.22 : 0.14) + earBounce + earTwitch;
+          earR.rotation.z = -(bp.perked ? 0.22 : 0.14) - earBounce;
+
+          // Natural blinking every ~3.8s
+          const blinkT = (elapsed + (seed % 19) * 0.37) % 3.8;
+          const blinkScaleY = blinkT > 3.66 ? 0.12 : 1.0;
+          eyeMeshes[0].scale.y = blinkScaleY;
+          eyeMeshes[1].scale.y = blinkScaleY;
+
+          // Progressive phase-lagged tail wag
+          const wagFreq = isRiding ? 15 : activeTrot ? 11.5 : 8.0;
+          const w = elapsed * wagFreq + seed * 0.6;
+          tailBase.rotation.z = Math.sin(w) * 0.40;
+          tailMid.rotation.z = Math.sin(w - 0.65) * 0.45;
         }
 
-        // Lively ear twitch & trot bounce
-        const earTwitch = Math.pow(Math.max(0, Math.sin(elapsed * 1.9 + seed * 0.5)), 16) * 0.16;
-        const earBounce = activeTrot ? Math.sin(trot * 2) * 0.07 : 0;
-        earL.rotation.z = (bp.perked ? 0.22 : 0.14) + earBounce + earTwitch;
-        earR.rotation.z = -(bp.perked ? 0.22 : 0.14) - earBounce;
-
-        // Natural blinking every ~3.8s
-        const blinkT = (elapsed + (seed % 19) * 0.37) % 3.8;
-        const blinkScaleY = blinkT > 3.66 ? 0.12 : 1.0;
-        eyeMeshes[0].scale.y = blinkScaleY;
-        eyeMeshes[1].scale.y = blinkScaleY;
-
-        // Progressive phase-lagged tail wag
-        const wagFreq = isRiding ? 15 : activeTrot ? 11.5 : 8.0;
-        const w = elapsed * wagFreq + seed * 0.6;
-        tailBase.rotation.z = Math.sin(w) * 0.40;
-        tailMid.rotation.z = Math.sin(w - 0.65) * 0.45;
-
-        root.updateMatrixWorld(true);
-        collarAnchor.getWorldPosition(worldCollar);
+        if (needWorldAnchor) {
+          root.updateMatrixWorld(true);
+          collarAnchor.getWorldPosition(worldCollar);
+        }
         return worldCollar;
       }
     };
@@ -2258,13 +2266,19 @@
   function createLeashMesh(THREE, colorHex, toonGradient) {
     const segs = 10;
     const geom = new THREE.BufferGeometry();
-    const positions = new Float32Array((segs + 1) * 2 * 3);
+    const vertCount = (segs + 1) * 2;
+    const positions = new Float32Array(vertCount * 3);
+    const normals = new Float32Array(vertCount * 3);
+    for (let i = 0; i < vertCount; i++) {
+      normals[i * 3 + 1] = 1;
+    }
     const indices = [];
     for (let i = 0; i < segs; i++) {
       const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
       indices.push(a, b, d, a, d, c);
     }
     geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geom.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geom.setIndex(indices);
     const mat = new THREE.MeshToonMaterial({
       color: new THREE.Color(colorHex),
@@ -2307,7 +2321,6 @@
           pos[o + 5] = cz - pz * halfW;
         }
         geom.attributes.position.needsUpdate = true;
-        geom.computeVertexNormals();
       }
     };
   }
@@ -2335,28 +2348,58 @@
       this.usedLeashes.clear();
     }
 
-    syncHuman(id, cfg, fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather, mood = 'happy') {
+    cullVisitor(humanId, dogId, leashId) {
+      const hRig = this.humans.get(humanId);
+      if (hRig) {
+        hRig.root.visible = false;
+        this.usedHumans.add(humanId);
+      }
+      const dRig = this.dogs.get(dogId);
+      if (dRig) {
+        dRig.root.visible = false;
+        this.usedDogs.add(dogId);
+      }
+      const lMesh = this.leashes.get(leashId);
+      if (lMesh) {
+        lMesh.mesh.visible = false;
+        this.usedLeashes.add(leashId);
+      }
+    }
+
+    hideLeash(leashId) {
+      const lMesh = this.leashes.get(leashId);
+      if (lMesh) {
+        lMesh.mesh.visible = false;
+        this.usedLeashes.add(leashId);
+      }
+    }
+
+    syncHuman(id, cfg, fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather, mood = 'happy', lodReduced = false, needWorldAnchor = true) {
       let rig = this.humans.get(id);
+      let isNew = false;
       if (!rig) {
         rig = createHumanRig(this.THREE, this.assets, cfg);
         this.group.add(rig.root);
         this.humans.set(id, rig);
+        isNew = true;
       }
       rig.root.visible = true;
       this.usedHumans.add(id);
-      return rig.update(fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather, mood);
+      return rig.update(fx, fy, yaw, animPhase, elapsed, isMoving, isCheering, holdingLeash, weather, mood, isNew ? false : lodReduced, needWorldAnchor);
     }
 
-    syncDog(id, cfg, fx, fy, zBase, yaw, scale, animPhase, elapsed, isMoving, isRiding, isDrinking, isSitting) {
+    syncDog(id, cfg, fx, fy, zBase, yaw, scale, animPhase, elapsed, isMoving, isRiding, isDrinking, isSitting, lodReduced = false, needWorldAnchor = true) {
       let rig = this.dogs.get(id);
+      let isNew = false;
       if (!rig) {
         rig = createDogRig(this.THREE, this.assets, cfg);
         this.group.add(rig.root);
         this.dogs.set(id, rig);
+        isNew = true;
       }
       rig.root.visible = true;
       this.usedDogs.add(id);
-      return rig.update(fx, fy, zBase, yaw, scale, animPhase, elapsed, isMoving, isRiding, isDrinking, isSitting);
+      return rig.update(fx, fy, zBase, yaw, scale, animPhase, elapsed, isMoving, isRiding, isDrinking, isSitting, isNew ? false : lodReduced, needWorldAnchor);
     }
 
     setCelLightingMood(rimColorHex, rimStrength, shadowTintHex, inkColorHex) {

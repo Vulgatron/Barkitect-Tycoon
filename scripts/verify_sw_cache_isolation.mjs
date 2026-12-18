@@ -305,7 +305,7 @@ for (const target of TARGET_WORKERS) {
     const obsoleteOwned = ['barkitect-pwa-v1', 'barkitect-pwa-v43', 'barkitect-pwa-v44'];
 
     const initialCaches = {
-      'barkitect-pwa-v45': { './existing-marker': createBrowserResponse('CURRENT_DATA', { contentType: 'text/plain' }) }
+      'barkitect-pwa-v46': { './existing-marker': createBrowserResponse('CURRENT_DATA', { contentType: 'text/plain' }) }
     };
     for (const name of [...obsoleteOwned, ...unrelatedAndUnfamiliar]) {
       initialCaches[name] = { './marker': createBrowserResponse(`DATA:${name}`, { contentType: 'text/plain' }) };
@@ -509,31 +509,31 @@ for (const target of TARGET_WORKERS) {
     );
   });
 
-  test(`[${target.label}] 5. Simulated cache version bump (v45 -> v46) removes v45 and leaves unrelated caches untouched`, async () => {
-    const v46Source = target.source.replace(
-      "const CACHE_NAME = 'barkitect-pwa-v45';",
-      "const CACHE_NAME = 'barkitect-pwa-v46';"
+  test(`[${target.label}] 5. Simulated cache version bump (v46 -> v47) removes v46 and leaves unrelated caches untouched`, async () => {
+    const v47Source = target.source.replace(
+      "const CACHE_NAME = 'barkitect-pwa-v46';",
+      "const CACHE_NAME = 'barkitect-pwa-v47';"
     );
-    assert.ok(v46Source.includes("const CACHE_NAME = 'barkitect-pwa-v46';"));
+    assert.ok(v47Source.includes("const CACHE_NAME = 'barkitect-pwa-v47';"));
 
     const sw = createSwHarness({
-      swSource: v46Source,
-      filename: `${target.label}#v46`,
+      swSource: v47Source,
+      filename: `${target.label}#v47`,
       swUrl: target.swUrl,
       initialCaches: {
+        'barkitect-pwa-v47': {},
         'barkitect-pwa-v46': {},
-        'barkitect-pwa-v45': {},
         'other-app-v1': {},
         'workbox-precache-v2': {},
-        'barkitect-pwa-v45-custom': {}
+        'barkitect-pwa-v46-custom': {}
       }
     });
 
     await sw.dispatchLifecycle('activate');
-    assert.deepEqual(sw.calls.delete, ['barkitect-pwa-v45']);
+    assert.deepEqual(sw.calls.delete, ['barkitect-pwa-v46']);
     assert.deepEqual(sw.getCacheNames(), [
-      'barkitect-pwa-v45-custom',
-      'barkitect-pwa-v46',
+      'barkitect-pwa-v46-custom',
+      'barkitect-pwa-v47',
       'other-app-v1',
       'workbox-precache-v2'
     ]);
@@ -553,7 +553,7 @@ test('6. Both service workers maintain strict version/logic parity, zero origin-
     const verMatch = source.match(/const CACHE_NAME = '(barkitect-pwa-v\d+)';/);
     assert.ok(verMatch, `${label} must declare CACHE_NAME using barkitect-pwa-v<N>`);
     versions[label] = verMatch[1];
-    assert.equal(verMatch[1], 'barkitect-pwa-v45', `${label} must be at barkitect-pwa-v45`);
+    assert.equal(verMatch[1], 'barkitect-pwa-v46', `${label} must be at barkitect-pwa-v46`);
     assert.ok(source.includes('const OWNED_CACHE_PATTERN = /^barkitect-pwa-v\\d+$/;'), `${label} must use strict ownership regex`);
     assert.equal(/\bcaches\.match\s*\(/.test(source), false, `${label} must have zero origin-wide caches.match() calls`);
     assert.equal(/\bcaches\.clear\s*\(/.test(source), false, `${label} must have zero caches.clear() calls`);

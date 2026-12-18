@@ -285,7 +285,7 @@ for (const target of TARGETS) {
       swSource: target.source,
       filename: target.label,
       swUrl: target.swUrl,
-      initialCaches: { 'barkitect-pwa-v45': {} },
+      initialCaches: { 'barkitect-pwa-v46': {} },
       fetchImpl: async () =>
         createBrowserResponse('<!DOCTYPE html><html><body>Live Barkitect</body></html>', {
           status: 200,
