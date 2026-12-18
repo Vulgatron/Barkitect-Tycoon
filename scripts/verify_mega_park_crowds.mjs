@@ -317,11 +317,11 @@ test('MP4. Dynamic litter cap, nearest-litter targeting, mega-crowd queue overfl
     { id: 'lit_east', fx: 21.5, fy: 17.5, x: 21, y: 17 }
   ];
   park.staff = [
-    { id: 'sc_1', role: 'SCOOPER', name: 'Sam', level: 2, morale: 85, fx: 20.5, fy: 17.5, path: [], duty: 'CLEANING', state: 'IDLE', timer: 0 },
-    { id: 'sc_2', role: 'SCOOPER', name: 'Rio', level: 2, morale: 85, fx: 14.5, fy: 17.5, path: [], duty: 'CLEANING', state: 'IDLE', timer: 0 }
+    { id: 'sc_1', role: 'SCOOPER', name: 'Sam', level: 2, morale: 85, fx: 20.5, fy: 17.5, path: [], duty: 'CLEANING', state: 'IDLE', timer: 0, targetLitterId: null },
+    { id: 'sc_2', role: 'SCOOPER', name: 'Rio', level: 2, morale: 85, fx: 14.5, fy: 17.5, path: [], duty: 'CLEANING', state: 'IDLE', timer: 0, targetLitterId: null }
   ];
   hooks.rebuildNav(park);
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 40; i++) {
     hooks.simulate(0.1);
     const g1 = park.staff[0].path && park.staff[0].path[park.staff[0].path.length - 1];
     const g2 = park.staff[1].path && park.staff[1].path[park.staff[1].path.length - 1];
@@ -506,11 +506,13 @@ test('MP8. Save v2 round-trip preserves crowdSizePreset and highestCrowdMileston
   assert.equal(parsed.stateData.crowdSizePreset, 'BUSY');
   assert.equal(parsed.stateData.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone, 3);
 
+  const rootKey = envelope.gameState ? 'gameState' : envelope.state ? 'state' : 'data';
+
   // Legacy save missing both fields: crowdSizePreset -> AUTO, highestCrowdMilestone derived from rating (4.2 -> tier 3)
   const legacyObj = JSON.parse(JSON.stringify(envelope));
-  delete legacyObj.gameState.crowdSizePreset;
-  delete legacyObj.gameState.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone;
-  legacyObj.gameState.parks.NEIGHBORHOOD_MEADOW.rating = 4.2;
+  delete legacyObj[rootKey].crowdSizePreset;
+  delete legacyObj[rootKey].parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone;
+  legacyObj[rootKey].parks.NEIGHBORHOOD_MEADOW.rating = 4.2;
   const parsedLegacy = SaveCore.validateAndMigrateSavePayload(legacyObj);
   assert.equal(parsedLegacy.ok, true);
   assert.equal(parsedLegacy.stateData.crowdSizePreset, 'AUTO');
@@ -519,8 +521,8 @@ test('MP8. Save v2 round-trip preserves crowdSizePreset and highestCrowdMileston
 
   // Invalid values are sanitized cleanly
   const badObj = JSON.parse(JSON.stringify(envelope));
-  badObj.gameState.crowdSizePreset = 'HUGE_INVALID';
-  badObj.gameState.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone = 99;
+  badObj[rootKey].crowdSizePreset = 'HUGE_INVALID';
+  badObj[rootKey].parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone = 99;
   const parsedBad = SaveCore.validateAndMigrateSavePayload(badObj);
   assert.equal(parsedBad.ok, true);
   assert.equal(parsedBad.stateData.crowdSizePreset, 'AUTO');
