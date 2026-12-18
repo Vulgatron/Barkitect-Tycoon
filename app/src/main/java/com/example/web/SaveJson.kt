@@ -3,6 +3,9 @@ package com.example.web
 /**
  * Pure-Kotlin, zero-dependency RFC-8259 JSON DOM & serializer for UnifiedSaveStore
  * and LegacyAndroidSaveMigrator. Runs identically on Android and pure JVM unit tests.
+ *
+ * Enforces hard payload-size, nesting-depth, collection-size, and finite-number bounds
+ * during parsing (before unbounded allocation or recursive descent) and during serialization.
  */
 internal class JsonObj(
     private val map: LinkedHashMap<String, Any?> = LinkedHashMap()
@@ -15,6 +18,12 @@ internal class JsonObj(
     fun has(key: String): Boolean = map.containsKey(key)
 
     fun isNull(key: String): Boolean = map[key] == null
+
+    fun size(): Int = map.size
+
+    fun raw(key: String): Any? = map[key]
+
+    fun entries(): Set<Map.Entry<String, Any?>> = map.entries
 
     fun keys(): Iterator<String> = map.keys.iterator()
 
@@ -81,7 +90,7 @@ internal class JsonObj(
 
     private fun asNumber(v: Any?): Number? = when (v) {
         is Number -> v
-        is String -> v.toDoubleOrNull()
+        is String -> v.toDoubleOrNull()?.takeIf { it.isFinite() }
         else -> null
     }
 }
@@ -97,6 +106,8 @@ internal class JsonArr(
     }
 
     fun length(): Int = list.size
+
+    fun raw(index: Int): Any? = list.getOrNull(index)
 
     fun getJSONObject(index: Int): JsonObj =
         list[index] as? JsonObj ?: throw IllegalArgumentException("Element $index is not a JSON object")
@@ -133,16 +144,62 @@ internal class JsonArr(
     }
 }
 
-internal object SaveJson {
+internal class JsonLimitExceededException(message: String) : IllegalArgumentException(message)
 
-    fun parseObject(raw: String): JsonObj {
-        val parser = Parser(raw)
-        val value = parser.parseValue()
+internal object SaveJson {
+    /** Matches JS `MAX_IMPORT_BYTES` and `MainActivity.MAX_IMPORT_BYTES`. */
+    const val MAX_JSON_BYTES: Int = 12 * 1024 * 1024
+
+    /** Matches JS `MAX_OBJECT_DEPTH` to prevent stack overflow before recursive descent. */
+    const val MAX_NESTING_DEPTH: Int = 32
+
+    /** Hard ceiling per single object/array enforced incrementally during parsing. */
+    const val MAX_COLLECTION_ENTRIES: Int = 20_000
+
+    fun parseObject(
+        raw: String,
+        maxBytes: Int = MAX_JSON_BYTES,
+        maxDepth: Int = MAX_NESTING_DEPTH,
+        maxCollectionEntries: Int = MAX_COLLECTION_ENTRIES
+    ): JsonObj {
+        // Fast-path character length check before allocating any byte array or parser structures.
+        if (raw.length > maxBytes) {
+            throw JsonLimitExceededException("JSON payload exceeds maximum byte limit")
+        }
+        // Only compute exact UTF-8 byte length if multi-byte characters could push it over maxBytes.
+        if (raw.length > maxBytes / 4) {
+            val byteLen = utf8ByteLength(raw)
+            if (byteLen > maxBytes) {
+                throw JsonLimitExceededException("JSON payload exceeds maximum UTF-8 byte limit")
+            }
+        }
+        val parser = Parser(raw, maxDepth, maxCollectionEntries)
+        val value = parser.parseValue(depth = 0)
         parser.skipWhitespace()
         if (!parser.isEnd()) {
             throw IllegalArgumentException("Unexpected trailing characters in JSON")
         }
         return value as? JsonObj ?: throw IllegalArgumentException("Root JSON value must be an object")
+    }
+
+    internal fun utf8ByteLength(s: String): Int {
+        var count = 0
+        var i = 0
+        val n = s.length
+        while (i < n) {
+            val c = s[i].code
+            when {
+                c < 0x80 -> count += 1
+                c < 0x800 -> count += 2
+                c in 0xD800..0xDBFF && i + 1 < n && s[i + 1].code in 0xDC00..0xDFFF -> {
+                    count += 4
+                    i++
+                }
+                else -> count += 3
+            }
+            i++
+        }
+        return count
     }
 
     internal fun writeValue(sb: StringBuilder, value: Any?) {
@@ -153,10 +210,16 @@ internal object SaveJson {
             is String -> writeString(sb, value)
             is Boolean -> sb.append(if (value) "true" else "false")
             is Double -> {
-                if (value.isNaN() || value.isInfinite()) sb.append("0") else sb.append(value)
+                if (!value.isFinite()) {
+                    throw IllegalArgumentException("Non-finite Double value cannot be serialized to JSON")
+                }
+                sb.append(value)
             }
             is Float -> {
-                if (value.isNaN() || value.isInfinite()) sb.append("0") else sb.append(value)
+                if (!value.isFinite()) {
+                    throw IllegalArgumentException("Non-finite Float value cannot be serialized to JSON")
+                }
+                sb.append(value)
             }
             is Number -> sb.append(value.toString())
             else -> writeString(sb, value.toString())
@@ -187,7 +250,11 @@ internal object SaveJson {
         sb.append('"')
     }
 
-    private class Parser(private val src: String) {
+    private class Parser(
+        private val src: String,
+        private val maxDepth: Int,
+        private val maxCollectionEntries: Int
+    ) {
         private var pos = 0
 
         fun isEnd(): Boolean = pos >= src.length
@@ -201,12 +268,12 @@ internal object SaveJson {
             }
         }
 
-        fun parseValue(): Any? {
+        fun parseValue(depth: Int): Any? {
             skipWhitespace()
             if (isEnd()) throw IllegalArgumentException("Unexpected end of JSON")
             return when (val ch = src[pos]) {
-                '{' -> parseObj()
-                '[' -> parseArr()
+                '{' -> parseObj(depth + 1)
+                '[' -> parseArr(depth + 1)
                 '"' -> parseStr()
                 't' -> parseLiteral("true", true)
                 'f' -> parseLiteral("false", false)
@@ -216,7 +283,10 @@ internal object SaveJson {
             }
         }
 
-        private fun parseObj(): JsonObj {
+        private fun parseObj(nextDepth: Int): JsonObj {
+            if (nextDepth > maxDepth) {
+                throw JsonLimitExceededException("JSON nesting depth exceeds limit ($maxDepth)")
+            }
             pos++
             val obj = JsonObj()
             skipWhitespace()
@@ -224,14 +294,19 @@ internal object SaveJson {
                 pos++
                 return obj
             }
+            var entries = 0
             while (true) {
                 skipWhitespace()
                 if (isEnd() || src[pos] != '"') throw IllegalArgumentException("Expected string key at $pos")
+                entries++
+                if (entries > maxCollectionEntries) {
+                    throw JsonLimitExceededException("JSON object entry count exceeds limit ($maxCollectionEntries)")
+                }
                 val key = parseStr()
                 skipWhitespace()
                 if (isEnd() || src[pos] != ':') throw IllegalArgumentException("Expected ':' at $pos")
                 pos++
-                val value = parseValue()
+                val value = parseValue(nextDepth)
                 obj.put(key, value)
                 skipWhitespace()
                 if (isEnd()) throw IllegalArgumentException("Unterminated JSON object")
@@ -246,7 +321,10 @@ internal object SaveJson {
             }
         }
 
-        private fun parseArr(): JsonArr {
+        private fun parseArr(nextDepth: Int): JsonArr {
+            if (nextDepth > maxDepth) {
+                throw JsonLimitExceededException("JSON nesting depth exceeds limit ($maxDepth)")
+            }
             pos++
             val arr = JsonArr()
             skipWhitespace()
@@ -254,8 +332,13 @@ internal object SaveJson {
                 pos++
                 return arr
             }
+            var count = 0
             while (true) {
-                arr.put(parseValue())
+                count++
+                if (count > maxCollectionEntries) {
+                    throw JsonLimitExceededException("JSON array length exceeds limit ($maxCollectionEntries)")
+                }
+                arr.put(parseValue(nextDepth))
                 skipWhitespace()
                 if (isEnd()) throw IllegalArgumentException("Unterminated JSON array")
                 when (src[pos]) {
@@ -296,7 +379,12 @@ internal object SaveJson {
                             else -> throw IllegalArgumentException("Invalid escape '\\$esc'")
                         }
                     }
-                    else -> sb.append(ch)
+                    else -> {
+                        if (ch.code < 0x20) {
+                            throw IllegalArgumentException("Unescaped control character in JSON string")
+                        }
+                        sb.append(ch)
+                    }
                 }
             }
             throw IllegalArgumentException("Unterminated JSON string")
@@ -316,7 +404,14 @@ internal object SaveJson {
             if (pos >= src.length || src[pos] !in '0'..'9') {
                 throw IllegalArgumentException("Invalid number at $start")
             }
-            while (pos < src.length && src[pos] in '0'..'9') pos++
+            if (src[pos] == '0') {
+                pos++
+                if (pos < src.length && src[pos] in '0'..'9') {
+                    throw IllegalArgumentException("Leading zeros are not permitted in JSON numbers")
+                }
+            } else {
+                while (pos < src.length && src[pos] in '0'..'9') pos++
+            }
             var isFloat = false
             if (pos < src.length && src[pos] == '.') {
                 isFloat = true
@@ -337,9 +432,22 @@ internal object SaveJson {
             }
             val token = src.substring(start, pos)
             return if (isFloat) {
-                token.toDouble()
+                val d = token.toDouble()
+                if (!d.isFinite()) {
+                    throw IllegalArgumentException("Non-finite numeric value in JSON")
+                }
+                d
             } else {
-                token.toLongOrNull() ?: token.toDouble()
+                val asLong = token.toLongOrNull()
+                if (asLong != null) {
+                    asLong
+                } else {
+                    val d = token.toDouble()
+                    if (!d.isFinite()) {
+                        throw IllegalArgumentException("Non-finite numeric value in JSON")
+                    }
+                    d
+                }
             }
         }
     }

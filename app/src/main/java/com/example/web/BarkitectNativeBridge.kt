@@ -30,36 +30,47 @@ class BarkitectNativeBridge(
     fun isNativeBridgeReady(): Boolean = true
 
     @JavascriptInterface
-    fun loadInitialSaveJson(): String {
+    fun loadInitialSaveJson(): String = runCatching {
         val result = UnifiedSaveStore.loadOrMigrate(activity.applicationContext)
-        return result.json ?: ""
-    }
+        result.json ?: ""
+    }.getOrDefault("")
 
     @JavascriptInterface
-    fun loadInitialSaveEnvelope(): String {
+    fun loadInitialSaveEnvelope(): String = runCatching {
         val result = UnifiedSaveStore.loadOrMigrate(activity.applicationContext)
-        return JsonObj()
+        JsonObj()
             .put("hasSave", result.json != null)
             .put("json", result.json)
             .put("migratedFromLegacy", result.migratedFromLegacy)
             .put("recoveredFromBackup", result.recoveredFromBackup)
+            .put("status", result.status.name)
+            .put("unsupportedSchemaVersion", result.unsupportedFutureSchema)
+            .toString()
+    }.getOrElse {
+        JsonObj()
+            .put("hasSave", false)
+            .put("json", null)
+            .put("migratedFromLegacy", false)
+            .put("recoveredFromBackup", false)
+            .put("status", SaveLoadStatus.CORRUPT_UNRECOVERABLE.name)
+            .put("unsupportedSchemaVersion", false)
             .toString()
     }
 
     @JavascriptInterface
-    fun saveUnifiedJson(json: String): Boolean {
-        return UnifiedSaveStore.save(activity.applicationContext, json, force = false)
-    }
+    fun saveUnifiedJson(json: String): Boolean = runCatching {
+        UnifiedSaveStore.save(activity.applicationContext, json, force = false)
+    }.getOrDefault(false)
 
     @JavascriptInterface
-    fun saveUnifiedJsonWithForce(json: String, force: Boolean): Boolean {
-        return UnifiedSaveStore.save(activity.applicationContext, json, force = force)
-    }
+    fun saveUnifiedJsonWithForce(json: String, force: Boolean): Boolean = runCatching {
+        UnifiedSaveStore.save(activity.applicationContext, json, force = force)
+    }.getOrDefault(false)
 
     @JavascriptInterface
-    fun resetUnifiedSave(freshJson: String): Boolean {
-        return UnifiedSaveStore.resetToCleanSave(activity.applicationContext, freshJson)
-    }
+    fun resetUnifiedSave(freshJson: String): Boolean = runCatching {
+        UnifiedSaveStore.resetToCleanSave(activity.applicationContext, freshJson)
+    }.getOrDefault(false)
 
     @JavascriptInterface
     fun exportSaveFile(suggestedFilename: String, jsonPayload: String): Boolean {
