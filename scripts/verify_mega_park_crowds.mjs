@@ -8,17 +8,17 @@ const ROOT = process.cwd();
 const DOCS_DIR = path.join(ROOT, 'docs');
 
 const LOAD_SCRIPTS = [
-  'catalog.js',
-  'isomath.js',
   'nav.js',
-  'ball_launcher_fetch.js',
+  'save_system.js',
   'staff_system.js',
+  'rotation_controller.js',
+  'render.js',
+  'ball_launcher_fetch.js',
   'barkedore.js',
   'viewport.js',
-  'save_system.js',
   'loading_screen.js',
   'game.js'
-];
+].filter((file) => fs.existsSync(path.join(DOCS_DIR, file)));
 
 function createGameEnv(opts = {}) {
   const html = fs.readFileSync(path.join(DOCS_DIR, 'index.html'), 'utf8');
