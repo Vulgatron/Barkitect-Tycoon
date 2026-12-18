@@ -313,15 +313,20 @@ test('MP4. Dynamic litter cap, nearest-litter targeting, mega-crowd queue overfl
   // 3. Nearest unclaimed litter targeting spreads 2 Scoopers across different piles
   park.visitors = [];
   park.litter = [
-    { id: 'lit_west', fx: 13.5, fy: 17.5 },
-    { id: 'lit_east', fx: 21.5, fy: 17.5 }
+    { id: 'lit_west', fx: 13.5, fy: 17.5, x: 13, y: 17 },
+    { id: 'lit_east', fx: 21.5, fy: 17.5, x: 21, y: 17 }
   ];
   park.staff = [
-    { id: 'sc_1', role: 'SCOOPER', name: 'Sam', level: 2, morale: 85, fx: 20.5, fy: 17.5, path: [], duty: 'CLEANING' },
-    { id: 'sc_2', role: 'SCOOPER', name: 'Rio', level: 2, morale: 85, fx: 14.5, fy: 17.5, path: [], duty: 'CLEANING' }
+    { id: 'sc_1', role: 'SCOOPER', name: 'Sam', level: 2, morale: 85, fx: 20.5, fy: 17.5, path: [], duty: 'CLEANING', state: 'IDLE', timer: 0 },
+    { id: 'sc_2', role: 'SCOOPER', name: 'Rio', level: 2, morale: 85, fx: 14.5, fy: 17.5, path: [], duty: 'CLEANING', state: 'IDLE', timer: 0 }
   ];
   hooks.rebuildNav(park);
-  hooks.simulate(0.05);
+  for (let i = 0; i < 10; i++) {
+    hooks.simulate(0.1);
+    const g1 = park.staff[0].path && park.staff[0].path[park.staff[0].path.length - 1];
+    const g2 = park.staff[1].path && park.staff[1].path[park.staff[1].path.length - 1];
+    if (g1 && g2) break;
+  }
   const sc1Goal = park.staff[0].path[park.staff[0].path.length - 1];
   const sc2Goal = park.staff[1].path[park.staff[1].path.length - 1];
   assert.ok(sc1Goal && sc2Goal, 'both scoopers should route to litter');
@@ -437,7 +442,16 @@ test('MP7. Guests modal displays capacity breakdown, activity filter chips, 25-c
   park.visitors[0].activity = 'QUEUING';
   park.visitors[1].activity = 'QUEUING';
   park.visitors[2].activity = 'PLAYING';
-  park.visitors[3].weeklyFineCount = 2;
+  const finedV = park.visitors[3];
+  finedV.weeklyFineCount = 2;
+  finedV.finesToday = 2;
+  finedV.fineCount = 2;
+  const finedProfile = park.guestProfiles.find((p) => p.id === finedV.profileId);
+  if (finedProfile) {
+    finedProfile.weeklyFineCount = 2;
+    finedProfile.finesToday = 2;
+    finedProfile.fineCount = 2;
+  }
 
   hooks.openModal('visitors');
   const summary = document.getElementById('crowd-capacity-summary');
@@ -486,29 +500,29 @@ test('MP8. Save v2 round-trip preserves crowdSizePreset and highestCrowdMileston
   park.rating = 4.2;
   park.highestCrowdMilestone = 3;
 
-  const envelope = SaveCore.createSaveEnvelope(state, { reason: 'test' });
-  const parsed = SaveCore.parseAndValidateSave(JSON.stringify(envelope));
+  const envelope = SaveCore.createCanonicalEnvelope(state, { saveSeq: 1 });
+  const parsed = SaveCore.validateAndMigrateSavePayload(JSON.parse(JSON.stringify(envelope)));
   assert.equal(parsed.ok, true);
-  assert.equal(parsed.state.crowdSizePreset, 'BUSY');
-  assert.equal(parsed.state.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone, 3);
+  assert.equal(parsed.stateData.crowdSizePreset, 'BUSY');
+  assert.equal(parsed.stateData.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone, 3);
 
   // Legacy save missing both fields: crowdSizePreset -> AUTO, highestCrowdMilestone derived from rating (4.2 -> tier 3)
   const legacyObj = JSON.parse(JSON.stringify(envelope));
   delete legacyObj.gameState.crowdSizePreset;
   delete legacyObj.gameState.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone;
   legacyObj.gameState.parks.NEIGHBORHOOD_MEADOW.rating = 4.2;
-  const parsedLegacy = SaveCore.parseAndValidateSave(JSON.stringify(legacyObj));
+  const parsedLegacy = SaveCore.validateAndMigrateSavePayload(legacyObj);
   assert.equal(parsedLegacy.ok, true);
-  assert.equal(parsedLegacy.state.crowdSizePreset, 'AUTO');
-  assert.equal(parsedLegacy.state.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone, 3,
+  assert.equal(parsedLegacy.stateData.crowdSizePreset, 'AUTO');
+  assert.equal(parsedLegacy.stateData.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone, 3,
     'legacy 4.2★ save should initialize highestCrowdMilestone=3 so stale retro-toasts do not fire on boot');
 
   // Invalid values are sanitized cleanly
   const badObj = JSON.parse(JSON.stringify(envelope));
   badObj.gameState.crowdSizePreset = 'HUGE_INVALID';
   badObj.gameState.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone = 99;
-  const parsedBad = SaveCore.parseAndValidateSave(JSON.stringify(badObj));
+  const parsedBad = SaveCore.validateAndMigrateSavePayload(badObj);
   assert.equal(parsedBad.ok, true);
-  assert.equal(parsedBad.state.crowdSizePreset, 'AUTO');
-  assert.equal(parsedBad.state.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone, 4);
+  assert.equal(parsedBad.stateData.crowdSizePreset, 'AUTO');
+  assert.equal(parsedBad.stateData.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone, 4);
 });
