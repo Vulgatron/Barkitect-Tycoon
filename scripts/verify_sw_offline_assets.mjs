@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-n
+
 const DOCS_SW_PATH = 'docs/sw.js';
 const ROOT_SW_PATH = 'sw.js';
 
