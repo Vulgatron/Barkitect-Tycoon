@@ -488,7 +488,7 @@ for (const target of TARGETS) {
     // Opaque response is never cached
     const opaqueUrl = './icons/opaque.png';
     await sw.dispatchFetch(opaqueUrl, { destination: 'image' });
-    assert.equal(sw.stores.get('barkitect-pwa-v45').has(normalizeUrlKey(opaqueUrl, target.swUrl)), false);
+    assert.equal(sw.stores.get('barkitect-pwa-v46').has(normalizeUrlKey(opaqueUrl, target.swUrl)), false);
   });
 
   test(`[${target.label}] 11. Safe background refresh: returns valid cached media immediately, tracks via event.waitUntil(), updates only on valid refresh, and preserves good cached media on failure/500/HTML/opaque refresh`, async () => {
@@ -578,7 +578,7 @@ for (const target of TARGETS) {
     });
     await assert.rejects(() => swCoreHtml.dispatchLifecycle('install'), /Invalid precache response/);
     assert.equal(swCoreHtml.calls.skipWaiting, 0, 'failed install must NOT call skipWaiting()');
-    assert.equal(swCoreHtml.stores.has('barkitect-pwa-v45'), false, 'failed core install must not commit partial shell');
+    assert.equal(swCoreHtml.stores.has('barkitect-pwa-v46'), false, 'failed core install must not commit partial shell');
     assert.equal(swCoreHtml.calls.delete.length, 0);
 
     // 12b. Core CSS missing (network error) -> install rejects; subsequent install retry with healthy network succeeds cleanly
@@ -598,13 +598,13 @@ for (const target of TARGETS) {
     });
     await assert.rejects(() => swRetry.dispatchLifecycle('install'), /Network error on core CSS/);
     assert.equal(swRetry.calls.skipWaiting, 0);
-    assert.equal(swRetry.stores.has('barkitect-pwa-v45'), false);
+    assert.equal(swRetry.stores.has('barkitect-pwa-v46'), false);
 
     // Subsequent installation attempt succeeds once core asset is healthy
     coreBroken = false;
     await swRetry.dispatchLifecycle('install');
     assert.equal(swRetry.calls.skipWaiting, 1);
-    assert.equal(swRetry.stores.get('barkitect-pwa-v45').size, 32, 'retry install must cache complete 32-asset bundle');
+    assert.equal(swRetry.stores.get('barkitect-pwa-v47').size, 32, 'retry install must cache complete 32-asset bundle');
 
     // 12c. Optional icon returns 404 and optional texture returns 200 text/html -> install STILL succeeds, invalid optional assets NOT cached
     const swOptFail = createSwHarness({
@@ -624,7 +624,7 @@ for (const target of TARGETS) {
     });
     await swOptFail.dispatchLifecycle('install');
     assert.equal(swOptFail.calls.skipWaiting, 1, 'optional icon/texture miss must not reject install');
-    const cached = swOptFail.stores.get('barkitect-pwa-v45');
+    const cached = swOptFail.stores.get('barkitect-pwa-v46');
     assert.equal(cached.size, 30, 'all 16 core shell + 14 valid optional assets cached; 2 invalid optional skipped');
     assert.equal(cached.has(normalizeUrlKey(target.label === 'docs/sw.js' ? './icons/icon-512.png' : './docs/icons/icon-512.png', target.swUrl)), false);
     assert.equal(cached.has(normalizeUrlKey(target.label === 'docs/sw.js' ? './textures/tex_park_stone.jpg' : './docs/textures/tex_park_stone.jpg', target.swUrl)), false);
