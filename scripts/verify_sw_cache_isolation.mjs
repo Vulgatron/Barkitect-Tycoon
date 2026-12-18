@@ -352,27 +352,32 @@ for (const target of TARGET_WORKERS) {
   });
 
   test(`[${target.label}] 2. Repeated activation is idempotent and performs zero extra deletions`, async () => {
-    const sw = createSwHarness({
-      swSource: target.source,
-      filename: target.label,
-      swUrl: target.swUrl,
-      initialCaches: {
-        'barkitect-pwa-v45': { './index.html': createBrowserResponse('BARKITECT_HTML', { contentType: 'text/html' }) },
-        'barkitect-pwa-v44': { './index.html': createBrowserResponse('OLD_HTML', { contentType: 'text/html' }) },
-        'other-app-v1': { './index.html': createBrowserResponse('OTHER_APP', { contentType: 'text/html' }) }
-      }
-    });
-
-    await sw.dispatchLifecycle('activate');
-    assert.deepEqual(sw.calls.delete, ['barkitect-pwa-v45', 'barkitect-pwa-v44']);
-    assert.equal(sw.calls.clientsClaim, 1);
-
-    // Second activation
-    await sw.dispatchLifecycle('activate');
-    assert.deepEqual(sw.calls.delete, ['barkitect-pwa-v44'], 'second activation must issue zero caches.delete() calls');
-    assert.equal(sw.calls.clientsClaim, 2);
-    assert.deepEqual(sw.getCacheNames(), ['barkitect-pwa-v46', 'other-app-v1']);
+  const sw = createSwHarness({
+    swSource: target.source,
+    filename: target.label,
+    swUrl: target.swUrl,
+    initialCaches: {
+      'barkitect-pwa-v46': { './index.html': createBrowserResponse('BARKITECT_HTML', { contentType: 'text/html' }) },
+      'barkitect-pwa-v45': { './index.html': createBrowserResponse('OLD_HTML', { contentType: 'text/html' }) },
+      'barkitect-pwa-v44': { './index.html': createBrowserResponse('OLD_HTML', { contentType: 'text/html' }) },
+      'other-app-v1': { './index.html': createBrowserResponse('OTHER_APP', { contentType: 'text/html' }) }
+    }
   });
+
+  await sw.dispatchLifecycle('activate');
+  assert.deepEqual(sw.calls.delete, ['barkitect-pwa-v45', 'barkitect-pwa-v44']);
+  assert.equal(sw.calls.clientsClaim, 1);
+
+  // Second activation
+  await sw.dispatchLifecycle('activate');
+  assert.deepEqual(
+    sw.calls.delete,
+    ['barkitect-pwa-v45', 'barkitect-pwa-v44'],
+    'second activation must issue zero additional caches.delete() calls'
+  );
+  assert.equal(sw.calls.clientsClaim, 2);
+  assert.deepEqual(sw.getCacheNames(), ['barkitect-pwa-v46', 'other-app-v1']);
+});
 
   test(`[${target.label}] 3a. Activation handles caches.keys() failure safely without broad deletion and still claims clients`, async () => {
     const sw = createSwHarness({
@@ -391,7 +396,7 @@ for (const target of TARGET_WORKERS) {
     assert.equal(sw.calls.keys, 1);
     assert.equal(sw.calls.delete.length, 0, 'failed caches.keys() must never trigger any caches.delete() call');
     assert.equal(sw.calls.clientsClaim, 1, 'self.clients.claim() must still be attempted when caches.keys() fails');
-    assert.deepEqual(sw.getCacheNames(), ['barkitect-pwa-v44', 'barkitect-pwa-v46', 'other-app-v1']);
+    assert.deepEqual(sw.getCacheNames(), ['barkitect-pwa-v45', 'barkitect-pwa-v46', 'other-app-v1']);
   });
 
   test(`[${target.label}] 3b. Activation handles individual caches.delete() failure safely, deletes remaining obsolete owned caches, preserves unrelated caches, and claims clients`, async () => {
@@ -410,12 +415,12 @@ for (const target of TARGET_WORKERS) {
     });
 
     await sw.dispatchLifecycle('activate');
-    assert.deepEqual(
-      [...sw.calls.delete].sort(),
-      ['barkitect-pwa-v44', 'barkitect-pwa-v45'],
-      'must attempt deletion only on obsolete owned caches'
-    );
-    assert.equal(sw.stores.has('barkitect-pwa-v45'), false, 'other obsolete owned cache must still be deleted');
+    assert.deepEqual([...sw.calls.delete].sort(),
+  ['barkitect-pwa-v44', 'barkitect-pwa-v45'],
+  'must attempt deletion only on obsolete owned caches'
+);
+assert.equal(sw.stores.has('barkitect-pwa-v44'), true, 'failed deletion must leave the cache intact');
+assert.equal(sw.stores.has('barkitect-pwa-v45'), false, 'other obsolete owned cache must still be deleted');
     assert.equal(sw.stores.has('barkitect-pwa-v46'), true, 'active cache must remain');
     assert.equal(sw.stores.has('other-app-v1'), true, 'unrelated cache must remain untouched');
     assert.equal(sw.stores.has('unfamiliar-cache'), true, 'unfamiliar cache must remain untouched');
