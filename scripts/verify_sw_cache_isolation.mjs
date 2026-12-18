@@ -320,7 +320,7 @@ for (const target of TARGET_WORKERS) {
 
     // Install
     await sw.dispatchLifecycle('install');
-    assert.deepEqual(sw.calls.open, ['barkitect-pwa-v45'], 'install may open only active Barkitect cache');
+    assert.deepEqual(sw.calls.open, ['barkitect-pwa-v46'], 'install may open only active Barkitect cache');
     assert.ok(sw.calls.cachePut.length >= 32, 'install must validate and precache all 32 app bundle assets');
     assert.ok(sw.calls.cachePut.every((p) => p.cacheName === 'barkitect-pwa-v45'));
     assert.equal(sw.calls.skipWaiting, 1);
@@ -364,7 +364,7 @@ for (const target of TARGET_WORKERS) {
     });
 
     await sw.dispatchLifecycle('activate');
-    assert.deepEqual(sw.calls.delete, ['barkitect-pwa-v44']);
+    assert.deepEqual(sw.calls.delete, ['barkitect-pwa-v45', 'barkitect-pwa-v44']);
     assert.equal(sw.calls.clientsClaim, 1);
 
     // Second activation
