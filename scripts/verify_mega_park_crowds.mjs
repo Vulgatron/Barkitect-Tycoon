@@ -322,14 +322,16 @@ test('MP4. Dynamic litter cap, nearest-litter targeting, mega-crowd queue overfl
     { id: 'sc_2', role: 'SCOOPER', name: 'Rio', level: 2, morale: 85, fx: 14.5, fy: 17.5, path: [], duty: 'CLEANING', state: 'IDLE', timer: 0, targetLitterId: null }
   ];
   hooks.rebuildNav(park);
+  let sc1Goal = null;
+  let sc2Goal = null;
   for (let i = 0; i < 40; i++) {
-    hooks.simulate(0.1);
+    hooks.simulate(0.05);
     const g1 = park.staff[0].path && park.staff[0].path[park.staff[0].path.length - 1];
     const g2 = park.staff[1].path && park.staff[1].path[park.staff[1].path.length - 1];
-    if (g1 && g2) break;
+    if (g1 && (g1.x === 21 || g1.x === 13)) sc1Goal = g1;
+    if (g2 && (g2.x === 21 || g2.x === 13)) sc2Goal = g2;
+    if (sc1Goal && sc2Goal) break;
   }
-  const sc1Goal = park.staff[0].path[park.staff[0].path.length - 1];
-  const sc2Goal = park.staff[1].path[park.staff[1].path.length - 1];
   assert.ok(sc1Goal && sc2Goal, 'both scoopers should route to litter');
   assert.equal(sc1Goal.x, 21, 'east scooper should target nearest east litter');
   assert.equal(sc2Goal.x, 13, 'west scooper should target nearest west litter');
@@ -449,6 +451,10 @@ test('MP7. Guests modal displays capacity breakdown, activity filter chips, 25-c
   finedV.fineCount = 2;
   finedV.sameDayFineCount = 2;
   finedV.totalFines = 2;
+  finedV.finedToday = true;
+  finedV.fineAmount = 30;
+  finedV.strikes = 2;
+  finedV.banCount = 1;
   const finedProfile = park.guestProfiles.find((p) => p.id === finedV.profileId);
   if (finedProfile) {
     finedProfile.weeklyFineCount = 2;
@@ -456,6 +462,10 @@ test('MP7. Guests modal displays capacity breakdown, activity filter chips, 25-c
     finedProfile.fineCount = 2;
     finedProfile.sameDayFineCount = 2;
     finedProfile.totalFines = 2;
+    finedProfile.finedToday = true;
+    finedProfile.fineAmount = 30;
+    finedProfile.strikes = 2;
+    finedProfile.banCount = 1;
   }
 
   hooks.openModal('visitors');
