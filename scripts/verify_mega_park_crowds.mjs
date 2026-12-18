@@ -40,6 +40,8 @@ function createGameEnv(opts = {}) {
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   window.requestAnimationFrame = () => 1;
   window.cancelAnimationFrame = () => {};
+  window.setInterval = () => 1;
+  window.clearInterval = () => {};
 
   const noopCtx = {
     save() {}, restore() {}, clearRect() {}, fillRect() {}, strokeRect() {},
