@@ -311,6 +311,7 @@ test('MP4. Dynamic litter cap, nearest-litter targeting, mega-crowd queue overfl
   assert.equal(waMega.queueCapacity, waSmall.queueCapacity + 4);
 
   // 3. Nearest unclaimed litter targeting spreads 2 Scoopers across different piles
+  park.structures = [];
   park.visitors = [];
   park.litter = [
     { id: 'lit_west', fx: 13.5, fy: 17.5, x: 13, y: 17 },
@@ -446,11 +447,15 @@ test('MP7. Guests modal displays capacity breakdown, activity filter chips, 25-c
   finedV.weeklyFineCount = 2;
   finedV.finesToday = 2;
   finedV.fineCount = 2;
+  finedV.sameDayFineCount = 2;
+  finedV.totalFines = 2;
   const finedProfile = park.guestProfiles.find((p) => p.id === finedV.profileId);
   if (finedProfile) {
     finedProfile.weeklyFineCount = 2;
     finedProfile.finesToday = 2;
     finedProfile.fineCount = 2;
+    finedProfile.sameDayFineCount = 2;
+    finedProfile.totalFines = 2;
   }
 
   hooks.openModal('visitors');
