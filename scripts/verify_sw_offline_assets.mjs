@@ -604,7 +604,7 @@ for (const target of TARGETS) {
     coreBroken = false;
     await swRetry.dispatchLifecycle('install');
     assert.equal(swRetry.calls.skipWaiting, 1);
-    assert.equal(swRetry.stores.get('barkitect-pwa-v47').size, 32, 'retry install must cache complete 32-asset bundle');
+    assert.equal(swRetry.stores.get('barkitect-pwa-v46').size, 32, 'retry install must cache complete 32-asset bundle');
 
     // 12c. Optional icon returns 404 and optional texture returns 200 text/html -> install STILL succeeds, invalid optional assets NOT cached
     const swOptFail = createSwHarness({
