@@ -71,7 +71,7 @@ function createGameEnv(opts = {}) {
     getNavCache: () => navCache,
     rebuildNav: (p) => { navCache = ParkNav.buildNavCache(p, CATALOG); return navCache; },
     spawnVisitor: (p) => spawnVisitor(p),
-    simulate: (dt) => simulate(dt),
+    simulate: (dt) => simulateTick(dt),
     openModal: (k) => openModal(k),
     closeModal: () => closeModal(),
     evaluateWaitingArea: (p, s) => evaluateWaitingArea(p, s),
@@ -107,8 +107,8 @@ function createGameEnv(opts = {}) {
     state,
     park: hooks.activePark(),
     toastText: () => {
-      const el = document.getElementById('toast-msg');
-      return el && !el.classList.contains('hidden') ? el.textContent : '';
+      const el = document.getElementById('toast-banner');
+      return el ? el.textContent : '';
     }
   };
 }
@@ -358,7 +358,7 @@ test('MP5. O(N) spatial-hash applyCrowdSeparation cleanly separates 120 guests (
 
   park.rating = 5.0;
   park.ownedPlots = makeAllNinePlots();
-  park.structures = [];
+  park.structures = makeOperationalStructures(20);
   state.crowdSizePreset = 'MEGA';
   const nav = hooks.rebuildNav(park);
 
@@ -479,7 +479,7 @@ test('MP7. Guests modal displays capacity breakdown, activity filter chips, 25-c
 test('MP8. Save v2 round-trip preserves crowdSizePreset and highestCrowdMilestone and safely defaults legacy saves', () => {
   const env = createGameEnv();
   const { B, state, park } = env;
-  const SaveCore = B.SaveSystem;
+  const SaveCore = B.SaveCore;
 
   assert.equal(SaveCore.SCHEMA_VERSION, 2, 'must preserve v2 save schema');
   state.crowdSizePreset = 'BUSY';
