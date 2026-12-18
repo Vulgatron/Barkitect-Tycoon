@@ -311,6 +311,7 @@ test('MP4. Dynamic litter cap, nearest-litter targeting, mega-crowd queue overfl
   assert.equal(waMega.queueCapacity, waSmall.queueCapacity + 4);
 
   // 3. Nearest unclaimed litter targeting spreads 2 Scoopers across different piles
+  // Place Scoopers > 1.3 tiles from litter so they route to it instead of sweeping instantly
   park.structures = [];
   park.visitors = [];
   park.litter = [
@@ -318,20 +319,13 @@ test('MP4. Dynamic litter cap, nearest-litter targeting, mega-crowd queue overfl
     { id: 'lit_east', fx: 21.5, fy: 17.5, x: 21, y: 17 }
   ];
   park.staff = [
-    { id: 'sc_1', role: 'SCOOPER', name: 'Sam', level: 2, morale: 85, fx: 20.5, fy: 17.5, path: [], duty: 'CLEANING', state: 'IDLE', timer: 0, targetLitterId: null },
-    { id: 'sc_2', role: 'SCOOPER', name: 'Rio', level: 2, morale: 85, fx: 14.5, fy: 17.5, path: [], duty: 'CLEANING', state: 'IDLE', timer: 0, targetLitterId: null }
+    { id: 'sc_1', role: 'SCOOPER', name: 'Sam', level: 2, morale: 85, fx: 19.5, fy: 17.5, path: [], duty: 'CLEANING', state: 'IDLE', timer: 0, targetLitterId: null },
+    { id: 'sc_2', role: 'SCOOPER', name: 'Rio', level: 2, morale: 85, fx: 15.5, fy: 17.5, path: [], duty: 'CLEANING', state: 'IDLE', timer: 0, targetLitterId: null }
   ];
   hooks.rebuildNav(park);
-  let sc1Goal = null;
-  let sc2Goal = null;
-  for (let i = 0; i < 40; i++) {
-    hooks.simulate(0.05);
-    const g1 = park.staff[0].path && park.staff[0].path[park.staff[0].path.length - 1];
-    const g2 = park.staff[1].path && park.staff[1].path[park.staff[1].path.length - 1];
-    if (g1 && (g1.x === 21 || g1.x === 13)) sc1Goal = g1;
-    if (g2 && (g2.x === 21 || g2.x === 13)) sc2Goal = g2;
-    if (sc1Goal && sc2Goal) break;
-  }
+  hooks.simulate(0.05);
+  const sc1Goal = park.staff[0].path[park.staff[0].path.length - 1];
+  const sc2Goal = park.staff[1].path[park.staff[1].path.length - 1];
   assert.ok(sc1Goal && sc2Goal, 'both scoopers should route to litter');
   assert.equal(sc1Goal.x, 21, 'east scooper should target nearest east litter');
   assert.equal(sc2Goal.x, 13, 'west scooper should target nearest west litter');
@@ -447,25 +441,9 @@ test('MP7. Guests modal displays capacity breakdown, activity filter chips, 25-c
   park.visitors[2].activity = 'PLAYING';
   const finedV = park.visitors[3];
   finedV.weeklyFineCount = 2;
-  finedV.finesToday = 2;
-  finedV.fineCount = 2;
-  finedV.sameDayFineCount = 2;
-  finedV.totalFines = 2;
-  finedV.finedToday = true;
-  finedV.fineAmount = 30;
-  finedV.strikes = 2;
-  finedV.banCount = 1;
-  const finedProfile = park.guestProfiles.find((p) => p.id === finedV.profileId);
+  const finedProfile = park.guestProfiles.find((gp) => gp.profileId === finedV.profileId);
   if (finedProfile) {
-    finedProfile.weeklyFineCount = 2;
-    finedProfile.finesToday = 2;
-    finedProfile.fineCount = 2;
-    finedProfile.sameDayFineCount = 2;
-    finedProfile.totalFines = 2;
-    finedProfile.finedToday = true;
-    finedProfile.fineAmount = 30;
-    finedProfile.strikes = 2;
-    finedProfile.banCount = 1;
+    finedProfile.fineDays = [state.dayNumber, state.dayNumber];
   }
 
   hooks.openModal('visitors');
