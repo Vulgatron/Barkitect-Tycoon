@@ -297,12 +297,12 @@ for (const target of TARGET_WORKERS) {
       'my-site-static-v3',
       'barkitect-other-app-v1',
       'barkitect-pwa-temp',
-      'barkitect-pwa-v44-backup',
+      'barkitect-pwa-v45-backup',
       'my-barkitect-pwa-v1',
       'barkitect',
-      'v44'
+      'v45'
     ];
-    const obsoleteOwned = ['barkitect-pwa-v1', 'barkitect-pwa-v43', 'barkitect-pwa-v44'];
+    const obsoleteOwned = ['barkitect-pwa-v1', 'barkitect-pwa-v44', 'barkitect-pwa-v45'];
 
     const initialCaches = {
       'barkitect-pwa-v46': { './existing-marker': createBrowserResponse('CURRENT_DATA', { contentType: 'text/plain' }) }
@@ -322,7 +322,7 @@ for (const target of TARGET_WORKERS) {
     await sw.dispatchLifecycle('install');
     assert.deepEqual(sw.calls.open, ['barkitect-pwa-v46'], 'install may open only active Barkitect cache');
     assert.ok(sw.calls.cachePut.length >= 32, 'install must validate and precache all 32 app bundle assets');
-    assert.ok(sw.calls.cachePut.every((p) => p.cacheName === 'barkitect-pwa-v45'));
+    assert.ok(sw.calls.cachePut.every((p) => p.cacheName === 'barkitect-pwa-v46'));
     assert.equal(sw.calls.skipWaiting, 1);
     assert.equal(sw.calls.delete.length, 0, 'install must not delete caches');
 
@@ -337,7 +337,7 @@ for (const target of TARGET_WORKERS) {
     assert.equal(sw.calls.clientsClaim, 1, 'activate must claim clients after cleanup settles');
 
     // Verify surviving caches
-    assert.ok(sw.stores.has('barkitect-pwa-v45'), 'active Barkitect cache must remain intact');
+    assert.ok(sw.stores.has('barkitect-pwa-v46'), 'active Barkitect cache must remain intact');
     for (const name of obsoleteOwned) {
       assert.equal(sw.stores.has(name), false, `obsolete owned cache ${name} must be deleted`);
     }
@@ -371,7 +371,7 @@ for (const target of TARGET_WORKERS) {
     await sw.dispatchLifecycle('activate');
     assert.deepEqual(sw.calls.delete, ['barkitect-pwa-v44'], 'second activation must issue zero caches.delete() calls');
     assert.equal(sw.calls.clientsClaim, 2);
-    assert.deepEqual(sw.getCacheNames(), ['barkitect-pwa-v45', 'other-app-v1']);
+    assert.deepEqual(sw.getCacheNames(), ['barkitect-pwa-v46', 'other-app-v1']);
   });
 
   test(`[${target.label}] 3a. Activation handles caches.keys() failure safely without broad deletion and still claims clients`, async () => {
@@ -380,8 +380,8 @@ for (const target of TARGET_WORKERS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
+        'barkitect-pwa-v46': {},
         'barkitect-pwa-v45': {},
-        'barkitect-pwa-v44': {},
         'other-app-v1': {}
       },
       failKeys: true
@@ -391,7 +391,7 @@ for (const target of TARGET_WORKERS) {
     assert.equal(sw.calls.keys, 1);
     assert.equal(sw.calls.delete.length, 0, 'failed caches.keys() must never trigger any caches.delete() call');
     assert.equal(sw.calls.clientsClaim, 1, 'self.clients.claim() must still be attempted when caches.keys() fails');
-    assert.deepEqual(sw.getCacheNames(), ['barkitect-pwa-v44', 'barkitect-pwa-v45', 'other-app-v1']);
+    assert.deepEqual(sw.getCacheNames(), ['barkitect-pwa-v44', 'barkitect-pwa-v46', 'other-app-v1']);
   });
 
   test(`[${target.label}] 3b. Activation handles individual caches.delete() failure safely, deletes remaining obsolete owned caches, preserves unrelated caches, and claims clients`, async () => {
@@ -400,23 +400,23 @@ for (const target of TARGET_WORKERS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v45': {},
-        'barkitect-pwa-v43': {},
+        'barkitect-pwa-v46': {},
         'barkitect-pwa-v44': {},
+        'barkitect-pwa-v45': {},
         'other-app-v1': { './app.js': createBrowserResponse('OTHER_JS', { contentType: 'application/javascript' }) },
         'unfamiliar-cache': {}
       },
-      failDeleteKeys: ['barkitect-pwa-v43']
+      failDeleteKeys: ['barkitect-pwa-v44']
     });
 
     await sw.dispatchLifecycle('activate');
     assert.deepEqual(
       [...sw.calls.delete].sort(),
-      ['barkitect-pwa-v43', 'barkitect-pwa-v44'],
+      ['barkitect-pwa-v44', 'barkitect-pwa-v45'],
       'must attempt deletion only on obsolete owned caches'
     );
-    assert.equal(sw.stores.has('barkitect-pwa-v44'), false, 'other obsolete owned cache must still be deleted');
-    assert.equal(sw.stores.has('barkitect-pwa-v45'), true, 'active cache must remain');
+    assert.equal(sw.stores.has('barkitect-pwa-v45'), false, 'other obsolete owned cache must still be deleted');
+    assert.equal(sw.stores.has('barkitect-pwa-v46'), true, 'active cache must remain');
     assert.equal(sw.stores.has('other-app-v1'), true, 'unrelated cache must remain untouched');
     assert.equal(sw.stores.has('unfamiliar-cache'), true, 'unfamiliar cache must remain untouched');
     assert.equal(sw.calls.clientsClaim, 1, 'self.clients.claim() must still be attempted after a per-key delete failure');
@@ -429,7 +429,7 @@ for (const target of TARGET_WORKERS) {
       swUrl: target.swUrl,
       initialCaches: {
         // Active Barkitect cache intentionally EMPTY (cache miss)
-        'barkitect-pwa-v45': {},
+        'barkitect-pwa-v46': {},
         // Foreign app cache contains matching URLs for Barkitect code, index, and static icon
         'other-app-v1': {
           [target.sampleCodePath]: createBrowserResponse('FOREIGN_APP_CODE', { contentType: 'application/javascript' }),
@@ -461,12 +461,12 @@ for (const target of TARGET_WORKERS) {
     // Verify ZERO origin-wide caches.match() calls occurred
     assert.equal(sw.calls.globalMatch.length, 0, 'service worker fetch path must NEVER call origin-wide caches.match()');
     assert.ok(
-      sw.calls.cacheMatch.every((m) => m.cacheName === 'barkitect-pwa-v45'),
-      'all cache.match() calls must target only barkitect-pwa-v45'
+      sw.calls.cacheMatch.every((m) => m.cacheName === 'barkitect-pwa-v46'),
+      'all cache.match() calls must target only barkitect-pwa-v46'
     );
 
     // Now seed Barkitect's own cache and verify offline reads serve Barkitect's own entries
-    const ownedStore = sw.stores.get('barkitect-pwa-v45');
+    const ownedStore = sw.stores.get('barkitect-pwa-v46');
     ownedStore.set(
       normalizeUrlKey(target.sampleCodePath, target.swUrl),
       createBrowserResponse('BARKITECT_CODE', { contentType: 'application/javascript' })
@@ -483,13 +483,13 @@ for (const target of TARGET_WORKERS) {
     assert.equal(await ownAssetRes.response.text(), 'BARKITECT_IMAGE');
     assert.equal(sw.calls.globalMatch.length, 0, 'global caches.match() must remain unused');
 
-    // Verify online response writes ONLY to barkitect-pwa-v45 and never mutates other-app-v1
+    // Verify online response writes ONLY to barkitect-pwa-v46 and never mutates other-app-v1
     const swOnline = createSwHarness({
       swSource: target.source,
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v45': {},
+        'barkitect-pwa-v46': {},
         'other-app-v1': {
           [target.sampleCodePath]: createBrowserResponse('FOREIGN_APP_CODE', { contentType: 'application/javascript' })
         }
@@ -499,8 +499,8 @@ for (const target of TARGET_WORKERS) {
     const freshRes = await swOnline.dispatchFetch(target.sampleCodePath, { destination: 'script' });
     assert.equal(await freshRes.response.text(), 'FRESH_BARKITECT_CODE');
     assert.ok(
-      swOnline.calls.cachePut.every((p) => p.cacheName === 'barkitect-pwa-v45'),
-      'cache.put() must write only to barkitect-pwa-v45'
+      swOnline.calls.cachePut.every((p) => p.cacheName === 'barkitect-pwa-v46'),
+      'cache.put() must write only to barkitect-pwa-v46'
     );
     assert.equal(
       swOnline.stores.get('other-app-v1').get(normalizeUrlKey(target.sampleCodePath, target.swUrl))?.body,
