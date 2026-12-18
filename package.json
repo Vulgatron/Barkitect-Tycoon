@@ -1,0 +1,9 @@
+{
+  "name": "barkitect-tycoon-dev-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Development-only DOM test harness dependencies for Barkitect Tycoon (never bundled in APK)",
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}

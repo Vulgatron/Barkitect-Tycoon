@@ -3,6 +3,22 @@
   const { IsoMath, ParkNav, ParkRenderer, SaveCore, StaffSystem, RotationController, BallLauncherFetch, Barkedore } = B;
 
   const SAVE_KEY = SaveCore ? SaveCore.SAVE_KEY : 'barkitect_tycoon_pwa_v1';
+  const escapeHtml = SaveCore.escapeHtml;
+  const sanitizePhotoDataUrl = SaveCore.sanitizePhotoDataUrl;
+  const sanitizePhotoFilter = SaveCore.sanitizePhotoFilter;
+  const clampPct = (v) => Math.max(0, Math.min(100, Number.isFinite(Number(v)) ? Number(v) : 0));
+  const firstGlyph = (str, fallback) => {
+    const s = String(str || fallback || 'A');
+    return Array.from(s)[0] || String(fallback || 'A');
+  };
+  const safeAssignOwn = (target, source) => {
+    if (!source || typeof source !== 'object') return target;
+    for (const k of Object.keys(source)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      target[k] = source[k];
+    }
+    return target;
+  };
   const GATE_LOCKED_MESSAGE = 'Build your park fence before placing the entrance gate.';
   const saveController = SaveCore.createPersistenceController();
   let initialLoadStatus = null;
@@ -1358,13 +1374,15 @@
   }
 
   function hydrateStateFromData(stateData) {
+    const sanitized = SaveCore.sanitizeGameState(stateData);
     const base = createInitialState();
     const mergedParks = {
-      NEIGHBORHOOD_MEADOW: Object.assign(createPark('NEIGHBORHOOD_MEADOW', true), (stateData.parks && stateData.parks.NEIGHBORHOOD_MEADOW) || {}),
-      LAKESIDE_RETREAT: Object.assign(createPark('LAKESIDE_RETREAT', false), (stateData.parks && stateData.parks.LAKESIDE_RETREAT) || {}),
-      DOWNTOWN_ROOFTOP: Object.assign(createPark('DOWNTOWN_ROOFTOP', false), (stateData.parks && stateData.parks.DOWNTOWN_ROOFTOP) || {})
+      NEIGHBORHOOD_MEADOW: safeAssignOwn(createPark('NEIGHBORHOOD_MEADOW', true), (sanitized.parks && sanitized.parks.NEIGHBORHOOD_MEADOW) || {}),
+      LAKESIDE_RETREAT: safeAssignOwn(createPark('LAKESIDE_RETREAT', false), (sanitized.parks && sanitized.parks.LAKESIDE_RETREAT) || {}),
+      DOWNTOWN_ROOFTOP: safeAssignOwn(createPark('DOWNTOWN_ROOFTOP', false), (sanitized.parks && sanitized.parks.DOWNTOWN_ROOFTOP) || {})
     };
-    return normalizeLoadedState(Object.assign(base, stateData, {
+    const merged = safeAssignOwn(base, sanitized);
+    return normalizeLoadedState(safeAssignOwn(merged, {
       parks: mergedParks,
       tool: { kind: 'inspect' },
       ghost: null,
@@ -1481,7 +1499,7 @@
     }
     pendingImportCandidate = {
       ...validated,
-      displayName: displayName || 'Imported Save (.json)'
+      displayName: SaveCore.sanitizeText(displayName, 'Imported Save (.json)', 120)
     };
     PauseManager.enterDecisionPause();
     updateHud();
@@ -5193,8 +5211,8 @@
       sub.textContent = `Outer Edge (${park.entranceTile.x}, ${park.entranceTile.y})`;
       body.innerHTML = `
         <div class="ui-card">
-          <div class="ui-row"><strong>Admission Fee</strong><span class="pill-badge ${admEval.badgeCls}">$${park.admissionFee} • ${admEval.badge}</span></div>
-          <div style="font-size:11px;color:#a7c4b5">${admEval.reason}</div>
+          <div class="ui-row"><strong>Admission Fee</strong><span class="pill-badge ${escapeHtml(admEval.badgeCls)}">$${Number(park.admissionFee) || 0} • ${escapeHtml(admEval.badge)}</span></div>
+          <div style="font-size:11px;color:#a7c4b5">${escapeHtml(admEval.reason)}</div>
           <div class="ui-row">
             <button class="ui-btn" id="insp-fee-down">−$1</button>
             <button class="ui-btn" id="insp-fee-up">+$1</button>
@@ -5222,26 +5240,28 @@
       const queuedCount = park.visitors.filter((v) => v.activity === 'QUEUING' && v.queueStructureId === s.id).length;
       const riders = park.visitors.filter((v) => v.activeRideStructureId === s.id);
       const sz = ParkNav.structSize(s, CATALOG);
+      const condPct = clampPct(s.condition);
+      const comfortPct = waStats ? clampPct(waStats.comfort) : 0;
       title.textContent = `${structureTierName(s.type, s.tier)} (T${s.tier})`;
       sub.textContent = `${sz.w}×${sz.h} • Uses: ${s.totalUses || s.usesToday || 0} • Rev: $${s.totalRevenue || s.revToday || 0}`;
       body.innerHTML = `
         ${blocked ? `<div class="ui-card warn"><strong>⚠ Blocked Path!</strong> Guests cannot reach this structure. Add a gate or clear space around it.</div>` : ''}
         ${def.requiresAttendant && !s.assignedAttendantId ? `<div class="ui-card warn"><strong>⚠ Needs Ride Attendant!</strong> Hire an Attendant to open this ride/stand.</div>` : ''}
         <div class="ui-card">
-          <div class="ui-row"><span>Condition</span><strong>${Math.round(s.condition)}%</strong></div>
-          <div class="stat-bar"><div class="stat-bar-fill" style="width:${s.condition}%;background:${s.condition < 45 ? '#e85d56' : '#4ade80'}"></div></div>
-          ${riders.length > 0 ? `<div style="margin-top:4px;color:#f4b942">🐾 Riding now: ${riders.map((r) => r.dogName).join(', ')}</div>` : ''}
+          <div class="ui-row"><span>Condition</span><strong>${Math.round(condPct)}%</strong></div>
+          <div class="stat-bar"><div class="stat-bar-fill" style="width:${condPct}%;background:${condPct < 45 ? '#e85d56' : '#4ade80'}"></div></div>
+          ${riders.length > 0 ? `<div style="margin-top:4px;color:#f4b942">🐾 Riding now: ${riders.map((r) => escapeHtml(r.dogName)).join(', ')}</div>` : ''}
         </div>
         ${waStats ? `<div class="ui-card">
-          <div class="ui-row"><span><strong>Waiting Area</strong> • ${waStats.tierName}</span><span class="pill-badge sky">T${waStats.waitingTier}/3</span></div>
+          <div class="ui-row"><span><strong>Waiting Area</strong> • ${escapeHtml(waStats.tierName)}</span><span class="pill-badge sky">T${waStats.waitingTier}/3</span></div>
           <div class="ui-row" style="font-size:11px;color:#cbd5e1;margin-top:3px">
             <span>Queue: <strong>${queuedCount}/${waStats.queueCapacity}</strong></span>
-            <span>Comfort: <strong>${waStats.comfort}% (${waStats.comfortLabel})</strong></span>
+            <span>Comfort: <strong>${Math.round(comfortPct)}% (${escapeHtml(waStats.comfortLabel)})</strong></span>
             ${waStats.appealBonusPct > 0 ? `<span class="pill-badge green">+${waStats.appealBonusPct}% Appeal</span>` : ''}
           </div>
-          <div class="stat-bar" style="margin-top:4px"><div class="stat-bar-fill" style="width:${waStats.comfort}%;background:${waStats.comfort >= 80 ? '#38bdf8' : waStats.comfort >= 60 ? '#4ade80' : '#f4b942'}"></div></div>
+          <div class="stat-bar" style="margin-top:4px"><div class="stat-bar-fill" style="width:${comfortPct}%;background:${comfortPct >= 80 ? '#38bdf8' : comfortPct >= 60 ? '#4ade80' : '#f4b942'}"></div></div>
           ${waStats.linkedPerks.length > 0
-            ? `<div style="font-size:10.5px;color:#86efac;margin-top:5px">${waStats.linkedPerks.join(' • ')}</div>`
+            ? `<div style="font-size:10.5px;color:#86efac;margin-top:5px">${waStats.linkedPerks.map(escapeHtml).join(' • ')}</div>`
             : `<div style="font-size:10.5px;color:#a7c4b5;margin-top:5px">Tip: Place a Bench, Water Bowl, Waste Bin, or Paved Path beside the waiting strip to expand comfort &amp; capacity.</div>`}
           <div class="ui-row" style="margin-top:6px">
             ${waStats.waitingTier < 3
@@ -5250,8 +5270,8 @@
           </div>
         </div>` : ''}
         ${priceEval ? `<div class="ui-card">
-          <div class="ui-row"><span>Ticket / Stall Price</span><span class="pill-badge ${priceEval.badgeCls}">$${s.price} • ${priceEval.badge}</span></div>
-          <div style="font-size:11px;color:#a7c4b5">${priceEval.reason}</div>
+          <div class="ui-row"><span>Ticket / Stall Price</span><span class="pill-badge ${escapeHtml(priceEval.badgeCls)}">$${s.price} • ${escapeHtml(priceEval.badge)}</span></div>
+          <div style="font-size:11px;color:#a7c4b5">${escapeHtml(priceEval.reason)}</div>
           <div class="ui-row">
             <button class="ui-btn" id="insp-pr-dn">−$1</button>
             <button class="ui-btn" id="insp-pr-up">+$1</button>
@@ -5357,17 +5377,19 @@
       const strikeBadgeCls = strikes >= 3 ? 'coral' : strikes > 0 ? 'gold' : 'green';
       const strikeLabel = strikes === 0 ? '0/4 • Clean' : strikes >= 3 ? `${strikes}/4 • 1 more = Ban!` : `${strikes}/4 fines`;
       const hasDoubleEntry = !!(v.permanentDoubleEntry || (prof && prof.permanentDoubleEntry));
+      const funPct = clampPct(v.fun);
+      const hydPct = clampPct(100 - (Number(v.thirst) || 0));
       title.textContent = `${v.dogName} (${v.breed})`;
       sub.textContent = `Owner: ${v.ownerName} • ${v.dogSize} Dog`;
       body.innerHTML = `
         <div class="ui-card">
-          <div class="ui-row"><span>Activity</span><span class="pill-badge sky">${v.activity}</span></div>
+          <div class="ui-row"><span>Activity</span><span class="pill-badge sky">${escapeHtml(v.activity)}</span></div>
           ${hasDoubleEntry ? `<div class="ui-row"><span>Entry Status</span><span class="pill-badge gold">2× Entry Penalty ($${park.admissionFee * 2}/visit)</span></div>` : ''}
-          <div class="ui-row"><span>Litter Fines (7d)</span><span class="pill-badge ${strikeBadgeCls}">${strikeLabel}</span></div>
-          <div class="ui-row"><span>Fun</span><strong>${Math.round(v.fun)}%</strong></div>
-          <div class="stat-bar"><div class="stat-bar-fill" style="width:${v.fun}%"></div></div>
-          <div class="ui-row"><span>Hydration</span><strong>${Math.round(100 - v.thirst)}%</strong></div>
-          <div class="stat-bar"><div class="stat-bar-fill" style="width:${100 - v.thirst}%;background:#38bdf8"></div></div>
+          <div class="ui-row"><span>Litter Fines (7d)</span><span class="pill-badge ${strikeBadgeCls}">${escapeHtml(strikeLabel)}</span></div>
+          <div class="ui-row"><span>Fun</span><strong>${Math.round(funPct)}%</strong></div>
+          <div class="stat-bar"><div class="stat-bar-fill" style="width:${funPct}%"></div></div>
+          <div class="ui-row"><span>Hydration</span><strong>${Math.round(hydPct)}%</strong></div>
+          <div class="stat-bar"><div class="stat-bar-fill" style="width:${hydPct}%;background:#38bdf8"></div></div>
         </div>
         <button class="ui-btn gold" id="insp-snap-dog">📷 Snap BarkCam Photo</button>`;
       document.getElementById('insp-snap-dog').onclick = () => { state.inspector = null; renderInspector(); enterPhotoMode(); };
@@ -5380,7 +5402,7 @@
       const def = CATALOG.STAFF_ROLES[st.role];
       const trainCost = staffUpgradeCost(st.role, st.level);
       const pay = evaluateStaffPay(st);
-      const morale = Math.round(st.morale ?? 76);
+      const morale = Math.round(clampPct(st.morale ?? 76));
       const mState = StaffSystem ? StaffSystem.getMoraleState(morale) : { label: morale >= 60 ? 'Satisfied' : 'Unhappy', cls: morale >= 60 ? 'green' : 'gold' };
       const trait = StaffSystem ? StaffSystem.getPersonality(st) : { label: 'Cheerful', color: '#4ade80' };
       const daysEmp = Math.max(1, state.dayNumber - (st.hiredDay || 1) + 1);
@@ -5388,21 +5410,21 @@
       title.textContent = `${st.name} • Lvl ${st.level}`;
       sub.textContent = `${def.name} • ${trait.label} • ${daysEmp}d employed`;
       body.innerHTML = `
-        ${st.resignationWarningDay ? `<div class="staff-alert-box warning"><strong>⚠ Resignation Risk!</strong> Critical morale — raise pay or improve park conditions soon or ${st.name} will resign.</div>` : ''}
+        ${st.resignationWarningDay ? `<div class="staff-alert-box warning"><strong>⚠ Resignation Risk!</strong> Critical morale — raise pay or improve park conditions soon or ${escapeHtml(st.name)} will resign.</div>` : ''}
         ${st.pendingPayRequest ? `<div class="staff-alert-box payreq">
-          <div><strong>💼 Pay Raise Requested:</strong> $${st.pendingPayRequest.currentWage} → $${st.pendingPayRequest.requestedWage}/day (+${st.pendingPayRequest.pctIncrease}%)</div>
+          <div><strong>💼 Pay Raise Requested:</strong> $${Number(st.pendingPayRequest.currentWage) || 0} → $${Number(st.pendingPayRequest.requestedWage) || 0}/day (+${Number(st.pendingPayRequest.pctIncrease) || 0}%)</div>
           <button type="button" class="ui-btn gold" id="insp-review-payreq">Review Pay Request</button>
         </div>` : ''}
         <div class="ui-card">
-          <div class="ui-row"><span>Morale</span><span class="pill-badge ${mState.cls}">${morale}% • ${mState.label}</span></div>
-          <div class="morale-bar-wrap"><div class="morale-bar-fill ${mState.cls}" style="width:${morale}%"></div></div>
-          <div class="ui-row" style="margin-top:6px"><span>Daily Wage</span><span class="pill-badge ${pay.cls}">$${pay.paid}/day • ${pay.label}</span></div>
+          <div class="ui-row"><span>Morale</span><span class="pill-badge ${escapeHtml(mState.cls)}">${morale}% • ${escapeHtml(mState.label)}</span></div>
+          <div class="morale-bar-wrap"><div class="morale-bar-fill ${escapeHtml(mState.cls)}" style="width:${morale}%"></div></div>
+          <div class="ui-row" style="margin-top:6px"><span>Daily Wage</span><span class="pill-badge ${escapeHtml(pay.cls)}">$${pay.paid}/day • ${escapeHtml(pay.label)}</span></div>
           <div class="ui-row">
             <button class="ui-btn" id="insp-wage-dn">−$2</button>
             <button class="ui-btn" id="insp-wage-up">+$2</button>
             <span class="pill-badge sky">Speed ${speedPct >= 0 ? '+' : ''}${speedPct}%</span>
           </div>
-          ${Array.isArray(st.lastMoraleFactors) && st.lastMoraleFactors.length > 0 ? `<div class="staff-factors-list">• ${st.lastMoraleFactors.join(' • ')}</div>` : ''}
+          ${Array.isArray(st.lastMoraleFactors) && st.lastMoraleFactors.length > 0 ? `<div class="staff-factors-list">• ${st.lastMoraleFactors.map(escapeHtml).join(' • ')}</div>` : ''}
         </div>
         ${st.role === 'CLEANER' ? `<div class="ui-card"><strong>Ranger Duty</strong>
           <div class="ui-row">
@@ -5726,32 +5748,33 @@
           : filtered.map((s) => {
               const d = CATALOG.STRUCTURES[s.type];
               const blocked = park.blockedStructureIds.includes(s.id);
-              const cond = Math.round(s.condition);
+              const cond = Math.round(clampPct(s.condition));
               const condColor = s.isBroken || cond < 40 ? '#e85d56' : cond < 70 ? '#f4b942' : '#4ade80';
               const upgCost = structureUpgradeCost(s.type, s.tier);
               const repCost = emergencyRepairCost(s);
+              const safeStructId = escapeHtml(s.id);
               return `
                 <div class="inv-item-row ${s.isBroken || blocked ? 'warn' : ''}">
                   <div class="inv-icon-tile">${d.icon || '🐾'}</div>
                   <div class="inv-mid">
                     <div class="inv-name-row">
-                      <strong>${d.name}</strong>
+                      <strong>${escapeHtml(d.name)}</strong>
                       <span class="pill-badge gold">T${s.tier}</span>
                       ${blocked ? '<span class="pill-badge coral">BLOCKED</span>' : ''}
                       ${s.isBroken ? '<span class="pill-badge coral">BROKEN</span>' : ''}
                     </div>
-                    <div class="inv-sub">${structureTierName(s.type, s.tier)} • Tile (${s.x}, ${s.y}) • ${s.totalUses || s.usesToday || 0} uses${(s.totalRevenue || s.revToday || 0) > 0 ? ` • $${(s.totalRevenue || s.revToday || 0).toLocaleString()} rev` : ''}</div>
+                    <div class="inv-sub">${escapeHtml(structureTierName(s.type, s.tier))} • Tile (${s.x}, ${s.y}) • ${s.totalUses || s.usesToday || 0} uses${(s.totalRevenue || s.revToday || 0) > 0 ? ` • $${(s.totalRevenue || s.revToday || 0).toLocaleString()} rev` : ''}</div>
                     <div class="inv-cond-row">
                       <span style="color:${condColor};font-weight:700">${cond}%</span>
                       <div class="inv-cond-track"><div class="inv-cond-fill" style="width:${cond}%;background:${condColor}"></div></div>
                     </div>
                   </div>
                   <div class="inv-actions">
-                    <button type="button" class="ui-btn" data-jump-s="${s.id}" title="Jump to structure">🎯</button>
-                    ${cond < 92 ? `<button type="button" class="ui-btn primary" data-fix-s="${s.id}">🔧 $${repCost}</button>` : ''}
+                    <button type="button" class="ui-btn" data-jump-s="${safeStructId}" title="Jump to structure">🎯</button>
+                    ${cond < 92 ? `<button type="button" class="ui-btn primary" data-fix-s="${safeStructId}">🔧 $${repCost}</button>` : ''}
                     ${s.tier >= 5
                       ? '<span class="fg-max-pill">★ MAX</span>'
-                      : `<button type="button" class="ui-btn gold" data-upg-s="${s.id}">⬆ $${upgCost}</button>`}
+                      : `<button type="button" class="ui-btn gold" data-upg-s="${safeStructId}">⬆ $${upgCost}</button>`}
                   </div>
                 </div>`;
             }).join('')}`;
@@ -5861,53 +5884,59 @@
                     : st.role === 'TRAINER'
                       ? 'Hosting trick classes & boosting park prestige'
                       : 'Patrolling lawns & keeping walkways spotless';
+                const safeStaffId = escapeHtml(st.id);
+                const safeStaffName = escapeHtml(st.name);
+                const safeAvatar = escapeHtml(firstGlyph(st.name, 'S'));
+                const safeMorale = Math.round(clampPct(morale));
+                const safeWPct = Math.round(clampPct(wPct));
+                const rCol = roleColors[st.role] || '#4ade80';
                 return `
                   <div class="fg-card ${st.resignationWarningDay || st.pendingPayRequest ? 'warn' : ''}">
                     <div class="fg-row">
                       <div style="display:flex;align-items:center;gap:10px">
-                        <div class="fg-avatar-wrap" style="background:${roleColors[st.role]}22;color:${roleColors[st.role]};border-color:${roleColors[st.role]}66">${String(st.name || 'S')[0]}</div>
+                        <div class="fg-avatar-wrap" style="background:${rCol}22;color:${rCol};border-color:${rCol}66">${safeAvatar}</div>
                         <div>
-                          <div class="fg-title">${st.name} <span class="pill-badge sky">Lvl ${st.level}</span> <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${trait.label}</span> <span class="pill-badge ${mState.cls}">${mState.label} (${morale}%)</span></div>
-                          <div class="fg-meta">${r.name} • ${daysEmp}d employed • Speed ${spdPct >= 0 ? '+' : ''}${spdPct}% • Pay: ${pay.label}</div>
-                          <div class="morale-bar-wrap"><div class="morale-bar-fill ${mState.cls}" style="width:${morale}%"></div></div>
-                          <div style="font-size:11px;color:#cde4d4;margin-top:3px;font-style:italic">"${taskNote}"</div>
-                          ${Array.isArray(st.lastMoraleFactors) && st.lastMoraleFactors.length > 0 ? `<div class="staff-factors-list">• ${st.lastMoraleFactors.join(' • ')}</div>` : ''}
+                          <div class="fg-title">${safeStaffName} <span class="pill-badge sky">Lvl ${st.level}</span> <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${escapeHtml(trait.label)}</span> <span class="pill-badge ${escapeHtml(mState.cls)}">${escapeHtml(mState.label)} (${safeMorale}%)</span></div>
+                          <div class="fg-meta">${escapeHtml(r.name)} • ${daysEmp}d employed • Speed ${spdPct >= 0 ? '+' : ''}${spdPct}% • Pay: ${escapeHtml(pay.label)}</div>
+                          <div class="morale-bar-wrap"><div class="morale-bar-fill ${escapeHtml(mState.cls)}" style="width:${safeMorale}%"></div></div>
+                          <div style="font-size:11px;color:#cde4d4;margin-top:3px;font-style:italic">"${escapeHtml(taskNote)}"</div>
+                          ${Array.isArray(st.lastMoraleFactors) && st.lastMoraleFactors.length > 0 ? `<div class="staff-factors-list">• ${st.lastMoraleFactors.map(escapeHtml).join(' • ')}</div>` : ''}
                         </div>
                       </div>
                       <div style="display:flex;align-items:center;gap:6px">
-                        <button type="button" class="ui-btn" data-jump-e="${st.id}" title="Jump to staff">🎯</button>
+                        <button type="button" class="ui-btn" data-jump-e="${safeStaffId}" title="Jump to staff">🎯</button>
                         ${st.level >= 5
                           ? '<span class="fg-max-pill">★ MAX</span>'
-                          : `<button type="button" class="ui-btn gold" data-train-e="${st.id}">⬆ $${trainCost}</button>`}
-                        <button type="button" class="ui-btn coral" data-fire-e="${st.id}" title="Dismiss">✕</button>
+                          : `<button type="button" class="ui-btn gold" data-train-e="${safeStaffId}">⬆ $${trainCost}</button>`}
+                        <button type="button" class="ui-btn coral" data-fire-e="${safeStaffId}" title="Dismiss">✕</button>
                       </div>
                     </div>
                     ${st.resignationWarningDay ? `
                       <div class="staff-alert-box warning">
-                        <strong>⚠ Resignation Warning (Day ${st.resignationWarningDay}):</strong> Morale is critical (${morale}%). Raise pay or ease workload soon or ${st.name} will resign!
+                        <strong>⚠ Resignation Warning (Day ${Number(st.resignationWarningDay) || 1}):</strong> Morale is critical (${safeMorale}%). Raise pay or ease workload soon or ${safeStaffName} will resign!
                       </div>` : ''}
                     ${st.pendingPayRequest ? `
                       <div class="staff-alert-box payreq">
                         <div class="fg-row">
-                          <span><strong>💼 Pay Increase Request:</strong> $${st.pendingPayRequest.currentWage} → <strong>$${st.pendingPayRequest.requestedWage}/day</strong> (+${st.pendingPayRequest.pctIncrease}%)</span>
-                          <button type="button" class="ui-btn gold" data-review-payreq="${st.id}">Review Request</button>
+                          <span><strong>💼 Pay Increase Request:</strong> $${Number(st.pendingPayRequest.currentWage) || 0} → <strong>$${Number(st.pendingPayRequest.requestedWage) || 0}/day</strong> (+${Number(st.pendingPayRequest.pctIncrease) || 0}%)</span>
+                          <button type="button" class="ui-btn gold" data-review-payreq="${safeStaffId}">Review Request</button>
                         </div>
-                        <div style="font-size:11px;opacity:0.92">${st.pendingPayRequest.reason}</div>
+                        <div style="font-size:11px;opacity:0.92">${escapeHtml(st.pendingPayRequest.reason)}</div>
                       </div>` : ''}
                     <div class="fg-row" style="margin-top:4px">
-                      <span style="font-size:12px;font-weight:700">Daily Wage: <span data-wage-readout="${st.id}" style="color:${pay.cls === 'coral' ? '#fca5a5' : pay.cls === 'gold' ? '#fde68a' : '#86efac'}">$${pay.paid}/day</span> <span class="fg-meta">(Fair $${pay.fair})</span></span>
+                      <span style="font-size:12px;font-weight:700">Daily Wage: <span data-wage-readout="${safeStaffId}" style="color:${pay.cls === 'coral' ? '#fca5a5' : pay.cls === 'gold' ? '#fde68a' : '#86efac'}">$${pay.paid}/day</span> <span class="fg-meta">(Fair $${pay.fair})</span></span>
                       <span class="fg-meta">$${minW}–$${maxW}</span>
                     </div>
                     <div class="fg-slider-wrap">
-                      <button type="button" class="fg-circle-step" data-wage-step="${st.id}" data-delta="-2">−</button>
-                      <input type="range" class="fg-range ${pay.tier === 'UNDERPAID' ? 'warn' : ''}" data-wage-range="${st.id}" min="${minW}" max="${maxW}" value="${pay.paid}" style="--pct:${wPct}%">
-                      <button type="button" class="fg-circle-step" data-wage-step="${st.id}" data-delta="2">+</button>
+                      <button type="button" class="fg-circle-step" data-wage-step="${safeStaffId}" data-delta="-2">−</button>
+                      <input type="range" class="fg-range ${pay.tier === 'UNDERPAID' ? 'warn' : ''}" data-wage-range="${safeStaffId}" min="${minW}" max="${maxW}" value="${pay.paid}" style="--pct:${safeWPct}%">
+                      <button type="button" class="fg-circle-step" data-wage-step="${safeStaffId}" data-delta="2">+</button>
                     </div>
                     ${st.role === 'CLEANER' ? `
                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                         <span class="fg-meta">Duty:</span>
                         ${[['FLOATING', 'Floating'], ['REPAIRS', 'Repairs Only'], ['CLEANING', 'Cleaning Only']].map(([dk, dl]) =>
-                          `<button type="button" class="fg-duty-chip ${st.duty === dk ? 'active' : ''}" data-set-duty="${st.id}" data-duty="${dk}">${dl}</button>`
+                          `<button type="button" class="fg-duty-chip ${st.duty === dk ? 'active' : ''}" data-set-duty="${safeStaffId}" data-duty="${dk}">${dl}</button>`
                         ).join('')}
                       </div>` : ''}
                   </div>`;
@@ -5925,14 +5954,14 @@
                 <div class="fg-card ${f.sentiment === 'NEGATIVE' || f.urgent ? 'warn' : ''}">
                   <div class="fg-row">
                     <div style="display:flex;align-items:center;gap:10px">
-                      <div class="fg-avatar-wrap" style="background:${rCol}22;color:${rCol};border-color:${rCol}66">${String(f.staffName || 'S')[0]}</div>
+                      <div class="fg-avatar-wrap" style="background:${rCol}22;color:${rCol};border-color:${rCol}66">${escapeHtml(firstGlyph(f.staffName, 'S'))}</div>
                       <div>
-                        <div class="fg-title">${f.staffName} <span class="pill-badge ${sCls}">${sLbl}</span> <span class="pill-badge">${f.category || 'MORALE'}</span>${traitObj ? ` <span class="staff-personality-pill" style="border-color:${traitObj.color}55;color:${traitObj.color}">${traitObj.label}</span>` : ''}</div>
-                        <div class="fg-meta">${r.name} • Day ${f.day}</div>
+                        <div class="fg-title">${escapeHtml(f.staffName)} <span class="pill-badge ${sCls}">${sLbl}</span> <span class="pill-badge">${escapeHtml(f.category || 'MORALE')}</span>${traitObj ? ` <span class="staff-personality-pill" style="border-color:${traitObj.color}55;color:${traitObj.color}">${escapeHtml(traitObj.label)}</span>` : ''}</div>
+                        <div class="fg-meta">${escapeHtml(r.name)} • Day ${Number(f.day) || 1}</div>
                       </div>
                     </div>
                   </div>
-                  <div style="font-size:13px;line-height:1.45;color:#eefaf2">"${f.message}"</div>
+                  <div style="font-size:13px;line-height:1.45;color:#eefaf2">"${escapeHtml(f.message)}"</div>
                 </div>`;
             }).join('');
       }
@@ -5976,7 +6005,7 @@
           if (inp.style && typeof inp.style.setProperty === 'function') {
             inp.style.setProperty('--pct', `${pct}%`);
           }
-          const readout = body.querySelector(`[data-wage-readout="${e.id}"]`);
+          const readout = Array.from(body.querySelectorAll('[data-wage-readout]')).find((el) => el.dataset.wageReadout === e.id);
           if (readout) readout.textContent = `$${nextW}/day`;
         };
         inp.onchange = () => {
@@ -6051,15 +6080,20 @@
         </div>
         <strong>Daily Payroll &amp; Expense Log</strong>
         ${park.payrollLog.length === 0 ? '<p>Complete Day 1 to record your first daily payroll summary.</p>' : park.payrollLog.map((l) => {
-          const b = l.builds || 0;
-          const r = l.refunds || 0;
-          const g = l.grants || 0;
+          const b = Number(l.builds) || 0;
+          const r = Number(l.refunds) || 0;
+          const g = Number(l.grants) || 0;
+          const dayNum = Number(l.day) || 1;
+          const revNum = Number(l.revenue) || 0;
+          const wagNum = Number(l.wages) || 0;
+          const upkNum = Number(l.upkeep) || 0;
+          const netNum = Number(l.net) || 0;
           return `
           <div class="ui-card">
-            <div class="ui-row"><strong>Day ${l.day}</strong><span class="pill-badge ${l.net >= 0 ? 'green' : 'coral'}">${formatSignedCash(l.net)} Operating Net</span></div>
-            <div>Revenue: +$${l.revenue} • Payroll: -$${l.wages} • Upkeep: -$${l.upkeep}</div>
+            <div class="ui-row"><strong>Day ${dayNum}</strong><span class="pill-badge ${netNum >= 0 ? 'green' : 'coral'}">${formatSignedCash(netNum)} Operating Net</span></div>
+            <div>Revenue: +$${revNum} • Payroll: -$${wagNum} • Upkeep: -$${upkNum}</div>
             <div style="font-size:11px;color:#cbd5e1">Capital / Builds: -$${b} • Refunds: +$${r}${g > 0 ? ` • Grants: +$${g}` : ''}</div>
-            <div style="font-size:11px;color:#a7c4b5">${l.note}</div>
+            <div style="font-size:11px;color:#a7c4b5">${escapeHtml(l.note)}</div>
           </div>`;
         }).join('')}`;
     } else if (kind === 'social') {
@@ -6117,37 +6151,53 @@
             ${filtered.length === 0
               ? '<div class="fg-card"><div class="fg-meta">No posts match this filter yet!</div></div>'
               : filtered.map((p) => {
-                  const stars = Math.max(1, Math.min(5, p.stars || 5));
+                  const stars = Math.max(1, Math.min(5, Math.round(Number(p.stars) || 5)));
                   const starStr = '★'.repeat(stars) + '☆'.repeat(5 - stars);
                   const col = colorForName(p.author);
                   const tags = Array.isArray(p.hashtags) ? p.hashtags : [];
+                  const safePostId = escapeHtml(p.id);
+                  const safePhotoUrl = sanitizePhotoDataUrl(p.photoData);
                   return `
                     <div class="fg-card">
                       <div class="fg-row">
                         <div style="display:flex;align-items:center;gap:10px">
-                          <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${String(p.author || 'G')[0]}<span class="paw-sub">🐾</span></div>
+                          <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${escapeHtml(firstGlyph(p.author, 'G'))}<span class="paw-sub">🐾</span></div>
                           <div>
-                            <div class="fg-title">${p.author}</div>
-                            <div class="fg-meta">${p.handle || '@parkguest'} • ${p.breed || 'Dog Lover'} • Day ${p.day}</div>
+                            <div class="fg-title">${escapeHtml(p.author)}</div>
+                            <div class="fg-meta">${escapeHtml(p.handle || '@parkguest')} • ${escapeHtml(p.breed || 'Dog Lover')} • Day ${Number(p.day) || 1}</div>
                           </div>
                         </div>
                         <span style="color:#f4b942;font-size:13px;letter-spacing:1px">${starStr}</span>
                       </div>
-                      <div style="font-size:13px;line-height:1.45">${p.text}</div>
-                      ${tags.length > 0 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:#7dd3fc">${tags.map((t) => `<span>${t}</span>`).join('')}</div>` : ''}
-                      ${p.photoData ? `<img src="${p.photoData}" style="width:100%;border-radius:12px;max-height:200px;object-fit:cover;border:1px solid rgba(167,225,180,0.2)">` : ''}
-                      ${p.hint ? `<div class="fg-reason-bar"><span>💡 ${p.hint}</span></div>` : ''}
+                      <div style="font-size:13px;line-height:1.45">${escapeHtml(p.text)}</div>
+                      ${tags.length > 0 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:#7dd3fc">${tags.map((t) => `<span>${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+                      ${safePhotoUrl ? `<div class="barkfeed-photo-slot" data-feed-photo-id="${safePostId}"></div>` : ''}
+                      ${p.hint ? `<div class="fg-reason-bar"><span>💡 ${escapeHtml(p.hint)}</span></div>` : ''}
                       <div class="fg-row">
-                        <button type="button" class="ui-btn ${p.liked ? 'gold' : ''}" data-like="${p.id}">♥ ${p.likes}</button>
+                        <button type="button" class="ui-btn ${p.liked ? 'gold' : ''}" data-like="${safePostId}">♥ ${Number(p.likes) || 0}</button>
                         <div style="display:flex;gap:6px">
-                          ${p.visitorId && park.visitors.some((v) => v.id === p.visitorId) ? `<button type="button" class="ui-btn" data-find-post-v="${p.visitorId}">🎯 Find Guest</button>` : ''}
-                          <span class="pill-badge">${p.topic || 'attractions'}</span>
+                          ${p.visitorId && park.visitors.some((v) => v.id === p.visitorId) ? `<button type="button" class="ui-btn" data-find-post-v="${escapeHtml(p.visitorId)}">🎯 Find Guest</button>` : ''}
+                          <span class="pill-badge">${escapeHtml(p.topic || 'attractions')}</span>
                         </div>
                       </div>
                     </div>`;
                 }).join('')}
           </div>
         </div>`;
+      body.querySelectorAll('[data-feed-photo-id]').forEach((slot) => {
+        const post = filtered.find((x) => x.id === slot.dataset.feedPhotoId);
+        const safeUrl = post ? sanitizePhotoDataUrl(post.photoData) : null;
+        if (!safeUrl) return;
+        const img = document.createElement('img');
+        img.src = safeUrl;
+        img.alt = String(post.author || 'BarkFeed Photo');
+        img.style.width = '100%';
+        img.style.borderRadius = '12px';
+        img.style.maxHeight = '200px';
+        img.style.objectFit = 'cover';
+        img.style.border = '1px solid rgba(167,225,180,0.2)';
+        slot.appendChild(img);
+      });
       body.querySelectorAll('[data-fmood]').forEach((b) => { b.onclick = () => { uiFilters.feedMood = b.dataset.fmood; openModal('social'); }; });
       body.querySelectorAll('[data-ftopic]').forEach((b) => { b.onclick = () => { uiFilters.feedTopic = b.dataset.ftopic; openModal('social'); }; });
       body.querySelectorAll('[data-like]').forEach((b) => {
@@ -6172,10 +6222,10 @@
           const hasDoubleEntry = !!(v.permanentDoubleEntry || (prof && prof.permanentDoubleEntry));
           return `
           <div class="fg-card">
-            <div class="fg-row"><strong>🐾 ${v.dogName} (${v.breed})</strong>
-              <div>${hasDoubleEntry ? '<span class="pill-badge gold">2× Entry</span> ' : ''}${strikes > 0 ? `<span class="pill-badge ${strikes >= 3 ? 'coral' : 'gold'}">${strikes}/4 fines</span> ` : ''}<span class="pill-badge sky">${v.activity}</span></div>
+            <div class="fg-row"><strong>🐾 ${escapeHtml(v.dogName)} (${escapeHtml(v.breed)})</strong>
+              <div>${hasDoubleEntry ? '<span class="pill-badge gold">2× Entry</span> ' : ''}${strikes > 0 ? `<span class="pill-badge ${strikes >= 3 ? 'coral' : 'gold'}">${strikes}/4 fines</span> ` : ''}<span class="pill-badge sky">${escapeHtml(v.activity)}</span></div>
             </div>
-            <div class="fg-row"><span>Owner: ${v.ownerName} • Fun ${Math.round(v.fun)}%</span><button class="ui-btn" data-jump-v="${v.id}">🎯 Find</button></div>
+            <div class="fg-row"><span>Owner: ${escapeHtml(v.ownerName)} • Fun ${Math.round(clampPct(v.fun))}%</span><button class="ui-btn" data-jump-v="${escapeHtml(v.id)}">🎯 Find</button></div>
           </div>`;
         }).join('');
       body.querySelectorAll('[data-jump-v]').forEach((b) => {
@@ -6212,13 +6262,13 @@
         const days = Array.isArray(offenseDays) ? offenseDays.slice(-6) : [];
         const startNum = Math.max(1, lifetimeOffenses - days.length + 1);
         const chipsHtml = days.length > 0
-          ? `<div class="offense-chips">${days.map((d, idx) => `<span class="offense-chip ${isWatch ? 'watch' : ''}">#${startNum + idx} D${d}</span>`).join('')}</div>`
+          ? `<div class="offense-chips">${days.map((d, idx) => `<span class="offense-chip ${isWatch ? 'watch' : ''}">#${startNum + idx} D${Math.max(1, Math.round(Number(d) || 1))}</span>`).join('')}</div>`
           : '';
         return `
           <div class="offense-strip">
             <div class="offense-strip-top">
               <div class="strike-pips" aria-label="${clamped} of 4 weekly strikes">${pips}<span class="offense-meta" style="margin-left:4px">${clamped}/4 7-Day Strikes</span></div>
-              <span class="offense-meta">Offenses: <strong>${lifetimeOffenses}</strong>${timesBanned > 0 ? ` • Bans: <strong>${timesBanned}×</strong>` : ''}</span>
+              <span class="offense-meta">Offenses: <strong>${Number(lifetimeOffenses) || 0}</strong>${timesBanned > 0 ? ` • Bans: <strong>${Number(timesBanned) || 0}×</strong>` : ''}</span>
             </div>
             ${chipsHtml}
           </div>`;
@@ -6255,7 +6305,8 @@
           html += `<strong>Pending Re-Entry Appeals (${appeals.length})</strong>`;
           for (const rec of appeals) {
             const app = rec.activeAppeal;
-            const maxReq = app.baseOffer + ENFORCEMENT.MAX_EXTRA_REQUEST;
+            const safeBaseOffer = Math.max(5, Math.round(Number(app.baseOffer) || 35));
+            const maxReq = safeBaseOffer + ENFORCEMENT.MAX_EXTRA_REQUEST;
             const pInfo = getPersonaInfo(rec.ownerPersona);
             const prof = profiles.find((gp) => gp.profileId === rec.profileId);
             const lifetime = Math.max(rec.lifetimeOffensesCount || rec.offensesCount || 4, prof ? (prof.totalFinesCount || 0) : 0);
@@ -6264,41 +6315,46 @@
             const canDoubleEntry = bans >= ENFORCEMENT.DOUBLE_ENTRY_BAN_THRESHOLD && !(prof && prof.permanentDoubleEntry);
             const doubleOddsPct = Math.round(calculateDoubleEntryOdds(park.rating, rec.ownerPersona) * 100);
             const col = colorForName(rec.ownerName);
+            const safeProfileId = escapeHtml(rec.profileId);
+            const safeOwner = escapeHtml(rec.ownerName);
+            const safeDog = escapeHtml(rec.dogName);
+            const safeBreed = escapeHtml(rec.breed);
+            const safePersona = escapeHtml(rec.ownerPersona);
             html += `
-              <div class="appeal-card" data-appeal-card="${rec.profileId}" data-base="${app.baseOffer}" data-max="${maxReq}" data-persona="${rec.ownerPersona}">
+              <div class="appeal-card" data-appeal-card="${safeProfileId}" data-base="${safeBaseOffer}" data-max="${maxReq}" data-persona="${safePersona}">
                 <div class="fg-row">
                   <div style="display:flex;align-items:center;gap:10px">
-                    <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${String(rec.ownerName || 'G')[0]}<span class="paw-sub">🐾</span></div>
+                    <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${escapeHtml(firstGlyph(rec.ownerName, 'G'))}<span class="paw-sub">🐾</span></div>
                     <div>
-                      <strong>${rec.ownerName} &amp; ${rec.dogName}</strong>
-                      <div class="fg-meta">${rec.breed} • ${pInfo.label} • Banned Day ${rec.bannedDay}</div>
+                      <strong>${safeOwner} &amp; ${safeDog}</strong>
+                      <div class="fg-meta">${safeBreed} • ${escapeHtml(pInfo.label)} • Banned Day ${Number(rec.bannedDay) || 1}</div>
                     </div>
                   </div>
-                  <span class="pill-badge gold">Offers $${app.baseOffer}</span>
+                  <span class="pill-badge gold">Offers $${safeBaseOffer}</span>
                 </div>
                 ${renderOffenseStrip(rec.offensesCount || 4, lifetime, bans, days, false)}
-                <div class="appeal-quote">"${app.message}"</div>
+                <div class="appeal-quote">"${escapeHtml(app.message)}"</div>
                 <div class="neg-panel">
                   <div class="ui-row">
-                    <span>Your Re-Entry Fee: <strong class="neg-fee-val">$${app.baseOffer}</strong></span>
+                    <span>Your Re-Entry Fee: <strong class="neg-fee-val">$${safeBaseOffer}</strong></span>
                     <span class="odds-pill high neg-odds-pill">100% Likely</span>
                   </div>
                   <div class="odds-bar"><div class="odds-bar-fill neg-odds-fill" style="width:100%;background:#4ade80"></div></div>
                   <div class="neg-slider-row">
                     <button type="button" class="neg-step-btn neg-minus" disabled>−$5</button>
-                    <input type="range" class="neg-slider" min="${app.baseOffer}" max="${maxReq}" step="${ENFORCEMENT.COUNTER_OFFER_STEP}" value="${app.baseOffer}" aria-label="Requested re-entry fee for ${rec.ownerName}">
+                    <input type="range" class="neg-slider" min="${safeBaseOffer}" max="${maxReq}" step="${ENFORCEMENT.COUNTER_OFFER_STEP}" value="${safeBaseOffer}" aria-label="Requested re-entry fee for ${safeOwner}">
                     <button type="button" class="neg-step-btn neg-plus">+$5</button>
                   </div>
                   ${canDoubleEntry ? `
                   <label class="neg-double-row">
-                    <input type="checkbox" class="neg-double-entry" aria-label="Permanently double entry fee for ${rec.ownerName}">
+                    <input type="checkbox" class="neg-double-entry" aria-label="Permanently double entry fee for ${safeOwner}">
                     <div class="neg-double-copy">
                       <strong>3-Ban Penalty: Permanently Double Entry Fee (2×)</strong>
                       <span>Charges $${park.admissionFee * 2}/visit forever • +20% pet cleanup diligence • ~${doubleOddsPct}% base odds • Refusal = 2-day wait</span>
                     </div>
                   </label>` : ''}
                   <div class="neg-actions-row">
-                    <button type="button" class="ui-btn primary neg-submit">Accept $${app.baseOffer} (100%)</button>
+                    <button type="button" class="ui-btn primary neg-submit">Accept $${safeBaseOffer} (100%)</button>
                     <button type="button" class="ui-btn coral neg-decline">Decline</button>
                   </div>
                 </div>
@@ -6316,6 +6372,7 @@
             const bans = Math.max(rec.timesBanned || 1, prof ? (prof.timesBanned || 0) : 1);
             const waitDays = daysUntilAppealEligible(rec, state.dayNumber);
             const col = colorForName(rec.ownerName);
+            const safeProfileId = escapeHtml(rec.profileId);
             let badgeText = 'BANNED';
             let statusLine = 'Eligible for appeal — waiting for guest submission...';
             let statusCls = 'sky';
@@ -6345,10 +6402,10 @@
               <div class="fg-card ${rec.needsEscalationDecision ? 'warn' : ''}">
                 <div class="fg-row">
                   <div style="display:flex;align-items:center;gap:10px">
-                    <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${String(rec.ownerName || 'G')[0]}<span class="paw-sub">🐾</span></div>
+                    <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${escapeHtml(firstGlyph(rec.ownerName, 'G'))}<span class="paw-sub">🐾</span></div>
                     <div>
-                      <strong>${rec.ownerName} &amp; ${rec.dogName}</strong>
-                      <div class="fg-meta">${rec.breed} • ${pInfo.label} • Banned Day ${rec.bannedDay} • $${rec.totalFinesPaid} paid</div>
+                      <strong>${escapeHtml(rec.ownerName)} &amp; ${escapeHtml(rec.dogName)}</strong>
+                      <div class="fg-meta">${escapeHtml(rec.breed)} • ${escapeHtml(pInfo.label)} • Banned Day ${Number(rec.bannedDay) || 1} • $${Number(rec.totalFinesPaid) || 0} paid</div>
                     </div>
                   </div>
                   <span class="pill-badge coral">${badgeText}</span>
@@ -6357,8 +6414,8 @@
                 <div class="fg-row">
                   <span class="pill-badge ${statusCls}">${statusLine}</span>
                   ${rec.needsEscalationDecision
-                    ? `<button type="button" class="ui-btn gold" data-sentence-open="${rec.profileId}">Choose Sentence</button>`
-                    : `<button type="button" class="ui-btn" data-pardon="${rec.profileId}">Lift Ban ($0)</button>`}
+                    ? `<button type="button" class="ui-btn gold" data-sentence-open="${safeProfileId}">Choose Sentence</button>`
+                    : `<button type="button" class="ui-btn" data-pardon="${safeProfileId}">Lift Ban ($0)</button>`}
                 </div>
               </div>`;
           }
@@ -6375,10 +6432,10 @@
               <div class="watchlist-card">
                 <div class="fg-row">
                   <div style="display:flex;align-items:center;gap:10px">
-                    <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${String(gp.ownerName || 'G')[0]}<span class="paw-sub">🐾</span></div>
+                    <div class="fg-avatar-wrap" style="background:${col}24;color:${col};border-color:${col}66">${escapeHtml(firstGlyph(gp.ownerName, 'G'))}<span class="paw-sub">🐾</span></div>
                     <div>
-                      <strong>${gp.ownerName} &amp; ${gp.dogName}</strong>
-                      <div class="fg-meta">${gp.breed} • ${pInfo.label} • $${gp.totalFinesPaid || 0} fines paid</div>
+                      <strong>${escapeHtml(gp.ownerName)} &amp; ${escapeHtml(gp.dogName)}</strong>
+                      <div class="fg-meta">${escapeHtml(gp.breed)} • ${escapeHtml(pInfo.label)} • $${Number(gp.totalFinesPaid) || 0} fines paid</div>
                     </div>
                   </div>
                   <div style="display:flex;gap:4px;align-items:center">
@@ -6387,7 +6444,7 @@
                   </div>
                 </div>
                 ${renderOffenseStrip(strikes, gp.totalFinesCount || strikes, gp.timesBanned || 0, gp.offenseDays || gp.fineDays || [], true)}
-                ${liveV ? `<div class="fg-row"><span class="fg-meta">Currently ${liveV.activity.toLowerCase().replace('_', ' ')}</span><button type="button" class="ui-btn" data-find-watch="${liveV.id}">🎯 Find</button></div>` : ''}
+                ${liveV ? `<div class="fg-row"><span class="fg-meta">Currently ${escapeHtml(String(liveV.activity || 'ROAMING').toLowerCase().replace('_', ' '))}</span><button type="button" class="ui-btn" data-find-watch="${escapeHtml(liveV.id)}">🎯 Find</button></div>` : ''}
               </div>`;
           }
         }
@@ -6492,22 +6549,48 @@
       title.textContent = `BarkCam Album (${state.savedPhotos.length})`;
       body.innerHTML = state.savedPhotos.length === 0
         ? '<p>Tap 📷 Cam on the Side Rail to snap photos of dogs zooming down rides!</p>'
-        : `<div class="photo-gallery-grid">${state.savedPhotos.map((ph) => `
-          <div class="photo-thumb-card">
-            <img src="${ph.dataUrl}" alt="${ph.caption}">
+        : `<div class="photo-gallery-grid">${state.savedPhotos.map((ph) => {
+          const safePhotoId = escapeHtml(ph.id);
+          const safeUrl = sanitizePhotoDataUrl(ph.dataUrl);
+          return `
+          <div class="photo-thumb-card" data-photo-card="${safePhotoId}">
+            ${safeUrl ? `<div class="photo-thumb-img-slot" data-photo-img-slot="${safePhotoId}"></div>` : '<div class="photo-thumb-missing" style="padding:18px;text-align:center;font-size:11px;color:#a7c4b5">Image unavailable</div>'}
             <div class="photo-thumb-meta">
-              <strong>${ph.caption}</strong>
-              <div class="ui-row">
-                <a class="ui-btn primary" href="${ph.dataUrl}" download="barkitect-day${ph.day}.png" style="text-decoration:none">⬇ Save</a>
-                <button class="ui-btn" data-share-ph="${ph.id}">💬 Post</button>
+              <strong>${escapeHtml(ph.caption)}</strong>
+              <div class="ui-row" data-photo-actions="${safePhotoId}">
+                <button class="ui-btn" data-share-ph="${safePhotoId}">💬 Post</button>
               </div>
             </div>
-          </div>`).join('')}</div>`;
+          </div>`;
+        }).join('')}</div>`;
+      body.querySelectorAll('[data-photo-card]').forEach((cardEl) => {
+        const ph = state.savedPhotos.find((x) => x.id === cardEl.dataset.photoCard);
+        const safeUrl = ph ? sanitizePhotoDataUrl(ph.dataUrl) : null;
+        if (!ph || !safeUrl) return;
+        const imgSlot = cardEl.querySelector('[data-photo-img-slot]');
+        if (imgSlot) {
+          const img = document.createElement('img');
+          img.src = safeUrl;
+          img.alt = String(ph.caption || 'BarkCam Snapshot');
+          imgSlot.appendChild(img);
+        }
+        const actionsRow = cardEl.querySelector('[data-photo-actions]');
+        if (actionsRow) {
+          const safeDay = Math.max(1, Math.trunc(Number(ph.day) || 1));
+          const dlLink = document.createElement('a');
+          dlLink.className = 'ui-btn primary';
+          dlLink.href = safeUrl;
+          dlLink.download = `barkitect-day${safeDay}.png`;
+          dlLink.style.textDecoration = 'none';
+          dlLink.textContent = '⬇ Save';
+          actionsRow.insertBefore(dlLink, actionsRow.firstChild);
+        }
+      });
       body.querySelectorAll('[data-share-ph]').forEach((b) => {
         b.onclick = () => {
           const ph = state.savedPhotos.find((x) => x.id === b.dataset.sharePh);
           if (ph) {
-            park.socialFeed.unshift({ id: uid('post'), author: 'Park BarkCam Official', text: ph.caption, likes: 22, liked: false, day: state.dayNumber, photoData: ph.dataUrl });
+            park.socialFeed.unshift({ id: uid('post'), author: 'Park BarkCam Official', text: ph.caption, likes: 22, liked: false, day: state.dayNumber, photoData: sanitizePhotoDataUrl(ph.dataUrl) });
             showToast('Shared photo to BarkFeed!');
             openModal('social');
           }
@@ -6519,15 +6602,23 @@
       if (hist.length === 0) {
         body.innerHTML = '<div class="ui-card"><p style="margin:0;color:#a7c4b5">Complete Day 1 to record your first daily analytics report.</p></div>';
       } else {
-        const maxVal = Math.max(100, ...hist.map((h) => Math.max(h.revenue || 0, h.expense || 0)));
-        body.innerHTML = hist.map((h) => `
+        const maxVal = Math.max(100, ...hist.map((h) => Math.max(Number(h.revenue) || 0, Number(h.expense) || 0)));
+        body.innerHTML = hist.map((h) => {
+          const dayNum = Math.max(1, Math.round(Number(h.day) || 1));
+          const revNum = Math.max(0, Math.round(Number(h.revenue) || 0));
+          const expNum = Math.max(0, Math.round(Number(h.expense) || 0));
+          const bldNum = Math.max(0, Math.round(Number(h.builds) || 0));
+          const guestsNum = Math.max(0, Math.round(Number(h.guests) || 0));
+          const ratingStr = escapeHtml(Number.isFinite(Number(h.rating)) ? Number(h.rating).toFixed(1) : '1.0');
+          return `
           <div class="ui-card">
-            <div class="ui-row"><strong>Day ${h.day}</strong><span>★ ${h.rating} • ${h.guests} guests</span></div>
-            <div>Rev $${h.revenue}</div>
-            <div class="stat-bar"><div class="stat-bar-fill" style="width:${((h.revenue || 0) / maxVal) * 100}%"></div></div>
-            <div>Op. Exp $${h.expense}${(h.builds || 0) > 0 ? ` • Capital $${h.builds}` : ''}</div>
-            <div class="stat-bar"><div class="stat-bar-fill" style="width:${((h.expense || 0) / maxVal) * 100}%;background:#e85d56"></div></div>
-          </div>`).join('');
+            <div class="ui-row"><strong>Day ${dayNum}</strong><span>★ ${ratingStr} • ${guestsNum} guests</span></div>
+            <div>Rev $${revNum}</div>
+            <div class="stat-bar"><div class="stat-bar-fill" style="width:${clampPct((revNum / maxVal) * 100)}%"></div></div>
+            <div>Op. Exp $${expNum}${bldNum > 0 ? ` • Capital $${bldNum}` : ''}</div>
+            <div class="stat-bar"><div class="stat-bar-fill" style="width:${clampPct((expNum / maxVal) * 100)}%;background:#e85d56"></div></div>
+          </div>`;
+        }).join('');
       }
     } else if (kind === 'install') {
       const isSafari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent);
@@ -6681,15 +6772,15 @@
           </div>
         </div>
         <div class="ui-card">
-          <div class="ui-row"><strong>${sum.activeParkName}</strong><span class="pill-badge green">Day ${sum.dayNumber}</span></div>
+          <div class="ui-row"><strong>${escapeHtml(sum.activeParkName)}</strong><span class="pill-badge green">Day ${Number(sum.dayNumber) || 1}</span></div>
           <div class="ui-row" style="margin-top:6px;font-size:12px;color:#d6ebe0">
             <span>Cash: <strong>$${Number(sum.cash || 0).toLocaleString()}</strong></span>
-            <span>Rating: <strong>★ ${sum.rating}</strong></span>
-            <span>Structures: <strong>${sum.structureCount}</strong></span>
-            <span>Staff: <strong>${sum.staffCount}</strong></span>
+            <span>Rating: <strong>★ ${escapeHtml(sum.rating)}</strong></span>
+            <span>Structures: <strong>${Number(sum.structureCount) || 0}</strong></span>
+            <span>Staff: <strong>${Number(sum.staffCount) || 0}</strong></span>
           </div>
           <div style="font-size:11px;color:#a7c4b5;margin-top:6px">
-            Parks unlocked: ${sum.unlockedParks}/3 • Tutorial: ${sum.tutorialLabel}${sum.migratedFrom ? ` • Auto-migrated (${sum.migratedFrom})` : ''}
+            Parks unlocked: ${Number(sum.unlockedParks) || 1}/3 • Tutorial: ${escapeHtml(sum.tutorialLabel)}${sum.migratedFrom ? ` • Auto-migrated (${escapeHtml(sum.migratedFrom)})` : ''}
           </div>
         </div>
         <div class="ui-row" style="justify-content:flex-end;margin-top:8px">
@@ -6718,17 +6809,17 @@
         <div class="hire-confirm-box">
           <div class="hire-confirm-head">
             <div>
-              <div style="font-size:15px;font-weight:800;color:#eefaf2">${cand.name}</div>
-              <div style="font-size:12px;color:#a7c4b5">${def.name} — ${def.desc}</div>
+              <div style="font-size:15px;font-weight:800;color:#eefaf2">${escapeHtml(cand.name)}</div>
+              <div style="font-size:12px;color:#a7c4b5">${escapeHtml(def.name)} — ${escapeHtml(def.desc)}</div>
             </div>
-            <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${trait.label}</span>
+            <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${escapeHtml(trait.label)}</span>
           </div>
-          <div style="font-size:11.5px;color:#cde4d4">${trait.desc}</div>
+          <div style="font-size:11.5px;color:#cde4d4">${escapeHtml(trait.desc)}</div>
           <div class="hire-summary-grid">
             <span class="hire-summary-label">Staff Member</span>
-            <span class="hire-summary-val">${cand.name}</span>
+            <span class="hire-summary-val">${escapeHtml(cand.name)}</span>
             <span class="hire-summary-label">Job Role</span>
-            <span class="hire-summary-val">${def.name}</span>
+            <span class="hire-summary-val">${escapeHtml(def.name)}</span>
             <span class="hire-summary-label">Hiring Cost</span>
             <span class="hire-summary-val">$${cand.hireCost.toLocaleString()}</span>
             <span class="hire-summary-label">Ongoing Daily Wage</span>
@@ -6741,7 +6832,7 @@
         </div>
         ${!canAfford ? `
           <div class="staff-alert-box warning">
-            <strong>Insufficient Funds:</strong> You need <strong>$${shortfall.toLocaleString()} more</strong> to hire ${cand.name} as a ${def.name}.
+            <strong>Insufficient Funds:</strong> You need <strong>$${shortfall.toLocaleString()} more</strong> to hire ${escapeHtml(cand.name)} as a ${escapeHtml(def.name)}.
           </div>` : ''}
         <div class="ui-row" style="justify-content:flex-end;margin-top:8px">
           <button type="button" class="ui-btn" id="btn-cancel-hire">Cancel</button>
@@ -6769,34 +6860,35 @@
       const req = st.pendingPayRequest;
       const def = CATALOG.STAFF_ROLES[st.role] || { name: st.role };
       const trait = StaffSystem ? StaffSystem.getPersonality(st) : { label: 'Cheerful', color: '#4ade80' };
-      const morale = Math.round(st.morale ?? 50);
+      const morale = Math.round(clampPct(st.morale ?? 50));
       const mState = StaffSystem ? StaffSystem.getMoraleState(morale) : { label: 'Unhappy', cls: 'gold' };
       const liveWage = staffEffectiveWage(st);
-      const diff = Math.max(1, req.requestedWage - liveWage);
+      const safeReqWage = Math.max(liveWage + 1, Math.round(Number(req.requestedWage) || (liveWage + 1)));
+      const diff = Math.max(1, safeReqWage - liveWage);
       const livePct = Math.max(1, Math.round((diff / Math.max(1, liveWage)) * 100));
       setHeader('💼', 'gold', 'Pay Increase Request', `${st.name} • ${def.name}`);
       body.innerHTML = `
         <div class="hire-confirm-box">
           <div class="hire-confirm-head">
             <div>
-              <div style="font-size:15px;font-weight:800;color:#eefaf2">${st.name} <span class="pill-badge sky">Lvl ${st.level}</span></div>
-              <div style="font-size:12px;color:#a7c4b5">${def.name} • Requested Day ${req.createdDay}</div>
+              <div style="font-size:15px;font-weight:800;color:#eefaf2">${escapeHtml(st.name)} <span class="pill-badge sky">Lvl ${st.level}</span></div>
+              <div style="font-size:12px;color:#a7c4b5">${escapeHtml(def.name)} • Requested Day ${Number(req.createdDay) || 1}</div>
             </div>
-            <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${trait.label}</span>
+            <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${escapeHtml(trait.label)}</span>
           </div>
           <div class="hire-summary-grid">
             <span class="hire-summary-label">Current Morale</span>
-            <span class="hire-summary-val"><span class="pill-badge ${mState.cls}">${morale}% • ${mState.label}</span></span>
+            <span class="hire-summary-val"><span class="pill-badge ${escapeHtml(mState.cls)}">${morale}% • ${escapeHtml(mState.label)}</span></span>
             <span class="hire-summary-label">Current Daily Wage</span>
             <span class="hire-summary-val">$${liveWage}/day</span>
             <span class="hire-summary-label">Requested Daily Wage</span>
-            <span class="hire-summary-val good">$${req.requestedWage}/day (+$${diff}/day • +${livePct}%)</span>
+            <span class="hire-summary-val good">$${safeReqWage}/day (+$${diff}/day • +${livePct}%)</span>
           </div>
-          <div style="font-size:12px;color:#fde68a;line-height:1.4;margin-top:4px">${req.reason}</div>
+          <div style="font-size:12px;color:#fde68a;line-height:1.4;margin-top:4px">${escapeHtml(req.reason)}</div>
         </div>
         <div class="ui-row" style="justify-content:flex-end;margin-top:8px">
           <button type="button" class="ui-btn coral" id="btn-decline-payreq">Decline Request</button>
-          <button type="button" class="ui-btn primary" id="btn-accept-payreq">Accept Request ($${req.requestedWage}/day)</button>
+          <button type="button" class="ui-btn primary" id="btn-accept-payreq">Accept Request ($${safeReqWage}/day)</button>
         </div>`;
       const finishPayDecision = (accepted) => {
         if (!StaffSystem) {
@@ -6883,11 +6975,11 @@
       body.innerHTML = `
         <div class="ui-card warn">
           <div class="ui-row">
-            <strong>${rec.ownerName} &amp; ${rec.dogName} (${rec.breed})</strong>
-            <span class="pill-badge coral">${rec.timesBanned}× Banned</span>
+            <strong>${escapeHtml(rec.ownerName)} &amp; ${escapeHtml(rec.dogName)} (${escapeHtml(rec.breed)})</strong>
+            <span class="pill-badge coral">${Number(rec.timesBanned) || 4}× Banned</span>
           </div>
           <div style="font-size:12px;margin-top:4px;line-height:1.45">
-            This guest has reached their <strong>${rec.timesBanned}th park ban</strong> (${rec.lifetimeOffensesCount || rec.offensesCount} lifetime litter offenses). Choose a mandatory sentencing option:
+            This guest has reached their <strong>${Number(rec.timesBanned) || 4}th park ban</strong> (${Number(rec.lifetimeOffensesCount || rec.offensesCount) || 4} lifetime litter offenses). Choose a mandatory sentencing option:
           </div>
         </div>
         <div class="ui-card">
@@ -6897,7 +6989,7 @@
         </div>
         <div class="ui-card">
           <div class="ui-row"><strong>Option 2: Lifetime Ban</strong><span class="pill-badge coral">Permanent</span></div>
-          <div style="font-size:12px;color:#a7c4b5">Permanently bans ${rec.ownerName} from this park with zero future re-entry appeals.</div>
+          <div style="font-size:12px;color:#a7c4b5">Permanently bans ${escapeHtml(rec.ownerName)} from this park with zero future re-entry appeals.</div>
           <button type="button" class="ui-btn coral" id="btn-sentence-life" style="margin-top:6px;width:100%">Impose Lifetime Ban (Permanent)</button>
         </div>`;
       document.getElementById('btn-sentence-year').onclick = () => {
@@ -6933,32 +7025,34 @@
       }
       title.textContent = `Month ${sum.monthNumber} Guest Feedback Summary`;
       const sentCls = sum.sentimentScore >= 78 ? 'green' : sum.sentimentScore >= 58 ? 'sky' : sum.sentimentScore >= 42 ? 'gold' : 'coral';
+      const topPraise = Array.isArray(sum.topPraise) ? sum.topPraise : [];
+      const recComplaints = Array.isArray(sum.recurringComplaints) ? sum.recurringComplaints : [];
       body.innerHTML = `
         <div class="ui-card">
           <div class="ui-row">
-            <strong>Days ${sum.startDay}–${sum.endDay} Consolidated Report</strong>
-            <span class="pill-badge ${sentCls}">${sum.overallSentiment} (${sum.sentimentScore}/100)</span>
+            <strong>Days ${Number(sum.startDay) || 1}–${Number(sum.endDay) || 30} Consolidated Report</strong>
+            <span class="pill-badge ${sentCls}">${escapeHtml(sum.overallSentiment)} (${Number(sum.sentimentScore) || 75}/100)</span>
           </div>
           <div class="banned-summary-grid" style="margin-top:8px">
-            <div class="banned-stat-card"><span class="banned-stat-label">Avg Rating</span><span class="banned-stat-value gold">★ ${sum.averageRating}</span></div>
-            <div class="banned-stat-card"><span class="banned-stat-label">Guests</span><span class="banned-stat-value sky">${sum.totalGuestsServed}</span></div>
-            <div class="banned-stat-card"><span class="banned-stat-label">Revenue</span><span class="banned-stat-value green">$${sum.totalRevenue}</span></div>
-            <div class="banned-stat-card"><span class="banned-stat-label">Net Profit</span><span class="banned-stat-value ${sum.netProfit >= 0 ? 'green' : 'coral'}">${sum.netProfit >= 0 ? '+' : ''}$${sum.netProfit}</span></div>
+            <div class="banned-stat-card"><span class="banned-stat-label">Avg Rating</span><span class="banned-stat-value gold">★ ${escapeHtml(sum.averageRating)}</span></div>
+            <div class="banned-stat-card"><span class="banned-stat-label">Guests</span><span class="banned-stat-value sky">${Number(sum.totalGuestsServed) || 0}</span></div>
+            <div class="banned-stat-card"><span class="banned-stat-label">Revenue</span><span class="banned-stat-value green">$${Number(sum.totalRevenue) || 0}</span></div>
+            <div class="banned-stat-card"><span class="banned-stat-label">Net Profit</span><span class="banned-stat-value ${(Number(sum.netProfit) || 0) >= 0 ? 'green' : 'coral'}">${(Number(sum.netProfit) || 0) >= 0 ? '+' : ''}$${Number(sum.netProfit) || 0}</span></div>
           </div>
         </div>
         <div class="ui-card">
           <strong>Top Guest Praise</strong>
-          ${sum.topPraise.length === 0 ? '<div style="font-size:12px;color:#a7c4b5">Build attractions and amenities to earn rave reviews!</div>' : sum.topPraise.map((p) => `<div style="font-size:12px;margin-top:4px">• <strong>${p.label}</strong> (${p.count}×): ${p.detail}</div>`).join('')}
+          ${topPraise.length === 0 ? '<div style="font-size:12px;color:#a7c4b5">Build attractions and amenities to earn rave reviews!</div>' : topPraise.map((p) => `<div style="font-size:12px;margin-top:4px">• <strong>${escapeHtml(p.label)}</strong> (${Number(p.count) || 1}×): ${escapeHtml(p.detail)}</div>`).join('')}
         </div>
-        <div class="ui-card ${sum.recurringComplaints.length > 0 ? 'warn' : ''}">
+        <div class="ui-card ${recComplaints.length > 0 ? 'warn' : ''}">
           <strong>Recurring Complaints</strong>
-          ${sum.recurringComplaints.length === 0 ? '<div style="font-size:12px;color:#86efac">Zero recurring guest complaints this month!</div>' : sum.recurringComplaints.map((c) => `<div style="font-size:12px;margin-top:4px">• <strong>${c.label}</strong> (${c.count}×): ${c.detail}</div>`).join('')}
+          ${recComplaints.length === 0 ? '<div style="font-size:12px;color:#86efac">Zero recurring guest complaints this month!</div>' : recComplaints.map((c) => `<div style="font-size:12px;margin-top:4px">• <strong>${escapeHtml(c.label)}</strong> (${Number(c.count) || 1}×): ${escapeHtml(c.detail)}</div>`).join('')}
         </div>
         <div class="ui-card">
           <strong>Manager Next-Month Focus</strong>
-          <div style="font-size:12px;color:#fde68a;margin-top:3px">${sum.focusRecommendation}</div>
+          <div style="font-size:12px;color:#fde68a;margin-top:3px">${escapeHtml(sum.focusRecommendation)}</div>
         </div>
-        <button type="button" class="ui-btn primary" id="btn-dismiss-monthly" style="width:100%">Continue to Month ${sum.monthNumber + 1}</button>`;
+        <button type="button" class="ui-btn primary" id="btn-dismiss-monthly" style="width:100%">Continue to Month ${(Number(sum.monthNumber) || 1) + 1}</button>`;
       document.getElementById('btn-dismiss-monthly').onclick = () => {
         park.pendingMonthlySummary = null;
         resumeFromDecisionModal();
@@ -7041,7 +7135,9 @@
 
   function updatePhotoOverlay() {
     const layer = document.getElementById('photo-filter-layer');
-    layer.className = `photo-filter-layer ${state.photoFilter !== 'none' ? 'filter-' + state.photoFilter : ''}`;
+    const safeFilter = sanitizePhotoFilter(state.photoFilter);
+    state.photoFilter = safeFilter;
+    layer.className = `photo-filter-layer ${safeFilter !== 'none' ? 'filter-' + safeFilter : ''}`;
     document.getElementById('photo-grid-lines').classList.toggle('hidden', !state.photoGrid);
     document.getElementById('photo-stamp').classList.toggle('hidden', !state.photoStamp);
     const park = activePark();
