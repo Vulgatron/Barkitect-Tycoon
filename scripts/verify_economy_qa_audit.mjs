@@ -1011,18 +1011,21 @@ test('D16. [AUDIT] Strict conservation-of-cash invariant across a mixed day (bui
   const actualCashDelta = endingCash - startingCash;
   const log = park.payrollLog[0];
 
-  // Reconcile using payrollLog fields:
+  // Reconcile using payrollLog fields + any Day 2 in-progress delta from rollover overshoot:
   // Operating Net = revenue - (wages + upkeep)
-  // Total Cash Delta MUST equal Operating Net - capitalSpent + refunds + grants
+  // Total Cash Delta MUST equal Operating Net - capitalSpent + refunds + grants + day2Pending
   assert.equal(log.net, log.revenue - (log.wages + log.upkeep), 'Operating net must equal revenue - (wages + upkeep)');
   assert.equal(typeof log.builds, 'number', 'payrollLog entry must record daily capital spending (builds) separately');
   assert.equal(typeof log.refunds, 'number', 'payrollLog entry must record daily refunds separately');
   assert.equal(typeof log.grants, 'number', 'payrollLog entry must record daily grants separately');
-  const reconciledDelta = log.net - log.builds + log.refunds + log.grants;
+  const day2Pending =
+    (park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops + park.todayIncome.fines) -
+    (park.todayExpense.wages || 0);
+  const reconciledDelta = log.net - log.builds + log.refunds + log.grants + day2Pending;
   assert.equal(
     reconciledDelta,
     actualCashDelta,
-    `Cash conservation mismatch! Actual delta=$${actualCashDelta}, Reconciled=$${reconciledDelta} (net=${log.net}, builds=${log.builds}, refunds=${log.refunds}, grants=${log.grants})`
+    `Cash conservation mismatch! Actual delta=$${actualCashDelta}, Reconciled=$${reconciledDelta} (net=${log.net}, builds=${log.builds}, refunds=${log.refunds}, grants=${log.grants}, day2Pending=${day2Pending})`
   );
 });
 
@@ -1196,9 +1199,16 @@ test('B22. 60-day Starter Park simulation (Meadow, $0 start, $8 admission, 0 sta
     if (st.simSpeed === 0) st.simSpeed = 1;
   }
 
-  console.log(`[TELEMETRY B22 Starter 60d] endCash=$${st.cash}, totalRev=$${totalRev} ($${Math.round(totalRev / 60)}/d), wages=$${totalWages}, upkeep=$${totalUpkeep}, min=$${minCash}, max=$${maxCash}`);
+  const day61Pending =
+    (park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops + park.todayIncome.fines) -
+    (park.todayExpense.wages || 0);
+  console.log(`[TELEMETRY B22 Starter 60d] endCash=$${st.cash}, totalRev=$${totalRev} ($${Math.round(totalRev / 60)}/d), wages=$${totalWages}, upkeep=$${totalUpkeep}, day61Pending=$${day61Pending}, min=$${minCash}, max=$${maxCash}`);
   assert.ok(Number.isFinite(st.cash) && !Number.isNaN(st.cash));
-  assert.equal(st.cash, totalRev - totalWages - totalUpkeep, 'Zero-build 60-day cash must match exact cumulative revenue - wages - upkeep');
+  assert.equal(
+    st.cash,
+    totalRev - totalWages - totalUpkeep + day61Pending,
+    'Zero-build 60-day cash must match exact cumulative revenue - wages - upkeep (+ Day 61 in-progress delta)'
+  );
 });
 
 test('B23. 60-day Staffed Mid-Game Park simulation (Paid Ride + Treat Stand + 3 Staff + Amenities)', () => {
