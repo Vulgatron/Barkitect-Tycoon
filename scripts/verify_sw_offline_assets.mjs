@@ -297,7 +297,7 @@ for (const target of TARGETS) {
     assert.equal(navOnline.response.status, 200);
     assert.ok((navOnline.response.headers.get('content-type') || '').includes('text/html'));
     assert.ok((await navOnline.response.text()).includes('Live Barkitect'));
-    assert.ok(onlineSw.stores.get('barkitect-pwa-v45').has(normalizeUrlKey('./', target.swUrl)));
+    assert.ok(onlineSw.stores.get('barkitect-pwa-v46').has(normalizeUrlKey('./', target.swUrl)));
 
     // 2. Offline navigation returns cached Barkitect HTML document (never foreign cache)
     const offlineHitSw = createSwHarness({
@@ -305,7 +305,7 @@ for (const target of TARGETS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v45': {
+        'barkitect-pwa-v46': {
           './index.html': createBrowserResponse('<!DOCTYPE html><html><body>Cached Barkitect App</body></html>', {
             status: 200,
             contentType: 'text/html; charset=utf-8'
@@ -342,7 +342,7 @@ for (const target of TARGETS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v45': {
+        'barkitect-pwa-v46': {
           './index.html': createBrowserResponse('{"not":"html"}', { status: 200, contentType: 'application/json' })
         },
         'other-app-v1': {
@@ -380,7 +380,7 @@ for (const target of TARGETS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v45': {
+        'barkitect-pwa-v46': {
           './index.html': createBrowserResponse('<!DOCTYPE html><html><body>App Shell</body></html>', {
             status: 200,
             contentType: 'text/html; charset=utf-8'
@@ -415,7 +415,7 @@ for (const target of TARGETS) {
       swSource: target.source,
       filename: target.label,
       swUrl: target.swUrl,
-      initialCaches: { 'barkitect-pwa-v45': {} },
+      initialCaches: { 'barkitect-pwa-v46': {} },
       fetchImpl: async () =>
         createBrowserResponse('<!DOCTYPE html><html><body>SPA 404 Page</body></html>', {
           status: 200,
@@ -431,7 +431,7 @@ for (const target of TARGETS) {
       const body = await res.response.text();
       assertNotHtmlResponse(res.response, body, `${c.name} soft-404`);
       assert.equal(
-        swSoft404.stores.get('barkitect-pwa-v45').has(normalizeUrlKey(c.url, target.swUrl)),
+        swSoft404.stores.get('barkitect-pwa-v46').has(normalizeUrlKey(c.url, target.swUrl)),
         false,
         `${c.name}: soft-404 HTML must NEVER be cached under asset URL`
       );
@@ -444,7 +444,7 @@ for (const target of TARGETS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v45': {
+        'barkitect-pwa-v46': {
           // Pre-poisoned entries with invalid MIME types
           [target.scriptPath]: createBrowserResponse('<!DOCTYPE html><html>Poisoned JS</html>', { contentType: 'text/html' }),
           [target.cssPath]: createBrowserResponse('not css', { contentType: 'text/plain' })
@@ -500,7 +500,7 @@ for (const target of TARGETS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v45': {
+        'barkitect-pwa-v46': {
           [target.imagePath]: createBrowserResponse('GOOD_CACHED_PNG_V1', { status: 200, contentType: 'image/png' })
         }
       },
@@ -517,7 +517,7 @@ for (const target of TARGETS) {
     // Now resolve with an INVALID 200 text/html soft-404 -> must NOT overwrite good cached PNG!
     resolveSlowRefresh(createBrowserResponse('<html>Soft 404</html>', { status: 200, contentType: 'text/html' }));
     await immediate.settleBackground();
-    const storedAfterHtml = sw.stores.get('barkitect-pwa-v45').get(normalizeUrlKey(target.imagePath, target.swUrl));
+    const storedAfterHtml = sw.stores.get('barkitect-pwa-v46').get(normalizeUrlKey(target.imagePath, target.swUrl));
     assert.equal(storedAfterHtml.body, 'GOOD_CACHED_PNG_V1', 'HTML soft-404 refresh must NEVER overwrite valid cached image');
 
     // Test failed network error, HTTP 500, and opaque refresh: none may overwrite GOOD_CACHED_PNG_V1
@@ -527,7 +527,7 @@ for (const target of TARGETS) {
         filename: target.label,
         swUrl: target.swUrl,
         initialCaches: {
-          'barkitect-pwa-v45': {
+          'barkitect-pwa-v46': {
             [target.texturePath]: createBrowserResponse('GOOD_CACHED_JPG', { status: 200, contentType: 'image/jpeg' })
           }
         },
@@ -539,7 +539,7 @@ for (const target of TARGETS) {
       });
       const r = await swFail.dispatchFetch(target.texturePath, { destination: 'image' });
       assert.equal(await r.response.text(), 'GOOD_CACHED_JPG');
-      const persisted = swFail.stores.get('barkitect-pwa-v45').get(normalizeUrlKey(target.texturePath, target.swUrl));
+      const persisted = swFail.stores.get('barkitect-pwa-v46').get(normalizeUrlKey(target.texturePath, target.swUrl));
       assert.equal(persisted.body, 'GOOD_CACHED_JPG', `refresh failure (${mode}) must preserve good cached texture`);
     }
 
@@ -549,7 +549,7 @@ for (const target of TARGETS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v45': {
+        'barkitect-pwa-v46': {
           [target.imagePath]: createBrowserResponse('GOOD_CACHED_PNG_V1', { status: 200, contentType: 'image/png' })
         }
       },
@@ -557,7 +557,7 @@ for (const target of TARGETS) {
     });
     const rValid = await swValidRefresh.dispatchFetch(target.imagePath, { destination: 'image' });
     assert.equal(await rValid.response.text(), 'GOOD_CACHED_PNG_V1');
-    const updated = swValidRefresh.stores.get('barkitect-pwa-v45').get(normalizeUrlKey(target.imagePath, target.swUrl));
+    const updated = swValidRefresh.stores.get('barkitect-pwa-v46').get(normalizeUrlKey(target.imagePath, target.swUrl));
     assert.equal(updated.body, 'GOOD_CACHED_PNG_V2', 'valid basic image/png refresh must update cached image');
   });
 
