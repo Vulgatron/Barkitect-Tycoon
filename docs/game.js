@@ -1399,6 +1399,13 @@
     }));
   }
 
+  function isFutureSchemaProtected() {
+    return !!(
+      (initialLoadStatus && initialLoadStatus.unsupportedSchemaVersion) ||
+      (saveController && typeof saveController.isFutureSchemaProtected === 'function' && saveController.isFutureSchemaProtected())
+    );
+  }
+
   function loadState() {
     try {
       const res = saveController.loadInitial();
@@ -1407,6 +1414,9 @@
         if (res.summary && res.summary.savedAt) lastSavedAtIso = res.summary.savedAt;
         return hydrateStateFromData(res.stateData);
       }
+      if (res && res.unsupportedSchemaVersion) {
+        return createInitialState();
+      }
     } catch (_) {}
     initialLoadStatus = { found: false, source: 'fresh', migratedFrom: null, recoveredFromBackup: false };
     return createInitialState();
@@ -1414,6 +1424,20 @@
 
   function saveState(silent = true, options = {}) {
     try {
+      if (isFutureSchemaProtected()) {
+        const ver = initialLoadStatus && initialLoadStatus.foundVersion ? ` (v${initialLoadStatus.foundVersion})` : '';
+        const errMsg = `Newer park save${ver} preserved — update Barkitect Tycoon to load and save your park.`;
+        if (!silent) {
+          showToast(errMsg);
+        }
+        return {
+          ok: false,
+          blockedByFutureSchema: true,
+          unsupportedSchemaVersion: true,
+          foundVersion: (initialLoadStatus && initialLoadStatus.foundVersion) || null,
+          error: errMsg
+        };
+      }
       const res = saveController.save(state, { force: !!(options && options.force) });
       if (res && res.ok) {
         if (res.savedAt) lastSavedAtIso = res.savedAt;
@@ -1423,6 +1447,22 @@
         return res;
       }
       if (res && res.queued) {
+        return res;
+      }
+      if (res && res.blockedByFutureSchema) {
+        if (!initialLoadStatus || !initialLoadStatus.unsupportedSchemaVersion) {
+          initialLoadStatus = {
+            found: false,
+            source: 'unsupported-future-schema',
+            unsupportedSchemaVersion: true,
+            foundVersion: res.foundVersion || null,
+            migratedFrom: null,
+            recoveredFromBackup: false
+          };
+        }
+        if (!silent) {
+          showToast(res.error || 'Newer park save preserved — update Barkitect Tycoon before saving.');
+        }
         return res;
       }
       const errMsg = (res && res.error) || 'Could not save game progress!';
@@ -6660,13 +6700,18 @@
       const storageLabel = saveController.hasNativeBridge()
         ? 'Unified Android Device Storage (Atomic + Backup)'
         : 'Unified Browser Storage (Primary + Backup)';
-      const lastSaveText = lastSavedAtIso
-        ? `Last saved: ${new Date(lastSavedAtIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Save #${saveController.getCurrentSeq()}`
-        : `Autosave active • Schema v${SaveCore.SCHEMA_VERSION}`;
+      const futureProtected = isFutureSchemaProtected();
+      const futureVerNote = initialLoadStatus && initialLoadStatus.foundVersion ? ` (v${initialLoadStatus.foundVersion})` : '';
+      const lastSaveText = futureProtected
+        ? `Autosave paused • Newer park save${futureVerNote} preserved untouched on this device. Update Barkitect Tycoon to load it.`
+        : (lastSavedAtIso
+          ? `Last saved: ${new Date(lastSavedAtIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Save #${saveController.getCurrentSeq()}`
+          : `Autosave active • Schema v${SaveCore.SCHEMA_VERSION}`);
       const subBtnCls = (sub) => (tutActive && !TutorialGate.isModalAllowed(sub) ? ' tutorial-locked' : '');
       const extraBtnCls = tutActive ? ' tutorial-locked' : '';
       setHeader('⚙', 'green', 'Park Hub, Camera & Save', `${theme.name} • Day ${state.dayNumber}`);
       body.innerHTML = `
+        ${futureProtected ? `<div class="ui-card" style="border-color:rgba(244,185,66,0.6)"><div class="ui-row"><strong style="color:#f4b942">Newer Save Protected${futureVerNote}</strong><span class="pill-badge gold">Update Required</span></div><div style="font-size:11px;color:#f6f4ee;margin-top:4px">A park saved by a newer version of Barkitect Tycoon was found on this device and kept safe. Update the app to load your saved park. Autosave is paused so your progress will not be overwritten.</div></div>` : ''}
         ${tutActive ? `<div class="ui-card" style="border-color:rgba(244,185,66,0.45)"><div class="ui-row"><strong style="color:#f4b942">Guided Tutorial Active (Step ${state.tutorialStep + 1}/${TUTORIAL_STEPS.length})</strong><span class="pill-badge gold">${isTutorialIntroPaused() ? 'Paused' : 'In Progress'}</span></div><div style="font-size:11px;color:#a7c4b5">Touch Controls, Camera, Save Export/Import, and Reset remain unlocked. Closing this menu resumes right where you left off.</div></div>` : ''}
         <div class="ui-row">
           <button class="ui-btn${subBtnCls('inventory')}" data-open-sub="inventory">📦 Inventory</button>
@@ -8390,9 +8435,11 @@
         }
       });
 
-      // Register Service Worker for offline + installable PWA
+      // Register Service Worker for offline + installable PWA (skipped inside Android WebView,
+      // where MainActivity registers window.BarkitectNative before loadUrl and serves APK assets offline).
       // Safe update policy: flush save and apply update on the player's next launch (no mid-session reload)
-      if ('serviceWorker' in navigator && !swRegistered) {
+      const isAndroidWebViewHost = typeof window !== 'undefined' && Boolean(window.BarkitectNative);
+      if (!isAndroidWebViewHost && 'serviceWorker' in navigator && navigator.serviceWorker && !swRegistered) {
         swRegistered = true;
         const hadController = !!navigator.serviceWorker.controller;
         let swUpdateNotified = false;
@@ -8431,7 +8478,10 @@
       updateHud();
 
       if (initialLoadStatus) {
-        if (initialLoadStatus.recoveredFromBackup) {
+        if (initialLoadStatus.unsupportedSchemaVersion) {
+          const verNote = initialLoadStatus.foundVersion ? ` (v${initialLoadStatus.foundVersion})` : '';
+          showToast(`Newer park save${verNote} detected and preserved safely — update Barkitect Tycoon to load it. Autosave is paused.`);
+        } else if (initialLoadStatus.recoveredFromBackup) {
           showToast('Recovered your park from automatic backup save!');
         } else if (initialLoadStatus.migratedFrom === 'legacy-android') {
           showToast('Imported your existing park into the unified save system!');

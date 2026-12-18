@@ -16,6 +16,12 @@ interface SaveFilePickerHost {
     fun launchImportSavePicker()
 }
 
+internal data class NativeSaveTelemetry(
+    val attemptCount: Long = 0L,
+    val lastAttemptSucceeded: Boolean = false,
+    val lastSuccessAttempt: Long = 0L
+)
+
 /**
  * Narrow, strictly typed Android-to-JS bridge exposed as `window.BarkitectNative`.
  * Provides atomic disk persistence, legacy save auto-migration, clean reset,
@@ -26,6 +32,25 @@ class BarkitectNativeBridge(
     private val webView: View,
     private val filePickerHost: SaveFilePickerHost? = null
 ) {
+    private val telemetryLock = Any()
+    @Volatile
+    private var saveTelemetry: NativeSaveTelemetry = NativeSaveTelemetry()
+
+    internal fun getSaveTelemetry(): NativeSaveTelemetry = saveTelemetry
+
+    private fun recordSaveAttempt(succeeded: Boolean): Boolean {
+        synchronized(telemetryLock) {
+            val prev = saveTelemetry
+            val nextCount = prev.attemptCount + 1L
+            saveTelemetry = NativeSaveTelemetry(
+                attemptCount = nextCount,
+                lastAttemptSucceeded = succeeded,
+                lastSuccessAttempt = if (succeeded) nextCount else prev.lastSuccessAttempt
+            )
+        }
+        return succeeded
+    }
+
     @JavascriptInterface
     fun isNativeBridgeReady(): Boolean = true
 
@@ -58,14 +83,20 @@ class BarkitectNativeBridge(
     }
 
     @JavascriptInterface
-    fun saveUnifiedJson(json: String): Boolean = runCatching {
-        UnifiedSaveStore.save(activity.applicationContext, json, force = false)
-    }.getOrDefault(false)
+    fun saveUnifiedJson(json: String): Boolean {
+        val ok = runCatching {
+            UnifiedSaveStore.save(activity.applicationContext, json, force = false)
+        }.getOrDefault(false)
+        return recordSaveAttempt(ok)
+    }
 
     @JavascriptInterface
-    fun saveUnifiedJsonWithForce(json: String, force: Boolean): Boolean = runCatching {
-        UnifiedSaveStore.save(activity.applicationContext, json, force = force)
-    }.getOrDefault(false)
+    fun saveUnifiedJsonWithForce(json: String, force: Boolean): Boolean {
+        val ok = runCatching {
+            UnifiedSaveStore.save(activity.applicationContext, json, force = force)
+        }.getOrDefault(false)
+        return recordSaveAttempt(ok)
+    }
 
     @JavascriptInterface
     fun resetUnifiedSave(freshJson: String): Boolean = runCatching {

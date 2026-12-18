@@ -122,13 +122,34 @@
   const VALID_ACTIVE_TABS = new Set(['paths', 'fences', 'amenities', 'attractions', 'staff', 'land', 'rides', 'concessions']);
   const VALID_PADDOCK_RULES = new Set(['ALL_DOGS', 'SMALL_ONLY', 'LARGE_ONLY']);
   const VALID_VISITOR_ACTIVITIES = new Set(['ROAMING', 'WALKING_TO', 'QUEUING', 'PLAYING', 'DRINKING', 'RESTING', 'LEAVING']);
-  const VALID_OWNER_PERSONAS = new Set([
-    'DEVOTED_DOG_PARENT',
+  const LIVE_OWNER_PERSONAS = [
+    'VIP_PAMPERER',
+    'COFFEE_CONNOISSEUR',
+    'AGILITY_ENTHUSIAST',
     'WEEKEND_EXPLORER',
+    'BUDGET_NEIGHBOR'
+  ];
+  // Legacy Android short persona keys -> canonical legacy IDs matching LegacyAndroidSaveMigrator.kt
+  const LEGACY_ANDROID_PERSONA_SHORT_MAP = {
+    PLANNER: 'METICULOUS_PLANNER',
+    EXPLORER: 'WEEKEND_EXPLORER',
+    RUSHED: 'RUSHED_COMMUTER',
+    FORGETFUL: 'FORGETFUL_DREAMER'
+  };
+  // Ambiguous legacy Android & historical persona IDs preserved safely without arbitrary remapping
+  const LEGACY_OWNER_PERSONAS = [
+    'METICULOUS_PLANNER',
+    'RUSHED_COMMUTER',
+    'FORGETFUL_DREAMER',
+    'DEVOTED_DOG_PARENT',
     'BUDGET_CONSCIOUS',
     'BUSY_COMMUTER',
     'NEIGHBORHOOD_REGULAR',
     'LUXURY_SPOILER'
+  ];
+  const VALID_OWNER_PERSONAS = new Set([
+    ...LIVE_OWNER_PERSONAS,
+    ...LEGACY_OWNER_PERSONAS
   ]);
   const VALID_SOCIAL_TOPICS = new Set(['attractions', 'pricing', 'cleanliness', 'amenities']);
   const VALID_SOCIAL_SENTIMENTS = new Set(['rave', 'mixed', 'complaint']);
@@ -445,6 +466,10 @@
     if (typeof raw === 'string') {
       const upper = raw.trim().toUpperCase();
       if (VALID_OWNER_PERSONAS.has(upper)) return upper;
+      if (Object.prototype.hasOwnProperty.call(LEGACY_ANDROID_PERSONA_SHORT_MAP, upper)) {
+        const mapped = LEGACY_ANDROID_PERSONA_SHORT_MAP[upper];
+        if (mapped && VALID_OWNER_PERSONAS.has(mapped)) return mapped;
+      }
     }
     return 'WEEKEND_EXPLORER';
   }
@@ -1764,6 +1789,9 @@
       if (parsed.schemaVersion > MAX_SUPPORTED_SCHEMA_VERSION) {
         return {
           ok: false,
+          unsupportedSchemaVersion: true,
+          foundVersion: parsed.schemaVersion,
+          maxSupportedVersion: MAX_SUPPORTED_SCHEMA_VERSION,
           error: `Save file uses a newer version (v${parsed.schemaVersion}) not supported by this build.`
         };
       }
@@ -1916,6 +1944,7 @@
     let currentSeq = 0;
     let writeInFlight = false;
     let queuedSave = null;
+    let protectedFutureSchema = null;
 
     function hasNativeBridge() {
       const n = getNative();
@@ -1932,15 +1961,66 @@
       }
     }
 
+    function makeUnsupportedFutureLoadResult(protectedSource, foundVersion) {
+      const versionNum = typeof foundVersion === 'number' && Number.isInteger(foundVersion) && foundVersion > MAX_SUPPORTED_SCHEMA_VERSION
+        ? foundVersion
+        : null;
+      protectedFutureSchema = {
+        source: protectedSource,
+        foundVersion: versionNum
+      };
+      return {
+        found: false,
+        source: 'unsupported-future-schema',
+        protectedSource,
+        unsupportedSchemaVersion: true,
+        foundVersion: versionNum,
+        maxSupportedVersion: MAX_SUPPORTED_SCHEMA_VERSION,
+        stateData: null,
+        migratedFrom: null,
+        recoveredFromBackup: false,
+        summary: null
+      };
+    }
+
+    function inspectBrowserFutureSchema() {
+      const pri = readStorageKey(SAVE_KEY);
+      if (pri) {
+        const parsedPri = validateAndMigrateSavePayload(pri);
+        if (parsedPri && parsedPri.unsupportedSchemaVersion) {
+          return { source: 'browser-primary', foundVersion: parsedPri.foundVersion || null };
+        }
+      }
+      const bak = readStorageKey(SAVE_BACKUP_KEY);
+      if (bak) {
+        const parsedBak = validateAndMigrateSavePayload(bak);
+        if (parsedBak && parsedBak.unsupportedSchemaVersion) {
+          return { source: 'browser-backup', foundVersion: parsedBak.foundVersion || null };
+        }
+      }
+      return null;
+    }
+
     function writeBrowserWithBackup(json) {
       const st = getStorage();
       if (!st) return false;
       try {
         const prev = st.getItem(SAVE_KEY);
-        if (prev && prev !== json) {
+        if (prev) {
           const checkPrev = validateAndMigrateSavePayload(prev);
-          if (checkPrev.ok) {
-            try { st.setItem(SAVE_BACKUP_KEY, prev); } catch (_) {}
+          if (checkPrev && checkPrev.unsupportedSchemaVersion) {
+            protectedFutureSchema = {
+              source: 'browser-primary',
+              foundVersion: checkPrev.foundVersion || null
+            };
+            return false;
+          }
+          if (prev !== json && checkPrev.ok) {
+            const existingBak = st.getItem(SAVE_BACKUP_KEY);
+            const existingBakCheck = existingBak ? validateAndMigrateSavePayload(existingBak) : null;
+            if (!existingBakCheck || !existingBakCheck.unsupportedSchemaVersion) {
+              try { st.setItem(SAVE_BACKUP_KEY, prev); } catch (_) {}
+            }
           }
         }
         st.setItem(SAVE_KEY, json);
@@ -1970,6 +2050,9 @@
           try {
             const envRaw = native.loadInitialSaveEnvelope();
             const env = envRaw ? JSON.parse(envRaw) : null;
+            if (env && env.unsupportedSchemaVersion) {
+              return makeUnsupportedFutureLoadResult('android-native', env.foundVersion);
+            }
             if (env && env.hasSave && env.json) {
               nativeJson = env.json;
               migratedFromLegacy = !!env.migratedFromLegacy;
@@ -1985,19 +2068,28 @@
 
         if (nativeJson) {
           const parsed = validateAndMigrateSavePayload(nativeJson);
+          if (parsed.unsupportedSchemaVersion) {
+            return makeUnsupportedFutureLoadResult('android-native', parsed.foundVersion);
+          }
           if (parsed.ok) {
+            protectedFutureSchema = null;
             currentSeq = Math.max(currentSeq, parsed.saveSeq || 1);
             // Upgrade v1/legacy to canonical v2 envelope in native + browser mirror
             if (parsed.migratedFrom || migratedFromLegacy) {
               const upgradedJson = JSON.stringify(createCanonicalEnvelope(parsed.stateData, currentSeq));
+              let nativeUpgraded = false;
               try {
                 if (typeof native.saveUnifiedJsonWithForce === 'function') {
-                  native.saveUnifiedJsonWithForce(upgradedJson, true);
+                  nativeUpgraded = !!native.saveUnifiedJsonWithForce(upgradedJson, true);
                 } else if (typeof native.saveUnifiedJson === 'function') {
-                  native.saveUnifiedJson(upgradedJson);
+                  nativeUpgraded = !!native.saveUnifiedJson(upgradedJson);
                 }
-              } catch (_) {}
-              writeBrowserWithBackup(upgradedJson);
+              } catch (_) {
+                nativeUpgraded = false;
+              }
+              if (nativeUpgraded) {
+                writeBrowserWithBackup(upgradedJson);
+              }
             }
             return {
               found: true,
@@ -2015,7 +2107,11 @@
       const primaryRaw = readStorageKey(SAVE_KEY);
       if (primaryRaw) {
         const parsed = validateAndMigrateSavePayload(primaryRaw);
+        if (parsed.unsupportedSchemaVersion) {
+          return makeUnsupportedFutureLoadResult('browser-primary', parsed.foundVersion);
+        }
         if (parsed.ok) {
+          protectedFutureSchema = null;
           currentSeq = Math.max(currentSeq, parsed.saveSeq || 1);
           if (hasNativeBridge()) {
             // Promote existing WebView localStorage save to Android native disk automatically
@@ -2044,7 +2140,11 @@
       const backupRaw = readStorageKey(SAVE_BACKUP_KEY);
       if (backupRaw) {
         const parsedBak = validateAndMigrateSavePayload(backupRaw);
+        if (parsedBak.unsupportedSchemaVersion) {
+          return makeUnsupportedFutureLoadResult('browser-backup', parsedBak.foundVersion);
+        }
         if (parsedBak.ok) {
+          protectedFutureSchema = null;
           currentSeq = Math.max(currentSeq, parsedBak.saveSeq || 1);
           const repairedJson = JSON.stringify(createCanonicalEnvelope(parsedBak.stateData, currentSeq));
           writeBrowserWithBackup(repairedJson);
@@ -2069,6 +2169,7 @@
         }
       }
 
+      protectedFutureSchema = null;
       return {
         found: false,
         source: 'fresh',
@@ -2082,13 +2183,46 @@
     function performSaveNow(stateObj, saveOpts) {
       const cfg = saveOpts || {};
       const force = !!cfg.force;
+      const isNative = hasNativeBridge();
+
+      // Never overwrite or hammer storage while a newer unsupported save schema is protected
+      if (protectedFutureSchema) {
+        const verNote = protectedFutureSchema.foundVersion ? ` (v${protectedFutureSchema.foundVersion})` : '';
+        return {
+          ok: false,
+          blockedByFutureSchema: true,
+          unsupportedSchemaVersion: true,
+          foundVersion: protectedFutureSchema.foundVersion,
+          saveSeq: currentSeq,
+          savedAt: null,
+          target: isNative ? 'android-native' : 'browser-local',
+          error: `A newer save${verNote} is protected on this device. Update Barkitect Tycoon to load and save your park.`
+        };
+      }
+      if (!isNative) {
+        const browserFuture = inspectBrowserFutureSchema();
+        if (browserFuture) {
+          protectedFutureSchema = browserFuture;
+          const verNote = browserFuture.foundVersion ? ` (v${browserFuture.foundVersion})` : '';
+          return {
+            ok: false,
+            blockedByFutureSchema: true,
+            unsupportedSchemaVersion: true,
+            foundVersion: browserFuture.foundVersion,
+            saveSeq: currentSeq,
+            savedAt: null,
+            target: 'browser-local',
+            error: `A newer save${verNote} is protected in browser storage. Update Barkitect Tycoon to load and save your park.`
+          };
+        }
+      }
+
       const candidateSeq = currentSeq + 1;
       const envelope = createCanonicalEnvelope(stateObj, candidateSeq);
       const json = JSON.stringify(envelope);
 
       let nativeOk = false;
       let browserOk = false;
-      const isNative = hasNativeBridge();
 
       if (isNative) {
         try {
@@ -2101,8 +2235,10 @@
         } catch (_) {
           nativeOk = false;
         }
-        // Keep browser mirror synced cleanly as secondary resilience
-        browserOk = writeBrowserWithBackup(json);
+        // Only mirror to browser localStorage when the authoritative Android native save succeeded
+        if (nativeOk) {
+          browserOk = writeBrowserWithBackup(json);
+        }
       } else {
         browserOk = writeBrowserWithBackup(json);
       }
@@ -2122,7 +2258,17 @@
 
     function save(stateObj, saveOpts) {
       if (writeInFlight) {
-        queuedSave = { stateObj, saveOpts };
+        const mergedForce = Boolean(
+          (saveOpts && saveOpts.force) ||
+          (queuedSave && queuedSave.saveOpts && queuedSave.saveOpts.force)
+        );
+        const mergedOpts = Object.assign(
+          {},
+          queuedSave && queuedSave.saveOpts ? queuedSave.saveOpts : null,
+          saveOpts || null,
+          { force: mergedForce }
+        );
+        queuedSave = { stateObj, saveOpts: mergedOpts };
         return {
           ok: false,
           queued: true,
@@ -2151,16 +2297,14 @@
     }
 
     function resetAllAndSaveFresh(freshStateObj) {
-      currentSeq = 1;
-      const envelope = createCanonicalEnvelope(freshStateObj, currentSeq);
+      const prevSeq = currentSeq;
+      const nextSeq = 1;
+      const envelope = createCanonicalEnvelope(freshStateObj, nextSeq);
       const json = JSON.stringify(envelope);
 
-      // Always clear browser primary & backup keys first
-      clearBrowserStorage();
-
-      let nativeOk = true;
       const isNative = hasNativeBridge();
       if (isNative) {
+        let nativeOk = false;
         try {
           const n = getNative();
           if (typeof n.resetUnifiedSave === 'function') {
@@ -2173,8 +2317,35 @@
         } catch (_) {
           nativeOk = false;
         }
+
+        if (!nativeOk) {
+          // Authoritative native reset failed: leave browser localStorage mirror untouched
+          return {
+            ok: false,
+            saveSeq: prevSeq,
+            savedAt: null,
+            target: 'android-native',
+            error: 'Failed to reset save in Android storage.'
+          };
+        }
+
+        currentSeq = nextSeq;
+        protectedFutureSchema = null;
+        clearBrowserStorage();
+        const st = getStorage();
+        if (st) {
+          try { st.setItem(SAVE_KEY, json); } catch (_) {}
+        }
+        return {
+          ok: true,
+          saveSeq: currentSeq,
+          savedAt: envelope.savedAt,
+          target: 'android-native'
+        };
       }
 
+      // Browser-only PWA reset
+      clearBrowserStorage();
       const st = getStorage();
       let browserOk = false;
       if (st) {
@@ -2185,13 +2356,15 @@
           browserOk = false;
         }
       }
-
-      const ok = isNative ? nativeOk : browserOk;
+      if (browserOk) {
+        currentSeq = nextSeq;
+        protectedFutureSchema = null;
+      }
       return {
-        ok,
-        saveSeq: currentSeq,
-        savedAt: ok ? envelope.savedAt : null,
-        target: isNative ? 'android-native' : 'browser-local'
+        ok: browserOk,
+        saveSeq: browserOk ? currentSeq : prevSeq,
+        savedAt: browserOk ? envelope.savedAt : null,
+        target: 'browser-local'
       };
     }
 
@@ -2209,6 +2382,8 @@
     return {
       hasNativeBridge,
       getCurrentSeq: () => currentSeq,
+      isFutureSchemaProtected: () => !!protectedFutureSchema,
+      getProtectedFutureSchema: () => (protectedFutureSchema ? Object.assign({}, protectedFutureSchema) : null),
       loadInitial,
       save,
       resetAllAndSaveFresh,

@@ -1,0 +1,372 @@
+package com.example
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.webkit.JavascriptInterface
+import androidx.test.core.app.ApplicationProvider
+import com.example.web.BarkitectAssetInterceptor
+import com.example.web.BarkitectNativeBridge
+import com.example.web.LegacyAndroidSaveMigrator
+import com.example.web.PlatformSaveFileOps
+import com.example.web.SaveJson
+import com.example.web.SaveValidation
+import com.example.web.UnifiedSaveStore
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.w3c.dom.Element
+import org.xmlpull.v1.XmlPullParser
+import java.io.File
+import java.lang.reflect.Modifier
+import javax.xml.parsers.DocumentBuilderFactory
+
+/**
+ * Batch 2 Android & WebView hardening regression tests.
+ *
+ * NOTE: These tests validate AndroidManifest wiring, parse and evaluate the actual Android
+ * Auto Backup (`backup_rules.xml`) and Data Extraction (`data_extraction_rules.xml`) XML rules
+ * against Android's allowlist/exclude semantics, and verify ProGuard/R8 bridge rules and build
+ * settings. They do NOT execute live Google Cloud Backup or physical device-to-device transport.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class AndroidHardeningConfigTest {
+
+    private data class BackupRule(val domain: String, val path: String)
+
+    private data class BackupSection(
+        val includes: List<BackupRule>,
+        val excludes: List<BackupRule>
+    ) {
+        /**
+         * Evaluates Android's FullBackup.BackupScheme allowlist/exclude resolution:
+         * - When at least one <include> is declared, ONLY paths matched by an <include> are candidates.
+         * - Any path matched by an <exclude> is excluded.
+         * - Paths use exact file or directory-prefix matching (no glob wildcards).
+         */
+        fun isIncluded(domain: String, relativePath: String): Boolean {
+            val normalizedPath = normalize(relativePath)
+            val includedByRule = if (includes.isEmpty()) {
+                true
+            } else {
+                includes.any { it.domain == domain && matchesPath(it.path, normalizedPath) }
+            }
+            if (!includedByRule) return false
+            val excludedByRule = excludes.any { it.domain == domain && matchesPath(it.path, normalizedPath) }
+            return !excludedByRule
+        }
+
+        private fun normalize(path: String): String =
+            path.trim().trimStart('/').removePrefix("./")
+
+        private fun matchesPath(rulePath: String, candidatePath: String): Boolean {
+            val r = normalize(rulePath)
+            if (r == "." || r.isEmpty()) return true
+            if (candidatePath == r) return true
+            val dirPrefix = if (r.endsWith("/")) r else "$r/"
+            return candidatePath.startsWith(dirPrefix)
+        }
+    }
+
+    private val validAndroidBackupDomains = setOf(
+        "file",
+        "database",
+        "sharedpref",
+        "external",
+        "root",
+        "device_file",
+        "device_database",
+        "device_sharedpref",
+        "device_root"
+    )
+
+    private fun locateAppModuleDir(): File {
+        val cwd = File(System.getProperty("user.dir") ?: ".")
+        if (File(cwd, "proguard-rules.pro").isFile) return cwd
+        val nested = File(cwd, "app")
+        if (File(nested, "proguard-rules.pro").isFile) return nested
+        error("Could not locate Android app module directory from ${cwd.absolutePath}")
+    }
+
+    private fun parseXmlRoot(file: File): Element {
+        assertTrue("Expected XML file to exist: ${file.path}", file.isFile)
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }
+        val doc = factory.newDocumentBuilder().parse(file)
+        doc.documentElement.normalize()
+        return doc.documentElement
+    }
+
+    private fun parseRulesFromContainer(container: Element): BackupSection {
+        val includes = mutableListOf<BackupRule>()
+        val excludes = mutableListOf<BackupRule>()
+        val children = container.childNodes
+        for (i in 0 until children.length) {
+            val node = children.item(i)
+            if (node !is Element) continue
+            val tag = node.tagName
+            assertTrue(
+                "Unexpected child element <$tag> inside <${container.tagName}>",
+                tag == "include" || tag == "exclude"
+            )
+            val domain = node.getAttribute("domain").trim()
+            val path = node.getAttribute("path").trim()
+            assertTrue("Invalid Android backup domain '$domain' in <$tag>", domain in validAndroidBackupDomains)
+            assertTrue("Blank path attribute in <$tag domain=\"$domain\">", path.isNotEmpty())
+            assertFalse("Android backup rules do not support glob wildcards: '$path'", path.contains("*"))
+            val rule = BackupRule(domain, path)
+            if (tag == "include") includes.add(rule) else excludes.add(rule)
+        }
+        return BackupSection(includes = includes, excludes = excludes)
+    }
+
+    private fun allTempAndParkedSaveFiles(): List<String> {
+        val park = PlatformSaveFileOps.LEGACY_PARK_SUFFIX
+        return listOf(
+            UnifiedSaveStore.UNIFIED_TEMP_FILE,
+            UnifiedSaveStore.UNIFIED_TEMP_CHECKSUM_FILE,
+            UnifiedSaveStore.UNIFIED_BACKUP_TEMP_FILE,
+            UnifiedSaveStore.UNIFIED_BACKUP_TEMP_CHECKSUM_FILE,
+            UnifiedSaveStore.UNIFIED_BACKUP_2_TEMP_FILE,
+            UnifiedSaveStore.UNIFIED_BACKUP_2_TEMP_CHECKSUM_FILE,
+            UnifiedSaveStore.UNIFIED_RECOVER_TEMP_FILE,
+            UnifiedSaveStore.UNIFIED_RECOVER_TEMP_CHECKSUM_FILE,
+            "${UnifiedSaveStore.UNIFIED_SAVE_FILE}$park",
+            "${UnifiedSaveStore.UNIFIED_PRIMARY_CHECKSUM_FILE}$park",
+            "${UnifiedSaveStore.UNIFIED_BACKUP_FILE}$park",
+            "${UnifiedSaveStore.UNIFIED_BACKUP_CHECKSUM_FILE}$park",
+            "${UnifiedSaveStore.UNIFIED_BACKUP_2_FILE}$park",
+            "${UnifiedSaveStore.UNIFIED_BACKUP_2_CHECKSUM_FILE}$park"
+        )
+    }
+
+    private fun assertCommonExclusions(section: BackupSection, scopeName: String) {
+        // Older second backup generation & obsolete legacy files must be excluded
+        val obsoleteFiles = listOf(
+            UnifiedSaveStore.UNIFIED_BACKUP_2_FILE,
+            UnifiedSaveStore.UNIFIED_BACKUP_2_CHECKSUM_FILE,
+            UnifiedSaveStore.LEGACY_SAVE_FILE,
+            UnifiedSaveStore.LEGACY_BACKUP_FILE
+        )
+        for (file in obsoleteFiles) {
+            assertFalse("$scopeName must exclude obsolete file $file", section.isIncluded("file", file))
+        }
+
+        // All staging/temporary and API 24-25 parked files must be excluded
+        for (tmp in allTempAndParkedSaveFiles()) {
+            assertFalse("$scopeName must exclude temporary/parked file $tmp", section.isIncluded("file", tmp))
+        }
+
+        // WebView internal state & unrelated transient app data must be excluded
+        val webViewAndTransientPaths = listOf(
+            "root" to "app_webview",
+            "root" to "app_webview/Default/Local Storage/leveldb/000003.log",
+            "root" to "app_webview/Default/Web Data",
+            "root" to "app_textures/shader.bin",
+            "sharedpref" to "WebViewChromiumPrefs.xml",
+            "database" to "webview.db",
+            "external" to "transient.tmp",
+            "file" to "unrelated_cache.bin"
+        )
+        for ((domain, path) in webViewAndTransientPaths) {
+            assertFalse(
+                "$scopeName must exclude WebView/transient data ($domain:$path)",
+                section.isIncluded(domain, path)
+            )
+        }
+    }
+
+    @Test
+    fun `AndroidManifest enables allowBackup and wires both backup XML resources`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertTrue(
+            "android:allowBackup must remain true in compiled manifest",
+            (context.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP) != 0
+        )
+
+        val manifestFile = File(locateAppModuleDir(), "src/main/AndroidManifest.xml")
+        val manifestRoot = parseXmlRoot(manifestFile)
+        val appNodes = manifestRoot.getElementsByTagName("application")
+        assertEquals(1, appNodes.length)
+        val appEl = appNodes.item(0) as Element
+        val androidNs = "http://schemas.android.com/apk/res/android"
+        assertEquals("true", appEl.getAttributeNS(androidNs, "allowBackup"))
+        assertEquals("@xml/backup_rules", appEl.getAttributeNS(androidNs, "fullBackupContent"))
+        assertEquals("@xml/data_extraction_rules", appEl.getAttributeNS(androidNs, "dataExtractionRules"))
+
+        // Verify both XML resources compile and parse cleanly in the Android resource table
+        context.resources.getXml(R.xml.backup_rules).use { parser ->
+            var event = parser.eventType
+            while (event != XmlPullParser.START_TAG && event != XmlPullParser.END_DOCUMENT) {
+                event = parser.next()
+            }
+            assertEquals("full-backup-content", parser.name)
+        }
+        context.resources.getXml(R.xml.data_extraction_rules).use { parser ->
+            var event = parser.eventType
+            while (event != XmlPullParser.START_TAG && event != XmlPullParser.END_DOCUMENT) {
+                event = parser.next()
+            }
+            assertEquals("data-extraction-rules", parser.name)
+        }
+    }
+
+    @Test
+    fun `backup_rules xml uses valid API 24-30 schema and includes only canonical save and checksum`() {
+        val file = File(locateAppModuleDir(), "src/main/res/xml/backup_rules.xml")
+        val root = parseXmlRoot(file)
+        assertEquals("full-backup-content", root.tagName)
+
+        val section = parseRulesFromContainer(root)
+        assertTrue("backup_rules.xml must use explicit allowlist <include> rules", section.includes.isNotEmpty())
+
+        // Canonical unified save JSON + SHA-256 sidecar must both be included
+        assertTrue(section.isIncluded("file", UnifiedSaveStore.UNIFIED_SAVE_FILE))
+        assertTrue(section.isIncluded("file", UnifiedSaveStore.UNIFIED_PRIMARY_CHECKSUM_FILE))
+
+        // Cloud backup (25 MB quota) excludes .bak backup generation to avoid quota overflow with large saves
+        assertFalse(section.isIncluded("file", UnifiedSaveStore.UNIFIED_BACKUP_FILE))
+        assertFalse(section.isIncluded("file", UnifiedSaveStore.UNIFIED_BACKUP_CHECKSUM_FILE))
+
+        assertCommonExclusions(section, "backup_rules.xml (API 24-30)")
+    }
+
+    @Test
+    fun `data_extraction_rules xml uses valid API 31+ schema for cloud-backup and device-transfer`() {
+        val file = File(locateAppModuleDir(), "src/main/res/xml/data_extraction_rules.xml")
+        val root = parseXmlRoot(file)
+        assertEquals("data-extraction-rules", root.tagName)
+
+        val sectionsByName = mutableMapOf<String, Element>()
+        val children = root.childNodes
+        for (i in 0 until children.length) {
+            val node = children.item(i)
+            if (node is Element) {
+                assertTrue(
+                    "Unexpected top-level element <${node.tagName}> in data_extraction_rules.xml",
+                    node.tagName == "cloud-backup" || node.tagName == "device-transfer"
+                )
+                assertFalse("Duplicate <${node.tagName}> section", sectionsByName.containsKey(node.tagName))
+                sectionsByName[node.tagName] = node
+            }
+        }
+        val cloudEl = sectionsByName["cloud-backup"]
+        val transferEl = sectionsByName["device-transfer"]
+        assertNotNull("<cloud-backup> section must be defined explicitly", cloudEl)
+        assertNotNull("<device-transfer> section must be defined explicitly", transferEl)
+
+        // Cloud backup: canonical save + checksum only (matches API 24-30 intent and respects 25 MB quota)
+        val cloud = parseRulesFromContainer(cloudEl!!)
+        assertTrue("cloud-backup must use explicit allowlist <include> rules", cloud.includes.isNotEmpty())
+        assertTrue(cloud.isIncluded("file", UnifiedSaveStore.UNIFIED_SAVE_FILE))
+        assertTrue(cloud.isIncluded("file", UnifiedSaveStore.UNIFIED_PRIMARY_CHECKSUM_FILE))
+        assertFalse(cloud.isIncluded("file", UnifiedSaveStore.UNIFIED_BACKUP_FILE))
+        assertFalse(cloud.isIncluded("file", UnifiedSaveStore.UNIFIED_BACKUP_CHECKSUM_FILE))
+        assertCommonExclusions(cloud, "data_extraction_rules.xml <cloud-backup>")
+
+        // Device-to-device transfer: canonical pair + primary .bak pair (torn-pair fallback without cloud quota cap)
+        val transfer = parseRulesFromContainer(transferEl!!)
+        assertTrue("device-transfer must use explicit allowlist <include> rules", transfer.includes.isNotEmpty())
+        assertTrue(transfer.isIncluded("file", UnifiedSaveStore.UNIFIED_SAVE_FILE))
+        assertTrue(transfer.isIncluded("file", UnifiedSaveStore.UNIFIED_PRIMARY_CHECKSUM_FILE))
+        assertTrue(transfer.isIncluded("file", UnifiedSaveStore.UNIFIED_BACKUP_FILE))
+        assertTrue(transfer.isIncluded("file", UnifiedSaveStore.UNIFIED_BACKUP_CHECKSUM_FILE))
+        assertCommonExclusions(transfer, "data_extraction_rules.xml <device-transfer>")
+    }
+
+    @Test
+    fun `proguard rules narrowly protect all JavascriptInterface bridge methods while minification stays disabled`() {
+        // 1. Inspect actual runtime reflection surface of BarkitectNativeBridge & other app classes
+        val jsMethods = BarkitectNativeBridge::class.java.declaredMethods
+            .filter { it.isAnnotationPresent(JavascriptInterface::class.java) }
+        val expectedBridgeMethods = setOf(
+            "isNativeBridgeReady",
+            "loadInitialSaveJson",
+            "loadInitialSaveEnvelope",
+            "saveUnifiedJson",
+            "saveUnifiedJsonWithForce",
+            "resetUnifiedSave",
+            "exportSaveFile",
+            "requestImportSaveFile",
+            "haptic",
+            "shareText"
+        )
+        assertEquals(expectedBridgeMethods, jsMethods.map { it.name }.toSet())
+        for (method in jsMethods) {
+            assertTrue(
+                "@JavascriptInterface method ${method.name} must be public",
+                Modifier.isPublic(method.modifiers)
+            )
+        }
+
+        // Confirm no other app classes declare @JavascriptInterface methods (no unprotected bridge classes)
+        val nonBridgeClasses = listOf(
+            MainActivity::class.java,
+            BarkitectAssetInterceptor::class.java,
+            LegacyAndroidSaveMigrator::class.java,
+            UnifiedSaveStore::class.java,
+            SaveJson::class.java,
+            SaveValidation::class.java,
+            PlatformSaveFileOps::class.java
+        )
+        for (clazz in nonBridgeClasses) {
+            val found = clazz.declaredMethods.filter { it.isAnnotationPresent(JavascriptInterface::class.java) }
+            assertTrue("Unexpected @JavascriptInterface method on ${clazz.name}", found.isEmpty())
+        }
+
+        // 2. Parse active (non-comment) rules in app/proguard-rules.pro
+        val appDir = locateAppModuleDir()
+        val proguardFile = File(appDir, "proguard-rules.pro")
+        assertTrue(proguardFile.isFile)
+        val activeRulesText = proguardFile.readLines()
+            .map { it.substringBefore('#').trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+
+        assertTrue(
+            "ProGuard must preserve runtime annotations for @JavascriptInterface",
+            Regex("""(?m)^-keepattributes\s+.*\*Annotation\*""").containsMatchIn(activeRulesText)
+        )
+        assertTrue(
+            "ProGuard must keep BarkitectNativeBridge class",
+            Regex("""(?m)^-keep\s+class\s+com\.example\.web\.BarkitectNativeBridge\b""").containsMatchIn(activeRulesText)
+        )
+        assertTrue(
+            "ProGuard must keep @JavascriptInterface methods on BarkitectNativeBridge",
+            Regex(
+                """-keepclassmembers\s+class\s+com\.example\.web\.BarkitectNativeBridge\s*\{\s*@android\.webkit\.JavascriptInterface\s+<methods>;\s*\}""",
+                setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL)
+            ).containsMatchIn(activeRulesText)
+        )
+
+        // Verify rules remain narrow (no blanket package keeps or disabling shrinking/obfuscation)
+        assertFalse("ProGuard rules must not use broad com.example.** wildcard keep", activeRulesText.contains("com.example.**"))
+        assertFalse("ProGuard rules must not use broad com.example.web.* wildcard keep", activeRulesText.contains("com.example.web.*"))
+        assertFalse("ProGuard rules must not disable shrinking globally", activeRulesText.contains("-dontshrink"))
+        assertFalse("ProGuard rules must not disable obfuscation globally", activeRulesText.contains("-dontobfuscate"))
+        assertFalse("ProGuard rules must not keep unrelated non-JS members with 'public *;'", activeRulesText.contains("public *;"))
+
+        // 3. Verify release minification remains disabled in app/build.gradle.kts
+        val gradleFile = File(appDir, "build.gradle.kts")
+        val gradleText = gradleFile.readText()
+        assertTrue(
+            "Release buildType must keep isMinifyEnabled = false in Batch 2",
+            Regex("""release\s*\{[^}]*isMinifyEnabled\s*=\s*false""", setOf(RegexOption.DOT_MATCHES_ALL))
+                .containsMatchIn(gradleText)
+        )
+        assertFalse(
+            "isMinifyEnabled = true must not be enabled in Batch 2",
+            Regex("""isMinifyEnabled\s*=\s*true""").containsMatchIn(gradleText)
+        )
+        assertTrue(
+            "Release buildType must retain proguard-rules.pro wiring",
+            gradleText.contains("\"proguard-rules.pro\"")
+        )
+    }
+}

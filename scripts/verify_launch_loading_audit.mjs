@@ -93,7 +93,8 @@ function createLaunchSandbox(opts = {}) {
     storage = createStorageMock(),
     bootHooks = null,
     withServiceWorker = true,
-    hasSwController = true
+    hasSwController = true,
+    nativeBridge = undefined
   } = opts;
 
   let virtualNow = 1000;
@@ -104,6 +105,8 @@ function createLaunchSandbox(opts = {}) {
   const rafs = new Map();
   let audioCalls = 0;
   let reloadCalls = 0;
+  const swRegisterCalls = [];
+  let swUpdateCalls = 0;
 
   const elementsById = new Map();
   const allElements = [];
@@ -278,8 +281,14 @@ function createLaunchSandbox(opts = {}) {
       if (!swListeners.has(ev)) swListeners.set(ev, []);
       swListeners.get(ev).push(fn);
     },
-    register() {
-      return Promise.resolve({ update() { return Promise.resolve(); } });
+    register(scriptUrl, regOpts) {
+      swRegisterCalls.push({ scriptUrl, regOpts });
+      return Promise.resolve({
+        update() {
+          swUpdateCalls += 1;
+          return Promise.resolve();
+        }
+      });
     }
   };
 
@@ -291,6 +300,7 @@ function createLaunchSandbox(opts = {}) {
     scrollY: 0,
     scrollTo() {},
     localStorage: storage,
+    ...(nativeBridge !== undefined ? { BarkitectNative: nativeBridge } : {}),
     document: documentObj,
     navigator: {
       userAgent: 'Mozilla/5.0 (Linux; Android 14)',
@@ -433,6 +443,9 @@ function createLaunchSandbox(opts = {}) {
     getNow: () => virtualNow,
     getAudioCalls: () => audioCalls,
     getReloadCalls: () => reloadCalls,
+    getSwRegisterCalls: () => swRegisterCalls.slice(),
+    getSwUpdateCalls: () => swUpdateCalls,
+    getSwListenerCount: (type) => (swListeners.get(type) || []).length,
     getActiveCounts: () => ({ rafs: rafs.size, timeouts: timeouts.size, intervals: intervals.size }),
     dispatchWindowEvent(type, payload = {}) {
       for (const fn of (winListeners.get(type) || []).slice()) fn(Object.assign({ type }, payload));
@@ -898,4 +911,105 @@ test('L10. Safe PWA service worker update saves progress without auto-reloading,
   assert.equal(savedAfterSw.stateData.cash, 2999, 'SW update handler must flush current save safely');
   const toastEl = env.document.getElementById('toast-banner');
   assert.ok(toastEl.textContent.toLowerCase().includes('next launch'), 'SW update handler must notify player update applies next launch');
+});
+
+test('L11. Android WebView (window.BarkitectNative present) skips PWA service-worker registration while normal browser/PWA still registers ./sw.js', async () => {
+  // 1. Android WebView host: MainActivity attaches window.BarkitectNative before loadUrl()
+  let nativeSavedJson = '';
+  const nativeBridgeMock = {
+    isNativeBridgeReady() { return true; },
+    loadInitialSaveEnvelope() {
+      return JSON.stringify({
+        hasSave: false,
+        json: null,
+        migratedFromLegacy: false,
+        recoveredFromBackup: false,
+        status: 'NO_SAVE',
+        unsupportedSchemaVersion: false
+      });
+    },
+    saveUnifiedJson(json) {
+      nativeSavedJson = json;
+      return true;
+    },
+    saveUnifiedJsonWithForce(json) {
+      nativeSavedJson = json;
+      return true;
+    },
+    resetUnifiedSave(json) {
+      nativeSavedJson = json;
+      return true;
+    }
+  };
+
+  const webViewEnv = createLaunchSandbox({
+    storage: createStorageMock(),
+    bootHooks: { overrideMinDurationMs: 100 },
+    withServiceWorker: true,
+    hasSwController: false,
+    nativeBridge: nativeBridgeMock
+  });
+  await webViewEnv.bootFreshLaunch();
+  webViewEnv.advanceTime(250);
+  await webViewEnv.flushMicrotasks();
+
+  assert.equal(
+    webViewEnv.getSwRegisterCalls().length,
+    0,
+    'Android WebView with window.BarkitectNative must NOT call navigator.serviceWorker.register()'
+  );
+  assert.equal(
+    webViewEnv.getSwListenerCount('controllerchange'),
+    0,
+    'Android WebView must NOT attach service-worker controllerchange listener'
+  );
+  assert.equal(webViewEnv.getSwUpdateCalls(), 0);
+  assert.equal(webViewEnv.QA.getSaveController().hasNativeBridge(), true);
+  webViewEnv.QA.getState().cash = 777;
+  assert.equal(webViewEnv.QA.saveState(true).ok, true);
+  assert.ok(nativeSavedJson.includes('"cash":777'), 'Native bridge persistence must still function cleanly');
+
+  // Minimal bridge stub (e.g., before optional methods inspected) also skips SW cleanly
+  const minimalBridgeEnv = createLaunchSandbox({
+    storage: createStorageMock(),
+    bootHooks: { overrideMinDurationMs: 100 },
+    withServiceWorker: true,
+    hasSwController: false,
+    nativeBridge: { isNativeBridgeReady: () => true }
+  });
+  await minimalBridgeEnv.bootFreshLaunch();
+  minimalBridgeEnv.advanceTime(250);
+  await minimalBridgeEnv.flushMicrotasks();
+  assert.equal(minimalBridgeEnv.getSwRegisterCalls().length, 0);
+
+  // 2. Normal browser / PWA host (no window.BarkitectNative) still registers ./sw.js as before
+  const browserEnv = createLaunchSandbox({
+    storage: createStorageMock(),
+    bootHooks: { overrideMinDurationMs: 100 },
+    withServiceWorker: true,
+    hasSwController: false
+  });
+  await browserEnv.bootFreshLaunch();
+  browserEnv.advanceTime(250);
+  await browserEnv.flushMicrotasks();
+
+  const regCalls = browserEnv.getSwRegisterCalls();
+  assert.equal(regCalls.length, 1, 'Normal browser/PWA must register service worker exactly once');
+  assert.equal(regCalls[0].scriptUrl, './sw.js');
+  assert.deepEqual(Object.assign({}, regCalls[0].regOpts), { updateViaCache: 'none' });
+  assert.equal(browserEnv.getSwUpdateCalls(), 1, 'Normal browser/PWA must invoke registration.update()');
+  assert.equal(browserEnv.getSwListenerCount('controllerchange'), 1, 'Normal browser/PWA must attach controllerchange listener');
+
+  // 3. Explicit null window.BarkitectNative in browser still registers SW normally
+  const nullBridgeBrowserEnv = createLaunchSandbox({
+    storage: createStorageMock(),
+    bootHooks: { overrideMinDurationMs: 100 },
+    withServiceWorker: true,
+    hasSwController: false,
+    nativeBridge: null
+  });
+  await nullBridgeBrowserEnv.bootFreshLaunch();
+  nullBridgeBrowserEnv.advanceTime(250);
+  await nullBridgeBrowserEnv.flushMicrotasks();
+  assert.equal(nullBridgeBrowserEnv.getSwRegisterCalls().length, 1);
 });

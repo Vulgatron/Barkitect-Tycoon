@@ -1643,3 +1643,568 @@ test('A34: Android native bridge clean reset invokes resetUnifiedSave and clears
   assert.equal(resetCalledWith.data.dayNumber, 1);
   assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), null, 'Browser backup must be cleared on reset');
 });
+
+// ============================================================================
+// SECTION P: Phase 2 Batch 1 Player-Data Protection Regression Tests (P1 - P6)
+// ============================================================================
+
+test('P1: Android unsupported future-schema native save does not fall through to stale localStorage, blocks autosaves, and preserves status through boot', () => {
+  const storage = createStorageMock();
+  const seed = bootGame();
+  seed.qa.getState().cash = 4242;
+  seed.qa.getState().dayNumber = 19;
+  const stalePrimary = seed.qa.getSaveController().buildPortableExport(seed.qa.getState()).json;
+  seed.qa.getState().cash = 3131;
+  const staleBackup = seed.qa.getSaveController().buildPortableExport(seed.qa.getState()).json;
+  storage.setItem(seed.SaveCore.SAVE_KEY, stalePrimary);
+  storage.setItem(seed.SaveCore.SAVE_BACKUP_KEY, staleBackup);
+
+  let nativeSaveAttempts = 0;
+  const nativeBridge = {
+    loadInitialSaveEnvelope() {
+      return JSON.stringify({
+        hasSave: false,
+        json: null,
+        migratedFromLegacy: false,
+        recoveredFromBackup: false,
+        status: 'UNSUPPORTED_FUTURE_SCHEMA',
+        unsupportedSchemaVersion: true,
+        foundVersion: 99
+      });
+    },
+    saveUnifiedJsonWithForce() {
+      nativeSaveAttempts += 1;
+      return true;
+    },
+    saveUnifiedJson() {
+      nativeSaveAttempts += 1;
+      return true;
+    }
+  };
+
+  const env = bootGame({ storage, nativeBridge });
+  const status = env.qa.getInitialLoadStatus();
+  assert.equal(status.found, false);
+  assert.equal(status.source, 'unsupported-future-schema');
+  assert.equal(status.protectedSource, 'android-native');
+  assert.equal(status.unsupportedSchemaVersion, true);
+  assert.equal(status.foundVersion, 99);
+  assert.equal(env.qa.getSaveController().isFutureSchemaProtected(), true);
+
+  // Must NOT have loaded stale cash (4242) or backup cash (3131) from localStorage
+  assert.equal(env.qa.getState().cash, 0);
+  assert.equal(nativeSaveAttempts, 0, 'Must never attempt to overwrite newer native save during startup');
+  assert.equal(storage.getItem(env.SaveCore.SAVE_KEY), stalePrimary, 'Browser primary mirror must remain untouched');
+  assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), staleBackup, 'Browser backup mirror must remain untouched');
+  assert.ok(
+    env.toasts.some((t) => /newer park save/i.test(t) && /update/i.test(t)),
+    'Boot must show a clear non-destructive update notice'
+  );
+
+  // Silent autosaves and forced saves must be blocked while protected without calling native or mutating localStorage
+  const toastCountBeforeAutosave = env.toasts.length;
+  env.qa.getState().cash = 999;
+  const autoRes = env.qa.saveState(true);
+  assert.equal(autoRes.ok, false);
+  assert.equal(autoRes.blockedByFutureSchema, true);
+  assert.equal(env.toasts.length, toastCountBeforeAutosave, 'Silent autosave must not spam repeated error toasts');
+
+  const forcedRes = env.qa.saveState(false, { force: true });
+  assert.equal(forcedRes.ok, false);
+  assert.equal(forcedRes.blockedByFutureSchema, true);
+  assert.equal(nativeSaveAttempts, 0, 'Even forced saves must never overwrite protected native future-schema save');
+  assert.equal(storage.getItem(env.SaveCore.SAVE_KEY), stalePrimary);
+  assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), staleBackup);
+
+  // Settings modal should clearly display the non-destructive protection banner
+  env.qa.openModal('settings');
+  const modalBody = env.document.getElementById('modal-body').innerHTML;
+  assert.ok(/Newer Save Protected/i.test(modalBody) && /Update Required/i.test(modalBody));
+});
+
+test('P2: Browser/PWA future-schema protection covers all primary, backup, corrupt, and autosave scenarios', () => {
+  const seed = bootGame();
+  seed.qa.getState().cash = 2222;
+  const validV2Json = seed.qa.getSaveController().buildPortableExport(seed.qa.getState()).json;
+  const futureV9Envelope = seed.qa.getSaveController().buildPortableExport(seed.qa.getState()).envelope;
+  futureV9Envelope.schemaVersion = 9;
+  futureV9Envelope.data.cash = 99999;
+  const futurePrimaryJson = JSON.stringify(futureV9Envelope);
+
+  const futureBackupEnv = seed.qa.getSaveController().buildPortableExport(seed.qa.getState()).envelope;
+  futureBackupEnv.schemaVersion = 12;
+  futureBackupEnv.data.cash = 120000;
+  const futureBackupJson = JSON.stringify(futureBackupEnv);
+
+  // Direct validateAndMigrateSavePayload structured indicator
+  const directCheck = seed.SaveCore.validateAndMigrateSavePayload(futurePrimaryJson);
+  assert.equal(directCheck.ok, false);
+  assert.equal(directCheck.unsupportedSchemaVersion, true);
+  assert.equal(directCheck.foundVersion, 9);
+
+  // Scenario 1: Future-schema primary with valid older backup -> never fall back, preserve both, block autosave
+  {
+    const storage = createStorageMock();
+    storage.setItem(seed.SaveCore.SAVE_KEY, futurePrimaryJson);
+    storage.setItem(seed.SaveCore.SAVE_BACKUP_KEY, validV2Json);
+    const env = bootGame({ storage });
+    const status = env.qa.getInitialLoadStatus();
+    assert.equal(status.found, false);
+    assert.equal(status.unsupportedSchemaVersion, true);
+    assert.equal(status.foundVersion, 9);
+    assert.equal(env.qa.getState().cash, 0, 'Must NOT load older backup over future-schema primary');
+    assert.equal(storage.getItem(env.SaveCore.SAVE_KEY), futurePrimaryJson);
+    assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), validV2Json);
+
+    env.qa.getState().cash = 555;
+    const autoRes = env.qa.saveState(true);
+    assert.equal(autoRes.ok, false);
+    assert.equal(autoRes.blockedByFutureSchema, true);
+    assert.equal(storage.getItem(env.SaveCore.SAVE_KEY), futurePrimaryJson, 'Autosave must never overwrite future-schema primary');
+    assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), validV2Json, 'Autosave must never overwrite backup');
+  }
+
+  // Scenario 2: Future-schema primary with no backup -> preserve primary untouched, block autosave
+  {
+    const storage = createStorageMock();
+    storage.setItem(seed.SaveCore.SAVE_KEY, futurePrimaryJson);
+    const env = bootGame({ storage });
+    assert.equal(env.qa.getInitialLoadStatus().unsupportedSchemaVersion, true);
+    assert.equal(env.qa.getInitialLoadStatus().foundVersion, 9);
+    const saveRes = env.qa.saveState(true, { force: true });
+    assert.equal(saveRes.ok, false);
+    assert.equal(saveRes.blockedByFutureSchema, true);
+    assert.equal(storage.getItem(env.SaveCore.SAVE_KEY), futurePrimaryJson);
+    assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), null);
+  }
+
+  // Scenario 3: Valid primary with corrupt backup -> loads valid primary cleanly and normal saves still work
+  {
+    const storage = createStorageMock();
+    storage.setItem(seed.SaveCore.SAVE_KEY, validV2Json);
+    storage.setItem(seed.SaveCore.SAVE_BACKUP_KEY, '{corrupt truncated json');
+    const env = bootGame({ storage });
+    assert.equal(env.qa.getInitialLoadStatus().found, true);
+    assert.equal(env.qa.getInitialLoadStatus().source, 'browser-primary');
+    assert.equal(env.qa.getState().cash, 2222);
+    env.qa.getState().cash = 2345;
+    const saveRes = env.qa.saveState(true);
+    assert.equal(saveRes.ok, true);
+    assert.equal(JSON.parse(storage.getItem(env.SaveCore.SAVE_KEY)).data.cash, 2345);
+    assert.equal(JSON.parse(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY)).data.cash, 2222);
+  }
+
+  // Scenario 4: Corrupt primary with valid backup -> recovers cleanly from backup
+  {
+    const storage = createStorageMock();
+    storage.setItem(seed.SaveCore.SAVE_KEY, '{"broken":');
+    storage.setItem(seed.SaveCore.SAVE_BACKUP_KEY, validV2Json);
+    const env = bootGame({ storage });
+    assert.equal(env.qa.getInitialLoadStatus().found, true);
+    assert.equal(env.qa.getInitialLoadStatus().source, 'browser-backup');
+    assert.equal(env.qa.getInitialLoadStatus().recoveredFromBackup, true);
+    assert.equal(env.qa.getState().cash, 2222);
+  }
+
+  // Scenario 5a: Corrupt/missing primary with future-schema backup -> preserve both untouched & block autosave
+  {
+    const storage = createStorageMock();
+    storage.setItem(seed.SaveCore.SAVE_KEY, '{"corrupt":');
+    storage.setItem(seed.SaveCore.SAVE_BACKUP_KEY, futureBackupJson);
+    const env = bootGame({ storage });
+    const status = env.qa.getInitialLoadStatus();
+    assert.equal(status.found, false);
+    assert.equal(status.unsupportedSchemaVersion, true);
+    assert.equal(status.protectedSource, 'browser-backup');
+    assert.equal(status.foundVersion, 12);
+    const saveRes = env.qa.saveState(true);
+    assert.equal(saveRes.ok, false);
+    assert.equal(saveRes.blockedByFutureSchema, true);
+    assert.equal(storage.getItem(env.SaveCore.SAVE_KEY), '{"corrupt":', 'Primary slot must remain untouched');
+    assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), futureBackupJson, 'Future-schema backup must remain untouched');
+  }
+
+  // Scenario 5b: Valid v2 primary + future-schema backup -> mid-session save detects future backup and refuses to overwrite it
+  {
+    const storage = createStorageMock();
+    storage.setItem(seed.SaveCore.SAVE_KEY, validV2Json);
+    storage.setItem(seed.SaveCore.SAVE_BACKUP_KEY, futureBackupJson);
+    const env = bootGame({ storage });
+    assert.equal(env.qa.getState().cash, 2222);
+    env.qa.getState().cash = 2500;
+    const saveRes = env.qa.saveState(true);
+    assert.equal(saveRes.ok, false);
+    assert.equal(saveRes.blockedByFutureSchema, true);
+    assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), futureBackupJson, 'Future-schema backup must NEVER be overwritten');
+  }
+});
+
+test('P3: All 5 live gameplay guest personas and legacy Android personas survive sanitization, save/load, and export/import', () => {
+  const LIVE_PERSONAS = [
+    'VIP_PAMPERER',
+    'COFFEE_CONNOISSEUR',
+    'AGILITY_ENTHUSIAST',
+    'WEEKEND_EXPLORER',
+    'BUDGET_NEIGHBOR'
+  ];
+  const LEGACY_PERSONAS = [
+    'METICULOUS_PLANNER',
+    'RUSHED_COMMUTER',
+    'FORGETFUL_DREAMER'
+  ];
+
+  const storage = createStorageMock();
+  const env1 = bootGame({ storage });
+  const meadow = env1.qa.getState().parks.NEIGHBORHOOD_MEADOW;
+
+  meadow.guestProfiles = LIVE_PERSONAS.concat(LEGACY_PERSONAS).map((persona, idx) => ({
+    profileId: `gp_p_${idx}`,
+    ownerName: `Owner ${idx}`,
+    dogName: `Pup ${idx}`,
+    breed: 'Golden Retriever',
+    dogSize: idx % 2 === 0 ? 'SMALL' : 'LARGE',
+    ownerPersona: persona,
+    coatIdx: 0,
+    shirtIdx: 0,
+    skinToneIndex: 0,
+    hairStyleIndex: 0,
+    perkedEars: true,
+    scoopDiligence: 0.7,
+    fineDays: [],
+    offenseDays: [],
+    totalFinesCount: 0,
+    totalFinesPaid: 0,
+    timesBanned: 0,
+    dailyOffenseDay: 0,
+    dailyOffenseCount: 0
+  }));
+
+  meadow.visitors = LIVE_PERSONAS.map((persona, idx) => ({
+    id: `vis_p_${idx}`,
+    profileId: `gp_p_${idx}`,
+    ownerPersona: persona,
+    permanentDoubleEntry: false,
+    dogName: `Pup ${idx}`,
+    breed: 'Golden Retriever',
+    ownerName: `Owner ${idx}`,
+    dogSize: 'LARGE',
+    coatIdx: 0,
+    shirtIdx: 0,
+    skinToneIndex: 0,
+    hairStyleIndex: 0,
+    perkedEars: true,
+    fx: 17.5,
+    fy: 21.5,
+    ownerFx: 17.2,
+    ownerFy: 21.7,
+    activity: 'ROAMING',
+    targetStructId: null,
+    activeRideStructureId: null,
+    queueStructureId: null,
+    queueSlotIndex: -1,
+    returnTile: null,
+    path: [],
+    actionTimer: 1,
+    stayTimer: 60,
+    fun: 75,
+    energy: 80,
+    thirst: 20,
+    dogBladder: 20,
+    unscoopedWaste: null,
+    weeklyFineCount: 0,
+    animPhase: 0
+  }));
+
+  meadow.bannedGuests = LIVE_PERSONAS.map((persona, idx) => ({
+    profileId: `gp_p_${idx}`,
+    ownerName: `Owner ${idx}`,
+    dogName: `Pup ${idx}`,
+    breed: 'Golden Retriever',
+    dogSize: 'LARGE',
+    ownerPersona: persona,
+    coatIdx: 0,
+    shirtIdx: 0,
+    bannedDay: 5,
+    offensesCount: 4,
+    lifetimeOffensesCount: 4,
+    offenseDays: [1, 2, 3, 5],
+    timesBanned: 1,
+    totalFinesPaid: 80,
+    appealCooldownSec: 20,
+    minAppealEligibleDay: 12,
+    sentenceType: 'STANDARD',
+    banExpiresDay: null,
+    needsEscalationDecision: false,
+    activeAppeal: null
+  }));
+
+  assert.equal(env1.qa.saveState(true).ok, true);
+
+  // 1. Reload round-trip must preserve every single live & legacy persona exactly
+  const env2 = bootGame({ storage });
+  const m2 = env2.qa.getState().parks.NEIGHBORHOOD_MEADOW;
+  assert.deepEqual(
+    m2.guestProfiles.map((g) => g.ownerPersona),
+    LIVE_PERSONAS.concat(LEGACY_PERSONAS),
+    'All 5 live personas + 3 legacy Android personas must survive save/load round-trip'
+  );
+  assert.deepEqual(
+    m2.visitors.map((v) => v.ownerPersona),
+    LIVE_PERSONAS,
+    'All 5 live visitor personas must survive save/load round-trip'
+  );
+  assert.deepEqual(
+    m2.bannedGuests.map((b) => b.ownerPersona),
+    LIVE_PERSONAS,
+    'All 5 live banned-guest personas must survive save/load round-trip'
+  );
+
+  // 2. Portable JSON export/import must preserve every persona exactly
+  const exportedJson = env2.qa.getSaveController().buildPortableExport(env2.qa.getState()).json;
+  const storage3 = createStorageMock();
+  const env3 = bootGame({ storage: storage3 });
+  assert.equal(env3.qa.handleRawImportedSave(exportedJson, 'personas.json'), true);
+  assert.equal(env3.qa.applyConfirmedImport(), true);
+  const m3 = env3.qa.getState().parks.NEIGHBORHOOD_MEADOW;
+  assert.deepEqual(m3.guestProfiles.map((g) => g.ownerPersona), LIVE_PERSONAS.concat(LEGACY_PERSONAS));
+  assert.deepEqual(m3.visitors.map((v) => v.ownerPersona), LIVE_PERSONAS);
+  assert.deepEqual(m3.bannedGuests.map((b) => b.ownerPersona), LIVE_PERSONAS);
+
+  // 3. Legacy Android short keys map consistently with LegacyAndroidSaveMigrator.kt, while invalid strings fall back safely
+  const legacyShortSave = {
+    dayNumber: 4,
+    cash: 300,
+    parks: [
+      {
+        parkId: 'meadow',
+        unlocked: true,
+        guestProfiles: [
+          { id: 'lg1', owner: 'A', dog: 'D1', persona: 'planner' },
+          { id: 'lg2', owner: 'B', dog: 'D2', persona: 'explorer' },
+          { id: 'lg3', owner: 'C', dog: 'D3', persona: 'rushed' },
+          { id: 'lg4', owner: 'D', dog: 'D4', persona: 'forgetful' },
+          { id: 'lg5', owner: 'E', dog: 'D5', persona: '<script>alert(1)</script>' }
+        ]
+      }
+    ]
+  };
+  const migrated = env3.SaveCore.validateAndMigrateSavePayload(legacyShortSave);
+  assert.equal(migrated.ok, true);
+  assert.deepEqual(
+    migrated.stateData.parks.NEIGHBORHOOD_MEADOW.guestProfiles.map((g) => g.ownerPersona),
+    ['METICULOUS_PLANNER', 'WEEKEND_EXPLORER', 'RUSHED_COMMUTER', 'FORGETFUL_DREAMER', 'WEEKEND_EXPLORER']
+  );
+});
+
+test('P4: Failed Android native save leaves localStorage primary and backup unchanged and reports failure accurately', () => {
+  const storage = createStorageMock();
+  let allowNativeSave = true;
+  let throwOnSave = false;
+
+  const nativeBridge = {
+    loadInitialSaveEnvelope() { return JSON.stringify({ hasSave: false }); },
+    saveUnifiedJsonWithForce() {
+      if (throwOnSave) throw new Error('Simulated Binder IO failure');
+      return allowNativeSave;
+    },
+    saveUnifiedJson() {
+      if (throwOnSave) throw new Error('Simulated Binder IO failure');
+      return allowNativeSave;
+    }
+  };
+
+  const env = bootGame({ storage, nativeBridge });
+  // Create valid primary + backup mirrors via two successful native saves
+  env.qa.getState().cash = 1000;
+  assert.equal(env.qa.saveState(true).ok, true);
+  env.qa.getState().cash = 2000;
+  assert.equal(env.qa.saveState(true).ok, true);
+
+  const primaryBefore = storage.getItem(env.SaveCore.SAVE_KEY);
+  const backupBefore = storage.getItem(env.SaveCore.SAVE_BACKUP_KEY);
+  const seqBefore = env.qa.getSaveController().getCurrentSeq();
+  assert.equal(JSON.parse(primaryBefore).data.cash, 2000);
+  assert.equal(JSON.parse(backupBefore).data.cash, 1000);
+
+  // Native save returns false -> localStorage primary & backup MUST remain untouched
+  allowNativeSave = false;
+  env.qa.getState().cash = 9999;
+  const failRes = env.qa.saveState(true);
+  assert.equal(failRes.ok, false);
+  assert.equal(failRes.target, 'android-native');
+  assert.equal(env.qa.getSaveController().getCurrentSeq(), seqBefore, 'saveSeq must not advance on failed native save');
+  assert.equal(storage.getItem(env.SaveCore.SAVE_KEY), primaryBefore, 'localStorage primary must remain unchanged on native failure');
+  assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), backupBefore, 'localStorage backup must remain unchanged on native failure');
+
+  // Native save throws -> localStorage primary & backup MUST also remain untouched
+  throwOnSave = true;
+  env.qa.getState().cash = 8888;
+  const throwRes = env.qa.saveState(true);
+  assert.equal(throwRes.ok, false);
+  assert.equal(env.qa.getSaveController().getCurrentSeq(), seqBefore);
+  assert.equal(storage.getItem(env.SaveCore.SAVE_KEY), primaryBefore);
+  assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), backupBefore);
+});
+
+test('P5: Failed Android native reset leaves localStorage primary and backup unchanged and reports failure accurately', () => {
+  const storage = createStorageMock();
+  let allowReset = false;
+
+  const nativeBridge = {
+    loadInitialSaveEnvelope() { return JSON.stringify({ hasSave: false }); },
+    saveUnifiedJsonWithForce() { return true; },
+    saveUnifiedJson() { return true; },
+    resetUnifiedSave() { return allowReset; }
+  };
+
+  const env = bootGame({ storage, nativeBridge });
+  env.qa.getState().cash = 1500;
+  assert.equal(env.qa.saveState(true).ok, true);
+  env.qa.getState().cash = 2500;
+  assert.equal(env.qa.saveState(true).ok, true);
+
+  const primaryBefore = storage.getItem(env.SaveCore.SAVE_KEY);
+  const backupBefore = storage.getItem(env.SaveCore.SAVE_BACKUP_KEY);
+  const seqBefore = env.qa.getSaveController().getCurrentSeq();
+
+  const failedReset = env.qa.getSaveController().resetAllAndSaveFresh(env.qa.getState());
+  assert.equal(failedReset.ok, false);
+  assert.equal(failedReset.target, 'android-native');
+  assert.equal(env.qa.getSaveController().getCurrentSeq(), seqBefore, 'saveSeq must not reset when native reset fails');
+  assert.equal(storage.getItem(env.SaveCore.SAVE_KEY), primaryBefore, 'localStorage primary must not be cleared when native reset fails');
+  assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), backupBefore, 'localStorage backup must not be cleared when native reset fails');
+
+  // Succeeding native reset still clears backup and updates mirror cleanly
+  allowReset = true;
+  const okReset = env.qa.getSaveController().resetAllAndSaveFresh(env.qa.getState());
+  assert.equal(okReset.ok, true);
+  assert.equal(env.qa.getSaveController().getCurrentSeq(), 1);
+  assert.equal(storage.getItem(env.SaveCore.SAVE_BACKUP_KEY), null);
+});
+
+test('P6: Sticky force:true flag is preserved when a re-entrant non-forced save coalesces over a queued forced save', () => {
+  const storage = createStorageMock();
+  const env = bootGame({ storage });
+  const writes = [];
+  let controller = null;
+  let triggeredReentrant = false;
+
+  const nativeBridge = {
+    loadInitialSaveEnvelope() { return JSON.stringify({ hasSave: false }); },
+    saveUnifiedJson(json) {
+      writes.push({ cash: JSON.parse(json).data.cash, force: false });
+      return true;
+    },
+    saveUnifiedJsonWithForce(json, force) {
+      const parsed = JSON.parse(json);
+      writes.push({ cash: parsed.data.cash, force: !!force });
+      if (!triggeredReentrant) {
+        triggeredReentrant = true;
+        // 1. Queued forced save arrives while first write is in flight
+        const stateMid = Object.assign({}, env.qa.getState(), { cash: 500 });
+        const q1 = controller.save(stateMid, { force: true });
+        assert.equal(q1.queued, true);
+        // 2. Subsequent non-forced save arrives and replaces payload while still in flight
+        const stateLatest = Object.assign({}, env.qa.getState(), { cash: 750 });
+        const q2 = controller.save(stateLatest, { force: false });
+        assert.equal(q2.queued, true);
+        // 3. Another save with omitted options arrives while still in flight
+        const stateFinal = Object.assign({}, env.qa.getState(), { cash: 900 });
+        const q3 = controller.save(stateFinal);
+        assert.equal(q3.queued, true);
+      }
+      return true;
+    }
+  };
+
+  controller = env.SaveCore.createPersistenceController({ storage, nativeBridge });
+  const initialState = Object.assign({}, env.qa.getState(), { cash: 100 });
+  const finalRes = controller.save(initialState, { force: false });
+
+  assert.equal(finalRes.ok, true);
+  assert.equal(writes.length, 2, 'Single-flight queue must execute first write + single coalesced follow-up write');
+  assert.deepEqual(writes[0], { cash: 100, force: false });
+  assert.deepEqual(writes[1], { cash: 900, force: true }, 'Latest state must be saved with sticky force:true preserved');
+});
+
+test('P7: Sticky force-save queue preserves force across both orderings, resets after consumption, and survives in-flight failures', () => {
+  const storage = createStorageMock();
+  const env = bootGame({ storage });
+
+  // Case A: Ordinary queued save followed by force save, then another ordinary save, then post-consumption ordinary save
+  {
+    const writes = [];
+    let controller = null;
+    let triggeredReentrant = false;
+
+    const nativeBridge = {
+      loadInitialSaveEnvelope() { return JSON.stringify({ hasSave: false }); },
+      saveUnifiedJson(json) {
+        writes.push({ cash: JSON.parse(json).data.cash, force: false });
+        return true;
+      },
+      saveUnifiedJsonWithForce(json, force) {
+        writes.push({ cash: JSON.parse(json).data.cash, force: !!force });
+        if (!triggeredReentrant) {
+          triggeredReentrant = true;
+          // 1. Ordinary save queued first
+          assert.equal(controller.save(Object.assign({}, env.qa.getState(), { cash: 200 }), { force: false }).queued, true);
+          // 2. Force save queued second (ordinary -> force ordering)
+          assert.equal(controller.save(Object.assign({}, env.qa.getState(), { cash: 300 }), { force: true }).queued, true);
+          // 3. Another ordinary save queued third (force -> ordinary ordering)
+          assert.equal(controller.save(Object.assign({}, env.qa.getState(), { cash: 400 }), { force: false }).queued, true);
+        }
+        return true;
+      }
+    };
+
+    controller = env.SaveCore.createPersistenceController({ storage, nativeBridge });
+    const res1 = controller.save(Object.assign({}, env.qa.getState(), { cash: 100 }), { force: false });
+    assert.equal(res1.ok, true);
+    assert.equal(writes.length, 2, 'First write plus one coalesced follow-up write');
+    assert.deepEqual(writes[0], { cash: 100, force: false });
+    assert.deepEqual(writes[1], { cash: 400, force: true }, 'Coalesced save must keep latest snapshot and sticky force:true');
+
+    // After the queued force save is consumed, a subsequent ordinary save must NOT inherit stale force:true
+    const res2 = controller.save(Object.assign({}, env.qa.getState(), { cash: 500 }), { force: false });
+    assert.equal(res2.ok, true);
+    assert.equal(writes.length, 3);
+    assert.deepEqual(writes[2], { cash: 500, force: false }, 'Sticky force must reset once consumed by the executed save');
+  }
+
+  // Case B: Pure ordinary -> force ordering (exact 2 queued calls) and in-flight failure/exception survival
+  {
+    const writes = [];
+    let controller = null;
+    let firstWrite = true;
+
+    const nativeBridge = {
+      loadInitialSaveEnvelope() { return JSON.stringify({ hasSave: false }); },
+      saveUnifiedJson(json) {
+        writes.push({ cash: JSON.parse(json).data.cash, force: false });
+        return true;
+      },
+      saveUnifiedJsonWithForce(json, force) {
+        const cash = JSON.parse(json).data.cash;
+        writes.push({ cash, force: !!force });
+        if (firstWrite) {
+          firstWrite = false;
+          assert.equal(controller.save(Object.assign({}, env.qa.getState(), { cash: 610 }), { force: false }).queued, true);
+          assert.equal(controller.save(Object.assign({}, env.qa.getState(), { cash: 620 }), { force: true }).queued, true);
+          throw new Error('Simulated transient first-write failure');
+        }
+        return true;
+      }
+    };
+
+    controller = env.SaveCore.createPersistenceController({ storage, nativeBridge });
+    const res = controller.save(Object.assign({}, env.qa.getState(), { cash: 600 }), { force: false });
+    assert.equal(res.ok, true, 'Queued sticky force save must still flush and succeed after first write throws');
+    assert.deepEqual(writes, [
+      { cash: 600, force: false },
+      { cash: 620, force: true }
+    ]);
+  }
+});
+
+

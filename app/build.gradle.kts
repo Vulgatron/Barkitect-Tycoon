@@ -1,11 +1,9 @@
-import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
-
 plugins {
   alias(libs.plugins.android.application)
   // alias(libs.plugins.kotlin.compose)
   // alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
-  alias(libs.plugins.google.services)
+  // alias(libs.plugins.google.services)
 }
 
 android {
@@ -83,8 +81,6 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
-
 // Unused dependencies are commented out below to reduce APK size and keep build times fast.
 // This makes it easy to re-enable them in the future if needed.
 dependencies {
@@ -134,7 +130,7 @@ dependencies {
   // implementation(libs.retrofit)
   // testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
-  testImplementation(libs.androidx.junit)
+  // testImplementation(libs.androidx.junit)
   testImplementation(libs.junit)
   // testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)

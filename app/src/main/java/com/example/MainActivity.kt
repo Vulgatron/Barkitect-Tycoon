@@ -6,6 +6,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.View
 import android.view.ViewGroup
@@ -15,6 +17,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
@@ -25,8 +28,16 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.example.web.BarkitectAssetInterceptor
 import com.example.web.BarkitectNativeBridge
+import com.example.web.ExportResultMessage
+import com.example.web.LifecycleSaveCoordinator
+import com.example.web.LifecycleSaveHost
+import com.example.web.NativeSaveTelemetry
+import com.example.web.SafExportCoordinator
+import com.example.web.SafExportHost
 import com.example.web.SaveFilePickerHost
 import com.example.web.SaveJson
+import com.example.web.UnifiedLoadResult
+import com.example.web.UnifiedSaveStore
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
@@ -38,42 +49,95 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity(), SaveFilePickerHost {
 
     private var webView: WebView? = null
+    private var nativeBridge: BarkitectNativeBridge? = null
     private var pageLoaded: Boolean = false
     private var latestInsets: Insets = Insets.NONE
-    private var pendingExportJson: String? = null
+    private var backPressedCallback: OnBackPressedCallback? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val fileIoExecutor = Executors.newSingleThreadExecutor()
+
+    private val lifecycleCoordinator: LifecycleSaveCoordinator by lazy {
+        LifecycleSaveCoordinator(
+            host = object : LifecycleSaveHost {
+                override fun evaluateJs(script: String, onResult: (String?) -> Unit) {
+                    val wv = webView
+                    if (wv == null) {
+                        onResult(null)
+                        return
+                    }
+                    wv.evaluateJavascript(script) { value ->
+                        onResult(value)
+                    }
+                }
+
+                override fun getSaveTelemetry(): NativeSaveTelemetry =
+                    nativeBridge?.getSaveTelemetry() ?: NativeSaveTelemetry()
+
+                override fun scheduleTimeout(delayMs: Long, action: () -> Unit): () -> Unit {
+                    val runnable = Runnable { action() }
+                    mainHandler.postDelayed(runnable, delayMs)
+                    return { mainHandler.removeCallbacks(runnable) }
+                }
+
+                override fun performSystemBackExit() {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        backPressedCallback?.isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+
+                override fun notifyExitFlushFailed(message: String, alreadyNotifiedByJs: Boolean) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (!alreadyNotifiedByJs) {
+                            Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    private val exportCoordinator: SafExportCoordinator by lazy {
+        SafExportCoordinator(
+            host = object : SafExportHost {
+                override fun launchCreateDocument(suggestedFilename: String) {
+                    exportSaveLauncher.launch(suggestedFilename)
+                }
+
+                override fun runIo(task: () -> Unit) {
+                    fileIoExecutor.execute(task)
+                }
+
+                override fun loadCanonicalSave(): UnifiedLoadResult =
+                    UnifiedSaveStore.loadOrMigrate(applicationContext)
+
+                override fun writeUtf8ToUri(uri: Uri, utf8Payload: String) {
+                    contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        out.write(utf8Payload.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Could not open selected file for writing.")
+                }
+
+                override fun resolveDisplayName(uri: Uri): String? =
+                    this@MainActivity.resolveDisplayName(uri)
+
+                override fun deliverExportResultToWeb(result: ExportResultMessage) {
+                    dispatchExportResult(
+                        ok = result.ok,
+                        cancelled = result.cancelled,
+                        message = result.message
+                    )
+                }
+            }
+        )
+    }
 
     private val exportSaveLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
-        val payload = pendingExportJson
-        pendingExportJson = null
-        if (uri == null) {
-            dispatchExportResult(ok = false, cancelled = true, message = "Export cancelled.")
-            return@registerForActivityResult
-        }
-        if (payload.isNullOrBlank()) {
-            dispatchExportResult(ok = false, cancelled = false, message = "No save data available to export.")
-            return@registerForActivityResult
-        }
-        fileIoExecutor.execute {
-            val outcome = runCatching {
-                contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                    out.write(payload.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                } ?: error("Could not open selected file for writing.")
-            }
-            if (outcome.isSuccess) {
-                val name = resolveDisplayName(uri) ?: "save file"
-                dispatchExportResult(ok = true, cancelled = false, message = "Exported save to $name.")
-            } else {
-                dispatchExportResult(
-                    ok = false,
-                    cancelled = false,
-                    message = "Could not export save file. Please choose another location."
-                )
-            }
-        }
+        exportCoordinator.onPickerResult(uri)
     }
 
     private val importSaveLauncher = registerForActivityResult(
@@ -119,6 +183,8 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
     @SuppressLint("SetJavaScriptEnabled", "SourceLockedOrientationActivity")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        exportCoordinator.restoreInstanceState(savedInstanceState)
+
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -181,11 +247,13 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
                     super.onPageFinished(view, url)
                     pageLoaded = true
                     pushSafeAreaInsetsToWeb(latestInsets)
+                    exportCoordinator.onPageLoaded()
                 }
             }
         }
 
         val bridge = BarkitectNativeBridge(this, wv, this)
+        nativeBridge = bridge
         wv.addJavascriptInterface(bridge, "BarkitectNative")
 
         ViewCompat.setOnApplyWindowInsetsListener(wv) { _, windowInsets ->
@@ -207,18 +275,13 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
         wv.loadUrl(BarkitectAssetInterceptor.ENTRY_URL)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        exportCoordinator.saveInstanceState(outState)
+    }
+
     override fun launchExportSavePicker(suggestedFilename: String, jsonPayload: String) {
-        pendingExportJson = jsonPayload
-        runCatching {
-            exportSaveLauncher.launch(suggestedFilename)
-        }.onFailure {
-            pendingExportJson = null
-            dispatchExportResult(
-                ok = false,
-                cancelled = false,
-                message = "Could not open file picker for export."
-            )
-        }
+        exportCoordinator.startExport(suggestedFilename, jsonPayload)
     }
 
     override fun launchImportSavePicker() {
@@ -299,23 +362,13 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
     private fun registerBackHandler() {
         val callback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val wv = webView
-                if (wv == null || !pageLoaded) {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                    return
-                }
-                wv.evaluateJavascript(
-                    "(function(){ return !!(window.BarkitectApp && window.BarkitectApp.handleAndroidBack()); })()"
-                ) { result ->
-                    if (result != "true") {
-                        flushSaveSync()
-                        isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
-                    }
-                }
+                lifecycleCoordinator.onBackPressed(
+                    pageLoaded = pageLoaded,
+                    webViewAvailable = webView != null
+                )
             }
         }
+        backPressedCallback = callback
         onBackPressedDispatcher.addCallback(this, callback)
     }
 
@@ -338,16 +391,6 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
         wv.evaluateJavascript(js, null)
     }
 
-    private fun flushSaveSync() {
-        val wv = webView ?: return
-        if (pageLoaded) {
-            wv.evaluateJavascript(
-                "if(window.BarkitectApp && window.BarkitectApp.flushSave){ window.BarkitectApp.flushSave(); }",
-                null
-            )
-        }
-    }
-
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         webView?.let { wv ->
@@ -359,35 +402,26 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
         super.onResume()
         webView?.onResume()
         webView?.resumeTimers()
-        if (pageLoaded) {
-            webView?.evaluateJavascript(
-                "if(window.BarkitectApp && window.BarkitectApp.setPaused){ window.BarkitectApp.setPaused(false); }",
-                null
-            )
-        }
+        lifecycleCoordinator.onResume(pageLoaded)
     }
 
     override fun onPause() {
-        flushSaveSync()
-        if (pageLoaded) {
-            webView?.evaluateJavascript(
-                "if(window.BarkitectApp && window.BarkitectApp.setPaused){ window.BarkitectApp.setPaused(true); }",
-                null
-            )
-        }
+        lifecycleCoordinator.onPause(pageLoaded = pageLoaded, isFinishing = isFinishing)
         webView?.onPause()
         super.onPause()
     }
 
     override fun onStop() {
-        flushSaveSync()
+        lifecycleCoordinator.onStop(pageLoaded = pageLoaded, isFinishing = isFinishing)
         super.onStop()
     }
 
     override fun onDestroy() {
+        lifecycleCoordinator.onDestroy()
         fileIoExecutor.shutdown()
         val wv = webView
         webView = null
+        nativeBridge = null
         if (wv != null) {
             wv.removeJavascriptInterface("BarkitectNative")
             (wv.parent as? ViewGroup)?.removeView(wv)

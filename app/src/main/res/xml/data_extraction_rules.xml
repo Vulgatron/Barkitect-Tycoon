@@ -1,19 +1,29 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android Data Extraction Rules for API 31+ (Android 12+).
+
+  Allowlist mode: each section backs up or transfers ONLY the files explicitly listed in <include>.
+  All temporary/staging files (*.tmp), parked files (*.prev), older backup generation (.bak.1 and
+  .bak.1.sha256), obsolete legacy saves (barkitect_franchise_save.json*), and WebView internal
+  state (app_webview/, shared_prefs/, databases/, external/) are excluded by default.
+
+  - <cloud-backup>: Includes canonical unified save JSON and its SHA-256 sidecar only, matching
+    API 24–30 intent and staying safely within Android's 25 MB cloud backup quota.
+  - <device-transfer>: Includes the canonical save pair AND the primary backup generation pair
+    (.bak + .bak.sha256). Because Android backup/transfer does not provide cross-file atomic
+    snapshots across JSON and .sha256 sidecars, transferring the verified .bak generation gives
+    UnifiedSaveStore a clean recovery fallback if primary and primary.sha256 were ever captured
+    out of sync during a concurrent save, without cloud-quota risk.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <include domain="file" path="barkitect_unified_save.json" />
+        <include domain="file" path="barkitect_unified_save.json.sha256" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <include domain="file" path="barkitect_unified_save.json" />
+        <include domain="file" path="barkitect_unified_save.json.sha256" />
+        <include domain="file" path="barkitect_unified_save.json.bak" />
+        <include domain="file" path="barkitect_unified_save.json.bak.sha256" />
     </device-transfer>
-    -->
 </data-extraction-rules>

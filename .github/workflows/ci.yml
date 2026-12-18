@@ -18,14 +18,15 @@ jobs:
   javascript-and-pwa:
     name: JavaScript & PWA Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version: ">=22.22.2 <23"
           cache: "npm"
 
       - name: Install dev test dependencies
@@ -65,50 +66,100 @@ jobs:
   android-save-and-build:
     name: Android Save Tests & Debug Build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "21"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
 
-      - name: Prepare Gradle wrapper, debug keystore, and Android SDK licenses
+      - name: Prepare Gradle wrapper and Android SDK licenses
         shell: bash
         run: |
           set -euo pipefail
           chmod +x gradlew
-          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -noprompt \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
           if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          fi
+
+      - name: Prepare ephemeral CI debug keystore
+        id: keystore
+        shell: bash
+        env:
+          CI_DEBUG_KEYSTORE_PASS: "android"
+        run: |
+          set -euo pipefail
+          keystore_path="${GITHUB_WORKSPACE}/debug.keystore"
+          if [ -s "${keystore_path}" ]; then
+            echo "ephemeral=false" >> "${GITHUB_OUTPUT}"
+            echo "Using existing pre-configured debug.keystore without modification."
+          elif [ -s "${GITHUB_WORKSPACE}/debug.keystore.base64" ]; then
+            tmp_ks="$(mktemp "${RUNNER_TEMP}/debug-ks-XXXXXX.keystore")"
+            base64 -d "${GITHUB_WORKSPACE}/debug.keystore.base64" > "${tmp_ks}"
+            chmod 600 "${tmp_ks}"
+            mv "${tmp_ks}" "${keystore_path}"
+            keytool -list \
+              -keystore "${keystore_path}" \
+              -alias androiddebugkey \
+              -storepass:env CI_DEBUG_KEYSTORE_PASS >/dev/null
+            echo "ephemeral=true" >> "${GITHUB_OUTPUT}"
+            echo "Decoded repository debug.keystore.base64 into ephemeral CI debug.keystore."
+          else
+            tmp_ks="$(mktemp -u "${RUNNER_TEMP}/debug-ks-XXXXXX.keystore")"
+            keytool -genkeypair -noprompt \
+              -storetype PKCS12 \
+              -keystore "${tmp_ks}" \
+              -alias androiddebugkey \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 365 \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -storepass:env CI_DEBUG_KEYSTORE_PASS \
+              -keypass:env CI_DEBUG_KEYSTORE_PASS >/dev/null 2>&1
+            chmod 600 "${tmp_ks}"
+            mv "${tmp_ks}" "${keystore_path}"
+            keytool -list \
+              -keystore "${keystore_path}" \
+              -alias androiddebugkey \
+              -storepass:env CI_DEBUG_KEYSTORE_PASS >/dev/null
+            echo "ephemeral=true" >> "${GITHUB_OUTPUT}"
+            echo "Generated ephemeral CI-only debug.keystore."
+          fi
+          if [ ! -s "${keystore_path}" ]; then
+            echo "Expected debug keystore at ${keystore_path} is missing or empty" >&2
+            exit 1
           fi
 
       - name: Run Android JVM & Robolectric unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Build Android debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleDebug --stacktrace
+          if [ ! -s app/build/outputs/apk/debug/app-debug.apk ]; then
+            echo "Expected debug APK was not produced at app/build/outputs/apk/debug/app-debug.apk" >&2
+            exit 1
+          fi
+
+      - name: Remove ephemeral CI debug keystore
+        if: always() && steps.keystore.outputs.ephemeral == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "${GITHUB_WORKSPACE}/debug.keystore"
 
       - name: Upload Android unit test report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: android-unit-test-report
           path: app/build/reports/tests/testDebugUnitTest
