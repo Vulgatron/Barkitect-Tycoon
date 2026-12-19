@@ -3080,6 +3080,7 @@
           state.simSpeed = restored;
         }
       }
+      syncAndroidGameState();
     }
   };
 
@@ -5833,6 +5834,7 @@
       PauseManager.exitMenuPause();
     }
     state.activeModal = kind;
+    syncAndroidGameState();
     const backdrop = document.getElementById('modal-backdrop');
     const modalCard = document.getElementById('modal-card');
     const iconEl = document.getElementById('modal-icon');
@@ -7536,6 +7538,7 @@
       PauseManager.exitMenuPause();
     }
     document.getElementById('modal-backdrop').classList.add('hidden');
+    syncAndroidGameState();
     updateHud();
   }
 
@@ -8562,6 +8565,33 @@
   let autosaveIntervalId = null;
   let swRegistered = false;
   let appBackgrounded = false;
+  let lastReportedGameStateKey = '';
+
+  function computeAndroidGameState() {
+    if (state && state.isBootLoading) {
+      return { isLoading: true, mode: 'none' };
+    }
+    if (appBackgrounded || (state && (state.isPortraitBlocked || state.activeModal))) {
+      return { isLoading: false, mode: 'none' };
+    }
+    return { isLoading: false, mode: 'gameplay_interruptible' };
+  }
+
+  function syncAndroidGameState(force = false) {
+    const next = computeAndroidGameState();
+    const key = `${next.isLoading ? 1 : 0}:${next.mode}`;
+    if (!force && key === lastReportedGameStateKey) return next;
+    lastReportedGameStateKey = key;
+    const native = typeof window !== 'undefined' ? window.BarkitectNative : null;
+    if (native && typeof native.reportGameState === 'function') {
+      try {
+        native.reportGameState(next.isLoading, next.mode);
+      } catch (_) {
+        // Ignore bridge invocation failures gracefully
+      }
+    }
+    return next;
+  }
   let pendingSwUpdateNotice = false;
   let initAttemptCount = 0;
 
@@ -8622,25 +8652,87 @@
     let lastSkyKey = '';
     let lastSkyDrawTs = -1000;
     let lastRenderTs = -1000;
+    let renderStrideCounter = 0;
+    let lastRenderStride = 1;
     let androidGameMode = 'standard';
+    let androidGameModeExplicitlySet = false;
+    let nativeDisplayRefreshHz = null;
+    let rafIntervalSamples = [];
+    const RAF_MEDIAN_WINDOW = 9;
+    const MAX_SIM_SUBSTEP = 0.05;
+    const MAX_FOREGROUND_CATCHUP = 0.25;
+
+    function isNativeAndroidHost() {
+      return typeof window !== 'undefined' && Boolean(window.BarkitectNative);
+    }
 
     function normalizeAndroidGameMode(raw) {
       const m = String(raw || '').trim().toLowerCase();
-      if (m === 'performance' || m === 'battery') return m;
+      if (m === 'performance' || m === 'battery' || m === 'custom') return m;
       return 'standard';
     }
 
-    function getAndroidGameModeProfile() {
-      if (androidGameMode === 'battery') {
-        return { mode: 'battery', maxDpr: 1, minRenderIntervalMs: 33.3 };
+    function snapRefreshRateHz(rawHz) {
+      if (!Number.isFinite(rawHz) || rawHz < 24 || rawHz > 240) return 60;
+      const standardRates = [30, 48, 60, 90, 120, 144];
+      for (const r of standardRates) {
+        if (Math.abs(rawHz - r) <= 3.5) return r;
       }
-      return { mode: androidGameMode, maxDpr: 2, minRenderIntervalMs: 0 };
+      return Math.round(rawHz);
+    }
+
+    function recordRafInterval(deltaMs) {
+      if (!Number.isFinite(deltaMs) || deltaMs < 4 || deltaMs > 45) return;
+      rafIntervalSamples.push(deltaMs);
+      if (rafIntervalSamples.length > RAF_MEDIAN_WINDOW) {
+        rafIntervalSamples.shift();
+      }
+    }
+
+    function getEstimatedRefreshHz() {
+      if (rafIntervalSamples.length >= 5) {
+        const sorted = rafIntervalSamples.slice().sort((a, b) => a - b);
+        const medianMs = sorted[Math.floor(sorted.length / 2)];
+        if (medianMs > 0) return snapRefreshRateHz(1000 / medianMs);
+      }
+      if (Number.isFinite(nativeDisplayRefreshHz) && nativeDisplayRefreshHz >= 24 && nativeDisplayRefreshHz <= 240) {
+        return snapRefreshRateHz(nativeDisplayRefreshHz);
+      }
+      return 60;
+    }
+
+    function computeRenderStride(mode, estHz, pacingActive) {
+      if (!pacingActive) return 1;
+      if (mode === 'performance') return 1;
+      if (mode === 'battery') {
+        return Math.max(1, Math.round(estHz / 30));
+      }
+      // Standard & Custom: integer VSync divisor targeting ~60 FPS without dropping to 45 FPS on 90 Hz
+      return Math.max(1, Math.floor((estHz + 2) / 60));
+    }
+
+    function getAndroidGameModeProfile() {
+      const pacingActive = isNativeAndroidHost() || androidGameModeExplicitlySet;
+      const estHz = getEstimatedRefreshHz();
+      const stride = computeRenderStride(androidGameMode, estHz, pacingActive);
+      const isBattery = pacingActive && androidGameMode === 'battery';
+      return {
+        mode: pacingActive ? androidGameMode : 'standard',
+        pacingActive,
+        estimatedRefreshHz: estHz,
+        stride,
+        maxDpr: isBattery ? 1 : 2,
+        skyIntervalMs: isBattery ? 250 : 83
+      };
     }
 
     function applyAndroidGameMode(rawMode) {
+      androidGameModeExplicitlySet = true;
       const nextMode = normalizeAndroidGameMode(rawMode);
-      if (nextMode === androidGameMode) return getAndroidGameModeProfile();
+      const changed = nextMode !== androidGameMode;
       androidGameMode = nextMode;
+      if (!changed) return getAndroidGameModeProfile();
+      renderStrideCounter = 0;
       lastRenderTs = -1000;
       lastSkyKey = '';
       const cw = Math.max(1, state._vpW || Math.round(window.innerWidth || 1));
@@ -8651,6 +8743,16 @@
       return getAndroidGameModeProfile();
     }
 
+    function applyDisplayRefreshHz(rawHz) {
+      const numeric = Number(rawHz);
+      if (!Number.isFinite(numeric) || numeric < 24 || numeric > 240) return getAndroidGameModeProfile();
+      nativeDisplayRefreshHz = numeric;
+      // Clear stale rAF samples so live refresh transitions take effect immediately while new samples verify
+      rafIntervalSamples = [];
+      renderStrideCounter = 0;
+      return getAndroidGameModeProfile();
+    }
+
     function resetFrameClock() {
       lastTs = performance.now();
     }
@@ -8658,7 +8760,7 @@
     function syncCanvasAndRenderFrame(cw, ch, ts, forceSky) {
       const rawDpr = window.devicePixelRatio || 1;
       const modeProfile = getAndroidGameModeProfile();
-      // Cap DPR at 2x (or 1x in Android Battery Game Mode) for smooth performance and battery savings
+      // Cap DPR at 2x (or 1x in Android Battery Game Mode) while keeping DOM HUD at full native resolution
       const dpr = Math.min(rawDpr, modeProfile.maxDpr, 4096 / Math.max(1, cw, ch));
       const pw = Math.max(1, Math.round(cw * dpr));
       const ph = Math.max(1, Math.round(ch * dpr));
@@ -8676,8 +8778,8 @@
           const pk = activePark();
           const cam = pk.camera;
           const skyKey = `${pk.parkId}|${pk.weather}|${state.goldenHour ? 1 : 0}|${Math.round((cam.rotationDegrees || 0) * 2)}|${Math.round((cam.pitchDegrees || 38) * 2)}|${cw}x${ch}`;
-          // Redraw horizon sky immediately on camera/weather/golden-hour change, else ~12fps for drifting clouds/glints
-          if (skyKey !== lastSkyKey || (ts - lastSkyDrawTs) >= 83) {
+          // Redraw horizon sky immediately on camera/weather/golden-hour change, else ~12fps (or ~4fps in Battery mode)
+          if (skyKey !== lastSkyKey || (ts - lastSkyDrawTs) >= modeProfile.skyIntervalMs) {
             lastSkyKey = skyKey;
             lastSkyDrawTs = ts;
             skyCtx.save();
@@ -8721,8 +8823,9 @@
           return;
         }
 
-        const dt = appBackgrounded ? 0 : Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
+        const rawDtMs = Math.max(0, ts - lastTs);
         lastTs = ts;
+        recordRafInterval(rawDtMs);
 
         // Use cached landscape viewport dimensions from ResizeObserver/resize events (zero per-frame DOM reflow)
         const cw = Math.max(1, state._vpW || Math.round(window.innerWidth || 1));
@@ -8735,20 +8838,38 @@
           return;
         }
 
-        if (!appBackgrounded) {
-          simulateTick(dt);
-          if (Barkedore) {
-            Barkedore.tick(dt, buildBarkedoreContext(activePark()));
+        // Simulation runs on every rAF tick, strictly decoupled from render stride throttling.
+        // Foreground frame hitches up to 250ms sub-step cleanly at <= 50ms so zero simulation time is lost,
+        // while multi-second stalls/pauses stay safely bounded.
+        const simElapsed = appBackgrounded ? 0 : Math.min(MAX_FOREGROUND_CATCHUP, rawDtMs / 1000);
+        if (!appBackgrounded && simElapsed > 0) {
+          let remaining = simElapsed;
+          while (remaining > 1e-6) {
+            const step = Math.min(MAX_SIM_SUBSTEP, remaining);
+            simulateTick(step);
+            if (Barkedore) {
+              Barkedore.tick(step, buildBarkedoreContext(activePark()));
+            }
+            remaining -= step;
           }
         }
 
         const modeProfile = getAndroidGameModeProfile();
-        if (modeProfile.minRenderIntervalMs <= 0 || (ts - lastRenderTs) >= modeProfile.minRenderIntervalMs) {
+        const stride = modeProfile.stride;
+        if (stride !== lastRenderStride) {
+          lastRenderStride = stride;
+          renderStrideCounter = 0;
+        }
+        const shouldRender = stride <= 1 || rawDtMs >= 50 || renderStrideCounter === 0;
+        if (shouldRender) {
           lastRenderTs = ts;
           syncCanvasAndRenderFrame(cw, ch, ts, false);
+          renderStrideCounter = stride > 1 ? 1 : 0;
+        } else {
+          renderStrideCounter = (renderStrideCounter + 1) % stride;
         }
 
-        hudAccum += dt;
+        hudAccum += simElapsed;
         if (hudAccum > 0.35) {
           hudAccum = 0;
           const pk = activePark();
@@ -8803,12 +8924,18 @@
 
       window.BarkitectGameModeBridge = {
         onGameModeChanged: (mode) => applyAndroidGameMode(mode),
+        onDisplayRefreshChanged: (hz) => applyDisplayRefreshHz(hz),
         getGameMode: () => androidGameMode,
-        getProfile: () => getAndroidGameModeProfile()
+        getProfile: () => getAndroidGameModeProfile(),
+        getGameState: () => computeAndroidGameState()
       };
+      if (typeof window.BarkitectDisplayRefreshHz === 'number' && Number.isFinite(window.BarkitectDisplayRefreshHz)) {
+        applyDisplayRefreshHz(window.BarkitectDisplayRefreshHz);
+      }
       if (typeof window.BarkitectGameMode === 'string' && window.BarkitectGameMode) {
         applyAndroidGameMode(window.BarkitectGameMode);
       }
+      syncAndroidGameState(true);
 
       window.BarkitectApp = {
         flushSave: () => {
@@ -8817,10 +8944,12 @@
         setPaused: (paused) => {
           if (paused) {
             appBackgrounded = true;
+            syncAndroidGameState();
             if (!state.isBootLoading) saveState(true);
           } else {
             appBackgrounded = false;
             resetFrameClock();
+            syncAndroidGameState();
           }
         },
         handleAndroidBack: () => {
@@ -8874,19 +9003,23 @@
 
       window.addEventListener('pagehide', () => {
         appBackgrounded = true;
+        syncAndroidGameState();
         if (!state.isBootLoading) saveState(true);
       });
       window.addEventListener('pageshow', () => {
         appBackgrounded = false;
         resetFrameClock();
+        syncAndroidGameState();
       });
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
           appBackgrounded = true;
+          syncAndroidGameState();
           if (!state.isBootLoading) saveState(true);
         } else {
           appBackgrounded = false;
           resetFrameClock();
+          syncAndroidGameState();
         }
       });
 
@@ -8931,6 +9064,7 @@
       }
 
       updateHud();
+      syncAndroidGameState();
 
       if (initialLoadStatus) {
         if (initialLoadStatus.unsupportedSchemaVersion) {
@@ -8962,7 +9096,10 @@
         runStageHook('save');
         if (initAttemptCount > 1) {
           state = loadState();
-          if (useLoadingScreen) state.isBootLoading = true;
+          if (useLoadingScreen) {
+            state.isBootLoading = true;
+            syncAndroidGameState();
+          }
         }
         if (useLoadingScreen) {
           B.LoadingScreen.markStageComplete('save', 'Loading saved park data…');

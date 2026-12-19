@@ -1,15 +1,19 @@
 package com.example
 
 import android.app.GameManager
+import android.app.GameState
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.os.Looper
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.web.BarkitectAssetInterceptor
 import com.example.web.BarkitectNativeBridge
+import com.example.web.GameStateHost
 import com.example.web.LegacyAndroidSaveMigrator
 import com.example.web.PlatformSaveFileOps
 import com.example.web.SaveJson
@@ -23,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.w3c.dom.Element
 import org.xmlpull.v1.XmlPullParser
@@ -300,7 +305,8 @@ class AndroidHardeningConfigTest {
             "exportSaveFile",
             "requestImportSaveFile",
             "haptic",
-            "shareText"
+            "shareText",
+            "reportGameState"
         )
         assertEquals(expectedBridgeMethods, jsMethods.map { it.name }.toSet())
         for (method in jsMethods) {
@@ -425,7 +431,7 @@ class AndroidHardeningConfigTest {
     }
 
     @Test
-    fun `MainActivity configures immersive fullscreen, display cutout mode, and GameManager mapping`() {
+    fun `MainActivity configures immersive fullscreen, display cutout mode, GameManager mapping, and GameState lifecycle`() {
         assertEquals(
             MainActivity.GAME_MODE_PERFORMANCE,
             MainActivity.resolveGameModeName(GameManager.GAME_MODE_PERFORMANCE)
@@ -439,9 +445,42 @@ class AndroidHardeningConfigTest {
             MainActivity.resolveGameModeName(GameManager.GAME_MODE_STANDARD)
         )
         assertEquals(
+            MainActivity.GAME_MODE_CUSTOM,
+            MainActivity.resolveGameModeName(4) // GameManager.GAME_MODE_CUSTOM on API 34+
+        )
+        assertEquals(
             MainActivity.GAME_MODE_UNSUPPORTED,
             MainActivity.resolveGameModeName(GameManager.GAME_MODE_UNSUPPORTED)
         )
+        assertEquals(
+            MainActivity.GAME_MODE_UNSUPPORTED,
+            MainActivity.resolveGameModeName(999)
+        )
+
+        // Refresh-rate sanitization accepts valid display rates and falls back to 60 Hz for invalid inputs
+        assertEquals(30f, MainActivity.sanitizeRefreshRateHz(30f), 0.01f)
+        assertEquals(60f, MainActivity.sanitizeRefreshRateHz(60f), 0.01f)
+        assertEquals(90f, MainActivity.sanitizeRefreshRateHz(90f), 0.01f)
+        assertEquals(120f, MainActivity.sanitizeRefreshRateHz(120f), 0.01f)
+        assertEquals(144f, MainActivity.sanitizeRefreshRateHz(144f), 0.01f)
+        assertEquals(60f, MainActivity.sanitizeRefreshRateHz(0f), 0.01f)
+        assertEquals(60f, MainActivity.sanitizeRefreshRateHz(-60f), 0.01f)
+        assertEquals(60f, MainActivity.sanitizeRefreshRateHz(10f), 0.01f)
+        assertEquals(60f, MainActivity.sanitizeRefreshRateHz(500f), 0.01f)
+        assertEquals(60f, MainActivity.sanitizeRefreshRateHz(Float.NaN), 0.01f)
+
+        // Android 13+ GameState mode mapping and bridge normalization
+        assertEquals(
+            GameState.MODE_GAMEPLAY_INTERRUPTIBLE,
+            MainActivity.resolveGameStateModeApi33("gameplay_interruptible")
+        )
+        assertEquals(
+            GameState.MODE_GAMEPLAY_INTERRUPTIBLE,
+            MainActivity.resolveGameStateModeApi33("  GAMEPLAY_INTERRUPTIBLE ")
+        )
+        assertEquals(GameState.MODE_NONE, MainActivity.resolveGameStateModeApi33("none"))
+        assertEquals(GameState.MODE_NONE, MainActivity.resolveGameStateModeApi33(""))
+        assertEquals(GameState.MODE_NONE, MainActivity.resolveGameStateModeApi33("unknown_mode"))
 
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
@@ -457,15 +496,108 @@ class AndroidHardeningConfigTest {
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE,
                 insetsController.systemBarsBehavior
             )
+            assertTrue(
+                "DisplayListener must be registered during MainActivity.onCreate",
+                activity.displayListenerRegistered
+            )
+            assertEquals(
+                "MainActivity must report loading=true, mode=none on startup before WebView boot finishes",
+                true to BarkitectNativeBridge.GAME_STATE_NONE,
+                activity.lastReportedGameState
+            )
 
-            // Re-gaining focus (e.g., closing Samsung Game Booster overlay) re-applies immersive mode cleanly
+            // Transition from boot loading -> active gameplay -> non-gameplay menu
+            activity.onWebGameStateChanged(false, BarkitectNativeBridge.GAME_STATE_GAMEPLAY_INTERRUPTIBLE)
+            assertEquals(
+                false to BarkitectNativeBridge.GAME_STATE_GAMEPLAY_INTERRUPTIBLE,
+                activity.lastReportedGameState
+            )
+            activity.onWebGameStateChanged(false, BarkitectNativeBridge.GAME_STATE_NONE)
+            assertEquals(
+                false to BarkitectNativeBridge.GAME_STATE_NONE,
+                activity.lastReportedGameState
+            )
+
+            // Re-gaining focus (e.g., closing Samsung Game Booster overlay) & resume preserve Stage 1 fullscreen
             activity.onWindowFocusChanged(true)
+            controller.pause().resume()
             assertEquals(
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE,
                 WindowCompat.getInsetsController(activity.window, activity.window.decorView).systemBarsBehavior
             )
+            assertEquals(
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS,
+                activity.window.attributes.layoutInDisplayCutoutMode
+            )
         } finally {
             controller.pause().stop().destroy()
         }
+        assertFalse(
+            "DisplayListener must be unregistered in MainActivity.onDestroy",
+            activity.displayListenerRegistered
+        )
+    }
+
+    @Test
+    fun `BarkitectNativeBridge reportGameState validates modes and dispatches to GameStateHost on UI thread`() {
+        val activityController = Robolectric.buildActivity(android.app.Activity::class.java).setup()
+        val activity = activityController.get()
+        try {
+            val webView = WebView(activity)
+            val received = mutableListOf<Pair<Boolean, String>>()
+            val host = object : GameStateHost {
+                override fun onWebGameStateChanged(isLoading: Boolean, mode: String) {
+                    received.add(isLoading to mode)
+                }
+            }
+            val bridge = BarkitectNativeBridge(
+                activity = activity,
+                webView = webView,
+                gameStateHost = host
+            )
+
+            bridge.reportGameState(true, "none")
+            bridge.reportGameState(false, "GAMEPLAY_INTERRUPTIBLE")
+            bridge.reportGameState(false, "invalid_value")
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(
+                listOf(
+                    true to BarkitectNativeBridge.GAME_STATE_NONE,
+                    false to BarkitectNativeBridge.GAME_STATE_GAMEPLAY_INTERRUPTIBLE,
+                    false to BarkitectNativeBridge.GAME_STATE_NONE
+                ),
+                received
+            )
+        } finally {
+            activityController.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun `MainActivity enforces API 31 GameManager and API 33 GameState guards with safe unsupported fallbacks`() {
+        val mainActivitySrc = File(locateAppModuleDir(), "src/main/java/com/example/MainActivity.kt").readText()
+        assertTrue(
+            "queryAndroidGameMode must guard GameManager behind Build.VERSION_CODES.S (API 31)",
+            mainActivitySrc.contains("Build.VERSION.SDK_INT < Build.VERSION_CODES.S")
+        )
+        assertTrue(
+            "applyAndroidGameState must guard GameState behind Build.VERSION_CODES.TIRAMISU (API 33)",
+            mainActivitySrc.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU")
+        )
+        assertTrue(
+            "setPlatformGameStateApi33 must be annotated with @RequiresApi(Build.VERSION_CODES.TIRAMISU)",
+            mainActivitySrc.contains("@RequiresApi(Build.VERSION_CODES.TIRAMISU)")
+        )
+        assertEquals(
+            "Unknown or unsupported GameManager codes must safely resolve to unsupported",
+            MainActivity.GAME_MODE_UNSUPPORTED,
+            MainActivity.resolveGameModeName(-1)
+        )
+        assertEquals(
+            "Unrecognized GameState strings must safely normalize to none",
+            BarkitectNativeBridge.GAME_STATE_NONE,
+            BarkitectNativeBridge.normalizeGameStateMode("arbitrary_unsupported_state")
+        )
     }
 }

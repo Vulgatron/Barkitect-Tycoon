@@ -16,6 +16,14 @@ interface SaveFilePickerHost {
     fun launchImportSavePicker()
 }
 
+/**
+ * Callback implemented by the host Activity to forward validated loading/gameplay
+ * state transitions to Android 13+ GameManager.setGameState(GameState).
+ */
+interface GameStateHost {
+    fun onWebGameStateChanged(isLoading: Boolean, mode: String)
+}
+
 internal data class NativeSaveTelemetry(
     val attemptCount: Long = 0L,
     val lastAttemptSucceeded: Boolean = false,
@@ -25,12 +33,13 @@ internal data class NativeSaveTelemetry(
 /**
  * Narrow, strictly typed Android-to-JS bridge exposed as `window.BarkitectNative`.
  * Provides atomic disk persistence, legacy save auto-migration, clean reset,
- * SAF file export/import, native haptics, and share intents.
+ * SAF file export/import, native haptics, share intents, and Android GameState reporting.
  */
 class BarkitectNativeBridge(
     private val activity: Activity,
     private val webView: View,
-    private val filePickerHost: SaveFilePickerHost? = null
+    private val filePickerHost: SaveFilePickerHost? = null,
+    private val gameStateHost: GameStateHost? = null
 ) {
     private val telemetryLock = Any()
     @Volatile
@@ -159,7 +168,25 @@ class BarkitectNativeBridge(
         }
     }
 
+    @JavascriptInterface
+    fun reportGameState(isLoading: Boolean, mode: String) {
+        val host = gameStateHost ?: return
+        val normalized = normalizeGameStateMode(mode)
+        activity.runOnUiThread {
+            runCatching {
+                host.onWebGameStateChanged(isLoading, normalized)
+            }
+        }
+    }
+
     companion object {
+        internal const val GAME_STATE_NONE = "none"
+        internal const val GAME_STATE_GAMEPLAY_INTERRUPTIBLE = "gameplay_interruptible"
+
+        internal fun normalizeGameStateMode(raw: String?): String = when (raw?.trim()?.lowercase()) {
+            GAME_STATE_GAMEPLAY_INTERRUPTIBLE -> GAME_STATE_GAMEPLAY_INTERRUPTIBLE
+            else -> GAME_STATE_NONE
+        }
         internal fun sanitizeExportFilename(raw: String): String {
             val cleaned = raw
                 .trim()

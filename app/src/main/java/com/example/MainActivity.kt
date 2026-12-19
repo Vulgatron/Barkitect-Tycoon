@@ -2,15 +2,19 @@ package com.example
 
 import android.annotation.SuppressLint
 import android.app.GameManager
+import android.app.GameState
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.view.Display
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -26,6 +30,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -34,6 +39,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.example.web.BarkitectAssetInterceptor
 import com.example.web.BarkitectNativeBridge
 import com.example.web.ExportResultMessage
+import com.example.web.GameStateHost
 import com.example.web.LifecycleSaveCoordinator
 import com.example.web.LifecycleSaveHost
 import com.example.web.NativeSaveTelemetry
@@ -45,19 +51,35 @@ import com.example.web.UnifiedLoadResult
 import com.example.web.UnifiedSaveStore
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 /**
  * Fullscreen, offline, hardware-accelerated WebView host for Barkitect Tycoon.
  * Loads the exact same `/docs/` WebGL/JS engine and Forest-Glass UI as the GitHub Pages PWA
  * directly from packaged APK assets over a virtual HTTPS origin with zero network access.
  */
-class MainActivity : ComponentActivity(), SaveFilePickerHost {
+class MainActivity : ComponentActivity(), SaveFilePickerHost, GameStateHost {
 
     private var webView: WebView? = null
     private var nativeBridge: BarkitectNativeBridge? = null
     private var pageLoaded: Boolean = false
     private var latestInsets: Insets = Insets.NONE
     private var latestGameMode: String = GAME_MODE_STANDARD
+    private var lastPushedGameMode: String? = null
+    private var latestRefreshHz: Float = DEFAULT_REFRESH_HZ
+    private var lastPushedRefreshHz: Float = -1f
+    internal var lastReportedGameState: Pair<Boolean, String> = true to BarkitectNativeBridge.GAME_STATE_NONE
+        private set
+    internal var displayListenerRegistered: Boolean = false
+        private set
+    private var displayManager: DisplayManager? = null
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            refreshGameModeAndDisplay(forcePush = false)
+        }
+    }
     private var backPressedCallback: OnBackPressedCallback? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val fileIoExecutor = Executors.newSingleThreadExecutor()
@@ -198,7 +220,14 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
         )
         configureDisplayCutoutMode()
         applyImmersiveSystemBars()
+        registerDisplayRefreshListener()
         latestGameMode = queryAndroidGameMode()
+        latestRefreshHz = queryDisplayRefreshRateHz()
+        applyAndroidGameState(
+            isLoading = true,
+            mode = BarkitectNativeBridge.GAME_STATE_NONE,
+            force = true
+        )
 
         val assetInterceptor = BarkitectAssetInterceptor(applicationContext)
         val wv = WebView(this).apply {
@@ -256,13 +285,13 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
                     super.onPageFinished(view, url)
                     pageLoaded = true
                     pushSafeAreaInsetsToWeb(latestInsets)
-                    pushGameModeToWeb(latestGameMode)
+                    refreshGameModeAndDisplay(forcePush = true)
                     exportCoordinator.onPageLoaded()
                 }
             }
         }
 
-        val bridge = BarkitectNativeBridge(this, wv, this)
+        val bridge = BarkitectNativeBridge(this, wv, this, this)
         nativeBridge = bridge
         wv.addJavascriptInterface(bridge, "BarkitectNative")
 
@@ -422,12 +451,57 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
+    private fun registerDisplayRefreshListener() {
+        runCatching {
+            val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
+            displayManager = dm
+            dm.registerDisplayListener(displayListener, mainHandler)
+            displayListenerRegistered = true
+        }
+    }
+
+    private fun unregisterDisplayRefreshListener() {
+        if (!displayListenerRegistered) return
+        runCatching {
+            displayManager?.unregisterDisplayListener(displayListener)
+        }
+        displayListenerRegistered = false
+        displayManager = null
+    }
+
+    private fun queryDisplayRefreshRateHz(): Float {
+        val raw = runCatching {
+            val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display
+            } else {
+                null
+            } ?: (displayManager ?: getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
+                ?.getDisplay(Display.DEFAULT_DISPLAY)
+            activeDisplay?.refreshRate ?: DEFAULT_REFRESH_HZ
+        }.getOrDefault(DEFAULT_REFRESH_HZ)
+        return sanitizeRefreshRateHz(raw)
+    }
+
     private fun queryAndroidGameMode(): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return GAME_MODE_STANDARD
         return runCatching {
             val gameManager = getSystemService(GameManager::class.java)
             resolveGameModeName(gameManager?.gameMode ?: GameManager.GAME_MODE_UNSUPPORTED)
         }.getOrDefault(GAME_MODE_STANDARD)
+    }
+
+    private fun refreshGameModeAndDisplay(forcePush: Boolean) {
+        latestGameMode = queryAndroidGameMode()
+        latestRefreshHz = queryDisplayRefreshRateHz()
+        if (!pageLoaded) return
+        if (forcePush || latestGameMode != lastPushedGameMode) {
+            lastPushedGameMode = latestGameMode
+            pushGameModeToWeb(latestGameMode)
+        }
+        if (forcePush || abs(latestRefreshHz - lastPushedRefreshHz) >= 1f) {
+            lastPushedRefreshHz = latestRefreshHz
+            pushDisplayRefreshToWeb(latestRefreshHz)
+        }
     }
 
     private fun pushGameModeToWeb(mode: String) {
@@ -444,16 +518,55 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
         wv.evaluateJavascript(js, null)
     }
 
+    private fun pushDisplayRefreshToWeb(refreshHz: Float) {
+        val wv = webView ?: return
+        val hzLiteral = String.format(java.util.Locale.US, "%.2f", refreshHz)
+        val js = """
+            (function(){
+                window.BarkitectDisplayRefreshHz = $hzLiteral;
+                if (window.BarkitectGameModeBridge && window.BarkitectGameModeBridge.onDisplayRefreshChanged) {
+                    window.BarkitectGameModeBridge.onDisplayRefreshChanged($hzLiteral);
+                }
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js, null)
+    }
+
+    override fun onWebGameStateChanged(isLoading: Boolean, mode: String) {
+        applyAndroidGameState(isLoading = isLoading, mode = mode, force = false)
+    }
+
+    private fun applyAndroidGameState(isLoading: Boolean, mode: String, force: Boolean) {
+        val normalized = BarkitectNativeBridge.normalizeGameStateMode(mode)
+        val next = isLoading to normalized
+        if (!force && next == lastReportedGameState) return
+        lastReportedGameState = next
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setPlatformGameStateApi33(isLoading = isLoading, mode = normalized)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun setPlatformGameStateApi33(isLoading: Boolean, mode: String) {
+        runCatching {
+            val gameManager = getSystemService(GameManager::class.java) ?: return
+            val stateMode = resolveGameStateModeApi33(mode)
+            gameManager.setGameState(GameState(isLoading, stateMode))
+        }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             applyImmersiveSystemBars()
+            refreshGameModeAndDisplay(forcePush = false)
         }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         applyImmersiveSystemBars()
+        refreshGameModeAndDisplay(forcePush = false)
         webView?.let { wv ->
             ViewCompat.requestApplyInsets(wv)
         }
@@ -462,10 +575,12 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
     override fun onResume() {
         super.onResume()
         applyImmersiveSystemBars()
-        latestGameMode = queryAndroidGameMode()
-        if (pageLoaded) {
-            pushGameModeToWeb(latestGameMode)
-        }
+        refreshGameModeAndDisplay(forcePush = false)
+        applyAndroidGameState(
+            isLoading = lastReportedGameState.first,
+            mode = lastReportedGameState.second,
+            force = true
+        )
         webView?.onResume()
         webView?.resumeTimers()
         lifecycleCoordinator.onResume(pageLoaded)
@@ -483,6 +598,7 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
     }
 
     override fun onDestroy() {
+        unregisterDisplayRefreshListener()
         lifecycleCoordinator.onDestroy()
         fileIoExecutor.shutdown()
         val wv = webView
@@ -499,16 +615,33 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
 
     companion object {
         private const val MAX_IMPORT_BYTES = 12 * 1024 * 1024 // 12 MB safety cap
+        private const val DEFAULT_REFRESH_HZ = 60f
         internal const val GAME_MODE_STANDARD = "standard"
         internal const val GAME_MODE_PERFORMANCE = "performance"
         internal const val GAME_MODE_BATTERY = "battery"
+        internal const val GAME_MODE_CUSTOM = "custom"
         internal const val GAME_MODE_UNSUPPORTED = "unsupported"
+        // GameManager.GAME_MODE_CUSTOM (API 34 / Android 14 = 4)
+        private const val GAME_MODE_CUSTOM_CODE = 4
 
         internal fun resolveGameModeName(mode: Int): String = when (mode) {
             GameManager.GAME_MODE_PERFORMANCE -> GAME_MODE_PERFORMANCE
             GameManager.GAME_MODE_BATTERY -> GAME_MODE_BATTERY
             GameManager.GAME_MODE_STANDARD -> GAME_MODE_STANDARD
+            GAME_MODE_CUSTOM_CODE -> GAME_MODE_CUSTOM
             else -> GAME_MODE_UNSUPPORTED
+        }
+
+        internal fun sanitizeRefreshRateHz(rawHz: Float): Float =
+            if (rawHz.isFinite() && rawHz in 24f..240f) rawHz else DEFAULT_REFRESH_HZ
+
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        internal fun resolveGameStateModeApi33(mode: String): Int = when (
+            BarkitectNativeBridge.normalizeGameStateMode(mode)
+        ) {
+            BarkitectNativeBridge.GAME_STATE_GAMEPLAY_INTERRUPTIBLE ->
+                GameState.MODE_GAMEPLAY_INTERRUPTIBLE
+            else -> GameState.MODE_NONE
         }
     }
 }

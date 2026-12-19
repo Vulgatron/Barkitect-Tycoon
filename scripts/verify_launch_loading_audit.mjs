@@ -64,9 +64,11 @@ function createClassList(initial = []) {
 
 function createFakeCtx() {
   return {
-    save() {}, restore() {}, scale() {}, clearRect() {}, fillRect() {},
-    beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {},
-    ellipse() {}, roundRect() {}, fill() {}, stroke() {}, fillText() {},
+    save() {}, restore() {}, scale() {}, translate() {}, rotate() {}, clip() {},
+    clearRect() {}, fillRect() {}, strokeRect() {}, rect() {},
+    beginPath() {}, closePath() {}, moveTo() {}, lineTo() {}, arc() {}, arcTo() {},
+    quadraticCurveTo() {}, bezierCurveTo() {},
+    ellipse() {}, roundRect() {}, fill() {}, stroke() {}, fillText() {}, strokeText() {},
     createLinearGradient() { return { addColorStop() {} }; },
     createRadialGradient() { return { addColorStop() {} }; },
     measureText(t) { return { width: String(t || '').length * 7 }; },
@@ -96,7 +98,8 @@ function createLaunchSandbox(opts = {}) {
     hasSwController = true,
     nativeBridge = undefined,
     standaloneDisplayMode = false,
-    navigatorStandalone = false
+    navigatorStandalone = false,
+    devicePixelRatio = 1
   } = opts;
 
   let virtualNow = 1000;
@@ -297,7 +300,7 @@ function createLaunchSandbox(opts = {}) {
   const windowObj = {
     innerWidth: 1280,
     innerHeight: 720,
-    devicePixelRatio: 1,
+    devicePixelRatio,
     scrollX: 0,
     scrollY: 0,
     scrollTo() {},
@@ -428,6 +431,15 @@ function createLaunchSandbox(opts = {}) {
     }
   }
 
+  function stepRaf(dtMs) {
+    virtualNow += dtMs;
+    const pendingRafs = Array.from(rafs.entries());
+    rafs.clear();
+    for (const [, cb] of pendingRafs) {
+      cb(virtualNow);
+    }
+  }
+
   async function bootFreshLaunch() {
     for (const fn of (winListeners.get('DOMContentLoaded') || []).slice()) fn();
     await flushMicrotasks();
@@ -440,8 +452,10 @@ function createLaunchSandbox(opts = {}) {
     speedBtns,
     QA: windowObj.Barkitect.__QA__,
     LoadingScreen: windowObj.Barkitect.LoadingScreen,
+    ParkRenderer: windowObj.Barkitect.ParkRenderer,
     bootFreshLaunch,
     advanceTime,
+    stepRaf,
     flushMicrotasks,
     getNow: () => virtualNow,
     getAudioCalls: () => audioCalls,
@@ -1127,7 +1141,7 @@ test('L12. PWA install buttons stay hidden in native Android WebView and standal
   );
 });
 
-test('L13. Android safe-area inset CSS wiring and BarkitectGameModeBridge optimization profiles work cleanly', async () => {
+test('L13. Android safe-area inset CSS wiring, PWA non-interference, and BarkitectGameModeBridge profiles work cleanly', async () => {
   const cssSrc = fs.readFileSync('docs/styles.css', 'utf8');
   for (const edge of ['top', 'bottom', 'left', 'right']) {
     assert.ok(
@@ -1136,6 +1150,25 @@ test('L13. Android safe-area inset CSS wiring and BarkitectGameModeBridge optimi
     );
   }
 
+  // 1. Non-Android PWA / browser context: pacing stays disabled even on 120 Hz displays
+  const pwaEnv = createLaunchSandbox({
+    storage: createStorageMock(),
+    bootHooks: { overrideMinDurationMs: 100 },
+    withServiceWorker: true,
+    hasSwController: false,
+    nativeBridge: undefined
+  });
+  await pwaEnv.bootFreshLaunch();
+  pwaEnv.advanceTime(250);
+  await pwaEnv.flushMicrotasks();
+  for (let i = 0; i < 10; i++) pwaEnv.stepRaf(1000 / 120);
+  const pwaProfile = Object.assign({}, pwaEnv.window.BarkitectGameModeBridge.getProfile());
+  assert.equal(pwaProfile.pacingActive, false, 'PWA/browser rendering must not activate Android Game Mode pacing');
+  assert.equal(pwaProfile.stride, 1, 'PWA/browser stride must remain 1 even on 120 Hz displays');
+  assert.equal(pwaProfile.maxDpr, 2, 'PWA/browser DPR cap must remain 2');
+  assert.equal(pwaProfile.skyIntervalMs, 83, 'PWA/browser sky redraw interval must remain 83ms');
+
+  // 2. Native Android WebView host: standard, battery, performance, custom (API 34+), and fallback
   const env = createLaunchSandbox({
     storage: createStorageMock(),
     bootHooks: { overrideMinDurationMs: 100 },
@@ -1150,20 +1183,286 @@ test('L13. Android safe-area inset CSS wiring and BarkitectGameModeBridge optimi
   const bridge = env.window.BarkitectGameModeBridge;
   assert.ok(bridge, 'window.BarkitectGameModeBridge must be registered after boot');
   assert.equal(bridge.getGameMode(), 'standard');
-  assert.deepEqual(Object.assign({}, bridge.getProfile()), { mode: 'standard', maxDpr: 2, minRenderIntervalMs: 0 });
+  assert.deepEqual(Object.assign({}, bridge.getProfile()), {
+    mode: 'standard',
+    pacingActive: true,
+    estimatedRefreshHz: 60,
+    stride: 1,
+    maxDpr: 2,
+    skyIntervalMs: 83
+  });
 
-  const batteryProfile = bridge.onGameModeChanged('battery');
+  const batteryProfile = Object.assign({}, bridge.onGameModeChanged('battery'));
   assert.equal(bridge.getGameMode(), 'battery');
   assert.equal(batteryProfile.maxDpr, 1);
-  assert.ok(batteryProfile.minRenderIntervalMs >= 30, 'Battery mode must pace render frames (~30 FPS)');
+  assert.equal(batteryProfile.stride, 2, 'Battery mode at 60 Hz must use VSync stride 2 (30 FPS)');
+  assert.equal(batteryProfile.skyIntervalMs, 250, 'Battery mode must throttle horizon sky redraws to 250ms (~4 FPS)');
 
-  const perfProfile = bridge.onGameModeChanged('performance');
+  const perfProfile = Object.assign({}, bridge.onGameModeChanged('performance'));
   assert.equal(bridge.getGameMode(), 'performance');
   assert.equal(perfProfile.maxDpr, 2);
-  assert.equal(perfProfile.minRenderIntervalMs, 0);
+  assert.equal(perfProfile.stride, 1);
+  assert.equal(perfProfile.skyIntervalMs, 83);
 
-  const fallbackProfile = bridge.onGameModeChanged('unsupported');
+  const customProfile = Object.assign({}, bridge.onGameModeChanged('custom'));
+  assert.equal(bridge.getGameMode(), 'custom');
+  assert.equal(customProfile.maxDpr, 2);
+  assert.equal(customProfile.stride, 1);
+  assert.equal(customProfile.skyIntervalMs, 83);
+
+  const fallbackProfile = Object.assign({}, bridge.onGameModeChanged('unsupported'));
   assert.equal(bridge.getGameMode(), 'standard');
   assert.equal(fallbackProfile.maxDpr, 2);
-  assert.equal(fallbackProfile.minRenderIntervalMs, 0);
+  assert.equal(fallbackProfile.stride, 1);
+  assert.equal(fallbackProfile.skyIntervalMs, 83);
+});
+
+test('L14. Android VSync integer-stride pacing adapts to 30/60/90/120/144 Hz, runtime refresh changes, and Battery DPR scaling', async () => {
+  const env = createLaunchSandbox({
+    storage: createStorageMock(),
+    bootHooks: { overrideMinDurationMs: 100 },
+    withServiceWorker: true,
+    hasSwController: false,
+    nativeBridge: { isNativeBridgeReady: () => true },
+    devicePixelRatio: 2
+  });
+  await env.bootFreshLaunch();
+  env.advanceTime(250);
+  await env.flushMicrotasks();
+
+  const bridge = env.window.BarkitectGameModeBridge;
+  const parkCanvas = env.document.getElementById('park-canvas');
+
+  // Verify VSync integer-stride cadence matrix across refresh rates
+  const expectedStrides = [
+    { hz: 30, standard: 1, performance: 1, battery: 1, custom: 1 },
+    { hz: 60, standard: 1, performance: 1, battery: 2, custom: 1 },
+    { hz: 90, standard: 1, performance: 1, battery: 3, custom: 1 },
+    { hz: 120, standard: 2, performance: 1, battery: 4, custom: 2 },
+    { hz: 144, standard: 2, performance: 1, battery: 5, custom: 2 }
+  ];
+  for (const row of expectedStrides) {
+    bridge.onDisplayRefreshChanged(row.hz);
+    for (const mode of ['standard', 'performance', 'battery', 'custom']) {
+      const p = Object.assign({}, bridge.onGameModeChanged(mode));
+      assert.equal(p.estimatedRefreshHz, row.hz, `Expected estimatedRefreshHz=${row.hz} for ${mode}`);
+      assert.equal(
+        p.stride,
+        row[mode],
+        `Mode '${mode}' at ${row.hz} Hz must use VSync stride ${row[mode]} (got ${p.stride})`
+      );
+    }
+  }
+
+  // Runtime refresh-rate transitions via rolling rAF estimator (no fixed 15.2ms cutoff)
+  bridge.onGameModeChanged('standard');
+  bridge.onDisplayRefreshChanged(60);
+  assert.equal(bridge.getProfile().stride, 1);
+  // Simulate display switching dynamically to 120 Hz
+  for (let i = 0; i < 9; i++) env.stepRaf(1000 / 120);
+  assert.equal(bridge.getProfile().estimatedRefreshHz, 120);
+  assert.equal(bridge.getProfile().stride, 2, 'Standard mode must dynamically adopt stride 2 when display shifts to 120 Hz');
+  // Simulate display switching dynamically to 90 Hz (must stay stride 1 = 90 FPS, avoiding 45 FPS drop)
+  for (let i = 0; i < 9; i++) env.stepRaf(1000 / 90);
+  assert.equal(bridge.getProfile().estimatedRefreshHz, 90);
+  assert.equal(bridge.getProfile().stride, 1, 'Standard mode must stay stride 1 on 90 Hz to avoid dropping to 45 FPS');
+
+  // Verify Battery DPR capping (1.0x) vs Standard/Performance full 2.0x DPR on high-DPI displays
+  bridge.onDisplayRefreshChanged(60);
+  bridge.onGameModeChanged('standard');
+  env.stepRaf(16.67);
+  assert.equal(parkCanvas.width, 2560, 'Standard mode must render at 2.0x DPR (2560px)');
+  assert.equal(parkCanvas.height, 1440, 'Standard mode must render at 2.0x DPR (1440px)');
+
+  bridge.onGameModeChanged('battery');
+  env.stepRaf(16.67);
+  assert.equal(parkCanvas.width, 1280, 'Battery mode must cap render backbuffer at 1.0x DPR (1280px)');
+  assert.equal(parkCanvas.height, 720, 'Battery mode must cap render backbuffer at 1.0x DPR (720px)');
+  assert.equal(bridge.getProfile().skyIntervalMs, 250);
+
+  bridge.onGameModeChanged('performance');
+  env.stepRaf(16.67);
+  assert.equal(parkCanvas.width, 2560, 'Performance mode must restore 2.0x DPR (2560px)');
+  assert.equal(parkCanvas.height, 1440, 'Performance mode must restore 2.0x DPR (1440px)');
+  assert.equal(bridge.getProfile().skyIntervalMs, 83);
+});
+
+test('L15. Android 13+ GameState reporting tracks boot loading, active gameplay, modals, portrait lock, and pause with deduplication', async () => {
+  const reported = [];
+  let releaseInit = null;
+
+  const env = createLaunchSandbox({
+    storage: createStorageMock(),
+    bootHooks: {
+      overrideMinDurationMs: 6000,
+      deferInitComplete: (resolveInit) => { releaseInit = resolveInit; }
+    },
+    withServiceWorker: true,
+    hasSwController: false,
+    nativeBridge: {
+      isNativeBridgeReady: () => true,
+      reportGameState: (isLoading, mode) => {
+        reported.push({ isLoading: Boolean(isLoading), mode: String(mode) });
+      }
+    }
+  });
+
+  // 1. Boot startup: loading=true, mode=none while launch screen is active
+  await env.bootFreshLaunch();
+  assert.ok(reported.length >= 1, 'Initial loading GameState must be reported during boot');
+  assert.deepEqual(reported[reported.length - 1], { isLoading: true, mode: 'none' });
+  assert.deepEqual(
+    Object.assign({}, env.window.BarkitectGameModeBridge.getGameState()),
+    { isLoading: true, mode: 'none' }
+  );
+
+  // 2. Finish initialization & reveal park: transitions to active gameplay_interruptible
+  releaseInit();
+  env.advanceTime(6600);
+  await env.flushMicrotasks();
+  assert.equal(env.QA.getState().isBootLoading, false, 'Loading screen must finish reveal after init completes');
+  assert.deepEqual(reported[reported.length - 1], { isLoading: false, mode: 'gameplay_interruptible' });
+
+  // 3. Open non-gameplay modal (Settings -> Prices directly): transitions once to none, deduplicated
+  const countBeforeModal = reported.length;
+  env.QA.openModal('settings');
+  assert.equal(reported.length, countBeforeModal + 1);
+  assert.deepEqual(reported[reported.length - 1], { isLoading: false, mode: 'none' });
+
+  env.QA.openModal('prices');
+  assert.equal(reported.length, countBeforeModal + 1, 'Switching between modals must not emit duplicate MODE_NONE reports');
+
+  // 4. Close modal: returns to active gameplay_interruptible
+  env.QA.closeModal();
+  assert.deepEqual(reported[reported.length - 1], { isLoading: false, mode: 'gameplay_interruptible' });
+
+  // 5. Portrait-blocked overlay -> MODE_NONE -> landscape resume -> MODE_GAMEPLAY_INTERRUPTIBLE
+  env.QA.PauseManager.setPortraitBlocked(true);
+  assert.deepEqual(reported[reported.length - 1], { isLoading: false, mode: 'none' });
+  env.QA.PauseManager.setPortraitBlocked(false);
+  assert.deepEqual(reported[reported.length - 1], { isLoading: false, mode: 'gameplay_interruptible' });
+
+  // 6. Native lifecycle background pause -> MODE_NONE -> resume -> MODE_GAMEPLAY_INTERRUPTIBLE
+  env.window.BarkitectApp.setPaused(true);
+  assert.deepEqual(reported[reported.length - 1], { isLoading: false, mode: 'none' });
+  env.window.BarkitectApp.setPaused(false);
+  assert.deepEqual(reported[reported.length - 1], { isLoading: false, mode: 'gameplay_interruptible' });
+
+  // Confirm strict deduplication across entire sequence (no consecutive identical entries)
+  for (let i = 1; i < reported.length; i++) {
+    const prev = reported[i - 1];
+    const curr = reported[i];
+    assert.notDeepEqual(curr, prev, `Duplicate consecutive GameState report at index ${i}`);
+  }
+});
+
+test('L16. Simulation timing stays independent of render FPS across 30/60/90/120 Hz, irregular frames, and Game Modes while clamping long pauses', async () => {
+  const baseStorageSnapshot = makeReturningParkStorage(1).snapshot();
+
+  async function runTimeline({ mode, refreshHz, frameDeltasMs }) {
+    const env = createLaunchSandbox({
+      storage: createStorageMock(baseStorageSnapshot),
+      bootHooks: { overrideMinDurationMs: 6000 },
+      withServiceWorker: true,
+      hasSwController: false,
+      nativeBridge: { isNativeBridgeReady: () => true }
+    });
+    await env.bootFreshLaunch();
+    env.advanceTime(6600);
+    await env.flushMicrotasks();
+    assert.equal(env.QA.getState().isBootLoading, false, 'Boot loading must complete before timed simulation run');
+
+    const bridge = env.window.BarkitectGameModeBridge;
+    bridge.onDisplayRefreshChanged(refreshHz);
+    bridge.onGameModeChanged(mode);
+
+    const st = env.QA.getState();
+    st.simSpeed = 1;
+    // Align frame clock before starting timed measurement
+    env.stepRaf(0);
+
+    let renderCount = 0;
+    const origRender = env.ParkRenderer.render;
+    env.ParkRenderer.render = function (...args) {
+      renderCount += 1;
+      return origRender.apply(this, args);
+    };
+
+    const startTotalDays = st.dayNumber + st.dayProgress;
+    for (const dt of frameDeltasMs) {
+      env.stepRaf(dt);
+    }
+    const endTotalDays = st.dayNumber + st.dayProgress;
+    env.ParkRenderer.render = origRender;
+
+    return {
+      env,
+      dayAdvance: endTotalDays - startTotalDays,
+      renderCount,
+      frameCount: frameDeltasMs.length
+    };
+  }
+
+  const makeUniform = (hz, seconds = 10) => {
+    const count = Math.round(hz * seconds);
+    return Array.from({ length: count }, () => 1000 / hz);
+  };
+  // Exact 10,000 ms composed of irregular foreground frame deltas including >50ms hitches (75ms, 95ms, 105ms, 120ms)
+  const irregularCycle = [10, 18, 42, 75, 120, 35, 95, 105]; // sums to 500 ms
+  const irregular10s = Array.from({ length: 20 }, () => irregularCycle).flat();
+
+  const baseline60Std = await runTimeline({ mode: 'standard', refreshHz: 60, frameDeltasMs: makeUniform(60) });
+  assert.ok(baseline60Std.dayAdvance > 0.01, 'Baseline 60 Hz Standard simulation must advance game time');
+
+  const scenarios = [
+    { name: '30 Hz Standard', mode: 'standard', refreshHz: 30, frameDeltasMs: makeUniform(30) },
+    { name: '30 Hz Battery', mode: 'battery', refreshHz: 30, frameDeltasMs: makeUniform(30) },
+    { name: '60 Hz Battery', mode: 'battery', refreshHz: 60, frameDeltasMs: makeUniform(60) },
+    { name: '90 Hz Standard', mode: 'standard', refreshHz: 90, frameDeltasMs: makeUniform(90) },
+    { name: '90 Hz Performance', mode: 'performance', refreshHz: 90, frameDeltasMs: makeUniform(90) },
+    { name: '90 Hz Battery', mode: 'battery', refreshHz: 90, frameDeltasMs: makeUniform(90) },
+    { name: '120 Hz Standard', mode: 'standard', refreshHz: 120, frameDeltasMs: makeUniform(120) },
+    { name: '120 Hz Performance', mode: 'performance', refreshHz: 120, frameDeltasMs: makeUniform(120) },
+    { name: '120 Hz Battery', mode: 'battery', refreshHz: 120, frameDeltasMs: makeUniform(120) },
+    { name: 'Irregular (>50ms hitches) Standard', mode: 'standard', refreshHz: 60, frameDeltasMs: irregular10s },
+    { name: 'Irregular (>50ms hitches) Battery', mode: 'battery', refreshHz: 60, frameDeltasMs: irregular10s }
+  ];
+
+  const results = new Map();
+  for (const sc of scenarios) {
+    const res = await runTimeline(sc);
+    results.set(sc.name, res);
+    assert.ok(
+      Math.abs(res.dayAdvance - baseline60Std.dayAdvance) < 0.0005,
+      `${sc.name} simulation elapsed time (${res.dayAdvance.toFixed(6)}) must match 60 Hz Standard (${baseline60Std.dayAdvance.toFixed(6)}) without discarding time`
+    );
+  }
+
+  // Verify render throttling reduces draw calls as designed while simulation remained identical
+  assert.equal(baseline60Std.renderCount, 600, '60 Hz Standard renders every frame (60 FPS)');
+  assert.equal(results.get('60 Hz Battery').renderCount, 300, '60 Hz Battery renders half of frames (30 FPS)');
+  assert.equal(results.get('90 Hz Standard').renderCount, 900, '90 Hz Standard renders at native 90 FPS (stride 1)');
+  assert.equal(results.get('90 Hz Battery').renderCount, 300, '90 Hz Battery renders 1/3 of frames (30 FPS)');
+  assert.equal(results.get('120 Hz Performance').renderCount, 1200, '120 Hz Performance renders native 120 FPS (stride 1)');
+  assert.equal(results.get('120 Hz Standard').renderCount, 600, '120 Hz Standard renders 1/2 of frames (60 FPS)');
+  assert.equal(results.get('120 Hz Battery').renderCount, 300, '120 Hz Battery renders 1/4 of frames (30 FPS)');
+
+  // Verify long pause clamping (5000 ms gap caps at MAX_FOREGROUND_CATCHUP = 0.25s, never jumps 5s)
+  const pauseEnv = baseline60Std.env;
+  const st = pauseEnv.QA.getState();
+  const perSecondDayRate = baseline60Std.dayAdvance / 10;
+  const beforeLongGap = st.dayNumber + st.dayProgress;
+  pauseEnv.stepRaf(5000);
+  const longGapDelta = (st.dayNumber + st.dayProgress) - beforeLongGap;
+  assert.ok(
+    Math.abs(longGapDelta - perSecondDayRate * 0.25) < 0.0005,
+    `5000 ms stall must clamp cleanly to 0.25s catch-up (got ${(longGapDelta / perSecondDayRate).toFixed(3)}s)`
+  );
+
+  // Verify backgrounded app advances 0s of simulation time
+  pauseEnv.window.BarkitectApp.setPaused(true);
+  const beforeBgGap = st.dayNumber + st.dayProgress;
+  pauseEnv.stepRaf(5000);
+  const bgGapDelta = (st.dayNumber + st.dayProgress) - beforeBgGap;
+  assert.equal(bgGapDelta, 0, 'Backgrounded app must advance zero simulation time');
 });
