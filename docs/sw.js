@@ -2,7 +2,7 @@
 // matching /^barkitect-pwa-v\d+$/. This relies on the naming-convention assumption
 // that no unrelated same-origin application intentionally uses "barkitect-pwa-v<number>".
 const CACHE_PREFIX = 'barkitect-pwa-v';
-const CACHE_NAME = 'barkitect-pwa-v48';
+const CACHE_NAME = 'barkitect-pwa-v49';
 const OWNED_CACHE_PATTERN = /^barkitect-pwa-v\d+$/;
 
 const CORE_PRECACHE_ASSETS = [

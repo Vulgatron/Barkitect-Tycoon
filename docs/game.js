@@ -5259,7 +5259,7 @@
         <button class="build-card" data-act="openModal" data-modal="prices"><div class="build-title">🏷 Park Prices</div><div class="build-sub">Admission, rides &amp; shops</div><div class="build-price">Adjust</div></button>
         <button class="build-card" data-act="openModal" data-modal="ledger"><div class="build-title">Finance Ledger</div><div class="build-sub">Fines today: +$${park.todayIncome.fines || 0}</div><div class="build-price">Open</div></button>
         <button class="build-card" data-act="openModal" data-modal="banned"><div class="build-title">Banned &amp; Appeals</div><div class="build-sub">${pendingAppeals > 0 ? `${pendingAppeals} pending appeal(s)!` : `${bannedTotal} banned guests`}</div><div class="build-price">${pendingAppeals > 0 ? 'Review' : 'Open'}</div></button>
-        <button class="build-card" data-act="openModal" data-modal="analytics"><div class="build-title">7-Day Analytics</div><div class="build-sub">Growth &amp; profit trend</div><div class="build-price">View</div></button>`;
+        <button class="build-card" data-act="openModal" data-modal="analytics"><div class="build-title">30-Day Analytics</div><div class="build-sub">Growth &amp; profit trend</div><div class="build-price">View</div></button>`;
     }
 
     strip.innerHTML = html;
@@ -5874,7 +5874,10 @@
         iconEl.className = `modal-icon-ring ${iconCls || ''}`;
       }
       title.textContent = ttl;
-      if (subEl) subEl.textContent = subtitle || '';
+      if (subEl) {
+        subEl.textContent = subtitle || '';
+        subEl.classList.toggle('hidden', !subtitle);
+      }
     };
 
     const avatarColors = ['#58cc7b', '#38bdf8', '#f4b942', '#a855f7', '#fb7185', '#2dd4bf', '#f59e0b'];
@@ -6495,7 +6498,7 @@
                             <div class="fg-meta">${escapeHtml(p.handle || '@parkguest')} • ${escapeHtml(p.breed || 'Dog Lover')} • Day ${Number(p.day) || 1}</div>
                           </div>
                         </div>
-                        <span class="barkfeed-stars" style="color:#f4b942;font-size:12px;font-weight:700;letter-spacing:0;white-space:nowrap">${reviewBarksStr}</span>
+                        <span class="barkfeed-stars">${reviewBarksStr}</span>
                       </div>
                       <div style="font-size:13px;line-height:1.45">${escapeHtml(p.text)}</div>
                       ${tags.length > 0 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:#7dd3fc">${tags.map((t) => `<span>${escapeHtml(t)}</span>`).join('')}</div>` : ''}
@@ -6976,7 +6979,7 @@
     } else if (kind === 'gallery') {
       state.unreadPhotos = 0;
       updateHud();
-      title.textContent = `BarkCam Album (${state.savedPhotos.length})`;
+      setHeader('🖼', 'sky', `BarkCam Album (${state.savedPhotos.length})`, `${theme.name} • Captured park snapshots`);
       body.innerHTML = state.savedPhotos.length === 0
         ? '<p>Tap 📷 Cam on the Side Rail to snap photos of dogs zooming down rides!</p>'
         : `<div class="photo-gallery-grid">${state.savedPhotos.map((ph) => {
@@ -7438,7 +7441,7 @@
         closeModal();
         return;
       }
-      title.textContent = 'Repeat Offender — 4th Ban Escalation';
+      setHeader('⚖', 'coral', 'Repeat Offender — 4th Ban Escalation', `${rec.ownerName} & ${rec.dogName} • Mandatory sentencing decision`);
       body.innerHTML = `
         <div class="ui-card warn">
           <div class="ui-row">
@@ -7490,7 +7493,7 @@
         closeModal();
         return;
       }
-      title.textContent = `Month ${sum.monthNumber} Guest Feedback Summary`;
+      setHeader('📋', 'gold', `Month ${sum.monthNumber} Guest Feedback Summary`, `${theme.name} • Days ${Number(sum.startDay) || 1}–${Number(sum.endDay) || 30}`);
       const sentCls = sum.sentimentScore >= 78 ? 'green' : sum.sentimentScore >= 58 ? 'sky' : sum.sentimentScore >= 42 ? 'gold' : 'coral';
       const topPraise = Array.isArray(sum.topPraise) ? sum.topPraise : [];
       const recComplaints = Array.isArray(sum.recurringComplaints) ? sum.recurringComplaints : [];
