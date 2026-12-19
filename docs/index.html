@@ -72,6 +72,18 @@
       var lastW = 0;
       var lastH = 0;
       var orientationClassOwner = 'bootstrap';
+      var STARTUP_GRACE_MS = 220;
+
+      function getNowMs() {
+        try {
+          if (window.performance && typeof window.performance.now === 'function') {
+            return window.performance.now();
+          }
+        } catch (_) {}
+        return Date.now();
+      }
+
+      var startupGraceUntilTs = getNowMs() + STARTUP_GRACE_MS;
 
       function getOrientationHint() {
         try {
@@ -93,9 +105,15 @@
 
       function applyBootstrapOrientationClasses(isPortrait) {
         if (orientationClassOwner !== 'bootstrap') return;
+        var effectivePortrait = !!isPortrait;
+        if (!effectivePortrait) {
+          startupGraceUntilTs = 0;
+        } else if (getOrientationHint() === 'landscape' && getNowMs() < startupGraceUntilTs) {
+          effectivePortrait = false;
+        }
         if (root && root.classList && typeof root.classList.toggle === 'function') {
-          root.classList.toggle('vp-portrait', !!isPortrait);
-          root.classList.toggle('vp-landscape', !isPortrait);
+          root.classList.toggle('vp-portrait', effectivePortrait);
+          root.classList.toggle('vp-landscape', !effectivePortrait);
         }
       }
 
@@ -164,6 +182,7 @@
         }
         var m = measure();
         var changed = force || m.w !== lastW || m.h !== lastH;
+        applyBootstrapOrientationClasses(m.w <= m.h);
         if (changed) {
           lastW = m.w;
           lastH = m.h;
@@ -171,7 +190,6 @@
             root.style.setProperty('--vp-w', m.w + 'px');
             root.style.setProperty('--vp-h', m.h + 'px');
           }
-          applyBootstrapOrientationClasses(m.w <= m.h);
           for (var i = 0; i < listeners.length; i++) {
             try { listeners[i](m); } catch (_) {}
           }

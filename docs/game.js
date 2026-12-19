@@ -9104,7 +9104,6 @@
 
       let lastResumeTriggerTs = -1000;
       function handleBackgroundPause() {
-        if (appBackgrounded) return;
         appBackgrounded = true;
         syncAndroidGameState();
         if (!state.isBootLoading) saveState(true);

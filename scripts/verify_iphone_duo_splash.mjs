@@ -614,22 +614,29 @@ test('ID6. iOS standalone landscape cold launch with stale portrait innerWidth r
   assert.equal(envLegacy.document.documentElement.classList.contains('vp-landscape'), true);
 });
 
-test('ID7. Landscape visualViewport is never falsely blocked by stale matchMedia(max-aspect-ratio: 1/1)', async () => {
+test('ID7. Stale portrait layout viewport (430x820) and portrait matchMedia never falsely block live landscape visualViewport (1024x820)', async () => {
   const env = createIphoneDuoSandbox({
-    innerWidth: 1024,
+    innerWidth: 430,
     innerHeight: 820,
+    clientWidth: 430,
+    clientHeight: 820,
     vvWidth: 1024,
     vvHeight: 820,
     orientationType: 'landscape-primary',
     stalePortraitMatchMedia: true,
     bootHooks: { overrideMinDurationMs: 2600 }
   });
-  assert.equal(env.earlyVpAfterBootstrap.w, '1024px');
-  assert.equal(env.earlyVpAfterBootstrap.h, '820px');
-  assert.equal(env.earlyVpAfterBootstrap.hasVpLandscape, true);
+  assert.equal(env.earlyVpAfterBootstrap.w, '1024px', 'Early bootstrap must resolve viewport width to 1024px');
+  assert.equal(env.earlyVpAfterBootstrap.h, '820px', 'Early bootstrap must resolve viewport height to 820px');
+  assert.equal(env.earlyVpAfterBootstrap.hasVpLandscape, true, 'Early bootstrap must set html.vp-landscape immediately');
+  assert.equal(env.earlyVpAfterBootstrap.hasVpPortrait, false);
 
   await env.boot();
-  assert.equal(env.QA.getState().isPortraitBlocked, false, 'Measured landscape dimensions must override stale max-aspect-ratio media query');
+  assert.equal(env.QA.getState()._vpW, 1024, 'Runtime resolved width must be 1024');
+  assert.equal(env.QA.getState()._vpH, 820, 'Runtime resolved height must be 820');
+  assert.equal(env.cssVars.get('--vp-w'), '1024px');
+  assert.equal(env.cssVars.get('--vp-h'), '820px');
+  assert.equal(env.QA.getState().isPortraitBlocked, false, 'Measured landscape visualViewport must override stale layout viewport and portrait matchMedia');
   assert.equal(env.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true);
   assert.equal(env.document.documentElement.classList.contains('vp-landscape'), true);
   assert.equal(env.document.documentElement.classList.contains('vp-portrait'), false);
@@ -665,4 +672,121 @@ test('ID8. Height-changing foldable unfold recovers landscape visualViewport eve
   assert.equal(env.document.documentElement.classList.contains('vp-landscape'), true);
   assert.equal(env.document.documentElement.classList.contains('vp-portrait'), false);
 });
+
+test('ID9. Early bootstrap prevents cold-launch portrait overlay flicker before and after runtime startup while preserving genuine portrait & rotation enforcement', async () => {
+  function isOverlayEffectivelyVisible(env) {
+    const rootCls = env.document.documentElement.classList;
+    const overlayCls = env.document.getElementById('portrait-rotate-overlay').classList;
+    const mqPortrait = env.window.matchMedia('(max-aspect-ratio: 1/1)').matches;
+    if (rootCls.contains('vp-landscape')) return false;
+    if (mqPortrait && !rootCls.contains('vp-landscape')) return true;
+    return !overlayCls.contains('hidden');
+  }
+
+  // Case A: Cold launch where BOTH window and visualViewport temporarily report portrait (430x932),
+  // matchMedia reports portrait, and hardware orientation already reports landscape-primary.
+  const envGrace = createIphoneDuoSandbox({
+    innerWidth: 430,
+    innerHeight: 932,
+    clientWidth: 430,
+    clientHeight: 932,
+    vvWidth: 430,
+    vvHeight: 932,
+    orientationType: 'landscape-primary',
+    stalePortraitMatchMedia: true,
+    bootHooks: { overrideMinDurationMs: 2600 }
+  });
+  // BEFORE runtime startup (bootstrap owns orientation classes): overlay MUST NOT flash visible
+  assert.equal(envGrace.window.BarkitectViewport.getOrientationClassOwner(), 'bootstrap');
+  assert.equal(envGrace.earlyVpAfterBootstrap.hasVpLandscape, true, 'Early bootstrap must suppress premature portrait class during 220ms cold-launch grace');
+  assert.equal(envGrace.earlyVpAfterBootstrap.hasVpPortrait, false);
+  assert.equal(isOverlayEffectivelyVisible(envGrace), false, 'Portrait overlay must remain hidden BEFORE runtime startup during cold-launch grace');
+
+  // AFTER runtime startup (within grace window): overlay stays hidden, runtime claims ownership
+  await envGrace.boot();
+  assert.equal(envGrace.window.BarkitectViewport.getOrientationClassOwner(), 'runtime');
+  assert.equal(envGrace.QA.getState().isPortraitBlocked, false);
+  assert.equal(isOverlayEffectivelyVisible(envGrace), false, 'Portrait overlay must remain hidden AFTER runtime startup while waiting for landscape frame');
+
+  // Landscape dimensions arrive at 80ms -> settles cleanly with zero overlay flicker
+  envGrace.advanceTime(80);
+  envGrace.setViewport(932, 430, { orientationType: 'landscape-primary', stalePortraitMatchMedia: false });
+  assert.equal(envGrace.cssVars.get('--vp-w'), '932px');
+  assert.equal(envGrace.cssVars.get('--vp-h'), '430px');
+  assert.equal(envGrace.QA.getState().isPortraitBlocked, false);
+  assert.equal(isOverlayEffectivelyVisible(envGrace), false);
+
+  // Case B: Persistent portrait after cold-launch grace expires -> runtime MUST enforce portrait mode
+  const envPersist = createIphoneDuoSandbox({
+    innerWidth: 430,
+    innerHeight: 932,
+    vvWidth: 430,
+    vvHeight: 932,
+    orientationType: 'landscape-primary',
+    stalePortraitMatchMedia: true,
+    bootHooks: { overrideMinDurationMs: 2600 }
+  });
+  assert.equal(isOverlayEffectivelyVisible(envPersist), false, 'Deferred at t=0 before runtime startup');
+  await envPersist.boot();
+  assert.equal(isOverlayEffectivelyVisible(envPersist), false, 'Still deferred at t=0 right after runtime startup');
+  envPersist.advanceTime(280);
+  assert.equal(envPersist.QA.getState().isPortraitBlocked, true, 'Runtime must enforce portrait block once 220ms grace expires');
+  assert.equal(envPersist.document.documentElement.classList.contains('vp-portrait'), true);
+  assert.equal(envPersist.document.documentElement.classList.contains('vp-landscape'), false);
+  assert.equal(isOverlayEffectivelyVisible(envPersist), true, 'Overlay must become visible once grace expires on persistent portrait');
+
+  // Case C: Bootstrap-only grace expiry (even if runtime has not booted yet by 280ms)
+  const envBootExpiry = createIphoneDuoSandbox({
+    innerWidth: 430,
+    innerHeight: 932,
+    vvWidth: 430,
+    vvHeight: 932,
+    orientationType: 'landscape-primary',
+    stalePortraitMatchMedia: true
+  });
+  assert.equal(isOverlayEffectivelyVisible(envBootExpiry), false);
+  envBootExpiry.advanceTime(280);
+  assert.equal(envBootExpiry.window.BarkitectViewport.getOrientationClassOwner(), 'bootstrap');
+  assert.equal(envBootExpiry.document.documentElement.classList.contains('vp-portrait'), true);
+  assert.equal(isOverlayEffectivelyVisible(envBootExpiry), true, 'Bootstrap settle timer must enforce portrait if dimensions stay portrait past 220ms');
+
+  // Case D: Genuine portrait cold launch (portrait-primary) MUST show overlay immediately before AND after runtime startup (no grace)
+  const envGenuine = createIphoneDuoSandbox({
+    innerWidth: 430,
+    innerHeight: 932,
+    vvWidth: 430,
+    vvHeight: 932,
+    orientationType: 'portrait-primary',
+    stalePortraitMatchMedia: true,
+    bootHooks: { overrideMinDurationMs: 2600 }
+  });
+  assert.equal(envGenuine.earlyVpAfterBootstrap.hasVpPortrait, true, 'Genuine portrait cold launch must set html.vp-portrait immediately');
+  assert.equal(envGenuine.earlyVpAfterBootstrap.hasVpLandscape, false);
+  assert.equal(isOverlayEffectivelyVisible(envGenuine), true, 'Genuine portrait must show overlay immediately BEFORE runtime startup');
+  await envGenuine.boot();
+  assert.equal(envGenuine.QA.getState().isPortraitBlocked, true);
+  assert.equal(isOverlayEffectivelyVisible(envGenuine), true, 'Genuine portrait must keep overlay visible AFTER runtime startup');
+
+  // Case E: Normal rotation from landscape to portrait within 40ms of cold launch must NOT wait for startup grace
+  const envRotate = createIphoneDuoSandbox({
+    innerWidth: 932,
+    innerHeight: 430,
+    vvWidth: 932,
+    vvHeight: 430,
+    orientationType: 'landscape-primary',
+    bootHooks: { overrideMinDurationMs: 2600 }
+  });
+  assert.equal(isOverlayEffectivelyVisible(envRotate), false);
+  envRotate.advanceTime(40);
+  envRotate.setViewport(430, 932, {
+    vvWidth: 430,
+    vvHeight: 932,
+    orientationType: 'landscape-primary',
+    stalePortraitMatchMedia: true,
+    orientationChange: true
+  });
+  assert.equal(envRotate.document.documentElement.classList.contains('vp-portrait'), true, 'Initial landscape clears startup grace so normal portrait rotation blocks immediately');
+  assert.equal(isOverlayEffectivelyVisible(envRotate), true);
+});
+
 
