@@ -1292,7 +1292,7 @@ test('B23. 60-day Staffed Mid-Game Park simulation (Paid Ride + Treat Stand + 3 
   );
 });
 
-test('B24. 60-day High-Expansion Park simulation (Multiple Paid Rides, Concessions, 5 Staff, Fair Pricing)', () => {
+test('B24. 60-day High-Expansion Park simulation (Multiple Paid Rides, Concessions, 6 Staff, Fair Pricing)', () => {
   const env = bootGameEnv({ rngSeed: 3003 });
   const { st, park } = env.setupSandboxPark({ cash: 15000 });
   park.rating = 4.0;
