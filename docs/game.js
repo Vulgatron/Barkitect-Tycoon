@@ -1326,6 +1326,7 @@
       activeTab: 'paths',
       dockExpanded: false,
       railCollapsed: false,
+      cameraControlsExpanded: false,
       tutorialStep: 0,
       tutorialViewStep: 0,
       tutorialV2: true,
@@ -4282,13 +4283,26 @@
     document.getElementById('dock-panel').classList.toggle('hidden', !state.dockExpanded);
     document.getElementById('dock-expand-pill').classList.toggle('hidden', state.dockExpanded || !isNarrow);
 
-    // Rail collapsed class
+    // Rail collapsed & dock-open classes
     const app = document.getElementById('app');
     app.classList.toggle('rail-collapsed', state.railCollapsed);
+    app.classList.toggle('dock-open', !!state.dockExpanded);
     document.getElementById('side-rail').classList.toggle('hidden', state.railCollapsed || state.isPhotoMode);
     document.getElementById('side-rail-pull').classList.toggle('hidden', !state.railCollapsed || state.isPhotoMode);
     const pendingAppeals = (park.bannedGuests || []).filter((r) => !!r.activeAppeal).length;
     document.getElementById('rail-pull-dot').classList.toggle('hidden', invAlerts + park.unreadSocial + pendingAppeals + staffAlerts <= 0);
+
+    // Collapsible small-screen camera controls drawer (auto-open during Tutorial Step 2: 3D Camera)
+    const compassCluster = document.getElementById('compass-cluster');
+    const compassExpandBtn = document.getElementById('compass-expand-btn');
+    const forceCameraOpen = isTutorialActive() && state.tutorialStep === 1 && !state.tutorialAwaitingContinue;
+    const cameraExpanded = !!(state.cameraControlsExpanded || forceCameraOpen);
+    if (compassCluster && compassCluster.classList) {
+      compassCluster.classList.toggle('is-expanded', cameraExpanded);
+    }
+    if (compassExpandBtn && compassExpandBtn.setAttribute) {
+      compassExpandBtn.setAttribute('aria-expanded', cameraExpanded ? 'true' : 'false');
+    }
 
     // Hide install button if already installed standalone
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -5488,6 +5502,13 @@
     const park = activePark();
     const sel = state.inspector;
     if (!sel) { card.classList.add('hidden'); return; }
+    if (state.cameraControlsExpanded) {
+      state.cameraControlsExpanded = false;
+      const compassCluster = document.getElementById('compass-cluster');
+      const compassExpandBtn = document.getElementById('compass-expand-btn');
+      if (compassCluster && compassCluster.classList) compassCluster.classList.remove('is-expanded');
+      if (compassExpandBtn && compassExpandBtn.setAttribute) compassExpandBtn.setAttribute('aria-expanded', 'false');
+    }
     card.classList.remove('hidden');
 
     if (sel.kind === 'entrance') {
@@ -8038,6 +8059,18 @@
       }).join('');
     };
     document.getElementById('weather-close-btn').onclick = () => document.getElementById('weather-popover').classList.add('hidden');
+
+    const compassExpandBtn = document.getElementById('compass-expand-btn');
+    if (compassExpandBtn) {
+      compassExpandBtn.onclick = (e) => {
+        if (e && e.stopPropagation) e.stopPropagation();
+        state.cameraControlsExpanded = !state.cameraControlsExpanded;
+        if (state.cameraControlsExpanded && Barkedore && typeof Barkedore.closeAssistant === 'function') {
+          Barkedore.closeAssistant();
+        }
+        updateHud();
+      };
+    }
 
     document.getElementById('compass-reset-btn').onclick = () => {
       const cam = activePark().camera;

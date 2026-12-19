@@ -1005,6 +1005,22 @@ button.chip {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
 }
 
+.compass-primary,
+.compass-drawer,
+.compass-group {
+  display: contents;
+}
+
+.compass-expand-btn {
+  display: none;
+  color: var(--meadow-light);
+  border-color: rgba(134, 239, 172, 0.38);
+}
+
+.compass-expand-ico {
+  transition: transform 0.18s ease;
+}
+
 .compass-dial {
   width: 36px;
   height: 36px;
@@ -3438,47 +3454,503 @@ button.chip {
   50% { box-shadow: 0 0 0 5px rgba(125, 211, 252, 0.95), 0 0 24px rgba(244, 185, 66, 0.9); }
 }
 
-/* Compact Mobile Landscape Safety (phones in landscape <= 440px height or <= 840px width) */
-@media (max-height: 440px), (max-width: 840px) {
+/* ============================================================================
+ * SMALL-SCREEN & MOBILE LANDSCAPE DECLUTTERING LAYOUT
+ * Applies on short landscape phones (<= 500px height) and compact widths (<= 900px)
+ * while leaving desktop & large-tablet layouts untouched.
+ * ============================================================================ */
+@media (max-height: 500px), (max-width: 900px) {
+  :root {
+    --rail-width: 64px;
+  }
+
+  /* Slimmer Left Side Rail with Better Gesture-Bar Clearance */
+  .side-rail {
+    top: calc(var(--safe-top) + 6px);
+    bottom: calc(var(--safe-bottom) + 10px);
+    left: calc(var(--safe-left) + 6px);
+    padding: 5px 4px;
+    border-radius: 15px;
+  }
+  .rail-header-btn {
+    padding: 4px 6px;
+    margin-bottom: 4px;
+    border-radius: 9px;
+  }
+  .rail-scroll {
+    gap: 3px;
+    padding-bottom: 6px;
+  }
+  .rail-section-label {
+    font-size: 8px;
+    letter-spacing: 0.7px;
+    padding-top: 1px;
+  }
+  .rail-divider {
+    margin: 2px 3px;
+  }
+  .rail-btn {
+    min-height: 40px;
+    padding: 3px 2px;
+    border-radius: 10px;
+    gap: 1px;
+  }
+  .rail-svg {
+    width: 17px;
+    height: 17px;
+  }
+  .rail-lbl {
+    font-size: 9.5px;
+  }
+  .rail-badge {
+    top: 1px;
+    right: 2px;
+    min-width: 15px;
+    height: 14px;
+    font-size: 8.5px;
+  }
+  .side-rail-pull {
+    width: 28px;
+    min-height: 76px;
+    border-radius: 12px;
+    gap: 4px;
+  }
+
+  /* Reclaim Top-Left & Bottom-Left Corner Space When Rail Is Collapsed */
+  .app-root.rail-collapsed .top-hud,
+  .app-root.rail-collapsed .bottom-dock,
+  .app-root.rail-collapsed .popover-card {
+    left: calc(var(--safe-left) + 8px);
+  }
+  .app-root.rail-collapsed .barkedore-tutorial-wrap {
+    margin-left: 34px;
+  }
+
+  /* Compact, Non-Crowding Top HUD */
+  .top-hud {
+    top: calc(var(--safe-top) + 6px);
+    left: calc(var(--safe-left) + var(--rail-width) + 10px);
+    right: calc(var(--safe-right) + 8px);
+    gap: 4px;
+  }
+  .top-hud-row {
+    gap: 6px;
+  }
+  .hud-pill {
+    gap: 4px;
+    padding: 3px 5px;
+    border-radius: 13px;
+  }
+  .hud-left-pill {
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+  .hud-right-pill {
+    flex-shrink: 0;
+  }
+  .chip {
+    padding: 4px 7px;
+    font-size: 11px;
+    border-radius: 9px;
+    gap: 3px;
+  }
+  .chip-park {
+    min-width: 0;
+    max-width: 168px;
+  }
+  #hud-park-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .star-bar {
+    width: 24px;
+    height: 4px;
+  }
+  .speed-btn {
+    padding: 3px 6px;
+    font-size: 10.5px;
+  }
+
+  /* Slim Action Banners & Floating Toasts (Clear of Right Compass Pill) */
+  .banner {
+    padding: 4px 10px;
+    gap: 6px;
+    font-size: 11px;
+    border-radius: 10px;
+    max-width: calc(100% - 58px);
+  }
+  .banner-btn {
+    padding: 4px 8px;
+    min-height: 26px;
+    font-size: 10.5px;
+  }
+  .banner-toast {
+    padding: 4px 11px;
+    font-size: 11px;
+  }
+
+  /* Collapsible Right Camera / Compass Cluster with Horizontal Leftward Flyout */
+  .compass-cluster {
+    top: calc(var(--safe-top) + 46px);
+    right: calc(var(--safe-right) + 8px);
+    z-index: 29;
+  }
+  .compass-card {
+    flex-direction: row-reverse;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .compass-primary {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 5px 4px;
+    border-radius: 14px;
+    background: var(--hud-scrim);
+    border: 1px solid var(--hud-border);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+    flex-shrink: 0;
+  }
+  .compass-dial {
+    width: 34px;
+    height: 34px;
+  }
+  .compass-deg {
+    font-size: 9.5px;
+    line-height: 1.05;
+  }
+  .compass-expand-btn {
+    display: inline-flex;
+    width: 28px;
+    height: 28px;
+  }
+  .compass-cluster.is-expanded .compass-expand-btn {
+    background: rgba(74, 222, 128, 0.22);
+    border-color: var(--meadow);
+    color: var(--meadow);
+  }
+  .compass-cluster.is-expanded .compass-expand-ico {
+    transform: rotate(180deg);
+  }
+  .compass-drawer {
+    display: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 14px;
+    background: var(--hud-scrim);
+    border: 1px solid var(--hud-border);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.44);
+    max-width: calc(100vw - var(--safe-left) - var(--safe-right) - var(--rail-width) - 74px);
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .compass-drawer::-webkit-scrollbar {
+    display: none;
+  }
+  .compass-cluster.is-expanded .compass-drawer {
+    display: flex;
+    animation: barkedoreBubbleIn 0.16s ease both;
+  }
+  .compass-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .compass-group .mini-circle-btn,
+  .compass-rot-row .mini-circle-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 13px;
+  }
+  .compass-rot-row {
+    gap: 4px;
+  }
+  .compass-sep {
+    width: 1px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+  .compass-eye-btn {
+    min-width: 36px;
+    height: 26px;
+    font-size: 10px;
+  }
+  .compass-zoom {
+    min-width: 26px;
+    text-align: center;
+  }
+
+  /* Compact Bottom Construction Dock */
+  .bottom-dock {
+    bottom: calc(var(--safe-bottom) + 10px);
+    left: calc(var(--safe-left) + var(--rail-width) + 10px);
+    right: calc(var(--safe-right) + 8px);
+  }
+  .dock-panel {
+    padding: 5px 8px;
+    border-radius: 14px;
+  }
+  .dock-strip-header {
+    margin-bottom: 4px;
+  }
+  .dock-strip-title {
+    font-size: 9.5px;
+  }
+  .dock-hide-btn {
+    padding: 2px 8px;
+    min-height: 24px;
+    font-size: 10px;
+  }
+  .dock-items-strip {
+    gap: 6px;
+    padding-bottom: 1px;
+  }
+  .build-card {
+    min-width: 112px;
+    max-width: 146px;
+    padding: 5px 8px;
+    gap: 2px;
+    border-radius: 10px;
+  }
+  .build-title {
+    font-size: 11px;
+  }
+  .build-sub {
+    font-size: 9.5px;
+  }
+  .build-price {
+    font-size: 10.5px;
+  }
+
+  /* Compact Tutorial Card + Barkedore Companion (Dock-Aware Height Cap) */
   .barkedore-tutorial-wrap {
     gap: 6px;
-    max-width: min(468px, 100%);
+    max-width: min(440px, calc(100% - 56px));
   }
   .barkedore-tutorial-avatar {
-    width: 62px;
-    height: 80px;
-    margin-bottom: -3px;
+    width: 54px;
+    height: 70px;
+    margin-bottom: -2px;
   }
   .barkedore-speech-bubble::before {
-    bottom: 16px;
-    width: 11px;
-    height: 11px;
+    bottom: 14px;
+    width: 10px;
+    height: 10px;
     left: -6px;
   }
+  .tutorial-card {
+    padding: 6px 10px;
+    gap: 3px;
+    border-radius: 13px;
+    max-height: calc(var(--vp-h, 100dvh) - var(--safe-top) - var(--safe-bottom) - 66px);
+    overflow-y: auto;
+  }
+  .app-root.dock-open .tutorial-card {
+    max-height: calc(var(--vp-h, 100dvh) - var(--safe-top) - var(--safe-bottom) - 160px);
+  }
+  .tutorial-body {
+    font-size: 11px;
+    line-height: 1.32;
+  }
+  .tutorial-confirm-row,
+  .tutorial-nav-row {
+    margin-top: 2px;
+    padding-top: 4px;
+  }
+  .tutorial-confirm-btn {
+    padding: 5px 14px;
+    font-size: 11.5px;
+  }
+  .tutorial-nav-btn {
+    padding: 4px 9px;
+    min-height: 26px;
+    font-size: 10.5px;
+  }
+
+  /* Barkedore Assistant FAB & Panel (Zero Overlap with Camera Pill or Dock) */
   .barkedore-assistant-fab {
     padding: 4px;
     right: calc(var(--safe-right) + 8px);
-    bottom: calc(var(--safe-bottom) + 56px);
+    bottom: calc(var(--safe-bottom) + 10px);
+    min-width: 46px;
+    min-height: 46px;
+  }
+  .barkedore-fab-avatar {
+    width: 36px;
+    height: 36px;
   }
   .barkedore-assistant-fab.dock-raised {
-    bottom: calc(var(--safe-bottom) + 150px);
+    bottom: calc(var(--safe-bottom) + 100px);
   }
   .barkedore-fab-label {
     display: none;
   }
   .barkedore-assistant-panel {
-    right: calc(var(--safe-right) + 8px);
-    bottom: calc(var(--safe-bottom) + 110px);
-    width: min(332px, calc(100vw - var(--safe-left) - var(--safe-right) - 16px));
-    padding: 9px 10px;
+    right: calc(var(--safe-right) + 58px);
+    bottom: calc(var(--safe-bottom) + 10px);
+    width: min(320px, calc(100vw - var(--safe-left) - var(--safe-right) - 134px));
+    max-height: calc(var(--vp-h, 100dvh) - var(--safe-top) - var(--safe-bottom) - 62px);
+    padding: 8px 10px;
     gap: 6px;
   }
   .barkedore-assistant-panel.dock-raised {
-    bottom: calc(var(--safe-bottom) + 202px);
+    bottom: calc(var(--safe-bottom) + 100px);
+    max-height: calc(var(--vp-h, 100dvh) - var(--safe-top) - var(--safe-bottom) - 152px);
+  }
+  .barkedore-assistant-avatar {
+    width: 40px;
+    height: 40px;
   }
   .barkedore-assistant-tip {
     font-size: 11.5px;
     padding: 7px 9px;
+    line-height: 1.36;
+  }
+  .bd-topic-chip {
+    padding: 4px 8px;
+    font-size: 10.5px;
+  }
+
+  /* Inspector Card & Weather Popover (Docked Cleanly Between Top HUD & Bottom Dock) */
+  .inspector-card {
+    top: calc(var(--safe-top) + 46px);
+    transform: none;
+    right: calc(var(--safe-right) + 58px);
+    width: min(268px, calc(100vw - var(--safe-left) - var(--safe-right) - 134px));
+    max-height: calc(var(--vp-h, 100dvh) - var(--safe-top) - var(--safe-bottom) - 62px);
+    border-radius: 15px;
+  }
+  .app-root.dock-open .inspector-card {
+    max-height: calc(var(--vp-h, 100dvh) - var(--safe-top) - var(--safe-bottom) - 152px);
+  }
+  .inspector-header {
+    padding: 7px 10px;
+  }
+  .insp-title {
+    font-size: 13px;
+  }
+  .inspector-body {
+    padding: 8px 10px;
+    gap: 6px;
+    font-size: 11.5px;
+  }
+  .popover-card {
+    top: calc(var(--safe-top) + 46px);
+    left: calc(var(--safe-left) + var(--rail-width) + 10px);
+    max-height: calc(var(--vp-h, 100dvh) - var(--safe-top) - var(--safe-bottom) - 60px);
+    overflow-y: auto;
+  }
+}
+
+/* Narrow Landscape Phones (<= 740px width): Prevent Top HUD Pill Crowding */
+@media (max-width: 740px) {
+  .star-bar {
+    display: none;
+  }
+  .chip-park {
+    max-width: 122px;
+  }
+  .chip {
+    padding: 3px 6px;
+    font-size: 10.5px;
+  }
+  .speed-btn {
+    padding: 3px 5px;
+    font-size: 10px;
+  }
+}
+
+/* Ultra-Short Landscape Displays (<= 390px height) */
+@media (max-height: 390px) {
+  .rail-btn {
+    min-height: 36px;
+    padding: 2px;
+  }
+  .rail-svg {
+    width: 15px;
+    height: 15px;
+  }
+  .compass-dial {
+    width: 30px;
+    height: 30px;
+  }
+  .compass-primary .mini-circle-btn {
+    width: 26px;
+    height: 26px;
+  }
+  .build-card {
+    padding: 4px 7px;
+    min-width: 106px;
+  }
+  .barkedore-assistant-fab.dock-raised {
+    bottom: calc(var(--safe-bottom) + 92px);
+  }
+  .barkedore-assistant-panel.dock-raised {
+    bottom: calc(var(--safe-bottom) + 92px);
+    max-height: calc(var(--vp-h, 100dvh) - var(--safe-top) - var(--safe-bottom) - 142px);
+  }
+}
+
+/* Ultra-Narrow / Cover Screen Refinements (<= 599px width, Placed After Small-Screen Rules) */
+@media (max-width: 599px) {
+  .compass-cluster {
+    left: calc(var(--safe-left) + 6px);
+    right: auto;
+    top: calc(var(--safe-top) + 46px);
+    transform: none;
+    align-items: flex-start;
+  }
+  .compass-card {
+    flex-direction: row;
+  }
+  .compass-expand-ico {
+    transform: rotate(180deg);
+  }
+  .compass-cluster.is-expanded .compass-expand-ico {
+    transform: rotate(0deg);
+  }
+  .compass-drawer {
+    max-width: calc(100vw - var(--safe-left) - var(--safe-right) - 64px);
+  }
+  .banner {
+    max-width: 100%;
+  }
+  .barkedore-tutorial-wrap {
+    max-width: 100%;
+    margin-left: 0 !important;
+  }
+  .inspector-card {
+    right: calc(var(--safe-right) + 6px);
+    width: min(270px, calc(100vw - var(--safe-left) - var(--safe-right) - 62px));
+  }
+  .barkedore-assistant-fab.dock-raised {
+    bottom: calc(var(--safe-bottom) + 124px);
+  }
+  .barkedore-assistant-panel {
+    right: calc(var(--safe-right) + 6px);
+    bottom: calc(var(--safe-bottom) + 62px);
+    width: min(312px, calc(100vw - var(--safe-left) - var(--safe-right) - 12px));
+  }
+  .barkedore-assistant-panel.dock-raised {
+    bottom: calc(var(--safe-bottom) + 176px);
+    max-height: calc(var(--vp-h, 100dvh) - var(--safe-top) - var(--safe-bottom) - 224px);
   }
 }
 

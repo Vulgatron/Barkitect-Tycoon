@@ -393,29 +393,42 @@
     <!-- Compass, 360° Rotation, 3D Pitch Tilt & Zoom Cluster -->
     <div id="compass-cluster" class="compass-cluster">
       <div class="compass-card">
-        <button id="compass-reset-btn" class="compass-dial" title="Reset Camera North & 3D Pitch">
-          <span id="compass-needle" class="compass-needle">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2 4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>
-          </span>
-        </button>
-        <span id="compass-deg" class="compass-deg">0°</span>
-        <button id="cam-recenter-btn" class="mini-circle-btn recenter-btn" title="Recenter Camera on Park" aria-label="Recenter Camera">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg>
-        </button>
-        <div class="compass-rot-row">
-          <button id="cam-rot-ccw" class="mini-circle-btn" title="Rotate Left">↺</button>
-          <button id="cam-rot-cw" class="mini-circle-btn" title="Rotate Right">↻</button>
+        <div class="compass-primary">
+          <button id="compass-reset-btn" class="compass-dial" title="Reset Camera North & 3D Pitch">
+            <span id="compass-needle" class="compass-needle">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2 4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>
+            </span>
+          </button>
+          <span id="compass-deg" class="compass-deg">0°</span>
+          <button id="cam-recenter-btn" class="mini-circle-btn recenter-btn" title="Recenter Camera on Park" aria-label="Recenter Camera">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg>
+          </button>
+          <button id="compass-expand-btn" class="mini-circle-btn compass-expand-btn" type="button" title="Camera Controls (Rotate, Tilt & Zoom)" aria-label="Toggle Camera Controls" aria-expanded="false" aria-controls="compass-drawer">
+            <svg class="compass-expand-ico" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+          </button>
         </div>
-        <div class="compass-sep"></div>
-        <div class="compass-rot-row">
-          <button id="cam-tilt-up" class="mini-circle-btn" title="Tilt Higher (Overhead)">▲</button>
-          <button id="cam-tilt-down" class="mini-circle-btn" title="Tilt Lower (Dog Level)">▼</button>
+        <div id="compass-drawer" class="compass-drawer">
+          <div class="compass-group compass-group-rot">
+            <div class="compass-rot-row">
+              <button id="cam-rot-ccw" class="mini-circle-btn" title="Rotate Left">↺</button>
+              <button id="cam-rot-cw" class="mini-circle-btn" title="Rotate Right">↻</button>
+            </div>
+          </div>
+          <div class="compass-sep"></div>
+          <div class="compass-group compass-group-tilt">
+            <div class="compass-rot-row">
+              <button id="cam-tilt-up" class="mini-circle-btn" title="Tilt Higher (Overhead)">▲</button>
+              <button id="cam-tilt-down" class="mini-circle-btn" title="Tilt Lower (Dog Level)">▼</button>
+            </div>
+            <button id="cam-eye-toggle" class="compass-eye-btn" title="Toggle Dog Eye-Level / 3D Diorama View">38°</button>
+          </div>
+          <div class="compass-sep"></div>
+          <div class="compass-group compass-group-zoom">
+            <button id="cam-zoom-in" class="mini-circle-btn" title="Zoom In">+</button>
+            <span id="cam-zoom-lbl" class="compass-zoom">1.0x</span>
+            <button id="cam-zoom-out" class="mini-circle-btn" title="Zoom Out">−</button>
+          </div>
         </div>
-        <button id="cam-eye-toggle" class="compass-eye-btn" title="Toggle Dog Eye-Level / 3D Diorama View">38°</button>
-        <div class="compass-sep"></div>
-        <button id="cam-zoom-in" class="mini-circle-btn" title="Zoom In">+</button>
-        <span id="cam-zoom-lbl" class="compass-zoom">1.0x</span>
-        <button id="cam-zoom-out" class="mini-circle-btn" title="Zoom Out">−</button>
       </div>
     </div>
 
