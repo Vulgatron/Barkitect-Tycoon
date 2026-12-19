@@ -169,8 +169,9 @@ function createOrientationSandbox(opts = {}) {
   }
 
   const docEl = {
-    clientWidth: opts.innerWidth ?? 932,
-    clientHeight: opts.innerHeight ?? 430,
+    clientWidth: opts.clientWidth ?? opts.innerWidth ?? 932,
+    clientHeight: opts.clientHeight ?? opts.innerHeight ?? 430,
+    classList: createClassList(),
     style: {
       setProperty(k, v) { cssVars.set(k, String(v)); },
       getPropertyValue(k) { return cssVars.get(k) || ''; }
@@ -203,7 +204,10 @@ function createOrientationSandbox(opts = {}) {
     }
   };
 
-  let screenOrientationType = opts.orientationType || ((opts.innerWidth ?? 932) <= (opts.innerHeight ?? 430) ? 'portrait-primary' : 'landscape-primary');
+  let screenOrientationType = 'orientationType' in opts
+    ? opts.orientationType
+    : ((opts.innerWidth ?? 932) <= (opts.innerHeight ?? 430) ? 'portrait-primary' : 'landscape-primary');
+  let stalePortraitMatchMedia = 'stalePortraitMatchMedia' in opts ? opts.stalePortraitMatchMedia : null;
   let orientationLockCalls = 0;
 
   const isTouch = opts.touchDevice !== undefined ? opts.touchDevice : true;
@@ -211,6 +215,7 @@ function createOrientationSandbox(opts = {}) {
   const windowObj = {
     innerWidth: opts.innerWidth ?? 932,
     innerHeight: opts.innerHeight ?? 430,
+    orientation: opts.windowOrientation,
     devicePixelRatio: opts.dpr ?? 2,
     scrollX: 0,
     scrollY: 0,
@@ -233,7 +238,7 @@ function createOrientationSandbox(opts = {}) {
     },
     screen: {
       orientation: {
-        get type() { return screenOrientationType; },
+        get type() { return screenOrientationType === null ? undefined : screenOrientationType; },
         lock() { orientationLockCalls += 1; return Promise.resolve(); },
         addEventListener(ev, fn) {
           if (!oriListeners.has(ev)) oriListeners.set(ev, []);
@@ -246,6 +251,7 @@ function createOrientationSandbox(opts = {}) {
         media: q,
         get matches() {
           if (q === '(orientation: portrait)' || q === '(max-aspect-ratio: 1/1)') {
+            if (stalePortraitMatchMedia !== null) return !!stalePortraitMatchMedia;
             return windowObj.innerWidth <= windowObj.innerHeight;
           }
           if (q === '(pointer: coarse)' || q === '(hover: none)') return isTouch;
@@ -371,11 +377,22 @@ function createOrientationSandbox(opts = {}) {
   function setViewport(w, h, evOpts = {}) {
     windowObj.innerWidth = w;
     windowObj.innerHeight = h;
-    docEl.clientWidth = w;
-    docEl.clientHeight = h;
+    docEl.clientWidth = evOpts.clientWidth ?? w;
+    docEl.clientHeight = evOpts.clientHeight ?? h;
     visualViewport.width = evOpts.vvW ?? w;
     visualViewport.height = evOpts.vvH ?? h;
-    screenOrientationType = evOpts.orientationType || (w <= h ? 'portrait-primary' : 'landscape-primary');
+    if ('orientationType' in evOpts) {
+      screenOrientationType = evOpts.orientationType;
+    } else {
+      screenOrientationType = w <= h ? 'portrait-primary' : 'landscape-primary';
+    }
+    if ('windowOrientation' in evOpts) {
+      windowObj.orientation = evOpts.windowOrientation;
+    }
+    if ('stalePortraitMatchMedia' in evOpts) {
+      stalePortraitMatchMedia = evOpts.stalePortraitMatchMedia;
+    }
+    if (evOpts.skipEvents) return;
 
     if (evOpts.onlyOrientationApi) {
       (oriListeners.get('change') || []).forEach((fn) => fn());
@@ -391,6 +408,21 @@ function createOrientationSandbox(opts = {}) {
     if (evOpts.orientationChange) {
       (winListeners.get('orientationchange') || []).forEach((fn) => fn());
       (oriListeners.get('change') || []).forEach((fn) => fn());
+    }
+  }
+
+  function dispatchVisibility(hidden, optsVis = {}) {
+    documentObj.hidden = hidden;
+    if (hidden) {
+      (docListeners.get('visibilitychange') || []).forEach((fn) => fn({ type: 'visibilitychange' }));
+      if (optsVis.firePagehide !== false) {
+        (winListeners.get('pagehide') || []).forEach((fn) => fn({ type: 'pagehide' }));
+      }
+    } else {
+      (docListeners.get('visibilitychange') || []).forEach((fn) => fn({ type: 'visibilitychange' }));
+      if (optsVis.firePageshow !== false) {
+        (winListeners.get('pageshow') || []).forEach((fn) => fn({ type: 'pageshow', persisted: true }));
+      }
     }
   }
 
@@ -414,6 +446,7 @@ function createOrientationSandbox(opts = {}) {
     boot,
     advanceTime,
     setViewport,
+    dispatchVisibility,
     getRenderCalls: () => renderCalls,
     resetRenderCalls: () => { renderCalls = 0; },
     getOrientationLockCalls: () => orientationLockCalls,
@@ -768,3 +801,179 @@ test('M7. Rapid L->P->L->P->L rotations stabilize cleanly with no canvas portrai
   assert.ok((elapsedAfterResume - elapsedBeforeResume) < 0.5,
     `No huge dt spike after 12s portrait pause (elapsed delta=${(elapsedAfterResume - elapsedBeforeResume).toFixed(3)}s)`);
 });
+
+// =========================================================================
+// M8. Cold Launch Delayed Viewport Update (Grace Window + Persistent-Portrait Enforcement)
+// =========================================================================
+test('M8. Cold launch with delayed landscape viewport update avoids false portrait block, while persistent portrait enforces block after grace expiry', async () => {
+  // Positive case: iOS standalone cold launch starts with 430x932 while screen.orientation is landscape-primary,
+  // then WebKit delivers settled 932x430 at 80ms (inside 220ms grace window).
+  const envSettle = createOrientationSandbox({
+    innerWidth: 430,
+    innerHeight: 932,
+    vvWidth: 430,
+    vvHeight: 932,
+    orientationType: 'landscape-primary',
+    overrideMinDurationMs: 6000
+  });
+  await envSettle.boot(false);
+
+  const stSettle = envSettle.QA.getState();
+  const overlaySettle = envSettle.document.getElementById('portrait-rotate-overlay');
+  assert.equal(stSettle.isPortraitBlocked, false, 'Stale portrait cold-launch frame must be deferred while hardware orientation is landscape');
+  assert.equal(overlaySettle.classList.contains('hidden'), true, 'Overlay must stay hidden during cold-launch grace window');
+  assert.equal(envSettle.document.documentElement.classList.contains('vp-landscape'), true);
+
+  // At 80ms, settled landscape viewport arrives
+  envSettle.advanceTime(80, 20);
+  envSettle.setViewport(932, 430, { orientationType: 'landscape-primary' });
+  assert.equal(stSettle.isPortraitBlocked, false);
+  assert.equal(overlaySettle.classList.contains('hidden'), true);
+  assert.equal(envSettle.cssVars.get('--vp-w'), '932px');
+  assert.equal(envSettle.cssVars.get('--vp-h'), '430px');
+
+  // Finish splash and confirm gameplay runs cleanly without ever being blocked
+  envSettle.advanceTime(6600, 20);
+  assert.equal(stSettle.isBootLoading, false);
+  assert.equal(stSettle.isPortraitBlocked, false);
+  assert.equal(overlaySettle.classList.contains('hidden'), true);
+
+  // Negative case: Portrait dimensions (430x932) persist past the 220ms grace window despite landscape hint -> MUST enforce portrait block
+  const envPersist = createOrientationSandbox({
+    innerWidth: 430,
+    innerHeight: 932,
+    vvWidth: 430,
+    vvHeight: 932,
+    orientationType: 'landscape-primary',
+    overrideMinDurationMs: 6000
+  });
+  await envPersist.boot(false);
+  assert.equal(envPersist.QA.getState().isPortraitBlocked, false, 'Initially deferred at t=0 inside grace window');
+
+  // Advance past 260ms settle timer without delivering landscape dimensions
+  envPersist.advanceTime(280, 20);
+  assert.equal(envPersist.QA.getState().isPortraitBlocked, true, 'Persistent portrait viewport past grace window MUST enforce mandatory portrait block');
+  assert.equal(envPersist.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), false);
+  assert.equal(envPersist.document.documentElement.classList.contains('vp-portrait'), true);
+  assert.equal(envPersist.document.documentElement.classList.contains('vp-landscape'), false);
+  assert.equal(envPersist.QA.getState().simSpeed, 0);
+});
+
+// =========================================================================
+// M9. Background Resume Stale Portrait Frame vs Genuine Portrait Resume
+// =========================================================================
+test('M9. Background resume suppresses transient stale portrait frame without flicker, pause, or dt spike, while genuine portrait blocks immediately', async () => {
+  // Case A: Landscape game running at 2x backgrounds for 5s and resumes with a transient 60ms stale portrait frame
+  const env = createOrientationSandbox({ innerWidth: 932, innerHeight: 430, orientationType: 'landscape-primary' });
+  await env.boot(true);
+  env.QA.confirmTutorialIntro();
+  env.QA.PauseManager.requestSpeed(2);
+  env.advanceTime(400, 20);
+
+  const st = env.QA.getState();
+  const overlay = env.document.getElementById('portrait-rotate-overlay');
+  const elapsedBeforeBg = st.elapsedSec;
+  assert.ok(elapsedBeforeBg > 0);
+
+  env.dispatchVisibility(true);
+  env.advanceTime(5000, 100);
+  assert.equal(st.elapsedSec, elapsedBeforeBg, 'Simulation must not advance while app is backgrounded');
+
+  // Inject transient stale portrait measurements right before foreground resume while hardware orientation is landscape
+  env.setViewport(430, 932, { vvW: 430, vvH: 932, orientationType: 'landscape-primary', skipEvents: true });
+  env.dispatchVisibility(false); // Fires both visibilitychange and pageshow back-to-back
+
+  assert.equal(st.isPortraitBlocked, false, 'Transient stale portrait frame on landscape resume must not trigger portrait block');
+  assert.equal(overlay.classList.contains('hidden'), true, 'Overlay must not flicker on transient stale portrait resume');
+  assert.equal(env.document.documentElement.classList.contains('vp-landscape'), true);
+  assert.equal(st.simSpeed, 2, 'Exact 2x speed must remain uninterrupted across transient stale frame');
+  assert.equal(env.cssVars.get('--vp-w'), '932px', 'Deferred stale portrait frame must not overwrite valid landscape --vp-w');
+
+  // Settled landscape arrives 60ms later
+  env.advanceTime(60, 20);
+  env.setViewport(932, 430, { orientationType: 'landscape-primary' });
+  env.advanceTime(40, 20);
+  assert.equal(st.isPortraitBlocked, false);
+  assert.equal(overlay.classList.contains('hidden'), true);
+  assert.equal(st.simSpeed, 2);
+  assert.ok((st.elapsedSec - elapsedBeforeBg) < 0.6,
+    `No dt spike after 5s background resume (elapsed delta=${(st.elapsedSec - elapsedBeforeBg).toFixed(3)}s)`);
+
+  // Case B: Genuine portrait on background resume (orientationType = 'portrait-primary') blocks immediately with zero grace delay
+  env.dispatchVisibility(true);
+  env.advanceTime(1000, 100);
+  env.setViewport(430, 932, { vvW: 430, vvH: 932, orientationType: 'portrait-primary', skipEvents: true });
+  env.dispatchVisibility(false);
+
+  assert.equal(st.isPortraitBlocked, true, 'Genuine portrait on foreground resume must block immediately');
+  assert.equal(overlay.classList.contains('hidden'), false);
+  assert.equal(env.document.documentElement.classList.contains('vp-portrait'), true);
+  assert.equal(env.document.documentElement.classList.contains('vp-landscape'), false);
+  assert.equal(st.simSpeed, 0);
+  assert.equal(st.prePortraitSpeed, 2);
+});
+
+// =========================================================================
+// M10. Rotation Directions With Conflicting visualViewport Lag & Stabilization Ownership
+// =========================================================================
+test('M10. L->P and P->L rotations with conflicting visualViewport lag keep vp-portrait during 160ms stabilization and restore exact prior speed', async () => {
+  const env = createOrientationSandbox({ innerWidth: 932, innerHeight: 430, orientationType: 'landscape-primary' });
+  await env.boot(true);
+  env.QA.confirmTutorialIntro();
+
+  const st = env.QA.getState();
+  const overlay = env.document.getElementById('portrait-rotate-overlay');
+  const rootCls = env.document.documentElement.classList;
+
+  for (const priorSpeed of [3, 0]) {
+    env.QA.PauseManager.requestSpeed(priorSpeed);
+    assert.equal(st.simSpeed, priorSpeed);
+
+    // 1) L -> P where visualViewport lags in landscape (932x430) while innerWidth/height (430x932) + portrait-primary are portrait
+    env.setViewport(430, 932, {
+      vvW: 932,
+      vvH: 430,
+      orientationType: 'portrait-primary',
+      orientationChange: true
+    });
+    assert.equal(st.isPortraitBlocked, true, 'L->P with lagging landscape visualViewport must still block immediately');
+    assert.equal(overlay.classList.contains('hidden'), false);
+    assert.equal(rootCls.contains('vp-portrait'), true);
+    assert.equal(rootCls.contains('vp-landscape'), false);
+    assert.equal(st.simSpeed, 0);
+    assert.equal(st.prePortraitSpeed, priorSpeed);
+
+    // 2) P -> L where innerWidth/height lag in portrait (430x932) and matchMedia is stale portrait,
+    // while visualViewport (932x430) + landscape-primary are already landscape.
+    env.setViewport(430, 932, {
+      vvW: 932,
+      vvH: 430,
+      orientationType: 'landscape-primary',
+      stalePortraitMatchMedia: true,
+      orientationChange: true
+    });
+
+    // Mid-stabilization (60ms and 120ms): MUST keep vp-portrait and overlay visible until 160ms settles!
+    env.advanceTime(60, 20);
+    assert.equal(st.isPortraitBlocked, true, 'Must remain portrait-blocked at 60ms inside stabilization window');
+    assert.equal(st.orientationStabilizing, true);
+    assert.equal(overlay.classList.contains('hidden'), false);
+    assert.equal(rootCls.contains('vp-portrait'), true, 'html.vp-portrait must remain set during 160ms stabilization window');
+    assert.equal(rootCls.contains('vp-landscape'), false, 'html.vp-landscape must NOT be set prematurely during stabilization');
+    assert.equal(st.simSpeed, 0);
+
+    env.advanceTime(60, 20); // 120ms total
+    assert.equal(st.isPortraitBlocked, true, 'Must remain portrait-blocked at 120ms inside stabilization window');
+    assert.equal(rootCls.contains('vp-landscape'), false);
+
+    // After 160ms stabilization completes: overlay dismisses, html.vp-landscape takes over, exact speed restored
+    env.advanceTime(100, 20); // 220ms total
+    assert.equal(st.isPortraitBlocked, false, 'P->L with lagging innerWidth must resume cleanly after stabilization');
+    assert.equal(st.orientationStabilizing, false);
+    assert.equal(overlay.classList.contains('hidden'), true);
+    assert.equal(rootCls.contains('vp-landscape'), true, 'html.vp-landscape must be set once stabilized resume completes');
+    assert.equal(rootCls.contains('vp-portrait'), false);
+    assert.equal(st.simSpeed, priorSpeed, `Stabilized P->L resume must restore exact speed ${priorSpeed}x`);
+  }
+});
+

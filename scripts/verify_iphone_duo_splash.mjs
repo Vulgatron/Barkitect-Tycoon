@@ -140,6 +140,7 @@ function createIphoneDuoSandbox(opts = {}) {
   const docEl = {
     clientWidth: opts.clientWidth ?? opts.innerWidth ?? 1180,
     clientHeight: opts.clientHeight ?? opts.innerHeight ?? 820,
+    classList: createClassList(),
     style: {
       setProperty(k, v) { cssVars.set(k, String(v)); },
       getPropertyValue(k) { return cssVars.get(k) || ''; }
@@ -172,9 +173,15 @@ function createIphoneDuoSandbox(opts = {}) {
     }
   };
 
+  let screenOrientationType = 'orientationType' in opts
+    ? opts.orientationType
+    : ((opts.vvWidth ?? opts.innerWidth ?? 1180) <= (opts.vvHeight ?? opts.innerHeight ?? 820) ? 'portrait-primary' : 'landscape-primary');
+  let stalePortraitMatchMedia = 'stalePortraitMatchMedia' in opts ? opts.stalePortraitMatchMedia : null;
+
   const windowObj = {
     innerWidth: opts.innerWidth ?? 1180,
     innerHeight: opts.innerHeight ?? 820,
+    orientation: opts.windowOrientation,
     devicePixelRatio: opts.dpr ?? 3,
     scrollX: 0,
     scrollY: 0,
@@ -195,6 +202,7 @@ function createIphoneDuoSandbox(opts = {}) {
     },
     screen: {
       orientation: {
+        get type() { return screenOrientationType === null ? undefined : screenOrientationType; },
         lock() { return Promise.resolve(); },
         addEventListener(ev, fn) {
           if (!oriListeners.has(ev)) oriListeners.set(ev, []);
@@ -203,10 +211,20 @@ function createIphoneDuoSandbox(opts = {}) {
       }
     },
     matchMedia(q) {
-      if (q === '(pointer: coarse)' || q === '(hover: none)' || q === '(display-mode: standalone)') {
-        return { matches: true, addEventListener() {} };
-      }
-      return { matches: false, addEventListener() {} };
+      return {
+        media: q,
+        get matches() {
+          if (q === '(orientation: portrait)' || q === '(max-aspect-ratio: 1/1)') {
+            if (stalePortraitMatchMedia !== null) return !!stalePortraitMatchMedia;
+            return windowObj.innerWidth <= windowObj.innerHeight;
+          }
+          if (q === '(pointer: coarse)' || q === '(hover: none)' || q === '(display-mode: standalone)') {
+            return true;
+          }
+          return false;
+        },
+        addEventListener() {}
+      };
     },
     performance: { now: () => virtualNow },
     addEventListener(ev, fn) {
@@ -258,7 +276,9 @@ function createIphoneDuoSandbox(opts = {}) {
   vm.runInContext(earlyBootstrapSrc, sandbox, { filename: 'early-viewport-bootstrap' });
   const earlyVpAfterBootstrap = {
     w: cssVars.get('--vp-w'),
-    h: cssVars.get('--vp-h')
+    h: cssVars.get('--vp-h'),
+    hasVpLandscape: docEl.classList.contains('vp-landscape'),
+    hasVpPortrait: docEl.classList.contains('vp-portrait')
   };
 
   // 2. Load game scripts
@@ -307,6 +327,19 @@ function createIphoneDuoSandbox(opts = {}) {
     visualViewport.width = extra.vvWidth ?? w;
     visualViewport.height = extra.vvHeight ?? h;
     visualViewport.scale = extra.vvScale ?? 1;
+    if ('orientationType' in extra) {
+      screenOrientationType = extra.orientationType;
+    } else if (screenOrientationType !== null) {
+      const effW = extra.vvWidth ?? w;
+      const effH = extra.vvHeight ?? h;
+      screenOrientationType = effW <= effH ? 'portrait-primary' : 'landscape-primary';
+    }
+    if ('windowOrientation' in extra) {
+      windowObj.orientation = extra.windowOrientation;
+    }
+    if ('stalePortraitMatchMedia' in extra) {
+      stalePortraitMatchMedia = extra.stalePortraitMatchMedia;
+    }
     for (const fn of (vvListeners.get('resize') || []).slice()) fn({ type: 'resize' });
     for (const fn of (winListeners.get('resize') || []).slice()) fn({ type: 'resize' });
     if (extra.orientationChange) {
@@ -361,7 +394,19 @@ test('ID1. HTML viewport unlocks iOS standalone scale, paints #0B1F16 immediatel
     const splashIdx = html.indexOf('id="launch-loading-screen"');
     assert.ok(splashIdx > 0);
     assert.ok(!/Tycoon/i.test(html.slice(splashIdx)), `${name} splash screen must display BARKITECT only`);
+
+    // Root orientation class CSS guard prevents stale media queries from overriding verified landscape
+    assert.ok(html.includes('html.vp-landscape .portrait-rotate-overlay { display: none !important; }'),
+      `${name} missing html.vp-landscape overlay override guard`);
+    assert.ok(html.includes('html:not(.vp-landscape) .portrait-rotate-overlay { display: flex !important; }'),
+      `${name} missing html:not(.vp-landscape) scoped portrait media query guard`);
   }
+  assert.equal(extractInlineBootstrap(docsHtml), extractInlineBootstrap(rootHtml),
+    'docs/index.html and index.html must keep identical #early-viewport-bootstrap scripts');
+  assert.match(cssSrc, /html\.vp-landscape\s+\.portrait-rotate-overlay\s*\{\s*display:\s*none\s*!important;\s*\}/,
+    'docs/styles.css missing html.vp-landscape overlay override guard');
+  assert.match(cssSrc, /html:not\(\.vp-landscape\)\s+\.portrait-rotate-overlay\s*\{\s*display:\s*flex\s*!important;\s*\}/,
+    'docs/styles.css missing html:not(.vp-landscape) scoped portrait media query guard');
 });
 
 test('ID2. CSS removes fixed-body iOS trap and scales splash proportionally with safe-area padding across unfolded & closed displays', () => {
@@ -522,3 +567,102 @@ test('ID5. Progress bar paces smoothly without jumping to 68% on fast init, stay
   assert.equal(envSlow.LoadingScreen.isActive(), false);
   assert.equal(envSlow.LoadingScreen.getDiagnostics().lastProgressPct, 100);
 });
+
+test('ID6. iOS standalone landscape cold launch with stale portrait innerWidth resolves to live landscape visualViewport', async () => {
+  // Primary path: screen.orientation.type = 'landscape-primary'
+  const env = createIphoneDuoSandbox({
+    innerWidth: 430,
+    innerHeight: 932,
+    clientWidth: 430,
+    clientHeight: 932,
+    vvWidth: 932,
+    vvHeight: 430,
+    orientationType: 'landscape-primary',
+    bootHooks: { overrideMinDurationMs: 2600 }
+  });
+  assert.equal(env.earlyVpAfterBootstrap.w, '932px', 'Early bootstrap must prefer live landscape visualViewport over stale portrait innerWidth');
+  assert.equal(env.earlyVpAfterBootstrap.h, '430px');
+  assert.equal(env.earlyVpAfterBootstrap.hasVpLandscape, true, 'Early bootstrap must mark html.vp-landscape immediately');
+  assert.equal(env.earlyVpAfterBootstrap.hasVpPortrait, false);
+
+  await env.boot();
+  assert.equal(env.window.BarkitectViewport.getOrientationClassOwner(), 'runtime', 'Runtime must claim orientation-class ownership in start()');
+  assert.equal(env.QA.getState()._vpW, 932);
+  assert.equal(env.QA.getState()._vpH, 430);
+  assert.equal(env.QA.getState().isPortraitBlocked, false, 'Landscape cold launch must not trigger portrait block');
+  assert.equal(env.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true);
+  assert.equal(env.document.documentElement.classList.contains('vp-landscape'), true);
+  assert.equal(env.document.documentElement.classList.contains('vp-portrait'), false);
+
+  // Legacy iOS WebKit fallback path: screen.orientation.type unavailable, window.orientation === 90
+  const envLegacy = createIphoneDuoSandbox({
+    innerWidth: 430,
+    innerHeight: 932,
+    clientWidth: 430,
+    clientHeight: 932,
+    vvWidth: 932,
+    vvHeight: 430,
+    orientationType: null,
+    windowOrientation: 90,
+    bootHooks: { overrideMinDurationMs: 2600 }
+  });
+  assert.equal(envLegacy.earlyVpAfterBootstrap.w, '932px', 'Legacy window.orientation=90 fallback must resolve landscape conflict');
+  assert.equal(envLegacy.earlyVpAfterBootstrap.h, '430px');
+  await envLegacy.boot();
+  assert.equal(envLegacy.QA.getState().isPortraitBlocked, false);
+  assert.equal(envLegacy.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true);
+  assert.equal(envLegacy.document.documentElement.classList.contains('vp-landscape'), true);
+});
+
+test('ID7. Landscape visualViewport is never falsely blocked by stale matchMedia(max-aspect-ratio: 1/1)', async () => {
+  const env = createIphoneDuoSandbox({
+    innerWidth: 1024,
+    innerHeight: 820,
+    vvWidth: 1024,
+    vvHeight: 820,
+    orientationType: 'landscape-primary',
+    stalePortraitMatchMedia: true,
+    bootHooks: { overrideMinDurationMs: 2600 }
+  });
+  assert.equal(env.earlyVpAfterBootstrap.w, '1024px');
+  assert.equal(env.earlyVpAfterBootstrap.h, '820px');
+  assert.equal(env.earlyVpAfterBootstrap.hasVpLandscape, true);
+
+  await env.boot();
+  assert.equal(env.QA.getState().isPortraitBlocked, false, 'Measured landscape dimensions must override stale max-aspect-ratio media query');
+  assert.equal(env.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true);
+  assert.equal(env.document.documentElement.classList.contains('vp-landscape'), true);
+  assert.equal(env.document.documentElement.classList.contains('vp-portrait'), false);
+});
+
+test('ID8. Height-changing foldable unfold recovers landscape visualViewport even when innerWidth lags and orientation hint is absent', async () => {
+  const env = createIphoneDuoSandbox({
+    innerWidth: 390,
+    innerHeight: 844,
+    vvWidth: 390,
+    vvHeight: 844,
+    orientationType: null,
+    bootHooks: { overrideMinDurationMs: 2600 }
+  });
+  await env.boot();
+  assert.equal(env.QA.getState().isPortraitBlocked, true);
+  assert.equal(env.document.documentElement.classList.contains('vp-portrait'), true);
+
+  // Unfold from 390x844 outer screen to 1024x780 inner screen while innerWidth/innerHeight lag at 390x844
+  env.setViewport(390, 844, {
+    clientWidth: 390,
+    clientHeight: 844,
+    vvWidth: 1024,
+    vvHeight: 780,
+    orientationType: null,
+    orientationChange: true
+  });
+  env.advanceTime(250);
+  assert.equal(env.cssVars.get('--vp-w'), '1024px', 'Height-changing unfold area heuristic must select expanded landscape visualViewport');
+  assert.equal(env.cssVars.get('--vp-h'), '780px');
+  assert.equal(env.QA.getState().isPortraitBlocked, false);
+  assert.equal(env.document.getElementById('portrait-rotate-overlay').classList.contains('hidden'), true);
+  assert.equal(env.document.documentElement.classList.contains('vp-landscape'), true);
+  assert.equal(env.document.documentElement.classList.contains('vp-portrait'), false);
+});
+

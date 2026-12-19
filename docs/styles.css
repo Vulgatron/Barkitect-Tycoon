@@ -905,8 +905,12 @@ button.chip {
   display: none !important;
 }
 
+html.vp-landscape .portrait-rotate-overlay {
+  display: none !important;
+}
+
 @media (max-aspect-ratio: 1/1) {
-  .portrait-rotate-overlay {
+  html:not(.vp-landscape) .portrait-rotate-overlay {
     display: flex !important;
   }
 }

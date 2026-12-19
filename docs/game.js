@@ -8315,13 +8315,6 @@
         }
       } catch (_) {}
     }
-    window.addEventListener('pageshow', scheduleViewportSync);
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) {
-        tryLockLandscapeOrientation();
-        scheduleViewportSync();
-      }
-    });
     window.addEventListener('pointerdown', tryLockLandscapeOrientation, { once: true, passive: true });
     if (window.visualViewport) {
       window.visualViewport.addEventListener('resize', scheduleViewportSync);
@@ -8340,12 +8333,61 @@
   }
 
   // ---------- MANDATORY ORIENTATION GUARD & STABILIZATION ----------
+  const STALE_ORIENTATION_GRACE_MS = 220;
   let lastVpW = 0;
   let lastVpH = 0;
   let vpTimers = [];
   let landscapeStabilizeTimer = null;
   let landscapeStabilizeCandidate = null;
   let onOrientationResumeSync = null;
+  let orientationGraceUntilTs = 0;
+
+  function getNowMs() {
+    const hooks = B.__BOOT_TEST_HOOKS__;
+    if (hooks && typeof hooks.nowFn === 'function') {
+      return hooks.nowFn();
+    }
+    if (typeof performance !== 'undefined' && performance && typeof performance.now === 'function') {
+      return performance.now();
+    }
+    return Date.now();
+  }
+
+  function beginOrientationGraceWindow(ms = STALE_ORIENTATION_GRACE_MS) {
+    const until = getNowMs() + Math.max(0, ms);
+    if (until > orientationGraceUntilTs) {
+      orientationGraceUntilTs = until;
+    }
+  }
+
+  function getOrientationHint() {
+    if (window.BarkitectViewport && typeof window.BarkitectViewport.getOrientationHint === 'function') {
+      return window.BarkitectViewport.getOrientationHint();
+    }
+    try {
+      if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.type === 'string') {
+        const t = screen.orientation.type.toLowerCase();
+        if (t.startsWith('landscape')) return 'landscape';
+        if (t.startsWith('portrait')) return 'portrait';
+      }
+    } catch (_) {}
+    try {
+      if (typeof window.orientation === 'number' && Number.isFinite(window.orientation)) {
+        const angle = Math.abs(window.orientation) % 180;
+        if (angle === 90) return 'landscape';
+        if (angle === 0) return 'portrait';
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function setRootOrientationClasses(isPortrait) {
+    const root = document.documentElement;
+    if (root && root.classList && typeof root.classList.toggle === 'function') {
+      root.classList.toggle('vp-portrait', !!isPortrait);
+      root.classList.toggle('vp-landscape', !isPortrait);
+    }
+  }
 
   function getTrueViewportSize() {
     if (window.BarkitectViewport && typeof window.BarkitectViewport.measure === 'function') {
@@ -8356,8 +8398,9 @@
     const winH = Math.round(window.innerHeight || 0);
     const docW = Math.round((document.documentElement && document.documentElement.clientWidth) || 0);
     const docH = Math.round((document.documentElement && document.documentElement.clientHeight) || 0);
-    const vvW = (vv && vv.width > 0) ? Math.round(vv.width * (vv.scale || 1)) : 0;
-    const vvH = (vv && vv.height > 0) ? Math.round(vv.height * (vv.scale || 1)) : 0;
+    const vvScale = (vv && typeof vv.scale === 'number' && Number.isFinite(vv.scale) && vv.scale > 0) ? vv.scale : 1;
+    const vvW = (vv && vv.width > 0) ? Math.round(vv.width * vvScale) : 0;
+    const vvH = (vv && vv.height > 0) ? Math.round(vv.height * vvScale) : 0;
     let w = vvW || winW || docW || 1;
     let h = vvH || winH || docH || 1;
     if (winW > 0 && winH > 0 && vvW > 0 && vvH > 0) {
@@ -8368,9 +8411,37 @@
         w = Math.max(winW, vvW);
         h = Math.max(winH, vvH);
       } else if (winPortrait !== vvPortrait) {
-        w = winW;
-        h = winH;
-      } else if (Math.abs(winW - vvW) > 24) {
+        const hint = getOrientationHint();
+        if (hint === 'landscape') {
+          if (!vvPortrait) {
+            w = vvW;
+            h = vvH;
+          } else {
+            w = winW;
+            h = winH;
+          }
+        } else if (hint === 'portrait') {
+          if (vvPortrait) {
+            w = vvW;
+            h = vvH;
+          } else {
+            w = winW;
+            h = winH;
+          }
+        } else {
+          const docPortrait = (docW > 0 && docH > 0) ? (docW <= docH) : null;
+          if (docPortrait !== null && docPortrait === vvPortrait) {
+            w = vvW;
+            h = vvH;
+          } else if (!vvPortrait && winPortrait && (vvW * vvH) > (winW * winH * 1.15)) {
+            w = vvW;
+            h = vvH;
+          } else {
+            w = winW;
+            h = winH;
+          }
+        }
+      } else if (vvScale <= 1.02 && Math.abs(winW - vvW) > 24) {
         w = Math.max(winW, vvW);
         h = Math.max(winH, vvH);
       }
@@ -8391,18 +8462,20 @@
   }
 
   // Authoritative strict portrait detection across ALL devices & viewports:
-  // Any viewport where available width <= available height (or CSS max-aspect-ratio: 1/1) is portrait.
+  // Measured positive viewport dimensions are authoritative (width <= height is portrait).
+  // CSS max-aspect-ratio: 1/1 is consulted only when valid positive dimensions are unavailable.
   function isPortraitViewport(w, h) {
     const width = Number(w) || 0;
     const height = Number(h) || 0;
-    if (width <= 0 || height <= 0) return true;
-    if (width <= height) return true;
+    if (width > 0 && height > 0) {
+      return width <= height;
+    }
     try {
       if (window.matchMedia && window.matchMedia('(max-aspect-ratio: 1/1)').matches) {
         return true;
       }
     } catch (_) {}
-    return false;
+    return true;
   }
 
   function tryLockLandscapeOrientation() {
@@ -8426,6 +8499,7 @@
 
   function completeStabilizedLandscapeResume(curW, curH) {
     clearLandscapeStabilizeTimer();
+    orientationGraceUntilTs = 0;
     state._vpW = curW;
     state._vpH = curH;
     lastVpW = curW;
@@ -8438,6 +8512,7 @@
     if (typeof onOrientationResumeSync === 'function') {
       onOrientationResumeSync(curW, curH);
     }
+    setRootOrientationClasses(false);
     const overlay = document.getElementById('portrait-rotate-overlay');
     if (overlay) overlay.classList.add('hidden');
     PauseManager.setPortraitBlocked(false);
@@ -8450,10 +8525,22 @@
     const immediate = !!(opts && opts.immediate);
 
     if (portraitNow) {
+      const canDeferStalePortrait = !state.isPortraitBlocked &&
+        !immediate &&
+        getOrientationHint() === 'landscape' &&
+        getNowMs() < orientationGraceUntilTs;
+      if (canDeferStalePortrait) {
+        // Cold launch or background resume briefly delivered stale portrait dimensions while hardware
+        // orientation already reports landscape — defer blocking until the settled frame or grace expiry.
+        setRootOrientationClasses(false);
+        if (overlay) overlay.classList.add('hidden');
+        return true;
+      }
       // Immediately cancel any in-flight landscape resume, abort any active object drag, & lock simulation in portrait
       if (abortActiveObjectDragRef) abortActiveObjectDragRef(true);
       if (Barkedore) Barkedore.closeAssistant();
       clearLandscapeStabilizeTimer();
+      setRootOrientationClasses(true);
       if (overlay) overlay.classList.remove('hidden');
       const wasBlocked = !!state.isPortraitBlocked;
       PauseManager.setPortraitBlocked(true);
@@ -8462,13 +8549,15 @@
     }
 
     // Valid landscape viewport (width > height)
+    orientationGraceUntilTs = 0;
     if (!state.isPortraitBlocked) {
       clearLandscapeStabilizeTimer();
+      setRootOrientationClasses(false);
       if (overlay) overlay.classList.add('hidden');
       return false;
     }
 
-    // Returning from Portrait -> Landscape: keep overlay up & game paused until dimensions stabilize
+    // Returning from Portrait -> Landscape: keep overlay up, vp-portrait class active, & game paused until dimensions stabilize
     if (immediate) {
       completeStabilizedLandscapeResume(w, h);
       return false;
@@ -8480,6 +8569,7 @@
       : 160;
 
     state.orientationStabilizing = true;
+    setRootOrientationClasses(true);
     if (overlay) overlay.classList.remove('hidden');
 
     const alreadyTrackingSame = landscapeStabilizeTimer !== null &&
@@ -8538,7 +8628,7 @@
         }
         updateHud();
       }
-    } else if (document.documentElement && document.documentElement.style && typeof document.documentElement.style.setProperty === 'function') {
+    } else if (state.isPortraitBlocked && document.documentElement && document.documentElement.style && typeof document.documentElement.style.setProperty === 'function') {
       // Keep full-viewport CSS vars updated so the portrait overlay itself always fills 100% of the screen
       document.documentElement.style.setProperty('--vp-w', `${w}px`);
       document.documentElement.style.setProperty('--vp-h', `${h}px`);
@@ -8552,6 +8642,7 @@
     vpTimers = [
       setTimeout(syncViewportLayout, 60),
       setTimeout(syncViewportLayout, 180),
+      setTimeout(syncViewportLayout, 260),
       setTimeout(syncViewportLayout, 420),
       setTimeout(syncViewportLayout, 750)
     ];
@@ -8620,6 +8711,13 @@
     if (bootStarted) return;
     bootStarted = true;
 
+    // Claim orientation class ownership from #early-viewport-bootstrap so CSS & runtime never conflict
+    if (window.BarkitectViewport && typeof window.BarkitectViewport.setOrientationClassOwner === 'function') {
+      window.BarkitectViewport.setOrientationClassOwner('runtime');
+    }
+    // Allow a narrow cold-launch grace window only when hardware orientation already reports landscape
+    beginOrientationGraceWindow();
+
     // Synchronize viewport CSS variables & enforce mandatory portrait guard immediately on frame 0 (even over launch splash)
     if (window.BarkitectViewport && typeof window.BarkitectViewport.sync === 'function') {
       const vp = window.BarkitectViewport.sync();
@@ -8630,7 +8728,10 @@
       state._vpW = vp.w;
       state._vpH = vp.h;
     }
-    syncOrientationGuard(state._vpW, state._vpH);
+    const initialBlocked = syncOrientationGuard(state._vpW, state._vpH);
+    if (initialBlocked && !state.isPortraitBlocked) {
+      scheduleViewportSync();
+    }
 
     const testHooks = B.__BOOT_TEST_HOOKS__ || null;
     const loadingOverlayEl = document.getElementById('launch-loading-screen');
@@ -9001,25 +9102,35 @@
         }, 20000);
       }
 
-      window.addEventListener('pagehide', () => {
+      let lastResumeTriggerTs = -1000;
+      function handleBackgroundPause() {
+        if (appBackgrounded) return;
         appBackgrounded = true;
         syncAndroidGameState();
         if (!state.isBootLoading) saveState(true);
-      });
-      window.addEventListener('pageshow', () => {
+      }
+      function handleForegroundResume() {
+        const now = getNowMs();
+        const wasBackgrounded = appBackgrounded;
+        if (!wasBackgrounded && (now - lastResumeTriggerTs) < 50) return;
+        lastResumeTriggerTs = now;
         appBackgrounded = false;
         resetFrameClock();
+        if (!state.isPortraitBlocked) {
+          beginOrientationGraceWindow();
+        }
+        tryLockLandscapeOrientation();
+        scheduleViewportSync();
         syncAndroidGameState();
-      });
+      }
+
+      window.addEventListener('pagehide', handleBackgroundPause);
+      window.addEventListener('pageshow', handleForegroundResume);
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
-          appBackgrounded = true;
-          syncAndroidGameState();
-          if (!state.isBootLoading) saveState(true);
+          handleBackgroundPause();
         } else {
-          appBackgrounded = false;
-          resetFrameClock();
-          syncAndroidGameState();
+          handleForegroundResume();
         }
       });
 
