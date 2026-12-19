@@ -865,6 +865,26 @@ test('11. PWA service workers, HTML entries, and mobile landscape CSS are synchr
   }
   assert.ok(docsHtml.includes('<script src="./barkedore.js"></script>'));
   assert.ok(rootHtml.includes('<script src="./docs/barkedore.js"></script>'));
-  assert.ok(docsCss.includes('@media (max-height: 440px), (max-width: 840px)'));
+  const mobileMediaMarker = '@media (max-height: 500px), (max-width: 900px)';
+  const mobileMediaStart = docsCss.indexOf(mobileMediaMarker);
+  assert.ok(mobileMediaStart !== -1, 'docs/styles.css must define the small-screen/mobile-landscape media query');
+  const nextMediaIdx = docsCss.indexOf('@media ', mobileMediaStart + mobileMediaMarker.length);
+  const mobileMediaBlock = nextMediaIdx === -1
+    ? docsCss.slice(mobileMediaStart)
+    : docsCss.slice(mobileMediaStart, nextMediaIdx);
+  for (const selector of [
+    '.barkedore-tutorial-wrap',
+    '.barkedore-tutorial-avatar',
+    '.barkedore-assistant-fab',
+    '.barkedore-assistant-fab.dock-raised',
+    '.barkedore-fab-label',
+    '.barkedore-assistant-panel',
+    '.barkedore-assistant-panel.dock-raised'
+  ]) {
+    assert.ok(
+      mobileMediaBlock.includes(selector),
+      `Small-screen/mobile-landscape CSS block must include Barkedore rule: ${selector}`
+    );
+  }
   assert.ok(docsCss.includes('@media (prefers-reduced-motion: reduce)'));
 });
