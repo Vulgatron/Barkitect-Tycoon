@@ -4304,8 +4304,8 @@
       compassExpandBtn.setAttribute('aria-expanded', cameraExpanded ? 'true' : 'false');
     }
 
-    // Hide install button if already installed standalone
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    // Hide install buttons if already installed standalone or running in the native Android app
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true || Boolean(window.BarkitectNative);
     document.getElementById('rail-install-btn').classList.toggle('hidden', isStandalone);
     document.getElementById('compact-install-btn').classList.toggle('hidden', isStandalone);
 

@@ -94,7 +94,9 @@ function createLaunchSandbox(opts = {}) {
     bootHooks = null,
     withServiceWorker = true,
     hasSwController = true,
-    nativeBridge = undefined
+    nativeBridge = undefined,
+    standaloneDisplayMode = false,
+    navigatorStandalone = false
   } = opts;
 
   let virtualNow = 1000;
@@ -306,13 +308,14 @@ function createLaunchSandbox(opts = {}) {
       userAgent: 'Mozilla/5.0 (Linux; Android 14)',
       maxTouchPoints: 5,
       vibrate() {},
+      ...(navigatorStandalone ? { standalone: true } : {}),
       ...(withServiceWorker ? { serviceWorker: serviceWorkerMock } : {})
     },
     location: {
       reload() { reloadCalls += 1; }
     },
     screen: { orientation: { lock() { return Promise.resolve(); }, addEventListener() {} } },
-    matchMedia() { return { matches: false }; },
+    matchMedia(query) { return { matches: Boolean(standaloneDisplayMode && query === '(display-mode: standalone)') }; },
     performance: { now: () => virtualNow },
     Audio: function FakeAudio() { audioCalls += 1; },
     AudioContext: function FakeAudioContext() { audioCalls += 1; },
@@ -1012,4 +1015,97 @@ test('L11. Android WebView (window.BarkitectNative present) skips PWA service-wo
   nullBridgeBrowserEnv.advanceTime(250);
   await nullBridgeBrowserEnv.flushMicrotasks();
   assert.equal(nullBridgeBrowserEnv.getSwRegisterCalls().length, 1);
+});
+
+test('L12. PWA install buttons stay hidden in native Android WebView and standalone PWA while remaining available in normal browsers', async () => {
+  // 0. HTML parity: both docs/index.html and root index.html keep both install button elements and IDs intact
+  for (const relPath of ['docs/index.html', 'index.html']) {
+    const html = fs.readFileSync(relPath, 'utf8');
+    assert.ok(html.includes('id="rail-install-btn"'), `${relPath} must keep #rail-install-btn intact`);
+    assert.ok(html.includes('id="compact-install-btn"'), `${relPath} must keep #compact-install-btn intact`);
+  }
+
+  // 1. Native Android bridge present: both install buttons must be hidden
+  const nativeEnv = createLaunchSandbox({
+    storage: createStorageMock(),
+    bootHooks: { overrideMinDurationMs: 100 },
+    withServiceWorker: true,
+    hasSwController: false,
+    nativeBridge: { isNativeBridgeReady: () => true }
+  });
+  await nativeEnv.bootFreshLaunch();
+  nativeEnv.advanceTime(250);
+  await nativeEnv.flushMicrotasks();
+
+  const nativeRailBtn = nativeEnv.document.getElementById('rail-install-btn');
+  const nativeCompactBtn = nativeEnv.document.getElementById('compact-install-btn');
+  assert.ok(nativeRailBtn, 'rail-install-btn element must exist in native Android WebView');
+  assert.ok(nativeCompactBtn, 'compact-install-btn element must exist in native Android WebView');
+  assert.equal(nativeRailBtn.classList.contains('hidden'), true, 'rail-install-btn must be hidden when window.BarkitectNative is present');
+  assert.equal(nativeCompactBtn.classList.contains('hidden'), true, 'compact-install-btn must be hidden when window.BarkitectNative is present');
+
+  // 2. Normal browser / non-installed PWA: both install buttons must remain available
+  for (const bridgeOpt of [undefined, null]) {
+    const browserEnv = createLaunchSandbox({
+      storage: createStorageMock(),
+      bootHooks: { overrideMinDurationMs: 100 },
+      withServiceWorker: true,
+      hasSwController: false,
+      nativeBridge: bridgeOpt
+    });
+    await browserEnv.bootFreshLaunch();
+    browserEnv.advanceTime(250);
+    await browserEnv.flushMicrotasks();
+
+    const railBtn = browserEnv.document.getElementById('rail-install-btn');
+    const compactBtn = browserEnv.document.getElementById('compact-install-btn');
+    assert.equal(railBtn.classList.contains('hidden'), false, 'rail-install-btn must remain available in a normal browser');
+    assert.equal(compactBtn.classList.contains('hidden'), false, 'compact-install-btn must remain available in a normal browser');
+  }
+
+  // 3a. Installed standalone PWA via matchMedia (display-mode: standalone): both install buttons remain hidden
+  const standaloneMediaEnv = createLaunchSandbox({
+    storage: createStorageMock(),
+    bootHooks: { overrideMinDurationMs: 100 },
+    withServiceWorker: true,
+    hasSwController: false,
+    standaloneDisplayMode: true
+  });
+  await standaloneMediaEnv.bootFreshLaunch();
+  standaloneMediaEnv.advanceTime(250);
+  await standaloneMediaEnv.flushMicrotasks();
+
+  assert.equal(
+    standaloneMediaEnv.document.getElementById('rail-install-btn').classList.contains('hidden'),
+    true,
+    'rail-install-btn must remain hidden in display-mode: standalone PWA'
+  );
+  assert.equal(
+    standaloneMediaEnv.document.getElementById('compact-install-btn').classList.contains('hidden'),
+    true,
+    'compact-install-btn must remain hidden in display-mode: standalone PWA'
+  );
+
+  // 3b. Installed standalone PWA via iOS navigator.standalone === true: both install buttons remain hidden
+  const standaloneIosEnv = createLaunchSandbox({
+    storage: createStorageMock(),
+    bootHooks: { overrideMinDurationMs: 100 },
+    withServiceWorker: true,
+    hasSwController: false,
+    navigatorStandalone: true
+  });
+  await standaloneIosEnv.bootFreshLaunch();
+  standaloneIosEnv.advanceTime(250);
+  await standaloneIosEnv.flushMicrotasks();
+
+  assert.equal(
+    standaloneIosEnv.document.getElementById('rail-install-btn').classList.contains('hidden'),
+    true,
+    'rail-install-btn must remain hidden when navigator.standalone === true'
+  );
+  assert.equal(
+    standaloneIosEnv.document.getElementById('compact-install-btn').classList.contains('hidden'),
+    true,
+    'compact-install-btn must remain hidden when navigator.standalone === true'
+  );
 });
