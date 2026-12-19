@@ -8620,6 +8620,35 @@
     let hudAccum = 0;
     let lastSkyKey = '';
     let lastSkyDrawTs = -1000;
+    let lastRenderTs = -1000;
+    let androidGameMode = 'standard';
+
+    function normalizeAndroidGameMode(raw) {
+      const m = String(raw || '').trim().toLowerCase();
+      if (m === 'performance' || m === 'battery') return m;
+      return 'standard';
+    }
+
+    function getAndroidGameModeProfile() {
+      if (androidGameMode === 'battery') {
+        return { mode: 'battery', maxDpr: 1, minRenderIntervalMs: 33.3 };
+      }
+      return { mode: androidGameMode, maxDpr: 2, minRenderIntervalMs: 0 };
+    }
+
+    function applyAndroidGameMode(rawMode) {
+      const nextMode = normalizeAndroidGameMode(rawMode);
+      if (nextMode === androidGameMode) return getAndroidGameModeProfile();
+      androidGameMode = nextMode;
+      lastRenderTs = -1000;
+      lastSkyKey = '';
+      const cw = Math.max(1, state._vpW || Math.round(window.innerWidth || 1));
+      const ch = Math.max(1, state._vpH || Math.round(window.innerHeight || 1));
+      if (cw > ch && !state.isPortraitBlocked && mainLoopStarted) {
+        syncCanvasAndRenderFrame(cw, ch, performance.now(), true);
+      }
+      return getAndroidGameModeProfile();
+    }
 
     function resetFrameClock() {
       lastTs = performance.now();
@@ -8627,8 +8656,9 @@
 
     function syncCanvasAndRenderFrame(cw, ch, ts, forceSky) {
       const rawDpr = window.devicePixelRatio || 1;
-      // Cap DPR at 2x to keep high-DPI mobile/Retina screens locked at 60fps with crisp visuals
-      const dpr = Math.min(rawDpr, 2, 4096 / Math.max(1, cw, ch));
+      const modeProfile = getAndroidGameModeProfile();
+      // Cap DPR at 2x (or 1x in Android Battery Game Mode) for smooth performance and battery savings
+      const dpr = Math.min(rawDpr, modeProfile.maxDpr, 4096 / Math.max(1, cw, ch));
       const pw = Math.max(1, Math.round(cw * dpr));
       const ph = Math.max(1, Math.round(ch * dpr));
       if (canvas && (canvas.width !== pw || canvas.height !== ph)) {
@@ -8711,7 +8741,11 @@
           }
         }
 
-        syncCanvasAndRenderFrame(cw, ch, ts, false);
+        const modeProfile = getAndroidGameModeProfile();
+        if (modeProfile.minRenderIntervalMs <= 0 || (ts - lastRenderTs) >= modeProfile.minRenderIntervalMs) {
+          lastRenderTs = ts;
+          syncCanvasAndRenderFrame(cw, ch, ts, false);
+        }
 
         hudAccum += dt;
         if (hudAccum > 0.35) {
@@ -8765,6 +8799,15 @@
           handleRawImportedSave(rawJson, displayName);
         }
       };
+
+      window.BarkitectGameModeBridge = {
+        onGameModeChanged: (mode) => applyAndroidGameMode(mode),
+        getGameMode: () => androidGameMode,
+        getProfile: () => getAndroidGameModeProfile()
+      };
+      if (typeof window.BarkitectGameMode === 'string' && window.BarkitectGameMode) {
+        applyAndroidGameMode(window.BarkitectGameMode);
+      }
 
       window.BarkitectApp = {
         flushSave: () => {

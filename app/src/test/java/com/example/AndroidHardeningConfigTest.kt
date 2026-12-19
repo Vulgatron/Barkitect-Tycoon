@@ -1,8 +1,12 @@
 package com.example
 
+import android.app.GameManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.web.BarkitectAssetInterceptor
 import com.example.web.BarkitectNativeBridge
@@ -17,6 +21,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.w3c.dom.Element
@@ -368,5 +373,99 @@ class AndroidHardeningConfigTest {
             "Release buildType must retain proguard-rules.pro wiring",
             gradleText.contains("\"proguard-rules.pro\"")
         )
+    }
+
+    @Test
+    fun `AndroidManifest declares native game classification and game_mode_config resource`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appInfo = context.applicationInfo
+        assertEquals(
+            "Compiled ApplicationInfo.category must be CATEGORY_GAME for Samsung Game Booster & Android Game Mode",
+            ApplicationInfo.CATEGORY_GAME,
+            appInfo.category
+        )
+        @Suppress("DEPRECATION")
+        assertTrue(
+            "Compiled ApplicationInfo.FLAG_IS_GAME must be set for broad OEM game-launcher compatibility",
+            (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+        )
+
+        val manifestFile = File(locateAppModuleDir(), "src/main/AndroidManifest.xml")
+        val manifestRoot = parseXmlRoot(manifestFile)
+        val appEl = manifestRoot.getElementsByTagName("application").item(0) as Element
+        val androidNs = "http://schemas.android.com/apk/res/android"
+        assertEquals("game", appEl.getAttributeNS(androidNs, "appCategory"))
+        assertEquals("true", appEl.getAttributeNS(androidNs, "isGame"))
+
+        val metaNodes = appEl.getElementsByTagName("meta-data")
+        var foundGameModeMeta = false
+        for (i in 0 until metaNodes.length) {
+            val meta = metaNodes.item(i) as Element
+            if (meta.getAttributeNS(androidNs, "name") == "android.game_mode_config") {
+                assertEquals("@xml/game_mode_config", meta.getAttributeNS(androidNs, "resource"))
+                foundGameModeMeta = true
+            }
+        }
+        assertTrue("Manifest must declare android.game_mode_config meta-data", foundGameModeMeta)
+
+        // Verify game_mode_config.xml compiles and enables both Battery and Performance modes
+        val configFile = File(locateAppModuleDir(), "src/main/res/xml/game_mode_config.xml")
+        val configRoot = parseXmlRoot(configFile)
+        assertEquals("game-mode-config", configRoot.tagName)
+        assertEquals("true", configRoot.getAttributeNS(androidNs, "supportsBatteryGameMode"))
+        assertEquals("true", configRoot.getAttributeNS(androidNs, "supportsPerformanceGameMode"))
+
+        context.resources.getXml(R.xml.game_mode_config).use { parser ->
+            var event = parser.eventType
+            while (event != XmlPullParser.START_TAG && event != XmlPullParser.END_DOCUMENT) {
+                event = parser.next()
+            }
+            assertEquals("game-mode-config", parser.name)
+        }
+    }
+
+    @Test
+    fun `MainActivity configures immersive fullscreen, display cutout mode, and GameManager mapping`() {
+        assertEquals(
+            MainActivity.GAME_MODE_PERFORMANCE,
+            MainActivity.resolveGameModeName(GameManager.GAME_MODE_PERFORMANCE)
+        )
+        assertEquals(
+            MainActivity.GAME_MODE_BATTERY,
+            MainActivity.resolveGameModeName(GameManager.GAME_MODE_BATTERY)
+        )
+        assertEquals(
+            MainActivity.GAME_MODE_STANDARD,
+            MainActivity.resolveGameModeName(GameManager.GAME_MODE_STANDARD)
+        )
+        assertEquals(
+            MainActivity.GAME_MODE_UNSUPPORTED,
+            MainActivity.resolveGameModeName(GameManager.GAME_MODE_UNSUPPORTED)
+        )
+
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        try {
+            assertEquals(
+                "Park canvas must extend into display cutouts edge-to-edge on Android 11+",
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS,
+                activity.window.attributes.layoutInDisplayCutoutMode
+            )
+            val insetsController = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            assertEquals(
+                "Immersive fullscreen must use transient swipe-to-reveal system bar behavior",
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE,
+                insetsController.systemBarsBehavior
+            )
+
+            // Re-gaining focus (e.g., closing Samsung Game Booster overlay) re-applies immersive mode cleanly
+            activity.onWindowFocusChanged(true)
+            assertEquals(
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE,
+                WindowCompat.getInsetsController(activity.window, activity.window.decorView).systemBarsBehavior
+            )
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 }

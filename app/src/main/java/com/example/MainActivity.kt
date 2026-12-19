@@ -1,16 +1,19 @@
 package com.example
 
 import android.annotation.SuppressLint
+import android.app.GameManager
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -25,7 +28,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.example.web.BarkitectAssetInterceptor
 import com.example.web.BarkitectNativeBridge
 import com.example.web.ExportResultMessage
@@ -52,6 +57,7 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
     private var nativeBridge: BarkitectNativeBridge? = null
     private var pageLoaded: Boolean = false
     private var latestInsets: Insets = Insets.NONE
+    private var latestGameMode: String = GAME_MODE_STANDARD
     private var backPressedCallback: OnBackPressedCallback? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val fileIoExecutor = Executors.newSingleThreadExecutor()
@@ -190,6 +196,9 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
+        configureDisplayCutoutMode()
+        applyImmersiveSystemBars()
+        latestGameMode = queryAndroidGameMode()
 
         val assetInterceptor = BarkitectAssetInterceptor(applicationContext)
         val wv = WebView(this).apply {
@@ -247,6 +256,7 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
                     super.onPageFinished(view, url)
                     pageLoaded = true
                     pushSafeAreaInsetsToWeb(latestInsets)
+                    pushGameModeToWeb(latestGameMode)
                     exportCoordinator.onPageLoaded()
                 }
             }
@@ -391,8 +401,59 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
         wv.evaluateJavascript(js, null)
     }
 
+    private fun configureDisplayCutoutMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+    }
+
+    private fun applyImmersiveSystemBars() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun queryAndroidGameMode(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return GAME_MODE_STANDARD
+        return runCatching {
+            val gameManager = getSystemService(GameManager::class.java)
+            resolveGameModeName(gameManager?.gameMode ?: GameManager.GAME_MODE_UNSUPPORTED)
+        }.getOrDefault(GAME_MODE_STANDARD)
+    }
+
+    private fun pushGameModeToWeb(mode: String) {
+        val wv = webView ?: return
+        val modeLiteral = jsStringLiteral(mode)
+        val js = """
+            (function(){
+                window.BarkitectGameMode = $modeLiteral;
+                if (window.BarkitectGameModeBridge && window.BarkitectGameModeBridge.onGameModeChanged) {
+                    window.BarkitectGameModeBridge.onGameModeChanged($modeLiteral);
+                }
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js, null)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveSystemBars()
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        applyImmersiveSystemBars()
         webView?.let { wv ->
             ViewCompat.requestApplyInsets(wv)
         }
@@ -400,6 +461,11 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
 
     override fun onResume() {
         super.onResume()
+        applyImmersiveSystemBars()
+        latestGameMode = queryAndroidGameMode()
+        if (pageLoaded) {
+            pushGameModeToWeb(latestGameMode)
+        }
         webView?.onResume()
         webView?.resumeTimers()
         lifecycleCoordinator.onResume(pageLoaded)
@@ -433,5 +499,16 @@ class MainActivity : ComponentActivity(), SaveFilePickerHost {
 
     companion object {
         private const val MAX_IMPORT_BYTES = 12 * 1024 * 1024 // 12 MB safety cap
+        internal const val GAME_MODE_STANDARD = "standard"
+        internal const val GAME_MODE_PERFORMANCE = "performance"
+        internal const val GAME_MODE_BATTERY = "battery"
+        internal const val GAME_MODE_UNSUPPORTED = "unsupported"
+
+        internal fun resolveGameModeName(mode: Int): String = when (mode) {
+            GameManager.GAME_MODE_PERFORMANCE -> GAME_MODE_PERFORMANCE
+            GameManager.GAME_MODE_BATTERY -> GAME_MODE_BATTERY
+            GameManager.GAME_MODE_STANDARD -> GAME_MODE_STANDARD
+            else -> GAME_MODE_UNSUPPORTED
+        }
     }
 }

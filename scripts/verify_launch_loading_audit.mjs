@@ -1109,3 +1109,44 @@ test('L12. PWA install buttons stay hidden in native Android WebView and standal
     'compact-install-btn must remain hidden when navigator.standalone === true'
   );
 });
+
+test('L13. Android safe-area inset CSS wiring and BarkitectGameModeBridge optimization profiles work cleanly', async () => {
+  const cssSrc = fs.readFileSync('docs/styles.css', 'utf8');
+  for (const edge of ['top', 'bottom', 'left', 'right']) {
+    assert.ok(
+      cssSrc.includes(`--safe-${edge}: max(env(safe-area-inset-${edge}, 0px), var(--android-inset-${edge}, 0px));`),
+      `docs/styles.css must combine env(safe-area-inset-${edge}) with --android-inset-${edge}`
+    );
+  }
+
+  const env = createLaunchSandbox({
+    storage: createStorageMock(),
+    bootHooks: { overrideMinDurationMs: 100 },
+    withServiceWorker: true,
+    hasSwController: false,
+    nativeBridge: { isNativeBridgeReady: () => true }
+  });
+  await env.bootFreshLaunch();
+  env.advanceTime(250);
+  await env.flushMicrotasks();
+
+  const bridge = env.window.BarkitectGameModeBridge;
+  assert.ok(bridge, 'window.BarkitectGameModeBridge must be registered after boot');
+  assert.equal(bridge.getGameMode(), 'standard');
+  assert.deepEqual(Object.assign({}, bridge.getProfile()), { mode: 'standard', maxDpr: 2, minRenderIntervalMs: 0 });
+
+  const batteryProfile = bridge.onGameModeChanged('battery');
+  assert.equal(bridge.getGameMode(), 'battery');
+  assert.equal(batteryProfile.maxDpr, 1);
+  assert.ok(batteryProfile.minRenderIntervalMs >= 30, 'Battery mode must pace render frames (~30 FPS)');
+
+  const perfProfile = bridge.onGameModeChanged('performance');
+  assert.equal(bridge.getGameMode(), 'performance');
+  assert.equal(perfProfile.maxDpr, 2);
+  assert.equal(perfProfile.minRenderIntervalMs, 0);
+
+  const fallbackProfile = bridge.onGameModeChanged('unsupported');
+  assert.equal(bridge.getGameMode(), 'standard');
+  assert.equal(fallbackProfile.maxDpr, 2);
+  assert.equal(fallbackProfile.minRenderIntervalMs, 0);
+});
