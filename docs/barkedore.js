@@ -178,7 +178,7 @@
       active: ({ catalog }) => {
         const ramp = catalog.STRUCTURES.AGILITY_RAMP;
         const weave = catalog.STRUCTURES.WEAVE_POLES;
-        return `Now let's give those paws a challenge! Open Rides & Play and build an ${ramp.short} ($${ramp.cost}) or ${weave.short} ($${weave.cost}) to boost Dog Fun and Star Rating!`;
+        return `Now let's give those paws a challenge! Open Rides & Play and build an ${ramp.short} ($${ramp.cost}) or ${weave.short} ($${weave.cost}) to boost Dog Fun and Barks Rating!`;
       },
       complete: ({ customNote }) =>
         customNote || "10 out of 10—goodest agility setup! Watch the dogs line up to show off!",
@@ -253,7 +253,7 @@
         return `Uh-oh—enthusiastic pup play wore down your ${name}! Tap the glowing Repair ($${repCost}) button in the Inspector (or open Items) to patch it back to 100%!`;
       },
       complete: ({ customNote }) =>
-        customNote || "Good as new! Quick repairs keep rides safe and Star Ratings shining.",
+        customNote || "Good as new! Quick repairs keep rides safe and Barks Ratings shining.",
       hint: ({ state }) =>
         state.activeModal === 'inventory'
           ? "Tap the glowing Repair button beside the damaged structure in the Items list!"
@@ -307,7 +307,7 @@
       label: 'Dogs & Play',
       mood: 'celebrate',
       getTip: () =>
-        "Balance hydration (Water Bowls), play attractions (Agility Ramps, Weave Poles, Ball Launchers where dogs chase launched balls!), and paid rides like the Puppy Slide to maximize Dog Fun and Star Rating."
+        "Balance hydration (Water Bowls), play attractions (Agility Ramps, Weave Poles, Ball Launchers where dogs chase launched balls!), and paid rides like the Puppy Slide to maximize Dog Fun and Barks Rating."
     },
     {
       id: 'staff',
@@ -366,7 +366,7 @@
 
     const poops = Array.isArray(park.poops) ? park.poops.length : 0;
     if (poops >= 4 && !staff.some((e) => e.role === 'SCOOPER' || e.role === 'CLEANER')) {
-      return `Whew—${poops} messes spotted on the lawn! Open Hire and recruit a Poop Scooper or Park Ranger to keep cleanliness and Star Rating high.`;
+      return `Whew—${poops} messes spotted on the lawn! Open Hire and recruit a Poop Scooper or Park Ranger to keep cleanliness and Barks Rating high.`;
     }
 
     const hasWater = structures.some((s) => s.type === 'WATER_BOWL' || s.type === 'SPLASH_FOUNTAIN');
@@ -380,7 +380,7 @@
     }
 
     const rating = typeof park.rating === 'number' ? park.rating.toFixed(1) : '1.0';
-    return `Tail-wagging shape! Your park is humming at ★ ${rating} with ${structures.length} structure${structures.length === 1 ? '' : 's'} and ${staff.length} crew. Try dragging objects in Move mode or expanding Land next!`;
+    return `Tail-wagging shape! Your park is humming at ${rating} Barks with ${structures.length} structure${structures.length === 1 ? '' : 's'} and ${staff.length} crew. Try dragging objects in Move mode or expanding Land next!`;
   }
 
   // ---------- CONTROLLER ----------

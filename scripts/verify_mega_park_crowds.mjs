@@ -77,7 +77,12 @@ function createGameEnv(opts = {}) {
     evaluateWaitingArea: (p, s) => evaluateWaitingArea(p, s),
     enterStructureNow: (v, s, p) => enterStructureNow(v, s, p),
     saveState: (force) => saveState(force),
-    updateHud: () => updateHud()
+    updateHud: () => updateHud(),
+    renderDockStrip: () => renderDockStrip(),
+    selectOrUnlockPark: (id) => selectOrUnlockPark(id),
+    setPendingImportCandidate: (c) => { pendingImportCandidate = c; },
+    getCatalog: () => CATALOG,
+    getTutorialSteps: () => TUTORIAL_STEPS
   };
   B.CrowdCapacity = {`
       );
@@ -87,7 +92,7 @@ function createGameEnv(opts = {}) {
 
   // Disable boot loading overlay timer for synchronous deterministic testing
   window.Barkitect.LoadingScreen = null;
-  document.dispatchEvent(new window.Event('DOMContentLoaded'));
+  document.dispatchEvent(new window.Event('DOMContentLoaded', { bubbles: true }));
 
   const hooks = window.Barkitect.__testHooks;
   const crowd = window.Barkitect.CrowdCapacity;
@@ -408,21 +413,23 @@ test('MP6. Rating milestone toasts fire once per tier without duplicate spam on 
   const m1 = crowd.checkCrowdRatingMilestone(park);
   assert.equal(m1.tier, 1);
   assert.equal(park.highestCrowdMilestone, 1);
-  assert.match(toastText(), /2\.0★ Neighborhood Favorite/);
+  assert.match(toastText(), /2\.0 Barks Neighborhood Favorite/);
+  assert.equal(/[★☆⭐🌟]/.test(toastText()), false, 'Milestone toast must not retain star symbols');
 
-  // Re-checking at 2.3★ or dipping to 1.8★ and recovering to 2.2★ must NOT re-fire
+  // Re-checking at 2.3 Barks or dipping to 1.8 Barks and recovering to 2.2 Barks must NOT re-fire
   assert.equal(crowd.checkCrowdRatingMilestone(park), null);
   park.rating = 1.8;
   assert.equal(crowd.checkCrowdRatingMilestone(park), null);
   park.rating = 2.2;
   assert.equal(crowd.checkCrowdRatingMilestone(park), null);
 
-  // Crossing 5.0★ fires tier 4
+  // Crossing 5.0 Barks fires tier 4
   park.rating = 5.0;
   const m4 = crowd.checkCrowdRatingMilestone(park);
   assert.equal(m4.tier, 4);
   assert.equal(park.highestCrowdMilestone, 4);
-  assert.match(toastText(), /5\.0★ Barkitect Mega-Park/);
+  assert.match(toastText(), /5\.0 Barks Barkitect Mega-Park/);
+  assert.equal(/[★☆⭐🌟]/.test(toastText()), false, 'Max milestone toast must not retain star symbols');
 });
 
 test('MP7. Guests modal displays capacity breakdown, activity filter chips, 25-card pagination, and Settings shortcut when throttled', () => {
@@ -521,3 +528,224 @@ test('MP8. Save v2 round-trip preserves crowdSizePreset and highestCrowdMileston
   assert.equal(parsedBad.stateData.crowdSizePreset, 'AUTO');
   assert.equal(parsedBad.stateData.parks.NEIGHBORHOOD_MEADOW.highestCrowdMilestone, 4);
 });
+
+test('BR1. Centralized Barks formatters and compact/standard HUD & all-park displays convert ratings across all 3 parks while keeping Cash untouched', () => {
+  const env = createGameEnv();
+  const { B, state, hooks, document, toastText } = env;
+  const rf = B.RatingFormat;
+  assert.ok(rf, 'Centralized RatingFormat helpers must be defined');
+  assert.equal(rf.formatBarksRating(4.5), '4.5 Barks');
+  assert.equal(rf.formatBarksRating(1), '1.0 Barks');
+  assert.equal(rf.formatCompactBarksRating(4.5), '4.5 B');
+  assert.equal(rf.formatCompactBarksRating(1), '1.0 B');
+  assert.equal(rf.formatReviewBarks(5), '5/5 Barks');
+  assert.equal(rf.formatReviewBarks(1), '1/5 Barks');
+
+  // Verify HUD compact display + accessible tooltip across all 3 parks
+  state.cash = 1250;
+  state.parks.NEIGHBORHOOD_MEADOW.rating = 2.4;
+  state.parks.LAKESIDE_RETREAT.rating = 3.8;
+  state.parks.DOWNTOWN_ROOFTOP.rating = 4.5;
+  state.parks.LAKESIDE_RETREAT.unlocked = true;
+  state.parks.DOWNTOWN_ROOFTOP.unlocked = false;
+
+  const hudRating = document.getElementById('hud-rating');
+  const hudCash = document.getElementById('hud-cash');
+  const ratingChip = hudRating.closest('.chip-star');
+  assert.ok(ratingChip, '.chip-star container must be preserved');
+  assert.ok(document.getElementById('hud-rating-fill'), '#hud-rating-fill progress bar must be preserved');
+  assert.match(ratingChip.getAttribute('title') || '', /Barks Rating/i);
+
+  hooks.updateHud();
+  assert.equal(hudRating.textContent, '2.4 B');
+  assert.match(hudRating.title, /Park Barks Rating: 2\.4 Barks/);
+  assert.equal(hudCash.textContent, '$ 1,250', 'Cash HUD formatting must remain strictly $');
+
+  // Switch to Lakeside Retreat and verify HUD updates to its Barks rating
+  hooks.selectOrUnlockPark('LAKESIDE_RETREAT');
+  assert.equal(state.activeParkId, 'LAKESIDE_RETREAT');
+  assert.equal(hudRating.textContent, '3.8 B');
+  assert.match(hudRating.title, /Park Barks Rating: 3\.8 Barks/);
+
+  // Park switcher displays Barks for all unlocked parks and Barks + preserved $ cost for locked park
+  document.getElementById('park-switcher-btn').click();
+  const ddHtml = document.getElementById('park-dropdown').innerHTML;
+  assert.ok(ddHtml.includes('2.4 Barks'), 'Meadow Barks rating missing in switcher');
+  assert.ok(ddHtml.includes('3.8 Barks'), 'Lakeside Barks rating missing in switcher');
+  assert.ok(ddHtml.includes('4.5 Barks + $65000'), 'Locked Rooftop must show Barks requirement + untouched $65000 cost');
+  assert.equal(ddHtml.includes('★'), false, 'Park switcher must not contain star rating symbols');
+
+  // Attempt to unlock Downtown Rooftop below 4.5 Barks -> toast uses Barks
+  hooks.selectOrUnlockPark('DOWNTOWN_ROOFTOP');
+  assert.match(toastText(), /Requires 4\.5 Barks rating!/);
+  assert.equal(toastText().includes('★'), false);
+
+  // Land dock tab shows Barks ratings & requirements + untouched $ unlock cost
+  state.activeTab = 'land';
+  hooks.renderDockStrip();
+  const landHtml = document.getElementById('dock-items-strip').innerHTML;
+  assert.ok(landHtml.includes('2.4 Barks • Owned'));
+  assert.ok(landHtml.includes('3.8 Barks • Owned'));
+  assert.ok(landHtml.includes('Requires 4.5 Barks'));
+  assert.ok(landHtml.includes('$65,000'), 'Locked park dollar unlock cost must remain unchanged');
+  assert.equal(landHtml.includes('★'), false);
+});
+
+test('BR2. Build unlocks, modals (Prices, Visitors, Analytics, Monthly, Import, BarkFeed), tutorials, Barkedore, and Staff dialogue use Barks while decorative stars & cash stay intact', () => {
+  const env = createGameEnv();
+  const { B, state, park, hooks, document } = env;
+
+  // Build dock locked paths, fences, and structures show Barks thresholds
+  park.rating = 1.0;
+  state.activeTab = 'paths';
+  hooks.renderDockStrip();
+  const pathsHtml = document.getElementById('dock-items-strip').innerHTML;
+  assert.ok(pathsHtml.includes('Locked • 2.0 Barks'));
+  assert.ok(pathsHtml.includes('$10/tile'), 'Path cash cost must remain unchanged');
+  assert.equal(pathsHtml.includes('★'), false);
+
+  state.activeTab = 'attractions';
+  hooks.renderDockStrip();
+  const attrHtml = document.getElementById('dock-items-strip').innerHTML;
+  assert.ok(attrHtml.includes('Locked • 1.5 Barks'));
+  assert.ok(attrHtml.includes('$480'), 'Attraction cash cost must remain unchanged');
+  assert.equal(attrHtml.includes('★'), false);
+
+  // Prices modal shows Barks rating alongside untouched $ fair price
+  park.rating = 3.5;
+  hooks.openModal('prices');
+  const pricesHtml = document.getElementById('modal-body').innerHTML;
+  assert.ok(pricesHtml.includes('3.5 Barks'));
+  assert.ok(pricesHtml.includes('$'), 'Prices modal must keep $ formatting');
+  assert.equal(pricesHtml.includes('★'), false);
+
+  // Visitors modal shows Barks Rating capacity pill & next Barks milestone
+  hooks.openModal('visitors');
+  const visitorsHtml = document.getElementById('modal-body').innerHTML;
+  assert.ok(visitorsHtml.includes('Barks Rating +'));
+  assert.ok(visitorsHtml.includes('Reach 4.0 Barks (Premier Destination)'));
+  assert.equal(visitorsHtml.includes('★'), false);
+
+  // BarkFeed review scores display as Barks while preserving numeric p.stars
+  park.socialFeed.push({
+    id: 'post_barks_test',
+    author: 'Sam & Bean',
+    handle: '@sam_bean',
+    breed: 'Corgi',
+    stars: 2,
+    topic: 'pricing',
+    sentiment: 'complaint',
+    text: 'A bit pricey at the gate.',
+    likes: 1,
+    liked: false,
+    day: 2,
+    comments: []
+  });
+  hooks.openModal('social');
+  const feedHtml = document.getElementById('modal-body').innerHTML;
+  assert.ok(feedHtml.includes('5/5 Barks'));
+  assert.ok(feedHtml.includes('2/5 Barks'));
+  assert.equal(/[★☆]/.test(feedHtml), false, 'BarkFeed must not render star glyphs for review scores');
+  assert.equal(park.socialFeed.find((p) => p.id === 'post_barks_test').stars, 2, 'Numeric p.stars field must remain preserved');
+
+  // 30-Day Analytics modal uses Barks for rating and $ for revenue/expenses
+  park.history = [{ day: 1, revenue: 120, expense: 40, builds: 0, guests: 15, rating: 3.4 }];
+  hooks.openModal('analytics');
+  const analyticsHtml = document.getElementById('modal-body').innerHTML;
+  assert.ok(analyticsHtml.includes('3.4 Barks'));
+  assert.ok(analyticsHtml.includes('Rev $120'));
+  assert.equal(analyticsHtml.includes('★'), false);
+
+  // Monthly Summary modal uses Barks for Avg Rating and $ for Revenue/Profit
+  park.pendingMonthlySummary = {
+    monthNumber: 1, startDay: 1, endDay: 30,
+    overallSentiment: 'Thriving', sentimentScore: 88,
+    averageRating: '4.2', totalGuestsServed: 90,
+    totalRevenue: 1500, netProfit: 600,
+    topPraise: [], recurringComplaints: [],
+    focusRecommendation: 'Keep expanding!'
+  };
+  hooks.openModal('monthlySummary');
+  const monthlyHtml = document.getElementById('modal-body').innerHTML;
+  assert.ok(monthlyHtml.includes('4.2 Barks'));
+  assert.ok(monthlyHtml.includes('$1500'));
+  assert.equal(monthlyHtml.includes('★'), false);
+
+  // Import Confirm modal uses Barks for Rating and $ for Cash
+  hooks.setPendingImportCandidate({
+    summary: { activeParkName: 'Neighborhood Meadow', dayNumber: 5, cash: 2500, rating: '4.1', structureCount: 3, staffCount: 2, unlockedParks: 1, tutorialLabel: 'Completed' },
+    stateData: state
+  });
+  hooks.openModal('importConfirm');
+  const importHtml = document.getElementById('modal-body').innerHTML;
+  assert.ok(importHtml.includes('4.1 Barks'));
+  assert.ok(importHtml.includes('$2,500'));
+  assert.equal(importHtml.includes('★'), false);
+
+  // Decorative non-rating stars remain intact (Celestial Star Carousel & ★ MAX level pills)
+  const catalog = hooks.getCatalog();
+  assert.equal(catalog.TIER_NAMES.BARK_CAROUSEL[4], 'Celestial Star Carousel');
+  assert.equal(catalog.STAFF_ROLES.TRAINER.desc, 'Boosts dog fun & Barks rating');
+  park.structures.push({
+    id: 'max_wb', type: 'WATER_BOWL', x: 10, y: 10, rotation: 0, tier: 5, waitingTier: 1,
+    condition: 100, isBroken: false, price: 0, assignedAttendantId: null,
+    usesToday: 0, revToday: 0, totalUses: 0, totalRevenue: 0
+  });
+  hooks.openModal('inventory');
+  assert.ok(document.getElementById('modal-body').innerHTML.includes('★ MAX'), 'Non-rating ★ MAX tier indicator must remain unchanged');
+
+  // Tutorial, Barkedore, and Staff dialogue use Barks and contain no star-rating phrasing
+  const tutStep = hooks.getTutorialSteps().find((s) => s.id === 'attractions');
+  assert.match(tutStep.body(), /Barks Rating/);
+  assert.doesNotMatch(tutStep.body(), /Star Rating/i);
+
+  const barkedoreSrc = fs.readFileSync(path.join(DOCS_DIR, 'barkedore.js'), 'utf8');
+  assert.equal(/Star Rating|★/.test(barkedoreSrc), false, 'Barkedore must have zero Star Rating or ★ rating references');
+  assert.ok(barkedoreSrc.includes('Barks Rating') && barkedoreSrc.includes('${rating} Barks'));
+
+  const staffSrc = fs.readFileSync(path.join(DOCS_DIR, 'staff_system.js'), 'utf8');
+  assert.equal(/-star|star rating|ruins our stars/i.test(staffSrc), false, 'Staff dialogue must have zero star-rating or star-review copy');
+  assert.ok(staffSrc.includes('Barks rating') && staffSrc.includes('1/5 Barks') && staffSrc.includes('5/5 Barks'));
+});
+
+test('BR3. Root/docs HTML and SW parity plus deferred handleBackgroundPause() guard preserving repeated save flushes', () => {
+  const docsHtml = fs.readFileSync(path.join(DOCS_DIR, 'index.html'), 'utf8');
+  const rootHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  for (const [label, html] of [['docs/index.html', docsHtml], ['index.html', rootHtml]]) {
+    assert.ok(html.includes('title="Park Barks Rating"'), `${label} missing accessible Barks Rating tooltip`);
+    assert.ok(html.includes('>1.0 B<'), `${label} missing compact 1.0 B initial rating`);
+    assert.ok(html.includes('id="hud-cash" title="Franchise Cash">$ 0<'), `${label} must preserve Cash HUD untouched`);
+    assert.equal(html.includes('Park Star Rating'), false, `${label} must not retain Park Star Rating`);
+    assert.equal(html.includes('★ 1.0'), false, `${label} must not retain ★ 1.0`);
+  }
+
+  const docsSw = fs.readFileSync(path.join(DOCS_DIR, 'sw.js'), 'utf8');
+  const rootSw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v48';"));
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v48';"));
+
+  // Deferred Stage 1 cleanup: handleBackgroundPause() avoids duplicate Android sync while still flushing saves
+  const env = createGameEnv();
+  const { window, document, state, B } = env;
+  let androidStateCalls = 0;
+  window.BarkitectNative = {
+    setGameState: () => { androidStateCalls++; }
+  };
+
+  state.cash = 888;
+  window.BarkitectApp.setPaused(true);
+  const callsAfterFirstPause = androidStateCalls;
+  assert.equal(JSON.parse(window.localStorage.getItem(B.SaveCore.SAVE_KEY)).data.cash, 888);
+
+  state.cash = 999;
+  window.dispatchEvent(new window.Event('pagehide'));
+  assert.equal(androidStateCalls, callsAfterFirstPause, 'Repeated pagehide while already backgrounded must not re-sync Android state');
+  assert.equal(JSON.parse(window.localStorage.getItem(B.SaveCore.SAVE_KEY)).data.cash, 999, 'Repeated pagehide must still flush latest save');
+
+  state.cash = 1010;
+  Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+  document.dispatchEvent(new window.Event('visibilitychange'));
+  assert.equal(androidStateCalls, callsAfterFirstPause, 'Repeated visibilitychange(hidden) while already backgrounded must not re-sync Android state');
+  assert.equal(JSON.parse(window.localStorage.getItem(B.SaveCore.SAVE_KEY)).data.cash, 1010, 'Repeated visibilitychange(hidden) must still flush latest save');
+});
+

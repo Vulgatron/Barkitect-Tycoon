@@ -155,7 +155,7 @@
         { text: 'At ${wage}/day I feel genuinely respected for keeping the equipment humming.', tags: ['career', 'warm'], sub: 'good_pay' },
         { text: 'Smooth shift so far — zero emergency breakdowns and plenty of happy pups.', tags: ['operational', 'calm'] },
         { text: 'Our maintenance schedule is dialed in; I actually have time to polish the woodwork!', tags: ['diligent', 'operational'] },
-        { text: 'Seeing a {rating}-star park stay spotless makes every lap around the yard worth it.', tags: ['hopeful', 'upbeat'] },
+        { text: 'Seeing a park rated {rating} Barks stay spotless makes every lap around the yard worth it.', tags: ['hopeful', 'upbeat'] },
         { text: 'Tools are stocked, paths are clear, and the crew is working like clockwork.', tags: ['steady', 'matter_of_fact'] },
         { text: 'Management has been backing the Ranger crew properly — morale is high out here.', tags: ['warm', 'career'] },
         { text: 'Even during busy afternoons, the workload feels completely manageable today.', tags: ['diligent', 'calm'] },
@@ -227,7 +227,7 @@
         { text: 'With plenty of Waste Stations nearby, my scoop route flows like a breeze!', tags: ['operational', 'upbeat'] },
         { text: 'Getting paid ${wage}/day for keeping the grass spotless feels great — thank you!', tags: ['warm', 'career'], sub: 'good_pay' },
         { text: 'Zero complaints, clean boots, and wagging tails everywhere I walk.', tags: ['upbeat', 'hopeful'] },
-        { text: 'A {rating}-star park starts with clean grass, and our Scoop Crew is nailing it.', tags: ['diligent', 'warm'] },
+        { text: 'A {rating} Barks park starts with clean grass, and our Scoop Crew is nailing it.', tags: ['diligent', 'warm'] },
         { text: 'Love when owners actually use the bag posts — makes my rounds twice as smooth.', tags: ['social', 'upbeat'] },
         { text: 'Workload feels super fair today; I can keep ahead of even the busiest puppy rushes.', tags: ['steady', 'calm'] },
         { text: 'Proud to keep {park} fresh enough for picnics and belly rubs.', tags: ['warm', 'hopeful'] },
@@ -275,7 +275,7 @@
         { text: 'Nonstop cleanup alarms all afternoon — my shift is completely overloaded!', tags: ['impatient', 'diligent'], sub: 'workload' },
         { text: 'BarkFeed complaints about messy grass are about to spike if we do not clear this now!', tags: ['social', 'direct'], sub: 'guests' },
         { text: 'Immediate help needed near the entrance — messes are greeting guests as they walk in!', tags: ['blunt', 'operational'], sub: 'litter' },
-        { text: 'Sanitation crew is maxed out; we need reinforcement before hygiene ruins our stars.', tags: ['operational', 'matter_of_fact'], sub: 'staffing' }
+        { text: 'Sanitation crew is maxed out; we need reinforcement before hygiene ruins our Barks rating.', tags: ['operational', 'matter_of_fact'], sub: 'staffing' }
       ]),
       CAREER: mkLines('SCOOPER', 'CAREER', [
         { text: 'Keeping {park} clean is essential work — I am asking for a raise above ${wage}/day.', tags: ['direct', 'career'], sub: 'pay_request' },
@@ -300,7 +300,7 @@
         { text: 'At ${wage}/day I am thrilled to bring top hospitality to every guest at {park}.', tags: ['warm', 'career'], sub: 'good_pay' },
         { text: 'Watching pups bounce onto the rides makes this the happiest shift in town!', tags: ['warm', 'upbeat'] },
         { text: 'Queue flow is super smooth today — zero impatient owners and lots of repeat riders.', tags: ['operational', 'social'] },
-        { text: 'Our {rating}-star buzz is bringing in the friendliest dog owners all day long.', tags: ['social', 'hopeful'] },
+        { text: 'Our {rating} Barks buzz is bringing in the friendliest dog owners all day long.', tags: ['social', 'hopeful'] },
         { text: 'Great staffing balance — every ride and stall is humming without feeling frantic.', tags: ['steady', 'operational'] },
         { text: 'Customers complimented our fair prices and speedy service three times this hour!', tags: ['warm', 'social'] },
         { text: 'Love chatting with regulars about their dogs while pouring Puppuccinos.', tags: ['social', 'warm'] },
@@ -346,14 +346,14 @@
         { text: 'Guests are demanding refunds because attractions are broken — get maintenance here fast!', tags: ['blunt', 'direct'], sub: 'repairs' },
         { text: 'Extreme {weather} weather is stressing guests in line — we need shade and fast queues!', tags: ['social', 'operational'], sub: 'weather' },
         { text: 'Staffing shortage alert: open booths are carrying double the normal crowd right now!', tags: ['direct', 'operational'], sub: 'staffing' },
-        { text: 'Angry owners are leaving 1-star reviews from the queue — fix park upkeep immediately!', tags: ['blunt', 'social'], sub: 'guests' },
+        { text: 'Angry owners are leaving 1/5 Barks reviews from the queue — fix park upkeep immediately!', tags: ['blunt', 'social'], sub: 'guests' },
         { text: 'Revenue is stalling because unattended rides cannot open — hire another Attendant!', tags: ['career', 'operational'], sub: 'staffing' },
         { text: 'Queue chaos at my booth — I need backup before guests start walking out!', tags: ['impatient', 'social'], sub: 'workload' }
       ]),
       CAREER: mkLines('ATTENDANT', 'CAREER', [
         { text: 'I handle guests and revenue all day — could we raise my pay above ${wage}/day?', tags: ['direct', 'career'], sub: 'pay_request' },
         { text: 'With how busy the booths are, ${wage}/day is too low. I am requesting a wage increase.', tags: ['career', 'operational'], sub: 'pay_request' },
-        { text: 'Thank you so much for bumping me to ${wage}/day! Guests are going to get 5-star service!', tags: ['warm', 'social'], sub: 'raise_accepted' },
+        { text: 'Thank you so much for bumping me to ${wage}/day! Guests are going to get 5/5 Barks service!', tags: ['warm', 'social'], sub: 'raise_accepted' },
         { text: 'Thrilled with ${wage}/day — really makes me feel valued on the front line!', tags: ['upbeat', 'career'], sub: 'raise_accepted' },
         { text: 'Disappointed my raise was turned down when I am keeping the booths moving nonstop.', tags: ['blunt', 'career'], sub: 'raise_declined' },
         { text: 'Okay, no raise today… just know morale is definitely feeling the squeeze.', tags: ['calm', 'career'], sub: 'raise_declined' },
@@ -370,12 +370,12 @@
       POSITIVE: mkLines('TRAINER', 'POSITIVE', [
         { text: 'Three dogs nailed their agility tricks today — owners were cheering nonstop!', tags: ['upbeat', 'social'] },
         { text: 'The pups at {park} are energized, social, and clearly loving the attractions!', tags: ['warm', 'upbeat'] },
-        { text: 'Being paid ${wage}/day to coach happy dogs in a {rating}-star park is a dream job.', tags: ['warm', 'career'], sub: 'good_pay' },
+        { text: 'Being paid ${wage}/day to coach happy dogs in a {rating} Barks park is a dream job.', tags: ['warm', 'career'], sub: 'good_pay' },
         { text: 'Guests told me the trick clinics are their favorite part of visiting {park}!', tags: ['social', 'hopeful'] },
         { text: 'Calm, happy pack energy across the entire yard — spotless work by the whole team.', tags: ['calm', 'warm'] },
         { text: 'Even shy puppies warmed right up during today’s training circle!', tags: ['warm', 'hopeful'] },
         { text: 'Great park layout and clean turf make running obedience drills effortless.', tags: ['operational', 'upbeat'] },
-        { text: 'Our star rating momentum is electric — owners are telling their friends about us.', tags: ['career', 'social'] },
+        { text: 'Our Barks rating momentum is electric — owners are telling their friends about us.', tags: ['career', 'social'] },
         { text: 'Workload feels super balanced; every dog gets personal coaching and praise.', tags: ['diligent', 'warm'] },
         { text: 'Thank you for backing the training program — you can see the joy in every wagging tail.', tags: ['warm', 'career'] },
         { text: 'Taught a stubborn Husky to weave cleanly on the first try — highlight of my week!', tags: ['upbeat', 'social'] },
@@ -388,7 +388,7 @@
         { text: 'With {guests} guests crowding the yard, dogs are getting overstimulated without enough staff.', tags: ['social', 'operational'], sub: 'staffing' },
         { text: 'Unhappy owners make anxious dogs — park conditions are dragging my classes down.', tags: ['warm', 'blunt'], sub: 'guests' },
         { text: 'Coaching nonstop in {weather} weather for ${wage}/day is taking a real toll on me.', tags: ['impatient', 'career'], sub: 'weather' },
-        { text: 'I put heart into boosting our star rating, so feeling underpaid really hurts morale.', tags: ['warm', 'career'], sub: 'underpaid' },
+        { text: 'I put heart into boosting our Barks rating, so feeling underpaid really hurts morale.', tags: ['warm', 'career'], sub: 'underpaid' },
         { text: 'Dogs are pacing because attractions need repair or attendants — tough to keep spirits high.', tags: ['diligent', 'matter_of_fact'], sub: 'workload' },
         { text: 'Too many restless pups at once for a single Trainer to coach properly.', tags: ['operational', 'diligent'], sub: 'workload' },
         { text: 'Guests have been grumbling during workshops lately; we need to polish park upkeep.', tags: ['social', 'matter_of_fact'], sub: 'guests' },
@@ -424,7 +424,7 @@
         { text: 'Urgent guest sentiment drop — let us turn park care around before regulars stop returning!', tags: ['social', 'direct'], sub: 'guests' }
       ]),
       CAREER: mkLines('TRAINER', 'CAREER', [
-        { text: 'My training sessions directly lift {park}’s star rating — I am requesting a raise above ${wage}/day.', tags: ['career', 'direct'], sub: 'pay_request' },
+        { text: 'My training sessions directly lift {park}’s Barks rating — I am requesting a raise above ${wage}/day.', tags: ['career', 'direct'], sub: 'pay_request' },
         { text: 'At ${wage}/day I am earning less than trainers elsewhere. Can we agree on a fair raise?', tags: ['career', 'operational'], sub: 'pay_request' },
         { text: 'Thank you for the raise to ${wage}/day! Excited to elevate our training program even higher!', tags: ['upbeat', 'warm'], sub: 'raise_accepted' },
         { text: 'I really appreciate ${wage}/day — feeling energized to coach every pup in {park}!', tags: ['hopeful', 'career'], sub: 'raise_accepted' },
@@ -449,7 +449,7 @@
       .replace(/\{guests\}/g, String(ctx.guests ?? 0))
       .replace(/\{weather\}/g, String(ctx.weatherLabel || 'current'))
       .replace(/\{park\}/g, String(ctx.parkName || 'the park'))
-      .replace(/\{rating\}/g, String(ctx.rating || '3.0'))
+      .replace(/\{rating\}/g, Number.isFinite(Number(ctx.rating)) ? Number(ctx.rating).toFixed(1) : '3.0')
       .replace(/\{days\}/g, String(Math.max(1, ctx.daysEmployed || 1)))
       .replace(/\{name\}/g, String(ctx.staffName || 'Staff'));
   }

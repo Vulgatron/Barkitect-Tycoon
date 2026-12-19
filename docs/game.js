@@ -106,7 +106,7 @@
       CLEANER: { role: 'CLEANER', name: 'Park Ranger', hire: 200, wage: 48, color: '#2e7d32', desc: 'Flexible park pro: Repairs, Cleaning, or Floating' },
       SCOOPER: { role: 'SCOOPER', name: 'Scoop Crew', hire: 140, wage: 26, color: '#10b981', desc: 'Dedicated poop & waste specialist (1.7x faster)' },
       ATTENDANT: { role: 'ATTENDANT', name: 'Ride & Stall Attendant', hire: 210, wage: 55, color: '#d97706', desc: 'Operates Paid Dog Rides & Concessions' },
-      TRAINER: { role: 'TRAINER', name: 'Dog Trainer', hire: 290, wage: 70, color: '#2563eb', desc: 'Boosts dog fun & star rating' }
+      TRAINER: { role: 'TRAINER', name: 'Dog Trainer', hire: 290, wage: 70, color: '#2563eb', desc: 'Boosts dog fun & Barks rating' }
     },
     DOG_NAMES: [
       'Astro', 'Juno', 'Clover', 'Pretzel', 'Sprout', 'Mango', 'Banjo', 'Kiwi',
@@ -394,6 +394,23 @@
     return n < 0 ? `-$${Math.abs(n).toLocaleString()}` : `+$${n.toLocaleString()}`;
   }
 
+  function formatBarksRating(val) {
+    const n = Number(val);
+    const safe = Number.isFinite(n) ? n : 1.0;
+    return `${safe.toFixed(1)} Barks`;
+  }
+
+  function formatCompactBarksRating(val) {
+    const n = Number(val);
+    const safe = Number.isFinite(n) ? n : 1.0;
+    return `${safe.toFixed(1)} B`;
+  }
+
+  function formatReviewBarks(score) {
+    const n = Math.max(1, Math.min(5, Math.round(Number(score) || 5)));
+    return `${n}/5 Barks`;
+  }
+
   function nextPlotCost(park) {
     const count = (park && Array.isArray(park.ownedPlots)) ? park.ownedPlots.length : 1;
     const spec = park && park.parkId ? CATALOG.PARKS[park.parkId] : null;
@@ -651,7 +668,7 @@
     const capText = capInfo.isThrottledBySetting
       ? `Cap ${capInfo.effectiveCap} (${capInfo.potentialCap} potential)`
       : `Guest capacity is now ${capInfo.effectiveCap}`;
-    showToast(`🌟 ${achieved.stars.toFixed(1)}★ ${achieved.title}! ${capText}.`);
+    showToast(`🐾 ${formatBarksRating(achieved.stars)} ${achieved.title}! ${capText}.`);
     triggerHaptic('medium');
     return achieved;
   }
@@ -670,7 +687,7 @@
     const fairPrice = fairAdmissionFee(park);
     const maxSlightly = Math.floor(fairPrice * ENFORCEMENT.ADMISSION_TURN_AWAY_MULTIPLIER);
     const attrNoun = attrCount === 1 ? '1 attraction' : `${attrCount} attractions`;
-    const ratingStr = `${(park.rating || 1.0).toFixed(1)}★`;
+    const ratingStr = formatBarksRating(park.rating || 1.0);
     const fee = park.admissionFee || 0;
     let label = 'Fair Price';
     let tone = 'green';
@@ -3905,7 +3922,7 @@
 
     if (tool.kind === 'structure') {
       const def = CATALOG.STRUCTURES[tool.type];
-      if (park.rating < def.minStars) return showToast(`Requires ${def.minStars}★ rating!`);
+      if (park.rating < def.minStars) return showToast(`Requires ${formatBarksRating(def.minStars)} rating!`);
       if (state.cash < def.cost) return showToast(`Need $${def.cost}!`);
       const placeCheck = evaluateStructurePlacement(park, tool.type, tx, ty, state.itemRotation);
       if (!placeCheck.valid) {
@@ -4126,7 +4143,11 @@
       hudCashEl.classList.toggle('debt', state.cash < 0);
       hudCashEl.classList.toggle('low-cash', state.cash >= 0 && state.cash < 100);
     }
-    document.getElementById('hud-rating').textContent = `★ ${park.rating.toFixed(1)}`;
+    const hudRatingEl = document.getElementById('hud-rating');
+    if (hudRatingEl) {
+      hudRatingEl.textContent = formatCompactBarksRating(park.rating);
+      hudRatingEl.title = `Park Barks Rating: ${formatBarksRating(park.rating)}`;
+    }
     const ratingFill = document.getElementById('hud-rating-fill');
     if (ratingFill) ratingFill.style.width = `${Math.min(100, Math.max(4, (park.rating / 5) * 100)).toFixed(1)}%`;
     document.getElementById('hud-park-name').textContent = theme.name;
@@ -4504,7 +4525,7 @@
       body: () => {
         const ramp = CATALOG.STRUCTURES.AGILITY_RAMP;
         const weave = CATALOG.STRUCTURES.WEAVE_POLES;
-        return `Open Rides & Play and place an ${ramp.short} ($${ramp.cost}) or ${weave.short} ($${weave.cost}) to boost Dog Fun and Star Rating!`;
+        return `Open Rides & Play and place an ${ramp.short} ($${ramp.cost}) or ${weave.short} ($${weave.cost}) to boost Dog Fun and Barks Rating!`;
       },
       progress: () => {
         const cost = CATALOG.STRUCTURES.AGILITY_RAMP.cost;
@@ -5162,7 +5183,7 @@
         return `<button class="build-card ${sel ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="path" data-tier="${p.tier}">
           <div class="build-card-top"><span class="build-swatch" style="background:${p.top}"></span><span class="build-title">T${p.tier} ${p.name}</span></div>
           <div class="build-sub">Speed +${Math.round((p.speed - 1) * 100)}%</div>
-          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${p.minStars}★` : `$${p.cost}/tile`}</div>
+          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${formatBarksRating(p.minStars)}` : `$${p.cost}/tile`}</div>
         </button>`;
       }).join('');
     } else if (state.activeTab === 'fences') {
@@ -5174,11 +5195,11 @@
         const selF = state.tool.kind === 'fence' && state.tool.tier === f.tier && !state.tool.isGate;
         const selG = state.tool.kind === 'fence' && state.tool.tier === f.tier && state.tool.isGate;
         const gateSub = gateFenceLocked ? GATE_LOCKED_MESSAGE : 'Walkable Entry Gate';
-        const gatePrice = locked ? `Locked • ${f.minStars}★` : gateFenceLocked ? '🔒 Fence Required' : `$${f.gateCost}`;
+        const gatePrice = locked ? `Locked • ${formatBarksRating(f.minStars)}` : gateFenceLocked ? '🔒 Fence Required' : `$${f.gateCost}`;
         return `<button class="build-card ${selF ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="fence" data-tier="${f.tier}" data-gate="0">
           <div class="build-card-top"><span class="build-swatch" style="background:${f.post}"></span><span class="build-title">${f.name}</span></div>
           <div class="build-sub">Solid Fence Edge</div>
-          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${f.minStars}★` : `$${f.cost}`}</div>
+          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${formatBarksRating(f.minStars)}` : `$${f.cost}`}</div>
         </button><button class="build-card ${selG ? 'selected' : ''} ${gateCardLocked ? 'locked' : ''}" data-act="fence" data-tier="${f.tier}" data-gate="1" title="${gateFenceLocked ? GATE_LOCKED_MESSAGE : ''}">
           <div class="build-card-top"><span class="build-swatch" style="background:${gateFenceLocked ? '#64748b' : '#4ade80'}"></span><span class="build-title">${f.name} Gate</span></div>
           <div class="build-sub">${gateSub}</div>
@@ -5193,7 +5214,7 @@
         return `<button class="build-card ${sel ? 'selected' : ''} ${locked ? 'locked' : ''}" data-act="struct" data-type="${d.type}">
           <div class="build-card-top"><span class="build-swatch" style="background:${d.swatch}"></span><span class="build-title">${d.short}</span></div>
           <div class="build-sub">${d.w}×${d.h} • ${d.requiresAttendant ? 'Needs Staff' : 'Free Play'}</div>
-          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${d.minStars}★` : `$${d.cost} • ${badge}`}</div>
+          <div class="build-price ${locked ? 'locked-tag' : ''}">${locked ? `Locked • ${formatBarksRating(d.minStars)}` : `$${d.cost} • ${badge}`}</div>
         </button>`;
       }).join('');
     } else if (state.activeTab === 'staff') {
@@ -5223,7 +5244,7 @@
           const ps = state.parks[pk.id];
           return `<button class="build-card ${state.activeParkId === pk.id ? 'selected' : ''}" data-act="switchPark" data-park="${pk.id}">
             <div class="build-title">${pk.name}</div>
-            <div class="build-sub">${ps.unlocked ? `★ ${ps.rating.toFixed(1)} • Owned` : `Requires ${pk.unlockStars}★`}</div>
+            <div class="build-sub">${ps.unlocked ? `${formatBarksRating(ps.rating)} • Owned` : `Requires ${formatBarksRating(pk.unlockStars)}`}</div>
             <div class="build-price">${ps.unlocked ? 'Switch' : `$${pk.unlockCost.toLocaleString()}`}</div>
           </button>`;
         }).join('');
@@ -5257,15 +5278,15 @@
         }
         if (act === 'path') {
           const t = Number(btn.dataset.tier);
-          if (park.rating < CATALOG.PATH_TIERS[t - 1].minStars) return showToast('Locked — grow your star rating!');
+          if (park.rating < CATALOG.PATH_TIERS[t - 1].minStars) return showToast('Locked — grow your Barks rating!');
           setTool({ kind: 'path', tier: t });
         } else if (act === 'fence') {
           const t = Number(btn.dataset.tier);
-          if (park.rating < CATALOG.FENCE_TIERS[t - 1].minStars) return showToast('Locked — grow your star rating!');
+          if (park.rating < CATALOG.FENCE_TIERS[t - 1].minStars) return showToast('Locked — grow your Barks rating!');
           setTool({ kind: 'fence', tier: t, isGate: btn.dataset.gate === '1' });
         } else if (act === 'struct') {
           const type = btn.dataset.type;
-          if (park.rating < CATALOG.STRUCTURES[type].minStars) return showToast('Locked — grow your star rating!');
+          if (park.rating < CATALOG.STRUCTURES[type].minStars) return showToast('Locked — grow your Barks rating!');
           setTool({ kind: 'structure', type });
         } else if (act === 'hire') {
           hireStaff(btn.dataset.role);
@@ -5473,7 +5494,7 @@
     const currentPark = activePark();
     let unlockedNow = false;
     if (!target.unlocked) {
-      if (currentPark.rating < spec.unlockStars) return showToast(`Requires ${spec.unlockStars}★ rating!`);
+      if (currentPark.rating < spec.unlockStars) return showToast(`Requires ${formatBarksRating(spec.unlockStars)} rating!`);
       if (state.cash < spec.unlockCost) return showToast(`Need $${spec.unlockCost.toLocaleString()}!`);
       state.cash -= spec.unlockCost;
       currentPark.todayExpense.builds = (currentPark.todayExpense.builds || 0) + spec.unlockCost;
@@ -5926,7 +5947,7 @@
           <input type="range" class="fg-range ${admEval.isOverpriced ? 'warn' : ''}" id="price-adm-slider" min="${ENFORCEMENT.MIN_ADMISSION_FEE}" max="${ENFORCEMENT.MAX_ADMISSION_FEE}" value="${park.admissionFee}" style="--pct:${admPct}%">
           <div class="fg-reason-bar">
             <span>${admEval.reason}</span>
-            <span class="fg-reason-right">${park.rating.toFixed(1)}★ • ${admEval.rides} rides</span>
+            <span class="fg-reason-right">${formatBarksRating(park.rating)} • ${admEval.rides} rides</span>
           </div>
         </div>
 
@@ -6459,8 +6480,7 @@
             ${filtered.length === 0
               ? '<div class="fg-card"><div class="fg-meta">No posts match this filter yet!</div></div>'
               : filtered.map((p) => {
-                  const stars = Math.max(1, Math.min(5, Math.round(Number(p.stars) || 5)));
-                  const starStr = '★'.repeat(stars) + '☆'.repeat(5 - stars);
+                  const reviewBarksStr = formatReviewBarks(p.stars);
                   const col = colorForName(p.author);
                   const tags = Array.isArray(p.hashtags) ? p.hashtags : [];
                   const safePostId = escapeHtml(p.id);
@@ -6475,7 +6495,7 @@
                             <div class="fg-meta">${escapeHtml(p.handle || '@parkguest')} • ${escapeHtml(p.breed || 'Dog Lover')} • Day ${Number(p.day) || 1}</div>
                           </div>
                         </div>
-                        <span style="color:#f4b942;font-size:13px;letter-spacing:1px">${starStr}</span>
+                        <span class="barkfeed-stars" style="color:#f4b942;font-size:12px;font-weight:700;letter-spacing:0;white-space:nowrap">${reviewBarksStr}</span>
                       </div>
                       <div style="font-size:13px;line-height:1.45">${escapeHtml(p.text)}</div>
                       ${tags.length > 0 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:#7dd3fc">${tags.map((t) => `<span>${escapeHtml(t)}</span>`).join('')}</div>` : ''}
@@ -6561,7 +6581,7 @@
         }
         const hints = [];
         if (capInfo.nextMilestone) {
-          hints.push(`Reach ${capInfo.nextMilestone.stars.toFixed(1)}★ (${capInfo.nextMilestone.title})`);
+          hints.push(`Reach ${formatBarksRating(capInfo.nextMilestone.stars)} (${capInfo.nextMilestone.title})`);
         }
         if (capInfo.plotCount < 9) {
           hints.push('unlock land plots (+4 each)');
@@ -6583,7 +6603,7 @@
           </div>
           <div class="fg-tier-pills">
             <span class="fg-tier-pill">Base +${capInfo.base}</span>
-            <span class="fg-tier-pill owned">★ Rating +${capInfo.ratingBonus}</span>
+            <span class="fg-tier-pill owned">Barks Rating +${capInfo.ratingBonus}</span>
             <span class="fg-tier-pill">🗺 Plots +${capInfo.plotBonus} (${capInfo.plotCount}/9)</span>
             <span class="fg-tier-pill">🎡 Structures +${capInfo.structureBonus}</span>
           </div>
@@ -7019,10 +7039,10 @@
           const expNum = Math.max(0, Math.round(Number(h.expense) || 0));
           const bldNum = Math.max(0, Math.round(Number(h.builds) || 0));
           const guestsNum = Math.max(0, Math.round(Number(h.guests) || 0));
-          const ratingStr = escapeHtml(Number.isFinite(Number(h.rating)) ? Number(h.rating).toFixed(1) : '1.0');
+          const ratingStr = escapeHtml(formatBarksRating(Number.isFinite(Number(h.rating)) ? Number(h.rating) : 1.0));
           return `
           <div class="ui-card">
-            <div class="ui-row"><strong>Day ${dayNum}</strong><span>★ ${ratingStr} • ${guestsNum} guests</span></div>
+            <div class="ui-row"><strong>Day ${dayNum}</strong><span>${ratingStr} • ${guestsNum} guests</span></div>
             <div>Rev $${revNum}</div>
             <div class="stat-bar"><div class="stat-bar-fill" style="width:${clampPct((revNum / maxVal) * 100)}%"></div></div>
             <div>Op. Exp $${expNum}${bldNum > 0 ? ` • Capital $${bldNum}` : ''}</div>
@@ -7222,7 +7242,7 @@
           <div class="ui-row"><strong>${escapeHtml(sum.activeParkName)}</strong><span class="pill-badge green">Day ${Number(sum.dayNumber) || 1}</span></div>
           <div class="ui-row" style="margin-top:6px;font-size:12px;color:#d6ebe0">
             <span>Cash: <strong>$${Number(sum.cash || 0).toLocaleString()}</strong></span>
-            <span>Rating: <strong>★ ${escapeHtml(sum.rating)}</strong></span>
+            <span>Rating: <strong>${escapeHtml(formatBarksRating(sum.rating))}</strong></span>
             <span>Structures: <strong>${Number(sum.structureCount) || 0}</strong></span>
             <span>Staff: <strong>${Number(sum.staffCount) || 0}</strong></span>
           </div>
@@ -7481,7 +7501,7 @@
             <span class="pill-badge ${sentCls}">${escapeHtml(sum.overallSentiment)} (${Number(sum.sentimentScore) || 75}/100)</span>
           </div>
           <div class="banned-summary-grid" style="margin-top:8px">
-            <div class="banned-stat-card"><span class="banned-stat-label">Avg Rating</span><span class="banned-stat-value gold">★ ${escapeHtml(sum.averageRating)}</span></div>
+            <div class="banned-stat-card"><span class="banned-stat-label">Avg Rating</span><span class="banned-stat-value gold">${escapeHtml(formatBarksRating(sum.averageRating))}</span></div>
             <div class="banned-stat-card"><span class="banned-stat-label">Guests</span><span class="banned-stat-value sky">${Number(sum.totalGuestsServed) || 0}</span></div>
             <div class="banned-stat-card"><span class="banned-stat-label">Revenue</span><span class="banned-stat-value green">$${Number(sum.totalRevenue) || 0}</span></div>
             <div class="banned-stat-card"><span class="banned-stat-label">Net Profit</span><span class="banned-stat-value ${(Number(sum.netProfit) || 0) >= 0 ? 'green' : 'coral'}">${(Number(sum.netProfit) || 0) >= 0 ? '+' : ''}$${Number(sum.netProfit) || 0}</span></div>
@@ -8044,7 +8064,7 @@
       dd.innerHTML = Object.values(CATALOG.PARKS).map((pk) => {
         const ps = state.parks[pk.id];
         return `<button class="dropdown-item ${state.activeParkId === pk.id ? 'active' : ''}" data-pick-pk="${pk.id}">
-          <div><strong>${pk.name}</strong><div style="font-size:10px;color:#a7c4b5">${ps.unlocked ? `★ ${ps.rating.toFixed(1)} • ${ps.structures.length} items` : `🔒 ${pk.unlockStars}★ + $${pk.unlockCost}`}</div></div>
+          <div><strong>${pk.name}</strong><div style="font-size:10px;color:#a7c4b5">${ps.unlocked ? `${formatBarksRating(ps.rating)} • ${ps.structures.length} items` : `🔒 ${formatBarksRating(pk.unlockStars)} + $${pk.unlockCost}`}</div></div>
         </button>`;
       }).join('');
       dd.querySelectorAll('[data-pick-pk]').forEach((btn) => {
@@ -8979,7 +8999,10 @@
             hudCashEl.classList.toggle('debt', state.cash < 0);
             hudCashEl.classList.toggle('low-cash', state.cash >= 0 && state.cash < 100);
           }
-          if (hudRatingEl) hudRatingEl.textContent = `★ ${pk.rating.toFixed(1)}`;
+          if (hudRatingEl) {
+            hudRatingEl.textContent = formatCompactBarksRating(pk.rating);
+            hudRatingEl.title = `Park Barks Rating: ${formatBarksRating(pk.rating)}`;
+          }
           if (hudRatingFillEl) hudRatingFillEl.style.width = `${Math.min(100, Math.max(4, (pk.rating / 5) * 100)).toFixed(1)}%`;
           if (badgeGuestsEl) badgeGuestsEl.textContent = String(pk.visitors.length);
           updateBannedBadges(pk);
@@ -9104,6 +9127,10 @@
 
       let lastResumeTriggerTs = -1000;
       function handleBackgroundPause() {
+        if (appBackgrounded) {
+          if (!state.isBootLoading) saveState(true);
+          return;
+        }
         appBackgrounded = true;
         syncAndroidGameState();
         if (!state.isBootLoading) saveState(true);
@@ -9316,6 +9343,12 @@
     enforceCrowdCapGracefully,
     applyCrowdSeparation,
     checkCrowdRatingMilestone
+  };
+
+  B.RatingFormat = {
+    formatBarksRating,
+    formatCompactBarksRating,
+    formatReviewBarks
   };
 
   window.addEventListener('DOMContentLoaded', start);
