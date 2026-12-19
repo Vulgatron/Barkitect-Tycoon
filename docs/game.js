@@ -7080,6 +7080,7 @@
       const activeCrowdPreset = capInfo.preset;
       const subBtnCls = (sub) => (tutActive && !TutorialGate.isModalAllowed(sub) ? ' tutorial-locked' : '');
       const extraBtnCls = tutActive ? ' tutorial-locked' : '';
+      const isNativeAndroid = Boolean(window.BarkitectNative);
       setHeader('⚙', 'green', 'Park Hub, Camera & Save', `${theme.name} • Day ${state.dayNumber}`);
       body.innerHTML = `
         ${futureProtected ? `<div class="ui-card" style="border-color:rgba(244,185,66,0.6)"><div class="ui-row"><strong style="color:#f4b942">Newer Save Protected${futureVerNote}</strong><span class="pill-badge gold">Update Required</span></div><div style="font-size:11px;color:#f6f4ee;margin-top:4px">A park saved by a newer version of Barkitect Tycoon was found on this device and kept safe. Update the app to load your saved park. Autosave is paused so your progress will not be overwritten.</div></div>` : ''}
@@ -7095,7 +7096,7 @@
           <button class="ui-btn${subBtnCls('gallery')}" data-open-sub="gallery">🖼 Photos</button>
           <button class="ui-btn${subBtnCls('analytics')}" data-open-sub="analytics">📊 Stats</button>
           <button class="ui-btn gold${extraBtnCls}" id="hub-photo-mode">📷 BarkCam</button>
-          <button class="ui-btn gold${extraBtnCls}" data-open-sub="install">📲 Install App</button>
+          ${isNativeAndroid ? '' : `<button class="ui-btn gold${extraBtnCls}" data-open-sub="install">📲 Install App</button>`}
         </div>
         <div class="ui-card">
           <strong>Camera &amp; Touch Controls</strong>

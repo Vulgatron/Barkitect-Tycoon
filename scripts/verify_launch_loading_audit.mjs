@@ -1044,7 +1044,16 @@ test('L12. PWA install buttons stay hidden in native Android WebView and standal
   assert.equal(nativeRailBtn.classList.contains('hidden'), true, 'rail-install-btn must be hidden when window.BarkitectNative is present');
   assert.equal(nativeCompactBtn.classList.contains('hidden'), true, 'compact-install-btn must be hidden when window.BarkitectNative is present');
 
-  // 2. Normal browser / non-installed PWA: both install buttons must remain available
+  nativeEnv.QA.openModal('settings');
+  const nativeMenuHtml = nativeEnv.document.getElementById('modal-body').innerHTML;
+  assert.equal(
+    nativeMenuHtml.includes('data-open-sub="install"'),
+    false,
+    'Game menu Install App button must be hidden when window.BarkitectNative is present'
+  );
+  assert.ok(nativeMenuHtml.includes('id="hub-photo-mode"'), 'Other game menu controls must remain intact in native Android');
+
+  // 2. Normal browser / non-installed PWA: both install buttons and game-menu Install option must remain available
   for (const bridgeOpt of [undefined, null]) {
     const browserEnv = createLaunchSandbox({
       storage: createStorageMock(),
@@ -1061,6 +1070,14 @@ test('L12. PWA install buttons stay hidden in native Android WebView and standal
     const compactBtn = browserEnv.document.getElementById('compact-install-btn');
     assert.equal(railBtn.classList.contains('hidden'), false, 'rail-install-btn must remain available in a normal browser');
     assert.equal(compactBtn.classList.contains('hidden'), false, 'compact-install-btn must remain available in a normal browser');
+
+    browserEnv.QA.openModal('settings');
+    const browserMenuHtml = browserEnv.document.getElementById('modal-body').innerHTML;
+    assert.equal(
+      browserMenuHtml.includes('data-open-sub="install"'),
+      true,
+      'Game menu Install App button must remain available in a normal browser/PWA'
+    );
   }
 
   // 3a. Installed standalone PWA via matchMedia (display-mode: standalone): both install buttons remain hidden
