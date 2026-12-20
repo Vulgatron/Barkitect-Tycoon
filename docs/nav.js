@@ -236,6 +236,313 @@
     return dirs.some(([dx, dy]) => !isTileOwned(park, x + dx, y + dy));
   }
 
+  const ENTRANCE_OUTWARD_DIRS = [
+    [0, 1],   // 0 = South (+Y), spans 2x1 along X
+    [-1, 0],  // 1 = West (-X), spans 1x2 along Y
+    [0, -1],  // 2 = North (-Y), spans 2x1 along X
+    [1, 0]    // 3 = East (+X), spans 1x2 along Y
+  ];
+
+  function normalizeEntranceRotation(rot) {
+    const n = Number.isFinite(rot) ? Math.trunc(rot) : 0;
+    return ((n % 4) + 4) % 4;
+  }
+
+  function entranceFootprint(entranceTile) {
+    if (!entranceTile || !Number.isFinite(entranceTile.x) || !Number.isFinite(entranceTile.y)) {
+      return {
+        x: 17,
+        y: 23,
+        rotation: 0,
+        width: 1,
+        w: 1,
+        h: 1,
+        tiles: [{ x: 17, y: 23 }],
+        centerX: 17.5,
+        centerY: 23.5,
+        outward: [0, 1],
+        inward: [0, -1]
+      };
+    }
+    const x = Math.trunc(entranceTile.x);
+    const y = Math.trunc(entranceTile.y);
+    const rotation = normalizeEntranceRotation(entranceTile.rotation);
+    const width = entranceTile.width === 2 ? 2 : 1;
+    const isVert = rotation === 1 || rotation === 3;
+    const w = (width === 2 && !isVert) ? 2 : 1;
+    const h = (width === 2 && isVert) ? 2 : 1;
+    const tiles = [{ x, y }];
+    if (width === 2) {
+      tiles.push(isVert ? { x, y: y + 1 } : { x: x + 1, y });
+    }
+    const [outDx, outDy] = ENTRANCE_OUTWARD_DIRS[rotation];
+    return {
+      x,
+      y,
+      rotation,
+      width,
+      w,
+      h,
+      tiles,
+      centerX: x + w * 0.5,
+      centerY: y + h * 0.5,
+      outward: [outDx, outDy],
+      inward: [-outDx || 0, -outDy || 0]
+    };
+  }
+
+  function isEntranceTile(park, tx, ty, entranceOverride) {
+    const ent = entranceOverride !== undefined ? entranceOverride : (park && park.entranceTile);
+    if (!ent) return false;
+    const fp = entranceFootprint(ent);
+    for (let i = 0; i < fp.tiles.length; i++) {
+      if (fp.tiles[i].x === tx && fp.tiles[i].y === ty) return true;
+    }
+    return false;
+  }
+
+  function _edgeBetweenTiles(x1, y1, x2, y2) {
+    if (x2 === x1 && y2 === y1 + 1) return edgeKey(x1, y1 + 1, true);
+    if (x2 === x1 && y2 === y1 - 1) return edgeKey(x1, y1, true);
+    if (x2 === x1 + 1 && y2 === y1) return edgeKey(x1 + 1, y1, false);
+    if (x2 === x1 - 1 && y2 === y1) return edgeKey(x1, y1, false);
+    return null;
+  }
+
+  function validateEntrancePlacement(park, catalog, x, y, rotation, width = 2) {
+    const rot = normalizeEntranceRotation(rotation);
+    const wVal = width === 1 ? 1 : 2;
+    const fp = entranceFootprint({ x, y, rotation: rot, width: wVal });
+    const [outDx, outDy] = fp.outward;
+
+    // 1. Every tile must be owned and lie on the same outer boundary facing outward
+    for (let i = 0; i < fp.tiles.length; i++) {
+      const t = fp.tiles[i];
+      if (!isTileOwned(park, t.x, t.y)) {
+        return { valid: false, reason: 'outside_bounds', ...fp };
+      }
+      if (isTileOwned(park, t.x + outDx, t.y + outDy)) {
+        return { valid: false, reason: 'outside_bounds', ...fp };
+      }
+    }
+
+    // 2. Neither tile may overlap any placed structure footprint
+    const structures = (park && Array.isArray(park.structures)) ? park.structures : [];
+    const blockedEquipTiles = new Set();
+    for (let si = 0; si < structures.length; si++) {
+      const s = structures[si];
+      if (!s || !catalog || !catalog.STRUCTURES || !catalog.STRUCTURES[s.type]) continue;
+      const sz = structSize(s, catalog);
+      const layout = getWaitingAreaLayout(s, catalog);
+      for (let i = 0; i < fp.tiles.length; i++) {
+        const t = fp.tiles[i];
+        if (t.x >= s.x && t.x < s.x + sz.w && t.y >= s.y && t.y < s.y + sz.h) {
+          return { valid: false, reason: 'overlap', ...fp };
+        }
+      }
+      for (let dx = 0; dx < sz.w; dx++) {
+        for (let dy = 0; dy < sz.h; dy++) {
+          const tk = tileKey(s.x + dx, s.y + dy);
+          if (!layout || !layout.waitKeySet.has(tk)) {
+            blockedEquipTiles.add(tk);
+          }
+        }
+      }
+    }
+
+    // 3. Shared internal edge between the two entrance tiles must not have a solid fence
+    const fences = (park && park.fences) ? park.fences : null;
+    if (fences && fp.tiles.length === 2) {
+      const sharedEk = _edgeBetweenTiles(fp.tiles[0].x, fp.tiles[0].y, fp.tiles[1].x, fp.tiles[1].y);
+      if (sharedEk && fences[sharedEk] && !fences[sharedEk].isGate) {
+        return { valid: false, reason: 'fence_overlap', ...fp };
+      }
+    }
+
+    // 4. Entrance must remain accessible into owned park space (at least one unblocked walkable step)
+    const fpSet = new Set(fp.tiles.map((t) => tileKey(t.x, t.y)));
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    let hasAccessibleExit = false;
+    for (let i = 0; i < fp.tiles.length && !hasAccessibleExit; i++) {
+      const t = fp.tiles[i];
+      for (let d = 0; d < dirs.length; d++) {
+        const nx = t.x + dirs[d][0];
+        const ny = t.y + dirs[d][1];
+        const nk = tileKey(nx, ny);
+        if (fpSet.has(nk)) continue;
+        if (!isTileOwned(park, nx, ny)) continue;
+        if (blockedEquipTiles.has(nk)) continue;
+        const ek = _edgeBetweenTiles(t.x, t.y, nx, ny);
+        if (fences && ek && fences[ek] && !fences[ek].isGate) continue;
+        hasAccessibleExit = true;
+        break;
+      }
+    }
+    if (!hasAccessibleExit) {
+      return { valid: false, reason: 'inaccessible', ...fp };
+    }
+
+    return { valid: true, reason: 'ok', ...fp };
+  }
+
+  function resolveEntrancePlacement(park, catalog, tx, ty, opts = {}) {
+    const ix = Math.trunc(tx);
+    const iy = Math.trunc(ty);
+    const width = opts.width === 1 ? 1 : 2;
+    const prevRot = Number.isFinite(opts.previousRotation) ? normalizeEntranceRotation(opts.previousRotation) : null;
+    const prefRot = Number.isFinite(opts.preferredRotation) ? normalizeEntranceRotation(opts.preferredRotation) : null;
+
+    if (!park || !isTileOwned(park, ix, iy)) {
+      const fallbackRot = prefRot !== null ? prefRot : (prevRot !== null ? prevRot : 0);
+      const fp = entranceFootprint({ x: ix, y: iy, rotation: fallbackRot, width });
+      return {
+        valid: false,
+        reason: 'outside_bounds',
+        clamped: false,
+        hoverTile: { x: ix, y: iy },
+        validCandidates: [],
+        ...fp
+      };
+    }
+
+    const exposedRots = [];
+    for (let r = 0; r < 4; r++) {
+      const [outDx, outDy] = ENTRANCE_OUTWARD_DIRS[r];
+      if (!isTileOwned(park, ix + outDx, iy + outDy)) {
+        exposedRots.push(r);
+      }
+    }
+
+    if (exposedRots.length === 0) {
+      const fallbackRot = prefRot !== null ? prefRot : (prevRot !== null ? prevRot : 0);
+      const fp = entranceFootprint({ x: ix, y: iy, rotation: fallbackRot, width });
+      return {
+        valid: false,
+        reason: 'outside_bounds',
+        clamped: false,
+        hoverTile: { x: ix, y: iy },
+        validCandidates: [],
+        ...fp
+      };
+    }
+
+    const candidates = [];
+    for (let i = 0; i < exposedRots.length; i++) {
+      const rot = exposedRots[i];
+      const [outDx, outDy] = ENTRANCE_OUTWARD_DIRS[rot];
+      const isVert = rot === 1 || rot === 3;
+      const spanDx = isVert ? 0 : 1;
+      const spanDy = isVert ? 1 : 0;
+
+      let ax = ix;
+      let ay = iy;
+      let clamped = false;
+
+      if (width === 2) {
+        const secondX = ix + spanDx;
+        const secondY = iy + spanDy;
+        const secondOnSameBoundary = isTileOwned(park, secondX, secondY) && !isTileOwned(park, secondX + outDx, secondY + outDy);
+        if (!secondOnSameBoundary) {
+          const clampX = ix - spanDx;
+          const clampY = iy - spanDy;
+          const clampOnSameBoundary = isTileOwned(park, clampX, clampY) && !isTileOwned(park, clampX + outDx, clampY + outDy);
+          if (clampOnSameBoundary) {
+            ax = clampX;
+            ay = clampY;
+            clamped = true;
+          }
+        }
+      }
+
+      const check = validateEntrancePlacement(park, catalog, ax, ay, rot, width);
+      candidates.push({ ...check, clamped });
+    }
+
+    const validCandidates = candidates.filter((c) => c.valid);
+    let chosen = null;
+
+    if (validCandidates.length > 0) {
+      if (prefRot !== null) {
+        chosen = validCandidates.find((c) => c.rotation === prefRot) || null;
+      }
+      if (!chosen && validCandidates.length === 1) {
+        chosen = validCandidates[0];
+      }
+      if (!chosen) {
+        // Priority 1: Strongest adjacent path connection (inward path tiles weighted highest)
+        const pathTiles = (park && park.pathTiles) ? park.pathTiles : {};
+        const scored = validCandidates.map((c) => {
+          const [inDx, inDy] = c.inward;
+          const isVert = c.rotation === 1 || c.rotation === 3;
+          const spanDx = isVert ? 0 : 1;
+          const spanDy = isVert ? 1 : 0;
+          let pathScore = 0;
+          for (let ti = 0; ti < c.tiles.length; ti++) {
+            const t = c.tiles[ti];
+            if (pathTiles[tileKey(t.x + inDx, t.y + inDy)]) pathScore += 2;
+            if (pathTiles[tileKey(t.x, t.y)]) pathScore += 1;
+          }
+          const first = c.tiles[0];
+          const last = c.tiles[c.tiles.length - 1];
+          if (pathTiles[tileKey(first.x - spanDx, first.y - spanDy)]) pathScore += 0.5;
+          if (pathTiles[tileKey(last.x + spanDx, last.y + spanDy)]) pathScore += 0.5;
+          return { c, pathScore };
+        });
+        const maxPath = Math.max(...scored.map((s) => s.pathScore));
+        let tied = scored.filter((s) => s.pathScore === maxPath).map((s) => s.c);
+
+        // Priority 2: Pointer approach direction inside tile (only when clearly closer to one exposed edge)
+        if (tied.length > 1 && Number.isFinite(opts.worldX) && Number.isFinite(opts.worldY)) {
+          const fx = opts.worldX - ix;
+          const fy = opts.worldY - iy;
+          if (fx >= -0.25 && fx <= 1.25 && fy >= -0.25 && fy <= 1.25) {
+            const withDist = tied.map((c) => {
+              const dist = c.rotation === 0
+                ? Math.abs(1 - fy)
+                : c.rotation === 1
+                  ? Math.abs(fx)
+                  : c.rotation === 2
+                    ? Math.abs(fy)
+                    : Math.abs(1 - fx);
+              return { c, dist };
+            }).sort((a, b) => a.dist - b.dist);
+            if (withDist.length >= 2 && (withDist[1].dist - withDist[0].dist) > 0.08) {
+              tied = [withDist[0].c];
+            }
+          }
+        }
+
+        // Priority 3: Preserve previous preview orientation to prevent flickering
+        if (tied.length > 1 && prevRot !== null) {
+          const prevMatch = tied.find((c) => c.rotation === prevRot);
+          if (prevMatch) tied = [prevMatch];
+        }
+
+        // Priority 4: Deterministic canonical order (S, W, N, E)
+        chosen = tied[0];
+      }
+    } else {
+      chosen = (prefRot !== null && candidates.find((c) => c.rotation === prefRot))
+        || (prevRot !== null && candidates.find((c) => c.rotation === prevRot))
+        || candidates[0];
+    }
+
+    return {
+      ...chosen,
+      hoverTile: { x: ix, y: iy },
+      validCandidates: validCandidates.map((c) => ({
+        x: c.x,
+        y: c.y,
+        rotation: c.rotation,
+        width: c.width,
+        w: c.w,
+        h: c.h,
+        tiles: c.tiles,
+        clamped: c.clamped
+      }))
+    };
+  }
+
   function structSize(s, catalog) {
     const def = catalog.STRUCTURES[s.type];
     const swap = s.rotation % 2 === 1;
@@ -410,13 +717,21 @@
       return !ek || !blockedEdges.has(ek);
     };
 
-    // BFS reachability from entrance tile
+    // BFS reachability from all entrance footprint tiles
     const reachable = new Set();
-    const ex = park.entranceTile.x;
-    const ey = park.entranceTile.y;
-    if (isWalkable(ex, ey)) {
-      const q = [[ex, ey]];
-      reachable.add(tileKey(ex, ey));
+    const entFp = entranceFootprint(park.entranceTile);
+    const q = [];
+    for (let i = 0; i < entFp.tiles.length; i++) {
+      const et = entFp.tiles[i];
+      if (isWalkable(et.x, et.y)) {
+        const etk = tileKey(et.x, et.y);
+        if (!reachable.has(etk)) {
+          reachable.add(etk);
+          q.push([et.x, et.y]);
+        }
+      }
+    }
+    if (q.length > 0) {
       let head = 0;
       const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
       while (head < q.length) {
@@ -608,13 +923,12 @@
       let minX = sx, maxX = sx, minY = sy, maxY = sy;
       let touchesExterior = false;
       let containsEntrance = false;
-      const ent = park.entranceTile;
       const q = [[sx, sy]];
       visited.add(tk);
       let head = 0;
       while (head < q.length) {
         const [cx, cy] = q[head++];
-        if (ent && cx === ent.x && cy === ent.y) containsEntrance = true;
+        if (isEntranceTile(park, cx, cy)) containsEntrance = true;
         if (cx < minX) minX = cx;
         if (cx > maxX) maxX = cx;
         if (cy < minY) minY = cy;
@@ -725,13 +1039,12 @@
         let minX = sx, maxX = sx, minY = sy, maxY = sy;
         let touchesExterior = false;
         let containsEntrance = false;
-        const ent = park.entranceTile;
         const q = [[sx, sy]];
         visited.add(tk);
         let head = 0;
         while (head < q.length) {
           const [cx, cy] = q[head++];
-          if (ent && cx === ent.x && cy === ent.y) containsEntrance = true;
+          if (isEntranceTile(park, cx, cy)) containsEntrance = true;
           compSize += 1;
           if (cx < minX) minX = cx;
           if (cx > maxX) maxX = cx;
@@ -984,7 +1297,7 @@
     const { w, h } = structSize(structure, catalog);
     const structCx = layout ? (layout.equipBox.x + layout.equipBox.w * 0.5) : (structure.x + w * 0.5);
     const structCy = layout ? (layout.equipBox.y + layout.equipBox.h * 0.5) : (structure.y + h * 0.5);
-    const ent = park.entranceTile || { x: 17, y: 23 };
+    const entFp = entranceFootprint(park.entranceTile || { x: 17, y: 23 });
 
     const usedTileKeys = new Set();
     const chainTiles = [];
@@ -1016,7 +1329,7 @@
       let bestScore = Infinity;
       for (const t of tiles) {
         const hasPath = park.pathTiles && park.pathTiles[tileKey(t.x, t.y)] ? -1.8 : 0;
-        const dEnt = Math.hypot(t.x - ent.x, t.y - ent.y);
+        const dEnt = Math.hypot((t.x + 0.5) - entFp.centerX, (t.y + 0.5) - entFp.centerY);
         const sc = dEnt + hasPath;
         if (sc < bestScore) {
           bestScore = sc;
@@ -1086,6 +1399,12 @@
   B.ParkNav = {
     isTileOwned,
     isBoundaryEdgeTile,
+    ENTRANCE_OUTWARD_DIRS,
+    normalizeEntranceRotation,
+    entranceFootprint,
+    isEntranceTile,
+    validateEntrancePlacement,
+    resolveEntrancePlacement,
     structSize,
     getWaitingAreaLayout,
     isSeatedRide,

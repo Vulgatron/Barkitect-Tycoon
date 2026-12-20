@@ -17,7 +17,10 @@
         if (!parkNav.isTileOwned(park, cx, cy)) {
           return { valid: false, reason: 'outside_bounds', w, h };
         }
-        if (park.entranceTile && cx === park.entranceTile.x && cy === park.entranceTile.y) {
+        const hitsEntrance = (parkNav && typeof parkNav.isEntranceTile === 'function')
+          ? parkNav.isEntranceTile(park, cx, cy)
+          : !!(park.entranceTile && cx === park.entranceTile.x && cy === park.entranceTile.y);
+        if (hitsEntrance) {
           return { valid: false, reason: 'overlap', w, h };
         }
         for (const s of (park.structures || [])) {

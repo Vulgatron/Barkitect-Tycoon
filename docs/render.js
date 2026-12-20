@@ -227,27 +227,66 @@
   }
 
   function drawEntranceGate(ctx, tile, cam, W, H, goldenHour, alpha = 1) {
-    const x = tile.x;
-    const y = tile.y;
+    const fp = ParkNav.entranceFootprint(tile);
+    const cx = fp.centerX;
+    const cy = fp.centerY;
+    const [outX, outY] = fp.outward;
+    const alongX = outY;
+    const alongY = -outX || 0;
+    const isWide = fp.width === 2;
     const z = cam.zoom;
-    const mat = [
-      IsoMath.worldToScreen(x + 0.14, y + 0.35, 0.01, cam, W, H),
-      IsoMath.worldToScreen(x + 0.86, y + 0.35, 0.01, cam, W, H),
-      IsoMath.worldToScreen(x + 0.86, y + 0.94, 0.01, cam, W, H),
-      IsoMath.worldToScreen(x + 0.14, y + 0.94, 0.01, cam, W, H)
-    ];
+
+    const toWorld = (u, v) => [cx + alongX * u + outX * v, cy + alongY * u + outY * v];
+    const drawLocalBox = (u0, v0, u1, v1, z0, z1, topC, leftC, rightC) => {
+      const [ax, ay] = toWorld(u0, v0);
+      const [bx, by] = toWorld(u1, v1);
+      drawIsoBox(
+        ctx,
+        Math.min(ax, bx),
+        Math.min(ay, by),
+        Math.max(ax, bx),
+        Math.max(ay, by),
+        z0,
+        z1,
+        topC,
+        leftC,
+        rightC,
+        cam,
+        W,
+        H,
+        alpha
+      );
+    };
+
+    const matHalfU = isWide ? 0.94 : 0.36;
+    const matCorners = [
+      toWorld(-matHalfU, -0.15),
+      toWorld(matHalfU, -0.15),
+      toWorld(matHalfU, 0.44),
+      toWorld(-matHalfU, 0.44)
+    ].map(([wx, wy]) => IsoMath.worldToScreen(wx, wy, 0.01, cam, W, H));
+
+    const pOutU = isWide ? 0.94 : 0.46;
+    const pInU = isWide ? 0.62 : 0.20;
+    const pMidU = (pOutU + pInU) * 0.5;
+    const pillarH = isWide ? 1.44 : 1.32;
+    const beamHalfU = isWide ? 0.98 : 0.49;
+    const trimHalfU = isWide ? 0.95 : 0.46;
+
     ctx.save();
     ctx.globalAlpha *= alpha;
-    drawPoly(ctx, mat, '#8c7b68');
-    drawIsoBox(ctx, x + 0.04, y + 0.54, x + 0.30, y + 0.86, 0, 1.32, '#d6c7b2', '#b5a48c', '#91806a', cam, W, H, alpha);
-    drawIsoBox(ctx, x + 0.70, y + 0.54, x + 0.96, y + 0.86, 0, 1.32, '#d6c7b2', '#b5a48c', '#91806a', cam, W, H, alpha);
-    drawIsoBox(ctx, x + 0.01, y + 0.50, x + 0.99, y + 0.90, 1.32, 1.70, '#24573b', '#173626', '#1d432e', cam, W, H, alpha);
-    drawIsoBox(ctx, x + 0.04, y + 0.53, x + 0.96, y + 0.87, 1.70, 1.78, '#f4b942', '#c5891b', '#9a670e', cam, W, H, alpha);
-    const em = IsoMath.worldToScreen(x + 0.5, y + 0.70, 1.88, cam, W, H);
-    drawCircle(ctx, em.x, em.y, 6 * z, '#f4b942');
-    drawCircle(ctx, em.x, em.y, 3 * z, '#173626');
-    for (const lx of [x + 0.17, x + 0.83]) {
-      const lp = IsoMath.worldToScreen(lx, y + 0.70, 1.36, cam, W, H);
+    drawPoly(ctx, matCorners, '#8c7b68');
+    drawLocalBox(-pOutU, 0.04, -pInU, 0.36, 0, pillarH, '#d6c7b2', '#b5a48c', '#91806a');
+    drawLocalBox(pInU, 0.04, pOutU, 0.36, 0, pillarH, '#d6c7b2', '#b5a48c', '#91806a');
+    drawLocalBox(-beamHalfU, 0.00, beamHalfU, 0.40, pillarH, pillarH + 0.38, '#24573b', '#173626', '#1d432e');
+    drawLocalBox(-trimHalfU, 0.03, trimHalfU, 0.37, pillarH + 0.38, pillarH + 0.46, '#f4b942', '#c5891b', '#9a670e');
+    const [emX, emY] = toWorld(0, 0.22);
+    const em = IsoMath.worldToScreen(emX, emY, pillarH + 0.56, cam, W, H);
+    drawCircle(ctx, em.x, em.y, (isWide ? 7 : 6) * z, '#f4b942');
+    drawCircle(ctx, em.x, em.y, (isWide ? 3.5 : 3) * z, '#173626');
+    for (const lu of [-pMidU, pMidU]) {
+      const [lx, ly] = toWorld(lu, 0.20);
+      const lp = IsoMath.worldToScreen(lx, ly, pillarH + 0.04, cam, W, H);
       if (goldenHour) drawCircle(ctx, lp.x, lp.y, 13 * z, 'rgba(251,191,36,0.28)');
       drawCircle(ctx, lp.x, lp.y, 3 * z, '#fef08a');
     }
@@ -1062,7 +1101,10 @@
     const movingGate = state.tool.kind === 'relocate' && !!state.tool.movingGate;
     const occupiedTiles = new Set();
     if (!movingGate && park.entranceTile) {
-      occupiedTiles.add(IsoMath.tileKey(park.entranceTile.x, park.entranceTile.y));
+      const entFp = ParkNav.entranceFootprint(park.entranceTile);
+      for (const et of entFp.tiles) {
+        occupiedTiles.add(IsoMath.tileKey(et.x, et.y));
+      }
     }
     for (const s of park.structures || []) {
       if (movingId && s.id === movingId) continue;
@@ -1269,9 +1311,10 @@
 
     // 4. Depth-Sorted Painter Queue
     const queue = [];
+    const entQueueFp = ParkNav.entranceFootprint(park.entranceTile);
     queue.push({
       kind: 'entrance',
-      depth: IsoMath.depthKey(park.entranceTile.x + 0.5, park.entranceTile.y + 0.7, rotDeg),
+      depth: IsoMath.depthKey(entQueueFp.centerX + entQueueFp.outward[0] * 0.2, entQueueFp.centerY + entQueueFp.outward[1] * 0.2, rotDeg),
       tile: park.entranceTile
     });
 
@@ -1362,7 +1405,8 @@
           drawEntranceGate(ctx, item.tile, cam, W, H, state.goldenHour, 1);
         }
         if ((sel && sel.kind === 'entrance') || (state.tool.kind === 'relocate' && state.tool.movingGate)) {
-          drawSelectionDiamond(ctx, item.tile.x, item.tile.y, 1, 1, cam, W, H, 'rgb(250,204,21)');
+          const entSelFp = ParkNav.entranceFootprint(item.tile);
+          drawSelectionDiamond(ctx, entSelFp.x, entSelFp.y, entSelFp.w, entSelFp.h, cam, W, H, 'rgb(250,204,21)');
         }
       } else if (item.kind === 'fence') {
         drawFence(ctx, item.seg, cam, W, H, catalog, item.rule, 1);
@@ -1433,7 +1477,8 @@
             }
           }
           if (g.tile) {
-            drawPlacementFootprint(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, g.valid);
+            const ghostFp = ParkNav.entranceFootprint(g.tile);
+            drawPlacementFootprint(ctx, ghostFp.x, ghostFp.y, ghostFp.w, ghostFp.h, cam, W, H, g.valid);
             drawEntranceGate(ctx, g.tile, cam, W, H, false, 0.65);
           }
         } else if (state.tool.structureId && g.tile) {
@@ -1998,7 +2043,8 @@
 
     // 1. Selection & Move Beacons (pixel-locked to 3D WebGL scene!)
     if ((sel && sel.kind === 'entrance') || (state.tool.kind === 'relocate' && state.tool.movingGate)) {
-      drawSelectionDiamond(ctx, park.entranceTile.x, park.entranceTile.y, 1, 1, cam, W, H, 'rgb(250,204,21)');
+      const entSelFp = ParkNav.entranceFootprint(park.entranceTile);
+      drawSelectionDiamond(ctx, entSelFp.x, entSelFp.y, entSelFp.w, entSelFp.h, cam, W, H, 'rgb(250,204,21)');
     }
     for (const s of park.structures) {
       const isMoving = state.tool.kind === 'relocate' && state.tool.structureId === s.id;
@@ -2152,7 +2198,10 @@
               }
             }
           }
-          if (g.tile) drawPlacementFootprint(ctx, g.tile.x, g.tile.y, 1, 1, cam, W, H, g.valid);
+          if (g.tile) {
+            const ghostFp = ParkNav.entranceFootprint(g.tile);
+            drawPlacementFootprint(ctx, ghostFp.x, ghostFp.y, ghostFp.w, ghostFp.h, cam, W, H, g.valid);
+          }
         } else if (state.tool.structureId && g.tile) {
           const orig = park.structures.find((x) => x.id === state.tool.structureId);
           if (orig) {

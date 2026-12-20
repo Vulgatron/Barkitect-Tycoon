@@ -492,7 +492,7 @@ test('9. Move+Rotate (direction-free), Save-before-Export, Pause freeze, 3-ban 2
   const { SaveCore } = loadModules();
 
   // 1. Move automatically shows rotate buttons; NO direction/degrees in rotation banner or toast
-  assert.ok(gameSrc.includes('const showMoveRotate = !!(s && !state.tool.movingGate);'), 'Move mode must auto-show rotate buttons when a structure is selected');
+  assert.ok(gameSrc.includes('const showMoveRotate = !!(s && !state.tool.movingGate)'), 'Move mode must auto-show rotate buttons when a structure is selected');
   assert.ok(gameSrc.includes("if (rotCcw) rotCcw.classList.toggle('hidden', !showMoveRotate);"), 'Move mode must toggle rotCcw visibility');
   assert.ok(gameSrc.includes("if (rotCw) rotCw.classList.toggle('hidden', !showMoveRotate);"), 'Move mode must toggle rotCw visibility');
   assert.ok(!gameSrc.includes('Facing ${rotationLabel('), 'Rotation banner must not show cardinal direction or degrees');

@@ -578,7 +578,7 @@ test('D7. Dragging the Park Entrance Gate validates outer boundary edges and com
   assert.equal(env.state.ghost.valid, true);
   assert.equal(env.doc.getElementById('move-done-btn').disabled, false);
   env.doc.getElementById('move-done-btn').click();
-  assert.deepEqual({ ...env.park.entranceTile }, { x: 12, y: 18 });
+  assert.deepEqual({ ...env.park.entranceTile }, { x: 12, y: 18, rotation: 1, width: 2 });
   assert.equal(env.state.tool.kind, 'inspect');
 });
 

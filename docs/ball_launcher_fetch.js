@@ -320,7 +320,10 @@
       if (!navCache || !navCache.owned.has(tk)) return null;
       if (!navCache.isWalkable(tx, ty)) return null;
       if (ownTileKeys.has(tk)) return null;
-      if (tx === ent.x && ty === ent.y) return null;
+      const hitsEntrance = (ParkNav && typeof ParkNav.isEntranceTile === 'function')
+        ? ParkNav.isEntranceTile(park, tx, ty)
+        : (tx === ent.x && ty === ent.y);
+      if (hitsEntrance) return null;
       if (!allowWaitingArea && navCache.waitingAreaByTile && navCache.waitingAreaByTile.has(tk)) {
         return null;
       }

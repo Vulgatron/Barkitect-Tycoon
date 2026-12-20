@@ -645,7 +645,8 @@
       v.queueStructureId = null;
       v.queueSlotIndex = -1;
       if (navCache && park.entranceTile) {
-        const exitPath = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), [park.entranceTile]);
+        const exitGoals = ParkNav.entranceFootprint(park.entranceTile).tiles;
+        const exitPath = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), exitGoals);
         v.path = exitPath ? exitPath.slice(1) : [];
       } else {
         v.path = [];
@@ -1201,10 +1202,11 @@
       state.cash += fee;
       park.todayIncome.fines = (park.todayIncome.fines || 0) + fee;
       park.totalBanFeesCollected = (park.totalBanFeesCollected || 0) + fee;
+      const entFp = ParkNav.entranceFootprint(park.entranceTile);
       addPopup(
         park,
-        park.entranceTile.x + 0.5,
-        park.entranceTile.y + 0.5,
+        entFp.centerX,
+        entFp.centerY,
         applyDouble ? `+$${fee} • 2× Entry Deal` : `+$${fee} Ban Lifted`,
         applyDouble ? '#f4b942' : '#4ade80'
       );
@@ -1260,7 +1262,7 @@
       parkId,
       unlocked,
       ownedPlots: [{ px: 1, py: 1 }],
-      entranceTile: { x: 17, y: 23 },
+      entranceTile: { x: 17, y: 23, rotation: 0, width: 2 },
       admissionFee: 8,
       rating: 1.0,
       highestCrowdMilestone: 0,
@@ -1887,8 +1889,13 @@
   function spawnVisitor(park) {
     const capInfo = computeParkGuestCapacity(park);
     if (park.visitors.length >= capInfo.effectiveCap) return;
-    const ex = park.entranceTile.x + 0.5;
-    const ey = park.entranceTile.y + 0.5;
+    const entFp = ParkNav.entranceFootprint(park.entranceTile);
+    const isVertEnt = entFp.rotation === 1 || entFp.rotation === 3;
+    const lateralSpread = entFp.width === 2 ? ((Math.random() - 0.5) * 0.72) : 0;
+    const ex = entFp.centerX + (isVertEnt ? 0 : lateralSpread);
+    const ey = entFp.centerY + (isVertEnt ? lateralSpread : 0);
+    const ownerOffsetX = isVertEnt ? (entFp.inward[0] * -0.18) : -0.26;
+    const ownerOffsetY = isVertEnt ? -0.26 : (entFp.inward[1] * -0.18);
     const profile = selectEligibleProfile(park);
     const dogName = profile.dogName;
     const breed = profile.breed;
@@ -1935,8 +1942,8 @@
       perkedEars: profile.perkedEars,
       fx: ex,
       fy: ey,
-      ownerFx: ex - 0.3,
-      ownerFy: ey + 0.25,
+      ownerFx: ex + ownerOffsetX,
+      ownerFy: ey + ownerOffsetY,
       activity: 'ROAMING',
       targetStructId: null,
       activeRideStructureId: null,
@@ -1996,7 +2003,8 @@
       v.activity = 'LEAVING';
       v.targetStructId = null;
       v.activeRideStructureId = null;
-      const path = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), [park.entranceTile]);
+      const exitGoals = ParkNav.entranceFootprint(park.entranceTile).tiles;
+      const path = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), exitGoals);
       v.path = path ? path.slice(1) : [];
       return;
     }
@@ -2264,7 +2272,8 @@
             v.activeRideStructureId = null;
             v.queueStructureId = null;
             v.queueSlotIndex = -1;
-            const exitPath = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), [park.entranceTile]);
+            const exitGoals = ParkNav.entranceFootprint(park.entranceTile).tiles;
+            const exitPath = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), exitGoals);
             v.path = exitPath ? exitPath.slice(1) : [];
             if (res.bannedRecord && res.bannedRecord.needsEscalationDecision) {
               pauseForDecisionModal('fourthBanEscalation');
@@ -3421,14 +3430,19 @@
   // ---------- MOVE STAGING & DRAG-AND-DROP SESSION ----------
   let abortActiveObjectDragRef = null;
 
-  function evaluateMoveCandidate(park, session, tx, ty, rot) {
+  function evaluateMoveCandidate(park, session, tx, ty, rot, opts = {}) {
     if (!park || !session) return { valid: false, reason: 'invalid' };
     if (session.targetKind === 'entrance') {
-      const isEdge = ParkNav.isBoundaryEdgeTile(park, tx, ty);
-      if (!isEdge) return { valid: false, reason: 'outside_bounds' };
-      const isCurrentGate = park.entranceTile && tx === park.entranceTile.x && ty === park.entranceTile.y;
-      const blocked = !isCurrentGate && navCache.occupied.has(IsoMath.tileKey(tx, ty));
-      return { valid: !blocked, reason: blocked ? 'overlap' : 'ok' };
+      const prevRot = session.staged
+        ? session.staged.rotation
+        : (session.original ? session.original.rotation : 0);
+      return ParkNav.resolveEntrancePlacement(park, CATALOG, tx, ty, {
+        width: 2,
+        worldX: opts.worldX,
+        worldY: opts.worldY,
+        preferredRotation: opts.preferredRotation,
+        previousRotation: prevRot
+      });
     }
     const orig = park.structures.find((x) => x.id === session.structureId);
     if (!orig) return { valid: false, reason: 'not_found' };
@@ -3444,18 +3458,45 @@
       if (state.moveSession && state.moveSession.targetKind === 'entrance') {
         return state.moveSession;
       }
-      const ent = park.entranceTile || { x: 17, y: 23 };
-      const orig = { x: ent.x, y: ent.y, rotation: 0 };
+      const fp = ParkNav.entranceFootprint(park.entranceTile || { x: 17, y: 23, rotation: 0, width: 2 });
+      const orig = { x: fp.x, y: fp.y, rotation: fp.rotation, width: fp.width };
+      // Check if the entrance currently sits on a corner with multiple valid boundary orientations
+      let cornerRef = { x: orig.x, y: orig.y };
+      let initValidCandidates = [];
+      for (const t of fp.tiles) {
+        const probe = ParkNav.resolveEntrancePlacement(park, CATALOG, t.x, t.y, {
+          width: 2,
+          previousRotation: orig.rotation
+        });
+        if (probe.validCandidates && probe.validCandidates.length > initValidCandidates.length) {
+          initValidCandidates = probe.validCandidates;
+          cornerRef = { x: t.x, y: t.y };
+        }
+      }
       state.moveSession = {
         targetKind: 'entrance',
         structureId: null,
         original: { ...orig },
-        staged: { ...orig, valid: true, reason: 'ok' },
+        staged: {
+          ...orig,
+          hoverTile: cornerRef,
+          validCandidates: initValidCandidates,
+          valid: true,
+          reason: 'ok'
+        },
         lastValid: { ...orig },
+        preferredRotation: null,
         hasStagedDrop: false,
         isDragging: false
       };
-      state.ghost = { tile: { x: orig.x, y: orig.y }, edge: null, valid: true, reason: 'ok' };
+      state.ghost = {
+        tile: { x: orig.x, y: orig.y, rotation: orig.rotation, width: orig.width },
+        hoverTile: cornerRef,
+        validCandidates: initValidCandidates,
+        edge: null,
+        valid: true,
+        reason: 'ok'
+      };
       return state.moveSession;
     }
     if (state.tool.structureId) {
@@ -3486,9 +3527,38 @@
     return null;
   }
 
-  function applyMovePreview(park, session, tx, ty, rot) {
+  function applyMovePreview(park, session, tx, ty, rot, opts = {}) {
     if (!park || !session) return { valid: false, reason: 'invalid' };
-    const normRot = session.targetKind === 'entrance' ? 0 : RotationController.normalizeRotation(rot);
+    if (session.targetKind === 'entrance') {
+      const check = evaluateMoveCandidate(park, session, tx, ty, rot, opts);
+      const width = check.width || 2;
+      const normRot = ParkNav.normalizeEntranceRotation(check.rotation);
+      const hoverTile = check.hoverTile || { x: Math.trunc(tx), y: Math.trunc(ty) };
+      const validCandidates = check.validCandidates || [];
+      session.staged = {
+        x: check.x,
+        y: check.y,
+        rotation: normRot,
+        width,
+        hoverTile,
+        validCandidates,
+        valid: !!check.valid,
+        reason: check.reason || 'ok'
+      };
+      if (check.valid) {
+        session.lastValid = { x: check.x, y: check.y, rotation: normRot, width };
+      }
+      state.ghost = {
+        tile: { x: check.x, y: check.y, rotation: normRot, width },
+        hoverTile,
+        validCandidates,
+        edge: null,
+        valid: !!check.valid,
+        reason: check.reason || 'ok'
+      };
+      return check;
+    }
+    const normRot = RotationController.normalizeRotation(rot);
     const check = evaluateMoveCandidate(park, session, tx, ty, normRot);
     session.staged = { x: tx, y: ty, rotation: normRot, valid: !!check.valid, reason: check.reason || 'ok' };
     if (check.valid) {
@@ -3503,9 +3573,11 @@
 
   function getMoveBlockedMessage(session, reason) {
     if (session && session.targetKind === 'entrance') {
+      if (reason === 'fence_overlap') return 'Entrance Gate cannot span across a solid fence!';
+      if (reason === 'inaccessible') return 'Entrance Gate must have walkable access into the park!';
       return reason === 'outside_bounds'
-        ? 'Entrance Gate must sit on an empty outer edge tile!'
-        : 'That outer edge tile is blocked by another object!';
+        ? 'Entrance Gate must sit on two adjacent outer boundary tiles!'
+        : 'That outer edge space is blocked by another object!';
     }
     if (reason === 'outside_bounds') return 'Destination is outside owned park land!';
     if (reason === 'fence_overlap') return 'Destination crosses an existing fence!';
@@ -3521,6 +3593,35 @@
     }
     if (abortActiveObjectDragRef) abortActiveObjectDragRef(false);
     const target = session.staged;
+    if (session.targetKind === 'entrance') {
+      const targetWidth = target.width === 1 ? 1 : 2;
+      const targetRot = ParkNav.normalizeEntranceRotation(target.rotation);
+      const check = ParkNav.validateEntrancePlacement(park, CATALOG, target.x, target.y, targetRot, targetWidth);
+      if (!check.valid) {
+        session.staged.valid = false;
+        session.staged.reason = check.reason;
+        state.ghost = {
+          tile: { x: target.x, y: target.y, rotation: targetRot, width: targetWidth },
+          hoverTile: target.hoverTile || { x: target.x, y: target.y },
+          validCandidates: target.validCandidates || [],
+          edge: null,
+          valid: false,
+          reason: check.reason
+        };
+        triggerHaptic('warning');
+        showToast(getMoveBlockedMessage(session, check.reason));
+        updateHud();
+        return false;
+      }
+      park.entranceTile = { x: target.x, y: target.y, rotation: targetRot, width: targetWidth };
+      rebuildNav();
+      state.moveSession = null;
+      setTool({ kind: 'inspect' });
+      triggerHaptic('medium');
+      showToast('Moved Park Entrance Gate!');
+      saveState(true);
+      return true;
+    }
     const check = evaluateMoveCandidate(park, session, target.x, target.y, target.rotation);
     if (!check.valid) {
       session.staged.valid = false;
@@ -3530,16 +3631,6 @@
       showToast(getMoveBlockedMessage(session, check.reason));
       updateHud();
       return false;
-    }
-    if (session.targetKind === 'entrance') {
-      park.entranceTile = { x: target.x, y: target.y };
-      rebuildNav();
-      state.moveSession = null;
-      setTool({ kind: 'inspect' });
-      triggerHaptic('medium');
-      showToast('Moved Park Entrance Gate!');
-      saveState(true);
-      return true;
     }
     const orig = park.structures.find((x) => x.id === session.structureId);
     if (!orig) {
@@ -3567,6 +3658,16 @@
     if (abortActiveObjectDragRef) abortActiveObjectDragRef(false);
     if (session && session.targetKind === 'structure') {
       state.itemRotation = RotationController.normalizeRotation(session.original.rotation);
+    } else if (session && session.targetKind === 'entrance' && session.original) {
+      const park = activePark();
+      if (park) {
+        park.entranceTile = {
+          x: session.original.x,
+          y: session.original.y,
+          rotation: ParkNav.normalizeEntranceRotation(session.original.rotation),
+          width: session.original.width === 2 ? 2 : 1
+        };
+      }
     }
     state.moveSession = null;
     state.ghost = null;
@@ -3583,7 +3684,11 @@
     const anchor = (session.hasStagedDrop || session.isDragging) ? session.staged : session.original;
     let w = 1;
     let h = 1;
-    if (session.targetKind === 'structure') {
+    if (session.targetKind === 'entrance') {
+      const fp = ParkNav.entranceFootprint(anchor);
+      w = fp.w;
+      h = fp.h;
+    } else if (session.targetKind === 'structure') {
       const orig = park.structures.find((x) => x.id === session.structureId);
       if (!orig) return false;
       const sz = ParkNav.structSize({ ...orig, rotation: anchor.rotation }, CATALOG);
@@ -3679,6 +3784,42 @@
         updateHud();
         return true;
       }
+    }
+
+    // Manual rotation for the Park Entrance Gate is enabled ONLY at corners where multiple valid boundary orientations exist
+    if (tool.kind === 'relocate' && tool.movingGate) {
+      const session = ensureMoveSession(park);
+      if (!session) return false;
+      const useStaged = !!(session.hasStagedDrop || session.isDragging);
+      const refTile = useStaged
+        ? (session.staged.hoverTile || { x: session.staged.x, y: session.staged.y })
+        : ((state.ghost && state.ghost.hoverTile) ? state.ghost.hoverTile : (session.staged.hoverTile || { x: session.original.x, y: session.original.y }));
+      const curRot = useStaged
+        ? session.staged.rotation
+        : ((state.ghost && state.ghost.tile && Number.isFinite(state.ghost.tile.rotation)) ? state.ghost.tile.rotation : session.staged.rotation);
+      const probe = ParkNav.resolveEntrancePlacement(park, CATALOG, refTile.x, refTile.y, {
+        width: 2,
+        previousRotation: curRot
+      });
+      const validCands = probe.validCandidates || [];
+      if (validCands.length <= 1) {
+        triggerHaptic('warning');
+        showToast('Entrance Gate automatically faces outward on straight boundaries.');
+        return false;
+      }
+      const curIdx = Math.max(0, validCands.findIndex((c) => c.rotation === curRot));
+      const step = delta < 0 ? -1 : 1;
+      const nextCand = validCands[(curIdx + step + validCands.length) % validCands.length];
+      session.preferredRotation = nextCand.rotation;
+      applyMovePreview(park, session, refTile.x, refTile.y, nextCand.rotation, {
+        preferredRotation: nextCand.rotation
+      });
+      if (!useStaged && ParkNav.isEntranceTile(park, refTile.x, refTile.y)) {
+        session.hasStagedDrop = true;
+      }
+      triggerHaptic('light');
+      updateHud();
+      return true;
     }
 
     // All un-staged existing-object rotations (both Inspect -> Rotate and Move -> Rotate) use the single shared RotationController
@@ -3786,7 +3927,7 @@
         renderInspector();
         return;
       }
-      if (tx === park.entranceTile.x && ty === park.entranceTile.y) {
+      if (ParkNav.isEntranceTile(park, tx, ty)) {
         state.inspector = { kind: 'entrance' };
         renderInspector();
         return;
@@ -3987,7 +4128,7 @@
 
     if (tool.kind === 'relocate') {
       if (!tool.structureId && !tool.movingGate) {
-        if (!isTutorialActive() && tx === park.entranceTile.x && ty === park.entranceTile.y) {
+        if (!isTutorialActive() && ParkNav.isEntranceTile(park, tx, ty)) {
           state.tool = { kind: 'relocate', movingGate: true, structureId: null };
           state.moveSession = null;
           ensureMoveSession(park);
@@ -4010,7 +4151,7 @@
       // If the player has already staged a drag placement, tapping repositions the staged preview
       // so they can continue adjusting and confirm with Done (or Cancel).
       if (session && session.hasStagedDrop) {
-        const check = applyMovePreview(park, session, tx, ty, session.staged.rotation);
+        const check = applyMovePreview(park, session, tx, ty, session.staged.rotation, { worldX: world.x, worldY: world.y });
         if (!check.valid) {
           triggerHaptic('warning');
           showToast(getMoveBlockedMessage(session, check.reason));
@@ -4021,10 +4162,25 @@
         return;
       }
       if (tool.movingGate) {
-        if (!ParkNav.isBoundaryEdgeTile(park, tx, ty) || navCache.occupied.has(IsoMath.tileKey(tx, ty))) {
-          return showToast('Entrance Gate must sit on an empty outer edge tile!');
+        const usePreferred = (
+          session &&
+          Number.isFinite(session.preferredRotation) &&
+          state.ghost &&
+          state.ghost.hoverTile &&
+          state.ghost.hoverTile.x === tx &&
+          state.ghost.hoverTile.y === ty
+        ) ? session.preferredRotation : undefined;
+        const resolved = ParkNav.resolveEntrancePlacement(park, CATALOG, tx, ty, {
+          width: 2,
+          worldX: world.x,
+          worldY: world.y,
+          preferredRotation: usePreferred,
+          previousRotation: session && session.staged ? session.staged.rotation : (park.entranceTile ? park.entranceTile.rotation : 0)
+        });
+        if (!resolved.valid) {
+          return showToast(getMoveBlockedMessage(session, resolved.reason));
         }
-        park.entranceTile = { x: tx, y: ty };
+        park.entranceTile = { x: resolved.x, y: resolved.y, rotation: resolved.rotation, width: resolved.width };
         rebuildNav();
         state.moveSession = null;
         setTool({ kind: 'inspect' });
@@ -4229,8 +4385,15 @@
     } else if (state.tool.kind === 'relocate') {
       moveBanner.classList.remove('hidden');
       const s = state.tool.structureId ? park.structures.find((x) => x.id === state.tool.structureId) : null;
-      const showMoveRotate = !!(s && !state.tool.movingGate);
       const session = (s || state.tool.movingGate) ? ensureMoveSession(park) : null;
+      const gateCornerValidCount = state.tool.movingGate
+        ? ((session && (session.hasStagedDrop || session.isDragging))
+          ? ((session.staged && session.staged.validCandidates) ? session.staged.validCandidates.length : 0)
+          : ((state.ghost && state.ghost.validCandidates)
+            ? state.ghost.validCandidates.length
+            : ((session && session.staged && session.staged.validCandidates) ? session.staged.validCandidates.length : 0)))
+        : 0;
+      const showMoveRotate = !!(s && !state.tool.movingGate) || (!!state.tool.movingGate && gateCornerValidCount > 1);
       const stagedActive = !!(session && (session.hasStagedDrop || session.isDragging));
       const stagedValid = !!(session && session.staged && session.staged.valid);
       const targetName = state.tool.movingGate
@@ -5390,8 +5553,8 @@
       pendingPayRequest: null,
       recentDialogueIds: [],
       lastMoraleFactors: [],
-      fx: park.entranceTile.x + 0.5,
-      fy: park.entranceTile.y + 0.5,
+      fx: ParkNav.entranceFootprint(park.entranceTile).centerX,
+      fy: ParkNav.entranceFootprint(park.entranceTile).centerY,
       path: [],
       animPhase: 0,
       assignedStructureId: null,
@@ -5535,8 +5698,12 @@
 
     if (sel.kind === 'entrance') {
       const admEval = evaluateAdmissionFeedback(park);
+      const entFp = ParkNav.entranceFootprint(park.entranceTile);
+      const facingNames = ['South', 'West', 'North', 'East'];
       title.textContent = 'Park Entrance Gate';
-      sub.textContent = `Outer Edge (${park.entranceTile.x}, ${park.entranceTile.y})`;
+      sub.textContent = entFp.width === 2
+        ? `${facingNames[entFp.rotation]} Boundary (${entFp.tiles[0].x},${entFp.tiles[0].y} – ${entFp.tiles[1].x},${entFp.tiles[1].y})`
+        : `Outer Edge (${entFp.x}, ${entFp.y})`;
       body.innerHTML = `
         <div class="ui-card">
           <div class="ui-row"><strong>Admission Fee</strong><span class="pill-badge ${escapeHtml(admEval.badgeCls)}">$${Number(park.admissionFee) || 0} • ${escapeHtml(admEval.badge)}</span></div>
@@ -7788,14 +7955,18 @@
           dragMoved = true;
         }
         const w = IsoMath.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, cam, rect.width, rect.height);
-        const tx = Math.round(w.x - dragGrabOffset.dx);
-        const ty = Math.round(w.y - dragGrabOffset.dy);
-        const evalKey = `${tx},${ty},${session.staged.rotation}`;
+        const tx = session.targetKind === 'entrance' ? Math.floor(w.x) : Math.round(w.x - dragGrabOffset.dx);
+        const ty = session.targetKind === 'entrance' ? Math.floor(w.y) : Math.round(w.y - dragGrabOffset.dy);
+        const evalKey = session.targetKind === 'entrance'
+          ? `${tx},${ty},${Math.round(w.x * 8)},${Math.round(w.y * 8)}`
+          : `${tx},${ty},${session.staged.rotation}`;
         if (evalKey !== lastDragEvalKey) {
           const prevValid = session.staged.valid;
+          const prevCornerMulti = session.targetKind === 'entrance' && session.staged.validCandidates && session.staged.validCandidates.length > 1;
           lastDragEvalKey = evalKey;
-          const check = applyMovePreview(park, session, tx, ty, session.staged.rotation);
-          if (check.valid !== prevValid) {
+          const check = applyMovePreview(park, session, tx, ty, session.staged.rotation, { worldX: w.x, worldY: w.y });
+          const nextCornerMulti = session.targetKind === 'entrance' && session.staged.validCandidates && session.staged.validCandidates.length > 1;
+          if (check.valid !== prevValid || nextCornerMulti !== prevCornerMulti) {
             updateHud();
           }
         }
@@ -7816,8 +7987,31 @@
               return;
             }
             if (state.tool.movingGate) {
-              const valid = ParkNav.isBoundaryEdgeTile(park, tile.x, tile.y) && !navCache.occupied.has(IsoMath.tileKey(tile.x, tile.y));
-              state.ghost = { tile, edge, valid };
+              const prevHoverMulti = !!(state.ghost && state.ghost.validCandidates && state.ghost.validCandidates.length > 1);
+              const prevRot = (state.ghost && state.ghost.tile && Number.isFinite(state.ghost.tile.rotation))
+                ? state.ghost.tile.rotation
+                : (park.entranceTile ? park.entranceTile.rotation : 0);
+              const sameHoverTile = !!(state.ghost && state.ghost.hoverTile && state.ghost.hoverTile.x === tile.x && state.ghost.hoverTile.y === tile.y);
+              if (!sameHoverTile && session) session.preferredRotation = null;
+              const res = ParkNav.resolveEntrancePlacement(park, CATALOG, tile.x, tile.y, {
+                width: 2,
+                worldX: w.x,
+                worldY: w.y,
+                preferredRotation: (sameHoverTile && session && Number.isFinite(session.preferredRotation)) ? session.preferredRotation : undefined,
+                previousRotation: prevRot
+              });
+              state.ghost = {
+                tile: { x: res.x, y: res.y, rotation: res.rotation, width: res.width },
+                hoverTile: res.hoverTile,
+                validCandidates: res.validCandidates,
+                edge,
+                valid: res.valid,
+                reason: res.reason
+              };
+              const nextHoverMulti = !!(res.validCandidates && res.validCandidates.length > 1);
+              if (nextHoverMulti !== prevHoverMulti) {
+                updateHud();
+              }
             } else if (state.tool.structureId) {
               const orig = park.structures.find((x) => x.id === state.tool.structureId);
               const valid = orig ? canPlaceStructure(park, orig.type, tile.x, tile.y, state.itemRotation, orig.id) : false;
@@ -7924,11 +8118,11 @@
 
         if (session && state.tool.kind === 'relocate') {
           const w = IsoMath.screenToWorld(e.clientX - rect.left, e.clientY - rect.top, cam, rect.width, rect.height);
-          const tx = Math.round(w.x - dragGrabOffset.dx);
-          const ty = Math.round(w.y - dragGrabOffset.dy);
+          const tx = session.targetKind === 'entrance' ? Math.floor(w.x) : Math.round(w.x - dragGrabOffset.dx);
+          const ty = session.targetKind === 'entrance' ? Math.floor(w.y) : Math.round(w.y - dragGrabOffset.dy);
           session.isDragging = false;
           if (wasDragged || session.hasStagedDrop) {
-            const check = applyMovePreview(park, session, tx, ty, session.staged.rotation);
+            const check = applyMovePreview(park, session, tx, ty, session.staged.rotation, { worldX: w.x, worldY: w.y });
             session.hasStagedDrop = true;
             if (!check.valid) {
               triggerHaptic('warning');

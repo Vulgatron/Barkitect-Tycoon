@@ -3434,39 +3434,75 @@
       for (const s of park.structures) {
         structHash = (Math.imul(structHash, 31) + hashStr(s.id) + s.x * 17 + s.y * 31 + s.rotation * 7 + s.tier * 11 + (s.waitingTier || 1) * 19 + (s.isBroken ? 1 : 0)) | 0;
       }
-      const ent = park.entranceTile || { x: 0, y: 0 };
-      return `${park.parkId}|${goldenHour ? 1 : 0}|${park.weather === 'RAINY' ? 1 : 0}|${showExpand ? 1 : 0}|${plotsKey}|p${pathHash}|f${fenceHash}|d${padKey}|e${ent.x},${ent.y}|g${movingGateFlag}|m${movingId}|s${structHash}`;
+      const entFp = B.ParkNav.entranceFootprint(park.entranceTile || { x: 0, y: 0, rotation: 0, width: 1 });
+      return `${park.parkId}|${goldenHour ? 1 : 0}|${park.weather === 'RAINY' ? 1 : 0}|${showExpand ? 1 : 0}|${plotsKey}|p${pathHash}|f${fenceHash}|d${padKey}|e${entFp.x},${entFp.y},${entFp.rotation},${entFp.width}|g${movingGateFlag}|m${movingId}|s${structHash}`;
     }
 
     addEntranceGate3D(targetBatch, targetTrans, ent, alpha = 1) {
       if (!ent) return;
+      const fp = B.ParkNav.entranceFootprint(ent);
+      const cx = fp.centerX;
+      const cy = fp.centerY;
+      const [outX, outY] = fp.outward;
+      const alongX = outY;
+      const alongY = -outX || 0;
+      const isVert = fp.rotation === 1 || fp.rotation === 3;
+      const isWide = fp.width === 2;
       const aOpt = alpha < 0.99 ? { alpha } : {};
-      targetTrans.addCastShadow(ent.x + 0.55, ent.y + 0.68, 0.74, 0.44, 0.24 * alpha);
+
+      const toWorld = (u, v) => [cx + alongX * u + outX * v, cy + alongY * u + outY * v];
+      const addLocalBox = (u, v, z, su, sv, sz, color, opts) => {
+        const [wx, wy] = toWorld(u, v);
+        targetBatch.addBox(wx, wy, z, isVert ? sv : su, isVert ? su : sv, sz, color, opts);
+      };
+      const addLocalEllipsoid = (batch, u, v, z, ru, rv, rz, lat, lon, color, opts) => {
+        const [wx, wy] = toWorld(u, v);
+        batch.addEllipsoid(wx, wy, z, isVert ? rv : ru, isVert ? ru : rv, rz, lat, lon, color, opts);
+      };
+
+      const [shX, shY] = toWorld(0.05, 0.18);
+      targetTrans.addCastShadow(shX, shY, isVert ? 0.46 : (isWide ? 1.18 : 0.74), isVert ? (isWide ? 1.18 : 0.74) : 0.46, 0.24 * alpha);
+
       // Cel-shaded cobblestone welcome threshold apron + brass border inlay beneath archway
-      targetBatch.addBox(ent.x + 0.50, ent.y + 0.64, 0.02, 1.12, 0.76, 0.045, '#b8a996', { topColor: '#e5dac8', mat: MAT.COBBLE, ...aOpt });
-      targetBatch.addCylinder(ent.x + 0.50, ent.y + 0.64, 0.028, 0.54, 0.52, 0.056, 16, '#b5a28c', '#f5c045', 0, alpha, MAT.STONE);
-      for (const lx of [ent.x + 0.13, ent.x + 0.87]) {
-        targetBatch.addBox(lx, ent.y + 0.68, 0.04, 0.32, 0.32, 0.18, '#dcd2c2', { topColor: '#f5efe6', mat: MAT.STONE, ...aOpt });
-        targetBatch.addBox(lx, ent.y + 0.68, 0.22, 0.25, 0.25, 1.06, '#d45f42', { topColor: '#e67859', mat: MAT.BRICK, ...aOpt });
-        targetBatch.addBox(lx, ent.y + 0.68, 1.28, 0.32, 0.32, 0.08, '#e8dece', { topColor: '#fffaf0', mat: MAT.STONE, ...aOpt });
-        targetBatch.addEllipsoid(lx, ent.y + 0.68, 1.44, 0.092, 0.092, 0.11, 6, 9, '#fef08a', { topColor: '#ffffff', ...aOpt });
-        targetBatch.addCone(lx, ent.y + 0.68, 1.53, 0.125, 0.095, 6, '#285e42', '#387d58', 0, alpha);
-        targetTrans.addEllipsoid(lx, ent.y + 0.68, 1.44, 0.19, 0.19, 0.19, 5, 8, '#facc15', { alpha: 0.26 * alpha });
-        const fx = lx < ent.x + 0.5 ? lx - 0.18 : lx + 0.18;
-        targetBatch.addBox(fx, ent.y + 0.82, 0.04, 0.16, 0.16, 0.16, '#a85a32', { topColor: '#7c4122', mat: MAT.WOOD, ...aOpt });
-        targetBatch.addEllipsoid(fx, ent.y + 0.82, 0.22, 0.10, 0.10, 0.08, 4, 7, '#2d8c4c', { topColor: '#6ad176', ...aOpt });
-        targetBatch.addEllipsoid(fx, ent.y + 0.82, 0.28, 0.042, 0.042, 0.032, 4, 6, '#facc15', { topColor: '#fef9c3', ...aOpt });
+      addLocalBox(0, 0.14, 0.02, isWide ? 1.96 : 1.12, isWide ? 0.84 : 0.76, 0.045, '#b8a996', { topColor: '#e5dac8', mat: MAT.COBBLE, ...aOpt });
+      const [inlayX, inlayY] = toWorld(0, 0.14);
+      targetBatch.addCylinder(inlayX, inlayY, 0.028, isWide ? 0.40 : 0.54, isWide ? 0.38 : 0.52, 0.056, 16, '#b5a28c', '#f5c045', 0, alpha, MAT.STONE);
+
+      const pillarU = isWide ? 0.74 : 0.37;
+      const planterU = isWide ? 0.90 : 0.55;
+      const archSpanU = isWide ? 0.76 : 0.39;
+      const archRise = isWide ? 0.56 : 0.44;
+      const crestZ = 1.28 + archRise + 0.08;
+
+      for (const side of [-1, 1]) {
+        const lu = side * pillarU;
+        const [px, py] = toWorld(lu, 0.18);
+        addLocalBox(lu, 0.18, 0.04, 0.32, 0.32, 0.18, '#dcd2c2', { topColor: '#f5efe6', mat: MAT.STONE, ...aOpt });
+        addLocalBox(lu, 0.18, 0.22, 0.25, 0.25, 1.06, '#d45f42', { topColor: '#e67859', mat: MAT.BRICK, ...aOpt });
+        addLocalBox(lu, 0.18, 1.28, 0.32, 0.32, 0.08, '#e8dece', { topColor: '#fffaf0', mat: MAT.STONE, ...aOpt });
+        targetBatch.addEllipsoid(px, py, 1.44, 0.092, 0.092, 0.11, 6, 9, '#fef08a', { topColor: '#ffffff', ...aOpt });
+        targetBatch.addCone(px, py, 1.53, 0.125, 0.095, 6, '#285e42', '#387d58', 0, alpha);
+        targetTrans.addEllipsoid(px, py, 1.44, 0.19, 0.19, 0.19, 5, 8, '#facc15', { alpha: 0.26 * alpha });
+
+        const fu = side * planterU;
+        const [fx, fy] = toWorld(fu, 0.32);
+        addLocalBox(fu, 0.32, 0.04, 0.16, 0.16, 0.16, '#a85a32', { topColor: '#7c4122', mat: MAT.WOOD, ...aOpt });
+        targetBatch.addEllipsoid(fx, fy, 0.22, 0.10, 0.10, 0.08, 4, 7, '#2d8c4c', { topColor: '#6ad176', ...aOpt });
+        targetBatch.addEllipsoid(fx, fy, 0.28, 0.042, 0.042, 0.032, 4, 6, '#facc15', { topColor: '#fef9c3', ...aOpt });
       }
+
       targetBatch.addSweptTube((f) => {
         const a = f * Math.PI;
-        return [ent.x + 0.50 - Math.cos(a) * 0.39, ent.y + 0.68, 1.28 + Math.sin(a) * 0.44];
-      }, 16, 0.092, 8, '#236342', { mat: MAT.WOOD, ...aOpt });
+        const [wx, wy] = toWorld(-Math.cos(a) * archSpanU, 0.18);
+        return [wx, wy, 1.28 + Math.sin(a) * archRise];
+      }, isWide ? 20 : 16, isWide ? 0.105 : 0.092, 8, '#236342', { mat: MAT.WOOD, ...aOpt });
       targetBatch.addSweptTube((f) => {
         const a = f * Math.PI;
-        return [ent.x + 0.50 - Math.cos(a) * 0.39, ent.y + 0.68, 1.38 + Math.sin(a) * 0.44];
-      }, 16, 0.036, 7, '#f5c045', aOpt);
-      targetBatch.addEllipsoid(ent.x + 0.50, ent.y + 0.68, 1.80, 0.13, 0.06, 0.13, 5, 10, '#f5c045', { topColor: '#fef08a', ...aOpt });
-      targetBatch.addEllipsoid(ent.x + 0.50, ent.y + 0.72, 1.80, 0.075, 0.03, 0.075, 4, 8, '#2864a8', { topColor: '#60a5fa', ...aOpt });
+        const [wx, wy] = toWorld(-Math.cos(a) * archSpanU, 0.18);
+        return [wx, wy, 1.38 + Math.sin(a) * archRise];
+      }, isWide ? 20 : 16, isWide ? 0.042 : 0.036, 7, '#f5c045', aOpt);
+      addLocalEllipsoid(targetBatch, 0, 0.18, crestZ, isWide ? 0.16 : 0.13, 0.06, isWide ? 0.15 : 0.13, 5, 10, '#f5c045', { topColor: '#fef08a', ...aOpt });
+      addLocalEllipsoid(targetBatch, 0, 0.22, crestZ, isWide ? 0.092 : 0.075, 0.03, isWide ? 0.092 : 0.075, 4, 8, '#2864a8', { topColor: '#60a5fa', ...aOpt });
     }
 
     addParkSurroundingWorldStatic(batch, trans, parkId, goldenHour) {
@@ -3819,7 +3855,9 @@
           for (let oy = s.y; oy < s.y + sh; oy++) occupiedTiles.add(`${ox},${oy}`);
         }
       }
-      occupiedTiles.add(`${park.entranceTile.x},${park.entranceTile.y}`);
+      for (const et of B.ParkNav.entranceFootprint(park.entranceTile).tiles) {
+        occupiedTiles.add(`${et.x},${et.y}`);
+      }
       const baseGrassRgb = hexToRgb(theme.grassLight || '#75c45e');
 
       for (const plot of park.ownedPlots) {

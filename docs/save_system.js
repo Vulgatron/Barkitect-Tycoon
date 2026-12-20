@@ -1089,6 +1089,11 @@
 
     const cam = isPlainObject(park.camera) ? park.camera : {};
     const ent = isPlainObject(park.entranceTile) ? park.entranceTile : {};
+    const entRot = ((safeInt(ent.rotation, 0) % 4) + 4) % 4;
+    const entWidth = ent.width === 2 ? 2 : 1;
+    const entIsVert = entRot === 1 || entRot === 3;
+    const maxEntX = (entWidth === 2 && !entIsVert) ? (WORLD_SIZE - 2) : (WORLD_SIZE - 1);
+    const maxEntY = (entWidth === 2 && entIsVert) ? (WORLD_SIZE - 2) : (WORLD_SIZE - 1);
     const canonicalParkId = ALL_PARK_IDS.includes(park.parkId) ? park.parkId : parkId;
 
     return {
@@ -1104,8 +1109,10 @@
           : fallbackTier;
       })(),
       entranceTile: {
-        x: clamp(safeInt(ent.x, 17), 0, WORLD_SIZE - 1),
-        y: clamp(safeInt(ent.y, 23), 0, WORLD_SIZE - 1)
+        x: clamp(safeInt(ent.x, 17), 0, maxEntX),
+        y: clamp(safeInt(ent.y, 23), 0, maxEntY),
+        rotation: entRot,
+        width: entWidth
       },
       ownedPlots,
       pathTiles,
@@ -1286,7 +1293,19 @@
         const cx = tx + dx;
         const cy = ty + dy;
         if (!isTileOwnedInPark(park, cx, cy)) return false;
-        if (park.entranceTile && cx === park.entranceTile.x && cy === park.entranceTile.y) return false;
+        if (park.entranceTile) {
+          if (B.ParkNav && typeof B.ParkNav.isEntranceTile === 'function') {
+            if (B.ParkNav.isEntranceTile(park, cx, cy)) return false;
+          } else {
+            const e = park.entranceTile;
+            const eRot = ((safeInt(e.rotation, 0) % 4) + 4) % 4;
+            const eW = e.width === 2 ? 2 : 1;
+            const eVert = eRot === 1 || eRot === 3;
+            const ew = (eW === 2 && !eVert) ? 2 : 1;
+            const eh = (eW === 2 && eVert) ? 2 : 1;
+            if (cx >= e.x && cx < e.x + ew && cy >= e.y && cy < e.y + eh) return false;
+          }
+        }
         for (const other of (park.structures || [])) {
           if (!other || other.id === ignoreId) continue;
           const sz = footprintSizeForSave(other.type, other.rotation);
@@ -1654,7 +1673,7 @@
         unlocked: typeof lp.unlocked === 'boolean' ? lp.unlocked : pid === 'NEIGHBORHOOD_MEADOW',
         admissionFee: safeInt(lp.admissionFee, 8),
         rating: safeNum(lp.rating, 1.0),
-        entranceTile: { x: safeInt(lp.entranceX, 17), y: safeInt(lp.entranceY, 23) },
+        entranceTile: { x: safeInt(lp.entranceX, 17), y: safeInt(lp.entranceY, 23), rotation: 0, width: 1 },
         ownedPlots: Array.isArray(lp.ownedPlots) && lp.ownedPlots.length > 0 ? lp.ownedPlots : [{ px: 1, py: 1 }],
         pathTiles,
         fences,
