@@ -9,7 +9,12 @@ const staffSrc = fs.readFileSync('docs/staff_system.js', 'utf8');
 const rotSrc = fs.readFileSync('docs/rotation_controller.js', 'utf8');
 const fetchSrc = fs.readFileSync('docs/ball_launcher_fetch.js', 'utf8');
 const renderSrc = fs.readFileSync('docs/render.js', 'utf8');
-const render3dSrc = fs.readFileSync('docs/render3d.js', 'utf8');
+const render3dSrcRaw = fs.readFileSync('docs/render3d.js', 'utf8');
+const render3dSrc = render3dSrcRaw.replace(
+  'B.ParkWebGLRenderer = ParkWebGLRenderer;',
+  'B.ParkWebGLRenderer = ParkWebGLRenderer;\n  B.__R3D_QA__ = { MeshBatch, FLOATS_PER_VERT };'
+);
+assert.ok(render3dSrc.includes('B.__R3D_QA__'), 'Failed to attach __R3D_QA__ hook');
 const gameSrcRaw = fs.readFileSync('docs/game.js', 'utf8');
 
 const qaHookSnippet = `
@@ -860,16 +865,20 @@ test('S4-15: 2D ParkRenderer.render and 3D ParkWebGLRenderer.addEntranceGate3D o
     }
   }
 
-  // 3D rendering geometry check across all 4 rotations x 2 widths
+  // 3D rendering geometry & real MeshBatch vertex containment check across all 4 rotations x 2 widths
+  const { MeshBatch, FLOATS_PER_VERT } = env.Barkitect.__R3D_QA__;
+  assert.equal(typeof MeshBatch, 'function', 'Expected real MeshBatch class from render3d.js');
+  assert.ok(Number.isInteger(FLOATS_PER_VERT) && FLOATS_PER_VERT >= 3);
+
   const r3d = Object.create(ParkWebGLRenderer.prototype);
   function capture3D(ent) {
     const boxes = [];
     const tubes = [];
     const batch = {
-      addBox(wx, wy, z, sx, sy, sz) { boxes.push({ wx, wy, z, sx, sy, sz }); },
-      addCylinder(wx, wy) { boxes.push({ kind: 'cyl', wx, wy }); },
+      addBox(wx, wy, z, sx, sy, sz) { boxes.push({ kind: 'box', wx, wy, z, sx, sy, sz }); },
+      addCylinder(wx, wy, z, rBot, rTop, h) { boxes.push({ kind: 'cyl', wx, wy, z, rBot, rTop, h }); },
       addEllipsoid(wx, wy, z, rx, ry, rz) { boxes.push({ kind: 'ell', wx, wy, z, rx, ry, rz }); },
-      addCone(wx, wy) { boxes.push({ kind: 'cone', wx, wy }); },
+      addCone(wx, wy, z, r, h) { boxes.push({ kind: 'cone', wx, wy, z, r, h }); },
       addSweptTube(fn, segs) {
         const pts = [];
         for (let i = 0; i <= segs; i++) pts.push(fn(i / segs));
@@ -877,22 +886,62 @@ test('S4-15: 2D ParkRenderer.render and 3D ParkWebGLRenderer.addEntranceGate3D o
       }
     };
     const trans = {
-      addCastShadow(wx, wy, rx, ry) { boxes.push({ kind: 'shadow', wx, wy, rx, ry }); },
-      addEllipsoid(wx, wy) { boxes.push({ kind: 'glow', wx, wy }); }
+      addCastShadow(wx, wy, rx, ry, alpha) { boxes.push({ kind: 'shadow', wx, wy, rx, ry, alpha }); },
+      addEllipsoid(wx, wy, z, rx, ry, rz) { boxes.push({ kind: 'glow', wx, wy, z, rx, ry, rz }); }
     };
     r3d.addEntranceGate3D(batch, trans, ent, 1);
     return { boxes, tubes };
   }
 
+  function inspectMeshBounds(mesh, fp) {
+    const [outX, outY] = fp.outward;
+    const alongX = outY;
+    const alongY = -outX || 0;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (let i = 0; i < mesh.vertCount; i++) {
+      const base = i * FLOATS_PER_VERT;
+      const vx = mesh.data[base];
+      const vy = mesh.data[base + 1];
+      const vz = mesh.data[base + 2];
+      assert.ok(Number.isFinite(vx) && Number.isFinite(vy) && Number.isFinite(vz), `Non-finite vertex at index ${i}`);
+      if (vx < minX) minX = vx;
+      if (vx > maxX) maxX = vx;
+      if (vy < minY) minY = vy;
+      if (vy > maxY) maxY = vy;
+      const dx = vx - fp.centerX;
+      const dy = vy - fp.centerY;
+      const u = dx * alongX + dy * alongY;
+      const v = dx * outX + dy * outY;
+      if (u < minU) minU = u;
+      if (u > maxU) maxU = u;
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    return { vertCount: mesh.vertCount, minX, maxX, minY, maxY, minU, maxU, minV, maxV };
+  }
+
   for (const width of [1, 2]) {
     for (let rot = 0; rot < 4; rot++) {
       const ent = { x: 17, y: 17, rotation: rot, width };
+      const fp = env.qa.ParkNav.entranceFootprint(ent);
+      const isVert = rot === 1 || rot === 3;
+      const [outX, outY] = fp.outward;
+
+      // 1) Primitive-level checks
       const { boxes, tubes } = capture3D(ent);
       assert.ok(boxes.length > 10 && tubes.length === 2);
       for (const b of boxes) {
-        assert.ok(Number.isFinite(b.wx) && Number.isFinite(b.wy), `NaN in 3D box for rot=${rot} w=${width}`);
+        assert.ok(Number.isFinite(b.wx) && Number.isFinite(b.wy), `NaN in 3D primitive for rot=${rot} w=${width}`);
       }
-      // Verify arch tube endpoints span along X for horizontal (rot 0/2) and along Y for vertical (rot 1/3)
+
+      // Arch tube endpoints span along X for horizontal (rot 0/2) and along Y for vertical (rot 1/3)
       const arch = tubes[0];
       const startPt = arch[0];
       const endPt = arch[arch.length - 1];
@@ -905,11 +954,95 @@ test('S4-15: 2D ParkRenderer.render and 3D ParkWebGLRenderer.addEntranceGate3D o
         assert.ok(spanY > (width === 2 ? 1.4 : 0.7), `Expected Y arch span for rot=${rot} w=${width}, got ${spanY}`);
         assert.ok(spanX < 0.001, `Expected ~0 X arch span for rot=${rot}, got ${spanX}`);
       }
-      // Verify threshold apron shifts outward along fp.outward
-      const fp = env.qa.ParkNav.entranceFootprint(ent);
-      const apron = boxes[1]; // first addLocalBox after shadow
-      const dxOut = (apron.wx - fp.centerX) * fp.outward[0] + (apron.wy - fp.centerY) * fp.outward[1];
-      assert.ok(dxOut > 0.1, `Expected outward offset > 0.1 for rot=${rot}, got ${dxOut}`);
+
+      // Cobblestone apron exact approved geometry and containment within [fp.x, fp.x+fp.w] x [fp.y, fp.y+fp.h]
+      const shadowCall = boxes[0];
+      const apron = boxes[1];
+      const inlay = boxes[2];
+      assert.equal(shadowCall.kind, 'shadow');
+      assert.equal(apron.kind, 'box');
+      assert.equal(inlay.kind, 'cyl');
+
+      const apronOut = (apron.wx - fp.centerX) * outX + (apron.wy - fp.centerY) * outY;
+      assert.ok(Math.abs(apronOut - 0.06) < 1e-6, `Expected apron outward offset 0.06 for rot=${rot} w=${width}, got ${apronOut}`);
+      assert.ok(Math.abs(apron.z - 0.02) < 1e-6);
+      assert.ok(Math.abs(apron.sz - 0.045) < 1e-6);
+      const expectedApronU = width === 2 ? 1.96 : 0.96;
+      const expectedApronV = width === 2 ? 0.82 : 0.76;
+      assert.ok(Math.abs(apron.sx - (isVert ? expectedApronV : expectedApronU)) < 1e-6);
+      assert.ok(Math.abs(apron.sy - (isVert ? expectedApronU : expectedApronV)) < 1e-6);
+      assert.ok(apron.wx - apron.sx / 2 >= fp.x && apron.wx + apron.sx / 2 <= fp.x + fp.w, `Apron X overhang rot=${rot} w=${width}`);
+      assert.ok(apron.wy - apron.sy / 2 >= fp.y && apron.wy + apron.sy / 2 <= fp.y + fp.h, `Apron Y overhang rot=${rot} w=${width}`);
+
+      // Brass border inlay exact approved geometry and containment within footprint
+      const inlayOut = (inlay.wx - fp.centerX) * outX + (inlay.wy - fp.centerY) * outY;
+      assert.ok(Math.abs(inlayOut - 0.06) < 1e-6, `Expected inlay outward offset 0.06 for rot=${rot} w=${width}, got ${inlayOut}`);
+      assert.ok(Math.abs(inlay.rBot - (width === 2 ? 0.38 : 0.36)) < 1e-6);
+      assert.ok(Math.abs(inlay.rTop - (width === 2 ? 0.36 : 0.34)) < 1e-6);
+      const inlayR = Math.max(inlay.rBot, inlay.rTop);
+      assert.ok(inlay.wx - inlayR >= fp.x && inlay.wx + inlayR <= fp.x + fp.w, `Inlay X overhang rot=${rot} w=${width}`);
+      assert.ok(inlay.wy - inlayR >= fp.y && inlay.wy + inlayR <= fp.y + fp.h, `Inlay Y overhang rot=${rot} w=${width}`);
+
+      // Pillar & planter outward orientation and full-footprint containment (both width:1 and width:2)
+      const pillarAndPlanterBoxes = boxes.slice(3).filter((b) => b.kind === 'box');
+      assert.equal(pillarAndPlanterBoxes.length, 8, `Expected 6 pillar + 2 planter boxes for rot=${rot} w=${width}`);
+      const expectedPlanterSize = width === 2 ? 0.16 : 0.14;
+      for (const pb of pillarAndPlanterBoxes) {
+        const pbOut = (pb.wx - fp.centerX) * outX + (pb.wy - fp.centerY) * outY;
+        const pbHalfV = (isVert ? pb.sx : pb.sy) / 2;
+        const isPlanter = Math.abs(pb.sx - expectedPlanterSize) < 1e-6 && Math.abs(pb.sy - expectedPlanterSize) < 1e-6;
+        if (isPlanter) {
+          assert.ok(Math.abs(pbOut - 0.32) < 1e-6, `Expected planter outward offset 0.32, got ${pbOut}`);
+        } else {
+          assert.ok(Math.abs(pbOut - 0.18) < 1e-6, `Expected pillar outward offset 0.18, got ${pbOut}`);
+        }
+        assert.ok(
+          pbOut - pbHalfV >= -0.50 && pbOut + pbHalfV <= 0.50,
+          `Pillar/planter outward overhang rot=${rot} w=${width}: [${pbOut - pbHalfV}, ${pbOut + pbHalfV}]`
+        );
+        assert.ok(pb.wx - pb.sx / 2 >= fp.x && pb.wx + pb.sx / 2 <= fp.x + fp.w, `Pillar/planter X overhang rot=${rot} w=${width}`);
+        assert.ok(pb.wy - pb.sy / 2 >= fp.y && pb.wy + pb.sy / 2 <= fp.y + fp.h, `Pillar/planter Y overhang rot=${rot} w=${width}`);
+      }
+
+      // 2) Isolated real MeshBatch.addCastShadow vertex containment (includes +0.11/+0.09 world sun shift and 1.18 feathering)
+      const shadowOnlyBatch = new MeshBatch();
+      shadowOnlyBatch.addCastShadow(shadowCall.wx, shadowCall.wy, shadowCall.rx, shadowCall.ry, shadowCall.alpha);
+      const sb = inspectMeshBounds(shadowOnlyBatch, fp);
+      assert.ok(sb.vertCount > 0, `Expected non-empty cast shadow mesh for rot=${rot} w=${width}`);
+      assert.ok(
+        sb.minX >= fp.x && sb.maxX <= fp.x + fp.w && sb.minY >= fp.y && sb.maxY <= fp.y + fp.h,
+        `Cast shadow vertices exceed footprint for rot=${rot} w=${width}: X=[${sb.minX.toFixed(4)}, ${sb.maxX.toFixed(4)}] vs [${fp.x}, ${fp.x + fp.w}], Y=[${sb.minY.toFixed(4)}, ${sb.maxY.toFixed(4)}] vs [${fp.y}, ${fp.y + fp.h}]`
+      );
+
+      // 3) Full real MeshBatch vertex containment from actual addEntranceGate3D output (both width:1 and width:2)
+      const realBatch = new MeshBatch();
+      const realTrans = new MeshBatch();
+      r3d.addEntranceGate3D(realBatch, realTrans, ent, 1);
+      const solidBounds = inspectMeshBounds(realBatch, fp);
+      const transBounds = inspectMeshBounds(realTrans, fp);
+      assert.ok(solidBounds.vertCount > 200 && transBounds.vertCount > 50);
+
+      // Outward/inward axis containment: ZERO outer or inner boundary overhang for ANY width or rotation
+      assert.ok(
+        solidBounds.minV >= -0.50 && solidBounds.maxV <= 0.50,
+        `Solid 3D vertices exceed outward/inward boundary for rot=${rot} w=${width}: v=[${solidBounds.minV.toFixed(4)}, ${solidBounds.maxV.toFixed(4)}]`
+      );
+      assert.ok(
+        transBounds.minV >= -0.50 && transBounds.maxV <= 0.50,
+        `Transparent 3D vertices exceed outward/inward boundary for rot=${rot} w=${width}: v=[${transBounds.minV.toFixed(4)}, ${transBounds.maxV.toFixed(4)}]`
+      );
+
+      // EVERY solid and transparent vertex lies strictly inside the full world footprint for BOTH width:1 and width:2
+      assert.ok(
+        solidBounds.minX >= fp.x && solidBounds.maxX <= fp.x + fp.w &&
+        solidBounds.minY >= fp.y && solidBounds.maxY <= fp.y + fp.h,
+        `Solid 3D vertices exceed footprint for rot=${rot} w=${width}: X=[${solidBounds.minX.toFixed(4)}, ${solidBounds.maxX.toFixed(4)}] vs [${fp.x}, ${fp.x + fp.w}], Y=[${solidBounds.minY.toFixed(4)}, ${solidBounds.maxY.toFixed(4)}] vs [${fp.y}, ${fp.y + fp.h}]`
+      );
+      assert.ok(
+        transBounds.minX >= fp.x && transBounds.maxX <= fp.x + fp.w &&
+        transBounds.minY >= fp.y && transBounds.maxY <= fp.y + fp.h,
+        `Transparent 3D vertices exceed footprint for rot=${rot} w=${width}: X=[${transBounds.minX.toFixed(4)}, ${transBounds.maxX.toFixed(4)}] vs [${fp.x}, ${fp.x + fp.w}], Y=[${transBounds.minY.toFixed(4)}, ${transBounds.maxY.toFixed(4)}] vs [${fp.y}, ${fp.y + fp.h}]`
+      );
     }
   }
 });

@@ -3460,35 +3460,44 @@
         batch.addEllipsoid(wx, wy, z, isVert ? rv : ru, isVert ? ru : rv, rz, lat, lon, color, opts);
       };
 
-      const [shX, shY] = toWorld(0.05, 0.18);
-      targetTrans.addCastShadow(shX, shY, isVert ? 0.46 : (isWide ? 1.18 : 0.74), isVert ? (isWide ? 1.18 : 0.74) : 0.46, 0.24 * alpha);
+      const [shBaseX, shBaseY] = toWorld(0, 0.06);
+      const shRu = isWide ? 0.80 : 0.40;
+      const shRv = 0.30;
+      // Compensate MeshBatch.addCastShadow's (+0.11, +0.09) world sun shift to a contained (+0.02, +0.02) net offset
+      targetTrans.addCastShadow(shBaseX - 0.09, shBaseY - 0.07, isVert ? shRv : shRu, isVert ? shRu : shRv, 0.24 * alpha);
 
       // Cel-shaded cobblestone welcome threshold apron + brass border inlay beneath archway
-      addLocalBox(0, 0.14, 0.02, isWide ? 1.96 : 1.12, isWide ? 0.84 : 0.76, 0.045, '#b8a996', { topColor: '#e5dac8', mat: MAT.COBBLE, ...aOpt });
-      const [inlayX, inlayY] = toWorld(0, 0.14);
-      targetBatch.addCylinder(inlayX, inlayY, 0.028, isWide ? 0.40 : 0.54, isWide ? 0.38 : 0.52, 0.056, 16, '#b5a28c', '#f5c045', 0, alpha, MAT.STONE);
+      addLocalBox(0, 0.06, 0.02, isWide ? 1.96 : 0.96, isWide ? 0.82 : 0.76, 0.045, '#b8a996', { topColor: '#e5dac8', mat: MAT.COBBLE, ...aOpt });
+      const [inlayX, inlayY] = toWorld(0, 0.06);
+      targetBatch.addCylinder(inlayX, inlayY, 0.028, isWide ? 0.38 : 0.36, isWide ? 0.36 : 0.34, 0.056, 16, '#b5a28c', '#f5c045', 0, alpha, MAT.STONE);
 
-      const pillarU = isWide ? 0.74 : 0.37;
-      const planterU = isWide ? 0.90 : 0.55;
-      const archSpanU = isWide ? 0.76 : 0.39;
+      const pillarU = isWide ? 0.74 : 0.34;
+      const planterU = isWide ? 0.90 : 0.41;
+      const archSpanU = isWide ? 0.76 : 0.36;
       const archRise = isWide ? 0.56 : 0.44;
       const crestZ = 1.28 + archRise + 0.08;
+      const pillarBaseW = isWide ? 0.32 : 0.28;
+      const pillarShaftW = isWide ? 0.25 : 0.22;
+      const glowR = isWide ? 0.19 : 0.15;
+      const planterW = isWide ? 0.16 : 0.14;
+      const bushR = isWide ? 0.10 : 0.085;
+      const flowerR = isWide ? 0.042 : 0.038;
 
       for (const side of [-1, 1]) {
         const lu = side * pillarU;
         const [px, py] = toWorld(lu, 0.18);
-        addLocalBox(lu, 0.18, 0.04, 0.32, 0.32, 0.18, '#dcd2c2', { topColor: '#f5efe6', mat: MAT.STONE, ...aOpt });
-        addLocalBox(lu, 0.18, 0.22, 0.25, 0.25, 1.06, '#d45f42', { topColor: '#e67859', mat: MAT.BRICK, ...aOpt });
-        addLocalBox(lu, 0.18, 1.28, 0.32, 0.32, 0.08, '#e8dece', { topColor: '#fffaf0', mat: MAT.STONE, ...aOpt });
+        addLocalBox(lu, 0.18, 0.04, pillarBaseW, pillarBaseW, 0.18, '#dcd2c2', { topColor: '#f5efe6', mat: MAT.STONE, ...aOpt });
+        addLocalBox(lu, 0.18, 0.22, pillarShaftW, pillarShaftW, 1.06, '#d45f42', { topColor: '#e67859', mat: MAT.BRICK, ...aOpt });
+        addLocalBox(lu, 0.18, 1.28, pillarBaseW, pillarBaseW, 0.08, '#e8dece', { topColor: '#fffaf0', mat: MAT.STONE, ...aOpt });
         targetBatch.addEllipsoid(px, py, 1.44, 0.092, 0.092, 0.11, 6, 9, '#fef08a', { topColor: '#ffffff', ...aOpt });
         targetBatch.addCone(px, py, 1.53, 0.125, 0.095, 6, '#285e42', '#387d58', 0, alpha);
-        targetTrans.addEllipsoid(px, py, 1.44, 0.19, 0.19, 0.19, 5, 8, '#facc15', { alpha: 0.26 * alpha });
+        targetTrans.addEllipsoid(px, py, 1.44, glowR, glowR, glowR, 5, 8, '#facc15', { alpha: 0.26 * alpha });
 
         const fu = side * planterU;
         const [fx, fy] = toWorld(fu, 0.32);
-        addLocalBox(fu, 0.32, 0.04, 0.16, 0.16, 0.16, '#a85a32', { topColor: '#7c4122', mat: MAT.WOOD, ...aOpt });
-        targetBatch.addEllipsoid(fx, fy, 0.22, 0.10, 0.10, 0.08, 4, 7, '#2d8c4c', { topColor: '#6ad176', ...aOpt });
-        targetBatch.addEllipsoid(fx, fy, 0.28, 0.042, 0.042, 0.032, 4, 6, '#facc15', { topColor: '#fef9c3', ...aOpt });
+        addLocalBox(fu, 0.32, 0.04, planterW, planterW, 0.16, '#a85a32', { topColor: '#7c4122', mat: MAT.WOOD, ...aOpt });
+        targetBatch.addEllipsoid(fx, fy, 0.22, bushR, bushR, 0.08, 4, 7, '#2d8c4c', { topColor: '#6ad176', ...aOpt });
+        targetBatch.addEllipsoid(fx, fy, 0.28, flowerR, flowerR, 0.032, 4, 6, '#facc15', { topColor: '#fef9c3', ...aOpt });
       }
 
       targetBatch.addSweptTube((f) => {
