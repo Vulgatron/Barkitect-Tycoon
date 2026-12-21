@@ -122,6 +122,7 @@
   const VALID_ACTIVE_TABS = new Set(['paths', 'fences', 'amenities', 'attractions', 'staff', 'land', 'rides', 'concessions']);
   const VALID_PADDOCK_RULES = new Set(['ALL_DOGS', 'SMALL_ONLY', 'LARGE_ONLY']);
   const VALID_VISITOR_ACTIVITIES = new Set(['ROAMING', 'WALKING_TO', 'QUEUING', 'PLAYING', 'DRINKING', 'RESTING', 'LEAVING']);
+  const VALID_DEPARTURE_REASONS = new Set(['NORMAL', 'QUEUE_ABANDONED', 'BANNED', 'CROWD_CAP']);
   const LIVE_OWNER_PERSONAS = [
     'VIP_PAMPERER',
     'COFFEE_CONNOISSEUR',
@@ -569,8 +570,17 @@
       ? (profileIds.resolveRef(v.profileId, true) || '')
       : (isValidId(v.profileId) ? v.profileId : '');
     const rawActivity = typeof v.activity === 'string' ? v.activity.trim().toUpperCase() : '';
-    const activity = VALID_VISITOR_ACTIVITIES.has(rawActivity) ? rawActivity : 'ROAMING';
+    const parsedActivity = VALID_VISITOR_ACTIVITIES.has(rawActivity) ? rawActivity : 'ROAMING';
     const resolveStruct = (ref) => (structIds ? structIds.resolveRef(ref, false) : (isValidId(ref) ? ref : null));
+    const resolvedTargetStructId = resolveStruct(v.targetStructId);
+    const resolvedActiveRideStructId = resolveStruct(v.activeRideStructureId);
+    const resolvedQueueStructId = resolveStruct(v.queueStructureId);
+    const resolvedLastAbandonedStructId = resolveStruct(v.lastAbandonedStructId);
+    // Stage 6 B4: repair orphaned QUEUING visitors whose referenced structure no longer exists
+    const activity = (parsedActivity === 'QUEUING' && !resolvedQueueStructId) ? 'ROAMING' : parsedActivity;
+    const isQueuing = activity === 'QUEUING';
+    const rawDepReason = typeof v.departureReason === 'string' ? v.departureReason.trim().toUpperCase() : '';
+    const departureReason = VALID_DEPARTURE_REASONS.has(rawDepReason) ? rawDepReason : null;
     return {
       id,
       profileId,
@@ -590,10 +600,16 @@
       ownerFx: clamp(safeNum(v.ownerFx, 17.2), 0, WORLD_SIZE),
       ownerFy: clamp(safeNum(v.ownerFy, 22.7), 0, WORLD_SIZE),
       activity,
-      targetStructId: resolveStruct(v.targetStructId),
-      activeRideStructureId: resolveStruct(v.activeRideStructureId),
-      queueStructureId: resolveStruct(v.queueStructureId),
-      queueSlotIndex: clamp(safeInt(v.queueSlotIndex, -1), -1, 64),
+      targetStructId: resolvedTargetStructId,
+      activeRideStructureId: resolvedActiveRideStructId,
+      queueStructureId: resolvedQueueStructId,
+      queueSlotIndex: isQueuing ? clamp(safeInt(v.queueSlotIndex, -1), -1, 64) : -1,
+      queueWaitSec: isQueuing ? clamp(safeNum(v.queueWaitSec, 0), 0, 3600) : 0,
+      queueStallSec: isQueuing ? clamp(safeNum(v.queueStallSec, 0), 0, 600) : 0,
+      queueAbandonCount: clamp(safeInt(v.queueAbandonCount, 0), 0, 1000),
+      lastAbandonedStructId: resolvedLastAbandonedStructId,
+      departureReason,
+      earlyExitRecorded: !!v.earlyExitRecorded,
       returnTile: isPlainObject(v.returnTile)
         ? { x: clamp(safeInt(v.returnTile.x, 17), 0, WORLD_SIZE - 1), y: clamp(safeInt(v.returnTile.y, 22), 0, WORLD_SIZE - 1) }
         : null,
@@ -607,7 +623,7 @@
       stayTimer: clamp(safeNum(v.stayTimer, 60), 0, 3600),
       fun: clamp(safeNum(v.fun, safeNum(v.dogFun, 65)), 0, 100),
       energy: clamp(safeNum(v.energy, 80), 0, 100),
-      happiness: clamp(safeNum(v.happiness, 80), 0, 100),
+      happiness: clamp(safeNum(v.happiness, 75), 0, 100),
       dogFun: clamp(safeNum(v.dogFun, safeNum(v.fun, 75)), 0, 100),
       thirst: clamp(safeNum(v.thirst, 20), 0, 100),
       dogBladder: clamp(safeNum(v.dogBladder, 20), 0, 100),
@@ -931,6 +947,12 @@
     if (typeof raw.admissions === 'number' && Number.isFinite(raw.admissions)) {
       out.admissions = Math.max(0, Math.round(raw.admissions));
     }
+    if (typeof raw.queueAbandonments === 'number' && Number.isFinite(raw.queueAbandonments)) {
+      out.queueAbandonments = Math.max(0, Math.round(raw.queueAbandonments));
+    }
+    if (typeof raw.earlyExits === 'number' && Number.isFinite(raw.earlyExits)) {
+      out.earlyExits = Math.max(0, Math.round(raw.earlyExits));
+    }
     return out;
   }
 
@@ -1023,6 +1045,7 @@
           assignedAttendantId: null,
           usesToday: Math.max(0, safeInt(s.usesToday, 0)),
           revToday: Math.max(0, safeInt(s.revToday, 0)),
+          queueAbandonmentsToday: Math.max(0, safeInt(s.queueAbandonmentsToday, 0)),
           totalUses: Math.max(0, safeInt(s.totalUses, safeInt(s.usesToday, 0))),
           totalRevenue: Math.max(0, safeInt(s.totalRevenue, safeInt(s.revToday, 0)))
         };
@@ -1214,6 +1237,8 @@
         fines: safeInt(park.todayIncome && park.todayIncome.fines, 0)
       },
       todayAdmissions: Math.max(0, safeInt(park.todayAdmissions, 0)),
+      todayQueueAbandonments: Math.max(0, safeInt(park.todayQueueAbandonments, 0)),
+      todayEarlyExits: Math.max(0, safeInt(park.todayEarlyExits, 0)),
       todayRefunds: safeInt(park.todayRefunds, 0),
       todayGrants: safeInt(park.todayGrants, 0),
       todayExpense: {

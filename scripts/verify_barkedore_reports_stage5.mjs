@@ -570,7 +570,7 @@ test('S5-10. Live HUD inventory, staff, social, guest, banned, and rail-pull bad
   assert.equal(document.getElementById('rail-pull-dot').classList.contains('hidden'), false);
 });
 
-test('S5-11. Root and docs HTML + Service Workers remain strictly synchronized at v52', () => {
+test('S5-11. Root and docs HTML + Service Workers remain strictly synchronized at v53', () => {
   for (const snippet of [
     'id="barkedore-fab-badge"',
     'id="barkedore-assistant-report"',
@@ -579,6 +579,6 @@ test('S5-11. Root and docs HTML + Service Workers remain strictly synchronized a
     assert.ok(docsHtml.includes(snippet), `docs/index.html missing ${snippet}`);
     assert.ok(rootHtml.includes(snippet), `index.html missing ${snippet}`);
   }
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v52';"), 'docs/sw.js must be at v52');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v52';"), 'sw.js must be at v52');
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v53';"), 'docs/sw.js must be at v53');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v53';"), 'sw.js must be at v53');
 });

@@ -285,7 +285,7 @@ for (const target of TARGETS) {
       swSource: target.source,
       filename: target.label,
       swUrl: target.swUrl,
-      initialCaches: { 'barkitect-pwa-v52': {} },
+      initialCaches: { 'barkitect-pwa-v53': {} },
       fetchImpl: async () =>
         createBrowserResponse('<!DOCTYPE html><html><body>Live Barkitect</body></html>', {
           status: 200,
@@ -297,7 +297,7 @@ for (const target of TARGETS) {
     assert.equal(navOnline.response.status, 200);
     assert.ok((navOnline.response.headers.get('content-type') || '').includes('text/html'));
     assert.ok((await navOnline.response.text()).includes('Live Barkitect'));
-    assert.ok(onlineSw.stores.get('barkitect-pwa-v52').has(normalizeUrlKey('./', target.swUrl)));
+    assert.ok(onlineSw.stores.get('barkitect-pwa-v53').has(normalizeUrlKey('./', target.swUrl)));
 
     // 2. Offline navigation returns cached Barkitect HTML document (never foreign cache)
     const offlineHitSw = createSwHarness({
@@ -305,7 +305,7 @@ for (const target of TARGETS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v52': {
+        'barkitect-pwa-v53': {
           './index.html': createBrowserResponse('<!DOCTYPE html><html><body>Cached Barkitect App</body></html>', {
             status: 200,
             contentType: 'text/html; charset=utf-8'
@@ -342,7 +342,7 @@ for (const target of TARGETS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v52': {
+        'barkitect-pwa-v53': {
           './index.html': createBrowserResponse('{"not":"html"}', { status: 200, contentType: 'application/json' })
         },
         'other-app-v1': {
@@ -374,13 +374,13 @@ for (const target of TARGETS) {
       { name: 'empty-destination', url: target.emptyDestPath, destination: '' }
     ];
 
-    // 4a-9a. Offline cache miss (even when index.html IS in barkitect-pwa-v52 and matching URL IS in other-app-v1)
+    // 4a-9a. Offline cache miss (even when index.html IS in barkitect-pwa-v53 and matching URL IS in other-app-v1)
     const swOffline = createSwHarness({
       swSource: target.source,
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v52': {
+        'barkitect-pwa-v53': {
           './index.html': createBrowserResponse('<!DOCTYPE html><html><body>App Shell</body></html>', {
             status: 200,
             contentType: 'text/html; charset=utf-8'
@@ -415,7 +415,7 @@ for (const target of TARGETS) {
       swSource: target.source,
       filename: target.label,
       swUrl: target.swUrl,
-      initialCaches: { 'barkitect-pwa-v52': {} },
+      initialCaches: { 'barkitect-pwa-v53': {} },
       fetchImpl: async () =>
         createBrowserResponse('<!DOCTYPE html><html><body>SPA 404 Page</body></html>', {
           status: 200,
@@ -431,7 +431,7 @@ for (const target of TARGETS) {
       const body = await res.response.text();
       assertNotHtmlResponse(res.response, body, `${c.name} soft-404`);
       assert.equal(
-        swSoft404.stores.get('barkitect-pwa-v52').has(normalizeUrlKey(c.url, target.swUrl)),
+        swSoft404.stores.get('barkitect-pwa-v53').has(normalizeUrlKey(c.url, target.swUrl)),
         false,
         `${c.name}: soft-404 HTML must NEVER be cached under asset URL`
       );
@@ -444,7 +444,7 @@ for (const target of TARGETS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v52': {
+        'barkitect-pwa-v53': {
           // Pre-poisoned entries with invalid MIME types
           [target.scriptPath]: createBrowserResponse('<!DOCTYPE html><html>Poisoned JS</html>', { contentType: 'text/html' }),
           [target.cssPath]: createBrowserResponse('not css', { contentType: 'text/plain' })
@@ -488,7 +488,7 @@ for (const target of TARGETS) {
     // Opaque response is never cached
     const opaqueUrl = './icons/opaque.png';
     await sw.dispatchFetch(opaqueUrl, { destination: 'image' });
-    assert.equal(sw.stores.get('barkitect-pwa-v52').has(normalizeUrlKey(opaqueUrl, target.swUrl)), false);
+    assert.equal(sw.stores.get('barkitect-pwa-v53').has(normalizeUrlKey(opaqueUrl, target.swUrl)), false);
   });
 
   test(`[${target.label}] 11. Safe background refresh: returns valid cached media immediately, tracks via event.waitUntil(), updates only on valid refresh, and preserves good cached media on failure/500/HTML/opaque refresh`, async () => {
@@ -500,7 +500,7 @@ for (const target of TARGETS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v52': {
+        'barkitect-pwa-v53': {
           [target.imagePath]: createBrowserResponse('GOOD_CACHED_PNG_V1', { status: 200, contentType: 'image/png' })
         }
       },
@@ -517,7 +517,7 @@ for (const target of TARGETS) {
     // Now resolve with an INVALID 200 text/html soft-404 -> must NOT overwrite good cached PNG!
     resolveSlowRefresh(createBrowserResponse('<html>Soft 404</html>', { status: 200, contentType: 'text/html' }));
     await immediate.settleBackground();
-    const storedAfterHtml = sw.stores.get('barkitect-pwa-v52').get(normalizeUrlKey(target.imagePath, target.swUrl));
+    const storedAfterHtml = sw.stores.get('barkitect-pwa-v53').get(normalizeUrlKey(target.imagePath, target.swUrl));
     assert.equal(storedAfterHtml.body, 'GOOD_CACHED_PNG_V1', 'HTML soft-404 refresh must NEVER overwrite valid cached image');
 
     // Test failed network error, HTTP 500, and opaque refresh: none may overwrite GOOD_CACHED_PNG_V1
@@ -527,7 +527,7 @@ for (const target of TARGETS) {
         filename: target.label,
         swUrl: target.swUrl,
         initialCaches: {
-          'barkitect-pwa-v52': {
+          'barkitect-pwa-v53': {
             [target.texturePath]: createBrowserResponse('GOOD_CACHED_JPG', { status: 200, contentType: 'image/jpeg' })
           }
         },
@@ -539,7 +539,7 @@ for (const target of TARGETS) {
       });
       const r = await swFail.dispatchFetch(target.texturePath, { destination: 'image' });
       assert.equal(await r.response.text(), 'GOOD_CACHED_JPG');
-      const persisted = swFail.stores.get('barkitect-pwa-v52').get(normalizeUrlKey(target.texturePath, target.swUrl));
+      const persisted = swFail.stores.get('barkitect-pwa-v53').get(normalizeUrlKey(target.texturePath, target.swUrl));
       assert.equal(persisted.body, 'GOOD_CACHED_JPG', `refresh failure (${mode}) must preserve good cached texture`);
     }
 
@@ -549,7 +549,7 @@ for (const target of TARGETS) {
       filename: target.label,
       swUrl: target.swUrl,
       initialCaches: {
-        'barkitect-pwa-v52': {
+        'barkitect-pwa-v53': {
           [target.imagePath]: createBrowserResponse('GOOD_CACHED_PNG_V1', { status: 200, contentType: 'image/png' })
         }
       },
@@ -557,7 +557,7 @@ for (const target of TARGETS) {
     });
     const rValid = await swValidRefresh.dispatchFetch(target.imagePath, { destination: 'image' });
     assert.equal(await rValid.response.text(), 'GOOD_CACHED_PNG_V1');
-    const updated = swValidRefresh.stores.get('barkitect-pwa-v52').get(normalizeUrlKey(target.imagePath, target.swUrl));
+    const updated = swValidRefresh.stores.get('barkitect-pwa-v53').get(normalizeUrlKey(target.imagePath, target.swUrl));
     assert.equal(updated.body, 'GOOD_CACHED_PNG_V2', 'valid basic image/png refresh must update cached image');
   });
 
@@ -578,7 +578,7 @@ for (const target of TARGETS) {
     });
     await assert.rejects(() => swCoreHtml.dispatchLifecycle('install'), /Invalid precache response/);
     assert.equal(swCoreHtml.calls.skipWaiting, 0, 'failed install must NOT call skipWaiting()');
-    assert.equal(swCoreHtml.stores.has('barkitect-pwa-v52'), false, 'failed core install must not commit partial shell');
+    assert.equal(swCoreHtml.stores.has('barkitect-pwa-v53'), false, 'failed core install must not commit partial shell');
     assert.equal(swCoreHtml.calls.delete.length, 0);
 
     // 12b. Core CSS missing (network error) -> install rejects; subsequent install retry with healthy network succeeds cleanly
@@ -598,13 +598,13 @@ for (const target of TARGETS) {
     });
     await assert.rejects(() => swRetry.dispatchLifecycle('install'), /Network error on core CSS/);
     assert.equal(swRetry.calls.skipWaiting, 0);
-    assert.equal(swRetry.stores.has('barkitect-pwa-v52'), false);
+    assert.equal(swRetry.stores.has('barkitect-pwa-v53'), false);
 
     // Subsequent installation attempt succeeds once core asset is healthy
     coreBroken = false;
     await swRetry.dispatchLifecycle('install');
     assert.equal(swRetry.calls.skipWaiting, 1);
-    assert.equal(swRetry.stores.get('barkitect-pwa-v52').size, 32, 'retry install must cache complete 32-asset bundle');
+    assert.equal(swRetry.stores.get('barkitect-pwa-v53').size, 32, 'retry install must cache complete 32-asset bundle');
 
     // 12c. Optional icon returns 404 and optional texture returns 200 text/html -> install STILL succeeds, invalid optional assets NOT cached
     const swOptFail = createSwHarness({
@@ -624,7 +624,7 @@ for (const target of TARGETS) {
     });
     await swOptFail.dispatchLifecycle('install');
     assert.equal(swOptFail.calls.skipWaiting, 1, 'optional icon/texture miss must not reject install');
-    const cached = swOptFail.stores.get('barkitect-pwa-v52');
+    const cached = swOptFail.stores.get('barkitect-pwa-v53');
     assert.equal(cached.size, 30, 'all 16 core shell + 14 valid optional assets cached; 2 invalid optional skipped');
     assert.equal(cached.has(normalizeUrlKey(target.label === 'docs/sw.js' ? './icons/icon-512.png' : './docs/icons/icon-512.png', target.swUrl)), false);
     assert.equal(cached.has(normalizeUrlKey(target.label === 'docs/sw.js' ? './textures/tex_park_stone.jpg' : './docs/textures/tex_park_stone.jpg', target.swUrl)), false);

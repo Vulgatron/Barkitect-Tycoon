@@ -4327,14 +4327,15 @@
 
         if (this.useThree && this.charSys) {
           const vFun = typeof v.fun === 'number' ? v.fun : 60;
+          const vHappy = typeof v.happiness === 'number' ? v.happiness : 75;
           const vThirst = typeof v.thirst === 'number' ? v.thirst : 30;
           const vEnergy = typeof v.energy === 'number' ? v.energy : 80;
-          const finedThought = !!(v.thoughtBubble && /fine|banned|steep/i.test(String(v.thoughtBubble.text || '')));
+          const upsetThought = !!(v.thoughtBubble && /fine|banned|steep|too long|heading home|soaked|so hot/i.test(String(v.thoughtBubble.text || '')));
           const guestMood = isRiding
             ? 'happy'
-            : ((finedThought || vFun < 34 || vThirst >= 78 || vEnergy <= 22)
+            : ((upsetThought || vHappy < 40 || vFun < 34 || vThirst >= 78 || vEnergy <= 22)
               ? 'upset'
-              : ((vFun >= 62 && vThirst < 70 && vEnergy > 28) ? 'happy' : 'neutral'));
+              : ((vHappy >= 68 && vFun >= 62 && vThirst < 70 && vEnergy > 28) ? 'happy' : 'neutral'));
           const handPt = this.charSys.syncHuman(
             `vis_${v.id}`,
             { seed: h, skinIdx, hairColIdx: hairColorIdx, hairStyleIdx, shirtIdx: v.shirtIdx || 0, staffRole: null },

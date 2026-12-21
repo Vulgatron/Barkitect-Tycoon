@@ -556,6 +556,71 @@
       });
     }
 
+    // 7b. Queue Abandonment & Early Exits
+    const todayQueueAbandonments = Math.max(0, Math.round(Number(park.todayQueueAbandonments) || 0));
+    const todayEarlyExits = Math.max(0, Math.round(Number(park.todayEarlyExits) || 0));
+    if (todayQueueAbandonments >= 2 || todayEarlyExits >= 1) {
+      const exitSuffix = todayEarlyExits > 0
+        ? ` (${todayEarlyExits} left the park early)`
+        : '';
+      issues.push({
+        id: 'queue_abandonment',
+        severity: todayEarlyExits > 0 ? 'critical' : 'warn',
+        priority: todayEarlyExits > 0 ? 79 : 76,
+        badge: 'Queues',
+        text: `${todayQueueAbandonments} guest${todayQueueAbandonments === 1 ? '' : 's'} left long queues today${exitSuffix}. Upgrade Waiting Areas or add attractions to keep lines moving.`,
+        modal: 'visitors',
+        actionLabel: 'Guests'
+      });
+    }
+
+    // 7c. Long Live Queues
+    const queuingVisitors = visitors.filter((v) => v && v.activity === 'QUEUING');
+    let maxQueueWaitSec = 0;
+    let worstQueueStructId = null;
+    for (const v of queuingVisitors) {
+      const w = Math.max(0, Number(v.queueWaitSec) || 0);
+      if (w > maxQueueWaitSec) {
+        maxQueueWaitSec = w;
+        worstQueueStructId = v.queueStructureId || null;
+      }
+    }
+    if (maxQueueWaitSec >= 20) {
+      const worstStruct = worstQueueStructId ? structures.find((s) => s.id === worstQueueStructId) : null;
+      const worstDef = worstStruct && catalog && catalog.STRUCTURES && catalog.STRUCTURES[worstStruct.type];
+      const rideLabel = worstDef ? worstDef.short : 'an attraction';
+      issues.push({
+        id: 'long_queues',
+        severity: 'warn',
+        priority: 73,
+        badge: 'Queues',
+        text: `Long wait at ${rideLabel} (${Math.round(maxQueueWaitSec)}s max wait). Upgrade its Waiting Area for higher comfort and patience, or add another ride nearby.`,
+        modal: 'visitors',
+        actionLabel: 'Guests'
+      });
+    }
+
+    // 7d. Weather Shelter Advisory (Rainy or Heatwave with Basic Tier 1 waiting areas)
+    const curWeather = typeof park.weather === 'string' ? park.weather.trim().toUpperCase() : 'SUNNY';
+    const unshelteredWaStructs = structures.filter((s) => {
+      const def = catalog && catalog.STRUCTURES && catalog.STRUCTURES[s.type];
+      return !!(def && def.waitingArea && (Number(s.waitingTier) || 1) < 2);
+    });
+    if ((curWeather === 'RAINY' || curWeather === 'HEATWAVE') && unshelteredWaStructs.length > 0) {
+      const weatherNote = curWeather === 'RAINY'
+        ? `Rainy weather lowers Basic queue comfort (−18). Upgrade ${unshelteredWaStructs.length} Basic waiting area${unshelteredWaStructs.length === 1 ? '' : 's'} to Shaded Viewing Deck (−6) or Deluxe Comfort Lounge (full rain shelter).`
+        : `Heatwave lowers Basic queue comfort (−20) and increases outdoor queue thirst (+35%). Upgrade ${unshelteredWaStructs.length} Basic waiting area${unshelteredWaStructs.length === 1 ? '' : 's'} to Shaded Viewing Deck (−8) or Deluxe Comfort Lounge (−2), or place Water Bowls (+8 mitigation).`;
+      issues.push({
+        id: 'weather_shelter',
+        severity: 'warn',
+        priority: 64,
+        badge: 'Weather',
+        text: weatherNote,
+        modal: 'inventory',
+        actionLabel: 'Items'
+      });
+    }
+
     // 9. Hydration / Splash Attractions (real catalog IDs: WATER_BOWL, SPLASH_PAD, SPLASH_FLUME)
     const hasWater = structures.some((s) => s.type === 'WATER_BOWL' || s.type === 'SPLASH_PAD' || s.type === 'SPLASH_FLUME');
     if (!hasWater) {
@@ -615,7 +680,11 @@
         staff: staff.length,
         litter: litterCount,
         monthlyCount,
-        hasPendingMonthly
+        hasPendingMonthly,
+        maxQueueWaitSec: Math.round(maxQueueWaitSec),
+        todayQueueAbandonments,
+        todayEarlyExits,
+        weather: curWeather
       }
     };
   }
@@ -724,7 +793,7 @@
       if (!pulse) return '';
       const ids = pulse.issues.map((it) => `${it.id}:${it.text}`).join('|');
       const m = pulse.metrics || {};
-      return `${pulse.urgentCount}|${m.rating}|${m.cash}|${m.guests}|${m.litter}|${m.monthlyCount}|${m.hasPendingMonthly ? 1 : 0}|${ids}`;
+      return `${pulse.urgentCount}|${m.rating}|${m.cash}|${m.guests}|${m.litter}|${m.monthlyCount}|${m.hasPendingMonthly ? 1 : 0}|${m.todayQueueAbandonments || 0}|${m.todayEarlyExits || 0}|${m.weather || ''}|${ids}`;
     }
 
     function getStepDialogue(ctx) {

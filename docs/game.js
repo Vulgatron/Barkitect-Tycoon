@@ -640,10 +640,13 @@
       if (BallLauncherFetch && v.fetchState) BallLauncherFetch.cancelFetchForVisitor(park, v);
       v.activity = 'LEAVING';
       v.stayTimer = 0;
+      v.departureReason = 'CROWD_CAP';
       v.targetStructId = null;
       v.activeRideStructureId = null;
       v.queueStructureId = null;
       v.queueSlotIndex = -1;
+      v.queueWaitSec = 0;
+      v.queueStallSec = 0;
       if (navCache && park.entranceTile) {
         const exitGoals = ParkNav.entranceFootprint(park.entranceTile).tiles;
         const exitPath = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), exitGoals);
@@ -1308,6 +1311,8 @@
       blockedStructureIds: [],
       todayIncome: { admission: 0, rides: 0, shops: 0, fines: 0 },
       todayAdmissions: 0,
+      todayQueueAbandonments: 0,
+      todayEarlyExits: 0,
       todayRefunds: 0,
       todayGrants: 0,
       todayExpense: { wages: 0, upkeep: 0, builds: 0 },
@@ -1442,14 +1447,18 @@
       if (!pk.todayIncome) pk.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
       if (typeof pk.todayIncome.fines !== 'number') pk.todayIncome.fines = 0;
       if (typeof pk.todayAdmissions !== 'number' || !Number.isFinite(pk.todayAdmissions)) pk.todayAdmissions = 0;
+      if (typeof pk.todayQueueAbandonments !== 'number' || !Number.isFinite(pk.todayQueueAbandonments)) pk.todayQueueAbandonments = 0;
+      if (typeof pk.todayEarlyExits !== 'number' || !Number.isFinite(pk.todayEarlyExits)) pk.todayEarlyExits = 0;
       if (typeof pk.todayRefunds !== 'number') pk.todayRefunds = 0;
       if (typeof pk.todayGrants !== 'number') pk.todayGrants = 0;
       for (const s of pk.structures || []) {
         if (typeof s.totalUses !== 'number') s.totalUses = s.usesToday || 0;
         if (typeof s.totalRevenue !== 'number') s.totalRevenue = s.revToday || 0;
+        if (typeof s.queueAbandonmentsToday !== 'number' || !Number.isFinite(s.queueAbandonmentsToday)) s.queueAbandonmentsToday = 0;
         s.waitingTier = Math.max(1, Math.min(3, Math.trunc(Number(s.waitingTier) || 1)));
       }
       syncAllParkPrices(pk);
+      const validStructIds = new Set((pk.structures || []).map((s) => s.id));
       for (const v of pk.visitors || []) {
         v.dogName = migrateDogName(v.dogName, v.id);
         if (typeof v.skinToneIndex !== 'number') v.skinToneIndex = Math.floor(Math.random() * 8);
@@ -1457,8 +1466,26 @@
         if (typeof v.dogBladder !== 'number') v.dogBladder = 15 + Math.random() * 30;
         if (!v.profileId) v.profileId = `gp_mig_${v.id}`;
         if (typeof v.weeklyFineCount !== 'number') v.weeklyFineCount = 0;
+        if (typeof v.happiness !== 'number' || !Number.isFinite(v.happiness)) v.happiness = 75;
         if (typeof v.queueStructureId === 'undefined') v.queueStructureId = null;
-        if (typeof v.queueSlotIndex !== 'number') v.queueSlotIndex = -1;
+        if (typeof v.queueSlotIndex !== 'number' || !Number.isFinite(v.queueSlotIndex)) v.queueSlotIndex = -1;
+        if (typeof v.queueWaitSec !== 'number' || !Number.isFinite(v.queueWaitSec) || v.queueWaitSec < 0) v.queueWaitSec = 0;
+        if (typeof v.queueStallSec !== 'number' || !Number.isFinite(v.queueStallSec) || v.queueStallSec < 0) v.queueStallSec = 0;
+        if (typeof v.queueAbandonCount !== 'number' || !Number.isFinite(v.queueAbandonCount) || v.queueAbandonCount < 0) v.queueAbandonCount = 0;
+        if (typeof v.lastAbandonedStructId === 'undefined' || (v.lastAbandonedStructId && !validStructIds.has(v.lastAbandonedStructId))) {
+          v.lastAbandonedStructId = null;
+        }
+        if (typeof v.departureReason === 'undefined') v.departureReason = null;
+        if (typeof v.earlyExitRecorded !== 'boolean') v.earlyExitRecorded = false;
+        // Stage 6 B4: repair orphaned QUEUING state if structure no longer exists
+        if (v.activity === 'QUEUING' && (!v.queueStructureId || !validStructIds.has(v.queueStructureId))) {
+          v.activity = 'ROAMING';
+          v.queueStructureId = null;
+          v.queueSlotIndex = -1;
+          v.queueWaitSec = 0;
+          v.queueStallSec = 0;
+          v.actionTimer = 0.2;
+        }
       }
       if (BallLauncherFetch) BallLauncherFetch.sanitizeParkFetchStateOnLoad(pk);
       for (const st of pk.staff || []) {
@@ -1812,16 +1839,181 @@
     return state.parks[state.activeParkId];
   }
 
+  const WEATHER_COMFORT_MODIFIERS = {
+    SUNNY: [0, 0, 0],
+    CLOUDY: [0, 0, 0],
+    BREEZY: [0, 0, 0],
+    RAINY: [-18, -6, 0],
+    HEATWAVE: [-20, -8, -2]
+  };
+
+  const WEATHER_QUEUE_GUIDANCE = {
+    SUNNY: 'Comfortable outdoor queues — no weather comfort penalty.',
+    CLOUDY: 'Mild overcast skies — no weather comfort penalty.',
+    BREEZY: 'Pleasant breeze — no weather comfort penalty.',
+    RAINY: 'Showers reduce queue comfort (−18 Basic, −6 Shaded Deck, 0 Deluxe Lounge). Upgrade Waiting Areas for rain shelter.',
+    HEATWAVE: 'Heatwave reduces queue comfort (−20 Basic, −8 Shaded Deck, −2 Deluxe Lounge) and raises outdoor queue thirst +35% without water synergy. Water Bowls and splash rides add +8 mitigation.'
+  };
+
+  const WATER_MITIGATION_STRUCT_TYPES = new Set(['WATER_BOWL', 'SPLASH_PAD', 'SPLASH_FLUME']);
+
+  function getWeatherQueueGuidance(weather) {
+    return WEATHER_QUEUE_GUIDANCE[weather] || WEATHER_QUEUE_GUIDANCE.SUNNY;
+  }
+
+  function getEffectiveQueueComfort(waStats, weather, structType) {
+    const wKey = WEATHER_COMFORT_MODIFIERS[weather] ? weather : 'SUNNY';
+    const baseComfort = waStats && typeof waStats.comfort === 'number' && Number.isFinite(waStats.comfort) ? waStats.comfort : 40;
+    const waitingTier = waStats ? Math.max(1, Math.min(3, Math.trunc(Number(waStats.waitingTier) || 1))) : 1;
+    const tierIdx = waitingTier - 1;
+    const rawMod = WEATHER_COMFORT_MODIFIERS[wKey][tierIdx] || 0;
+    const hasWaterMitigation = !!(waStats && waStats.hasWaterSynergy) || WATER_MITIGATION_STRUCT_TYPES.has(structType);
+    const waterMitigation = (wKey === 'HEATWAVE' && hasWaterMitigation) ? 8 : 0;
+    const weatherModifier = Math.min(0, rawMod + waterMitigation);
+    const effectiveComfort = Math.max(0, Math.min(100, baseComfort + weatherModifier));
+    const graceSec = 8 + (effectiveComfort / 100) * 14;
+    const maxWaitSec = 26 + (effectiveComfort / 100) * 34;
+    return {
+      weather: wKey,
+      baseComfort,
+      waitingTier,
+      rawMod,
+      waterMitigation,
+      weatherModifier,
+      effectiveComfort,
+      graceSec,
+      maxWaitSec,
+      hasWaterMitigation
+    };
+  }
+
+  function computeQueueOvertimeDecayPerSec(waitSec, graceSec, effectiveComfort) {
+    const overtimeRatio = Math.min(2.5, Math.max(0, waitSec - graceSec) / 20);
+    const comfortFactor = 1.35 - (effectiveComfort / 100) * 0.75;
+    return (0.45 + 0.55 * overtimeRatio) * comfortFactor;
+  }
+
+  function isStructureOpenForQueue(s, nav) {
+    if (!s || s.isBroken) return false;
+    const def = CATALOG.STRUCTURES[s.type];
+    if (!def) return false;
+    if (def.requiresAttendant && !s.assignedAttendantId) return false;
+    if (nav && nav.interactionTilesByStruct) {
+      const tiles = nav.interactionTilesByStruct.get(s.id);
+      if (!tiles || tiles.length === 0) return false;
+    }
+    return true;
+  }
+
+  function routeVisitorToEntrance(v, park, reason = 'NORMAL') {
+    if (!v || !park) return;
+    if (BallLauncherFetch && v.fetchState) BallLauncherFetch.cancelFetchForVisitor(park, v);
+    v.activity = 'LEAVING';
+    v.stayTimer = 0;
+    if (!v.departureReason) v.departureReason = reason;
+    v.targetStructId = null;
+    v.activeRideStructureId = null;
+    v.queueStructureId = null;
+    v.queueSlotIndex = -1;
+    v.queueWaitSec = 0;
+    v.queueStallSec = 0;
+    v.returnTile = null;
+    if (navCache && park.entranceTile) {
+      const exitGoals = ParkNav.entranceFootprint(park.entranceTile).tiles;
+      const exitPath = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), exitGoals);
+      v.path = exitPath ? exitPath.slice(1) : [];
+    } else {
+      v.path = [];
+    }
+  }
+
+  function releaseQueueForStructure(park, structId, reason = 'closed', opts = {}) {
+    if (!park || !structId || !Array.isArray(park.visitors)) return 0;
+    const shouldRepath = opts.repath !== false && !!navCache;
+    let released = 0;
+    for (const v of park.visitors) {
+      if (!v) continue;
+      const inQueue = v.activity === 'QUEUING' && v.queueStructureId === structId;
+      const walkingTo = v.activity === 'WALKING_TO' && v.targetStructId === structId;
+      const danglingRef = v.queueStructureId === structId;
+      if (!inQueue && !walkingTo && !danglingRef) continue;
+      v.queueStructureId = null;
+      v.queueSlotIndex = -1;
+      v.queueWaitSec = 0;
+      v.queueStallSec = 0;
+      if (v.targetStructId === structId) v.targetStructId = null;
+      if (inQueue || walkingTo) {
+        v.path = [];
+        if ((v.stayTimer ?? 0) <= 0) {
+          routeVisitorToEntrance(v, park, 'NORMAL');
+        } else {
+          v.activity = 'ROAMING';
+          v.actionTimer = 0.2;
+          if (shouldRepath) pickVisitorGoal(v, park);
+        }
+        released++;
+      }
+    }
+    return released;
+  }
+
+  function abandonQueue(park, v, struct, reason = 'WAIT_TIMEOUT') {
+    if (!park || !v || v.activity !== 'QUEUING') {
+      return { abandoned: false, earlyExit: false };
+    }
+    const structId = (struct && struct.id) || v.queueStructureId || null;
+    v.queueStructureId = null;
+    v.queueSlotIndex = -1;
+    v.queueWaitSec = 0;
+    v.queueStallSec = 0;
+    v.targetStructId = null;
+    v.path = [];
+    v.lastQueueFeedbackWaitSec = -999;
+
+    v.queueAbandonCount = (v.queueAbandonCount || 0) + 1;
+    v.lastAbandonedStructId = structId;
+    park.todayQueueAbandonments = (park.todayQueueAbandonments || 0) + 1;
+    if (struct) {
+      struct.queueAbandonmentsToday = (struct.queueAbandonmentsToday || 0) + 1;
+    }
+
+    const happy = typeof v.happiness === 'number' && Number.isFinite(v.happiness) ? v.happiness : 75;
+    const stay = typeof v.stayTimer === 'number' && Number.isFinite(v.stayTimer) ? v.stayTimer : 0;
+    if (happy > 20 && stay > 15) {
+      v.activity = 'ROAMING';
+      v.actionTimer = 0.2;
+      setVisitorThought(park, v, 'Line was too long — trying another spot!', 4.2);
+      if (navCache) pickVisitorGoal(v, park);
+      return { abandoned: true, earlyExit: false };
+    }
+
+    v.departureReason = 'QUEUE_ABANDONED';
+    v.stayTimer = 0;
+    let recordedEarlyExit = false;
+    if (!v.earlyExitRecorded) {
+      v.earlyExitRecorded = true;
+      park.todayEarlyExits = (park.todayEarlyExits || 0) + 1;
+      recordedEarlyExit = true;
+    }
+    setVisitorThought(park, v, 'Too much waiting — heading home!', 4.4);
+    routeVisitorToEntrance(v, park, 'QUEUE_ABANDONED');
+    return { abandoned: true, earlyExit: recordedEarlyExit };
+  }
+
   function rebuildNav() {
     const p = activePark();
     p.paddocks = ParkNav.computePaddocks(p);
     navCache = ParkNav.buildNavCache(p, CATALOG);
     p.blockedStructureIds = Array.from(navCache.blockedStructureIds);
+    for (const blockedId of p.blockedStructureIds) {
+      releaseQueueForStructure(p, blockedId, 'blocked', { repath: false });
+    }
     assignAttendants(p);
   }
 
   function assignAttendants(park) {
     const needStaff = park.structures.filter((s) => CATALOG.STRUCTURES[s.type].requiresAttendant);
+    const prevAssigned = new Map(needStaff.map((s) => [s.id, s.assignedAttendantId || null]));
     const attendants = park.staff.filter((e) => e.role === 'ATTENDANT');
     const used = new Set();
     const assignedByAttendant = new Map();
@@ -1846,19 +2038,36 @@
     for (const a of attendants) {
       a.assignedStructureId = assignedByAttendant.get(a.id) || null;
     }
+    for (const s of needStaff) {
+      if (prevAssigned.get(s.id) && !s.assignedAttendantId) {
+        releaseQueueForStructure(park, s.id, 'unstaffed', { repath: false });
+      }
+    }
   }
 
   function removeStructureAndCleanup(park, structId) {
     if (BallLauncherFetch) BallLauncherFetch.cancelFetchForStructure(park, structId, navCache);
     park.structures = park.structures.filter((x) => x.id !== structId);
     for (const v of park.visitors || []) {
-      if (v.activeRideStructureId === structId || v.targetStructureId === structId || v.targetStructId === structId) {
+      if (!v) continue;
+      if (v.lastAbandonedStructId === structId) v.lastAbandonedStructId = null;
+      if (v.activeRideStructureId === structId || v.targetStructId === structId || v.queueStructureId === structId) {
         v.activeRideStructureId = null;
-        v.targetStructureId = null;
         v.targetStructId = null;
-        if (v.activity === 'PLAYING' || v.activity === 'QUEUING' || v.activity === 'WALKING_TO_RIDE') {
-          v.activity = 'WANDERING';
-          v.activityTimer = 0;
+        v.queueStructureId = null;
+        v.queueSlotIndex = -1;
+        v.queueWaitSec = 0;
+        v.queueStallSec = 0;
+        v.returnTile = null;
+        if (
+          v.activity === 'PLAYING' ||
+          v.activity === 'QUEUING' ||
+          v.activity === 'WALKING_TO' ||
+          v.activity === 'DRINKING' ||
+          v.activity === 'RESTING'
+        ) {
+          v.activity = 'ROAMING';
+          v.actionTimer = 0;
           v.path = [];
         }
       }
@@ -1952,10 +2161,18 @@
       activeRideStructureId: null,
       queueStructureId: null,
       queueSlotIndex: -1,
+      queueWaitSec: 0,
+      queueStallSec: 0,
+      queueAbandonCount: 0,
+      lastAbandonedStructId: null,
+      departureReason: null,
+      earlyExitRecorded: false,
+      lastQueueFeedbackWaitSec: -999,
       returnTile: null,
       path: [],
       actionTimer: 0.4,
       fun: 45 + Math.random() * 20,
+      happiness: 75,
       thirst: 25 + Math.random() * 25,
       dogBladder: 10 + Math.random() * 28,
       unscoopedWaste: null,
@@ -2002,13 +2219,10 @@
   function pickVisitorGoal(v, park) {
     v.queueStructureId = null;
     v.queueSlotIndex = -1;
+    v.queueWaitSec = 0;
+    v.queueStallSec = 0;
     if (v.stayTimer <= 0) {
-      v.activity = 'LEAVING';
-      v.targetStructId = null;
-      v.activeRideStructureId = null;
-      const exitGoals = ParkNav.entranceFootprint(park.entranceTile).tiles;
-      const path = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), exitGoals);
-      v.path = path ? path.slice(1) : [];
+      routeVisitorToEntrance(v, park, 'NORMAL');
       return;
     }
 
@@ -2022,13 +2236,12 @@
     }
 
     // Prefer water when thirsty, otherwise rides/attractions & shops!
-    const candidates = park.structures.filter((s) => {
-      if (s.isBroken) return false;
-      const def = CATALOG.STRUCTURES[s.type];
-      if (def.requiresAttendant && !s.assignedAttendantId) return false;
-      const tiles = navCache.interactionTilesByStruct.get(s.id);
-      return tiles && tiles.length > 0;
-    });
+    const allCandidates = park.structures.filter((s) => isStructureOpenForQueue(s, navCache));
+    // Prevent immediate repeat selection of an attraction the guest just abandoned, without permanently blacklisting it
+    const skippedLastAbandoned = !!(v.lastAbandonedStructId && allCandidates.some((s) => s.id === v.lastAbandonedStructId));
+    const candidates = v.lastAbandonedStructId
+      ? allCandidates.filter((s) => s.id !== v.lastAbandonedStructId)
+      : allCandidates;
 
     let chosen = null;
     if (v.thirst > 60) {
@@ -2072,11 +2285,17 @@
         v.targetStructId = chosen.id;
         v.activity = 'WALKING_TO';
         v.path = path.slice(1);
+        if (v.lastAbandonedStructId && chosen.id !== v.lastAbandonedStructId) {
+          v.lastAbandonedStructId = null;
+        }
         return;
       }
     }
 
-    // Fallback: roam to a reachable tile
+    // Fallback: roam to a reachable tile (if we skipped the park's only attraction, clear after roaming once)
+    if (skippedLastAbandoned && candidates.length === 0) {
+      v.lastAbandonedStructId = null;
+    }
     const arr = Array.from(navCache.reachable);
     if (arr.length > 0) {
       const pick = arr[Math.floor(Math.random() * arr.length)].split(',').map(Number);
@@ -2268,16 +2487,8 @@
             setVisitorThought(park, v, `${v.ownerName} banned after 4 litter fines this week!`, 4.8);
             showToast(`Banned! ${v.ownerName} & ${v.dogName} hit 4 litter fines this week.`);
             triggerHaptic('warning');
-            if (BallLauncherFetch && v.fetchState) BallLauncherFetch.cancelFetchForVisitor(park, v);
-            v.activity = 'LEAVING';
-            v.stayTimer = 0;
-            v.targetStructId = null;
-            v.activeRideStructureId = null;
-            v.queueStructureId = null;
-            v.queueSlotIndex = -1;
-            const exitGoals = ParkNav.entranceFootprint(park.entranceTile).tiles;
-            const exitPath = ParkNav.findPath(navCache, park, Math.floor(v.fx), Math.floor(v.fy), exitGoals);
-            v.path = exitPath ? exitPath.slice(1) : [];
+            v.departureReason = 'BANNED';
+            routeVisitorToEntrance(v, park, 'BANNED');
             if (res.bannedRecord && res.bannedRecord.needsEscalationDecision) {
               pauseForDecisionModal('fourthBanEscalation');
             } else if (state.activeModal === 'banned') {
@@ -2292,7 +2503,29 @@
       }
 
       if (v.activity === 'QUEUING') {
-        // Position & FIFO advancement handled neatly by advanceStructureQueues()
+        // Stage 6 B4: repair orphaned QUEUING state if referenced structure is missing
+        if (!v.queueStructureId || !park.structures.some((x) => x.id === v.queueStructureId)) {
+          v.queueStructureId = null;
+          v.queueSlotIndex = -1;
+          v.queueWaitSec = 0;
+          v.queueStallSec = 0;
+          v.targetStructId = null;
+          v.path = [];
+          if (v.stayTimer <= 0) {
+            routeVisitorToEntrance(v, park, 'NORMAL');
+          } else {
+            v.activity = 'ROAMING';
+            v.actionTimer = 0.2;
+            pickVisitorGoal(v, park);
+          }
+          continue;
+        }
+        // Stage 6 B3: allow visitors whose stay timer expires while QUEUING to depart cleanly
+        if (v.stayTimer <= 0) {
+          routeVisitorToEntrance(v, park, 'NORMAL');
+          continue;
+        }
+        // Position, wait-time & FIFO advancement handled neatly by advanceStructureQueues()
         continue;
       }
 
@@ -2329,23 +2562,29 @@
         }
         if (v.activity === 'WALKING_TO' && v.targetStructId) {
           const s = park.structures.find((x) => x.id === v.targetStructId);
-          if (s && !s.isBroken) {
+          // Stage 6 B1: require structure to be unbroken, staffed (if attendant required), and reachable
+          if (isStructureOpenForQueue(s, navCache)) {
             const cap = s.type === 'BALL_LAUNCHER' ? 1 : ParkNav.structureCapacity(s, CATALOG);
             const waStats = evaluateWaitingArea(park, s);
             const maxQueueCap = waStats ? waStats.queueCapacity : 8;
             const activeCount = countActiveUsers(park, s.id);
             const queueCount = park.visitors.filter((o) => o.activity === 'QUEUING' && o.queueStructureId === s.id).length;
             if (queueCount === 0 && activeCount < cap) {
-              enterStructureNow(v, s, park);
+              const entered = enterStructureNow(v, s, park, { enforceStaffing: true });
+              if (!entered) pickVisitorGoal(v, park);
             } else if (queueCount < maxQueueCap) {
               v.activity = 'QUEUING';
               v.queueStructureId = s.id;
               v.queueSlotIndex = queueCount;
+              v.queueWaitSec = 0;
+              v.queueStallSec = 0;
+              v.lastQueueFeedbackWaitSec = -999;
               v.path = [];
             } else {
               pickVisitorGoal(v, park);
             }
           } else {
+            v.targetStructId = null;
             pickVisitorGoal(v, park);
           }
         } else {
@@ -2532,10 +2771,26 @@
     return n;
   }
 
-  function enterStructureNow(v, s, park) {
-    const def = CATALOG.STRUCTURES[s.type];
+  function enterStructureNow(v, s, park, opts = null) {
+    const def = s ? CATALOG.STRUCTURES[s.type] : null;
+    const enforceStaffing = !!(opts && opts.enforceStaffing);
+    if (!s || !def || s.isBroken || (enforceStaffing && def.requiresAttendant && !s.assignedAttendantId)) {
+      if (v) {
+        v.queueStructureId = null;
+        v.queueSlotIndex = -1;
+        v.queueWaitSec = 0;
+        v.queueStallSec = 0;
+        v.targetStructId = null;
+        v.path = [];
+      }
+      return false;
+    }
     v.queueStructureId = null;
     v.queueSlotIndex = -1;
+    v.queueWaitSec = 0;
+    v.queueStallSec = 0;
+    v.lastQueueFeedbackWaitSec = -999;
+    v.lastAbandonedStructId = null;
     v.path = [];
     s.usesToday = (s.usesToday || 0) + 1;
     s.totalUses = (s.totalUses || 0) + 1;
@@ -2674,90 +2929,185 @@
           : `${v.ownerName} loved the ${tierTitle}!`;
       setVisitorThought(park, v, msg, 3.8);
     }
+    return true;
   }
 
   function advanceStructureQueues(park, dt) {
+    if (!park || !(dt > 0)) return;
     const byStruct = new Map();
     for (const v of park.visitors) {
-      if (v.activity === 'QUEUING' && v.queueStructureId) {
-        if (!byStruct.has(v.queueStructureId)) byStruct.set(v.queueStructureId, []);
-        byStruct.get(v.queueStructureId).push(v);
+      if (!v || v.activity !== 'QUEUING') continue;
+      // Stage 6 B4: heal orphaned QUEUING state with null queueStructureId
+      if (!v.queueStructureId) {
+        v.queueSlotIndex = -1;
+        v.queueWaitSec = 0;
+        v.queueStallSec = 0;
+        v.targetStructId = null;
+        v.path = [];
+        if ((v.stayTimer ?? 0) <= 0) {
+          routeVisitorToEntrance(v, park, 'NORMAL');
+        } else {
+          v.activity = 'ROAMING';
+          v.actionTimer = 0.2;
+          if (navCache) pickVisitorGoal(v, park);
+        }
+        continue;
       }
+      // Stage 6 B3: allow expired stayTimer visitors to depart cleanly even if advanceStructureQueues runs directly
+      if ((v.stayTimer ?? 0) <= 0) {
+        routeVisitorToEntrance(v, park, 'NORMAL');
+        continue;
+      }
+      if (!byStruct.has(v.queueStructureId)) byStruct.set(v.queueStructureId, []);
+      byStruct.get(v.queueStructureId).push(v);
     }
     const turnBlend = Math.min(1, 1 - Math.exp(-8.5 * dt));
 
     for (const [structId, list] of byStruct.entries()) {
       const s = park.structures.find((x) => x.id === structId);
-      if (!s || s.isBroken) {
-        for (const v of list) {
-          v.queueStructureId = null;
-          v.queueSlotIndex = -1;
-          v.activity = 'ROAMING';
-          pickVisitorGoal(v, park);
-        }
+      const isBlocked = !!(s && navCache && navCache.interactionTilesByStruct && (() => {
+        const t = navCache.interactionTilesByStruct.get(s.id);
+        return !t || t.length === 0;
+      })());
+      if (!s || s.isBroken || isBlocked) {
+        releaseQueueForStructure(park, structId, !s ? 'deleted' : s.isBroken ? 'broken' : 'blocked');
+        continue;
+      }
+
+      const def = CATALOG.STRUCTURES[s.type];
+      const unstaffed = !!(def && def.requiresAttendant && !s.assignedAttendantId);
+      const cap = s.type === 'BALL_LAUNCHER' ? 1 : ParkNav.structureCapacity(s, CATALOG);
+      let activeCount = countActiveUsers(park, s.id);
+      if (unstaffed && activeCount === 0) {
+        releaseQueueForStructure(park, structId, 'unstaffed');
         continue;
       }
 
       list.sort((a, b) => (a.queueSlotIndex - b.queueSlotIndex) || String(a.id).localeCompare(String(b.id)));
       const waStats = evaluateWaitingArea(park, s);
+      const comfortInfo = getEffectiveQueueComfort(waStats, park.weather || 'SUNNY', s.type);
       const maxQSlots = Math.max(waStats ? waStats.queueCapacity : 8, list.length);
       const slots = ParkNav.computeQueueSlots(navCache, park, s, CATALOG, maxQSlots);
       if (slots.length === 0) {
-        for (const v of list) {
-          v.queueStructureId = null;
-          v.queueSlotIndex = -1;
-          v.activity = 'ROAMING';
-          pickVisitorGoal(v, park);
-        }
+        releaseQueueForStructure(park, structId, 'blocked');
         continue;
       }
 
-      const cap = s.type === 'BALL_LAUNCHER' ? 1 : ParkNav.structureCapacity(s, CATALOG);
-      let activeCount = countActiveUsers(park, s.id);
       let startIdx = 0;
 
-      // Board head-of-line visitors in strict FIFO order whenever capacity opens up
-      while (startIdx < list.length && activeCount < cap) {
+      // Board head-of-line visitors in strict FIFO order whenever staffed, unbroken & capacity opens up
+      while (!unstaffed && !s.isBroken && startIdx < list.length && activeCount < cap) {
         const head = list[startIdx];
         const headSlot = slots[0];
         const distHead = Math.hypot(head.fx - headSlot.fx, head.fy - headSlot.fy);
         if (distHead <= 0.65) {
-          enterStructureNow(head, s, park);
+          head.queueStallSec = 0;
+          const entered = enterStructureNow(head, s, park, { enforceStaffing: true });
+          if (!entered) break;
           activeCount++;
           startIdx++;
         } else {
+          // Stage 6 B6: prevent stalled head-of-line visitor from trapping the entire queue indefinitely
+          head.queueStallSec = (head.queueStallSec || 0) + dt;
+          if (head.queueStallSec >= 4.0) {
+            head.queueStructureId = null;
+            head.queueSlotIndex = -1;
+            head.queueWaitSec = 0;
+            head.queueStallSec = 0;
+            head.targetStructId = null;
+            head.path = [];
+            head.activity = 'ROAMING';
+            head.actionTimer = 0.2;
+            if (navCache) pickVisitorGoal(head, park);
+            startIdx++;
+            continue;
+          }
           break;
         }
       }
 
-      // Smoothly move remaining queued guests into their exact single-file slots with owner heeling side-by-side
+      if (s.isBroken) {
+        releaseQueueForStructure(park, structId, 'broken');
+        continue;
+      }
+
+      // Smoothly move remaining queued guests into single-file slots & update wait time, happiness & weather effects
       const moveStep = 1.45 * dt;
+      let nextSlotIdx = 0;
       for (let qIdx = startIdx; qIdx < list.length; qIdx++) {
         const v = list[qIdx];
-        // Apply waiting-area comfort & water-station proximity synergy while guests wait
-        if (waStats) {
-          if (waStats.comfort >= 55) {
-            v.happiness = Math.min(100, (v.happiness ?? 75) + (waStats.comfort - 45) * 0.025 * dt);
+        if (!v || v.activity !== 'QUEUING') continue;
+
+        v.queueWaitSec = (typeof v.queueWaitSec === 'number' && Number.isFinite(v.queueWaitSec) ? v.queueWaitSec : 0) + dt;
+        if (typeof v.happiness !== 'number' || !Number.isFinite(v.happiness)) v.happiness = 75;
+
+        // Phase 2B & 2D: Weather-adjusted queue comfort & wait-time happiness mechanics
+        const effComfort = comfortInfo.effectiveComfort;
+        if (v.queueWaitSec <= comfortInfo.graceSec) {
+          if (effComfort >= 55) {
+            // Preserves exact WA6 positive comfort boost formula for comfortable short waits
+            v.happiness = Math.min(100, v.happiness + (effComfort - 45) * 0.025 * dt);
+          } else if (effComfort < 35) {
+            v.happiness = Math.max(0, v.happiness - (35 - effComfort) * 0.04 * dt);
           }
-          if (waStats.hasWaterSynergy) {
-            v.thirst = Math.max(0, v.thirst - dt * 0.55);
-          }
+        } else {
+          const decayRate = computeQueueOvertimeDecayPerSec(v.queueWaitSec, comfortInfo.graceSec, effComfort);
+          v.happiness = Math.max(0, v.happiness - decayRate * dt);
         }
-        const slotIdx = Math.min(qIdx - startIdx, slots.length - 1);
+
+        // Water-station proximity synergy vs outdoor heatwave thirst drift (+35% over 1.1/s base)
+        if (waStats && waStats.hasWaterSynergy) {
+          v.thirst = Math.max(0, v.thirst - dt * 0.55);
+        } else if (comfortInfo.weather === 'HEATWAVE' && !comfortInfo.hasWaterMitigation && comfortInfo.waitingTier < 3) {
+          v.thirst = Math.min(100, (v.thirst || 0) + dt * 1.1 * 0.35);
+        }
+
+        // Phase 2C: Queue abandonment when max wait is reached or happiness drops to <= 30
+        if (v.queueWaitSec >= comfortInfo.maxWaitSec || v.happiness <= 30) {
+          abandonQueue(park, v, s, v.queueWaitSec >= comfortInfo.maxWaitSec ? 'WAIT_TIMEOUT' : 'LOW_HAPPINESS');
+          continue;
+        }
+
+        // Non-spammy queue feedback (minimum 12s sim cooldown per visitor; never overwrites active thought)
+        const lastFeedbackAt = typeof v.lastQueueFeedbackWaitSec === 'number' ? v.lastQueueFeedbackWaitSec : -999;
+        if (
+          !v.thoughtBubble &&
+          (v.queueWaitSec - lastFeedbackAt) >= 12 &&
+          (v.queueWaitSec > comfortInfo.graceSec || (effComfort < 35 && v.queueWaitSec >= 6))
+        ) {
+          let waitMsg = 'This line is taking a while...';
+          if (comfortInfo.weather === 'RAINY' && comfortInfo.weatherModifier < 0) {
+            waitMsg = 'Getting soaked waiting in line...';
+          } else if (comfortInfo.weather === 'HEATWAVE' && comfortInfo.weatherModifier < 0) {
+            waitMsg = 'So hot waiting in line...';
+          }
+          setVisitorThought(park, v, waitMsg, 3.8);
+          v.lastQueueFeedbackWaitSec = v.queueWaitSec;
+        }
+
+        const slotIdx = Math.min(nextSlotIdx, slots.length - 1);
+        nextSlotIdx++;
         v.queueSlotIndex = slotIdx;
         const slot = slots[slotIdx];
         const dx = slot.fx - v.fx;
         const dy = slot.fy - v.fy;
         const d = Math.hypot(dx, dy);
         if (d > 0.06) {
+          const prevX = v.fx;
+          const prevY = v.fy;
           const step = Math.min(d, moveStep);
           const [nx, ny] = ParkNav.tryNudgeWalkable(navCache, v.fx, v.fy, (dx / d) * step, (dy / d) * step);
           v.fx = nx;
           v.fy = ny;
+          const movedDist = Math.hypot(nx - prevX, ny - prevY);
+          if (slotIdx === 0 && movedDist >= 0.02) {
+            v.queueStallSec = Math.max(0, (v.queueStallSec || 0) - dt * 0.5);
+          }
           v.yaw = lerpAngle(v.yaw, Math.atan2(dy, dx), turnBlend);
           v.isMovingNow = true;
           v.animPhase = (v.animPhase || 0) + dt * 7.5;
         } else {
+          if (slotIdx === 0) v.queueStallSec = 0;
           v.yaw = lerpAngle(v.yaw, slot.faceYaw, turnBlend);
           v.isMovingNow = false;
         }
@@ -3340,6 +3690,8 @@
     const refundsToday = park.todayRefunds || 0;
     const grantsToday = park.todayGrants || 0;
     const admissionsToday = Math.max(0, Math.round(Number(park.todayAdmissions) || 0));
+    const queueAbandonmentsToday = Math.max(0, Math.round(Number(park.todayQueueAbandonments) || 0));
+    const earlyExitsToday = Math.max(0, Math.round(Number(park.todayEarlyExits) || 0));
     const cashBeforeRollover = state.cash;
     state.cash -= (remainingWages + upkeep);
     park.todayExpense.wages = wagesPaidTotal;
@@ -3367,6 +3719,8 @@
       refunds: refundsToday,
       grants: grantsToday,
       admissions: admissionsToday,
+      queueAbandonments: queueAbandonmentsToday,
+      earlyExits: earlyExitsToday,
       guests: park.visitors.length,
       rating: Number(park.rating.toFixed(1))
     });
@@ -3374,11 +3728,13 @@
 
     park.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
     park.todayAdmissions = 0;
+    park.todayQueueAbandonments = 0;
+    park.todayEarlyExits = 0;
     park.todayRefunds = 0;
     park.todayGrants = 0;
     park.todayExpense = { wages: 0, upkeep: 0, builds: 0 };
     park.payrollQuartersPaidToday = 0;
-    for (const s of park.structures) { s.usesToday = 0; s.revToday = 0; }
+    for (const s of park.structures) { s.usesToday = 0; s.revToday = 0; s.queueAbandonmentsToday = 0; }
 
     // Daily workplace morale evaluation, pay increase requests, warnings & resignations
     let staffEventNotice = null;
@@ -3710,6 +4066,7 @@
     orig.y = target.y;
     orig.rotation = RotationController.normalizeRotation(target.rotation);
     rebuildNav();
+    releaseQueueForStructure(park, orig.id, 'moved');
     state.moveSession = null;
     setTool({ kind: 'inspect' });
     triggerHaptic('medium');
@@ -3814,12 +4171,13 @@
   function confirmRotateMode() {
     const rotatingId = state.tool && state.tool.kind === 'rotate' ? state.tool.structureId : null;
     const confirmed = rotationController.confirm().confirmed;
-    if (confirmed && rotatingId && BallLauncherFetch) {
+    if (confirmed && rotatingId) {
       const pk = activePark();
       const s = pk.structures.find((x) => x.id === rotatingId);
-      if (s && s.type === 'BALL_LAUNCHER') {
+      if (s && s.type === 'BALL_LAUNCHER' && BallLauncherFetch) {
         BallLauncherFetch.cancelFetchForStructure(pk, s.id, navCache);
       }
+      releaseQueueForStructure(pk, rotatingId, 'rotated');
     }
     return confirmed;
   }
@@ -4165,6 +4523,7 @@
         assignedAttendantId: null,
         usesToday: 0,
         revToday: 0,
+        queueAbandonmentsToday: 0,
         totalUses: 0,
         totalRevenue: 0
       };
@@ -4266,6 +4625,7 @@
         orig.y = ty;
         orig.rotation = ((state.itemRotation || 0) % 4 + 4) % 4;
         rebuildNav();
+        releaseQueueForStructure(park, orig.id, 'moved');
         state.moveSession = null;
         setTool({ kind: 'inspect' });
         showToast(`Moved ${CATALOG.STRUCTURES[orig.type].name}!`);
@@ -5812,11 +6172,19 @@
       const refund = structureSellRefund(s.type, s.tier, s.waitingTier || 1);
       const priceEval = evaluateStructurePriceValue(park, s);
       const waStats = evaluateWaitingArea(park, s);
-      const queuedCount = park.visitors.filter((v) => v.activity === 'QUEUING' && v.queueStructureId === s.id).length;
+      const comfortInfo = waStats ? getEffectiveQueueComfort(waStats, park.weather || 'SUNNY', s.type) : null;
+      const queuedVisitors = park.visitors.filter((v) => v.activity === 'QUEUING' && v.queueStructureId === s.id);
+      const queuedCount = queuedVisitors.length;
+      const waitTimes = queuedVisitors.map((v) => Math.max(0, Number(v.queueWaitSec) || 0));
+      const avgWaitSec = waitTimes.length > 0 ? (waitTimes.reduce((a, b) => a + b, 0) / waitTimes.length) : 0;
+      const maxWaitSecLive = waitTimes.length > 0 ? Math.max(...waitTimes) : 0;
+      const abandonsToday = Math.max(0, Math.round(Number(s.queueAbandonmentsToday) || 0));
       const riders = park.visitors.filter((v) => v.activeRideStructureId === s.id);
       const sz = ParkNav.structSize(s, CATALOG);
       const condPct = clampPct(s.condition);
       const comfortPct = waStats ? clampPct(waStats.comfort) : 0;
+      const effComfortPct = comfortInfo ? clampPct(comfortInfo.effectiveComfort) : comfortPct;
+      const weatherInfo = CATALOG.WEATHER_TYPES.find((x) => x.id === (park.weather || 'SUNNY')) || CATALOG.WEATHER_TYPES[0];
       title.textContent = `${structureTierName(s.type, s.tier)} (T${s.tier})`;
       sub.textContent = `${sz.w}×${sz.h} • Uses: ${s.totalUses || s.usesToday || 0} • Rev: $${s.totalRevenue || s.revToday || 0}`;
       body.innerHTML = `
@@ -5826,15 +6194,23 @@
           <div class="ui-row"><span>Condition</span><strong>${Math.round(condPct)}%</strong></div>
           <div class="stat-bar"><div class="stat-bar-fill" style="width:${condPct}%;background:${condPct < 45 ? '#e85d56' : '#4ade80'}"></div></div>
           ${riders.length > 0 ? `<div style="margin-top:4px;color:#f4b942">🐾 Riding now: ${riders.map((r) => escapeHtml(r.dogName)).join(', ')}</div>` : ''}
+          ${!waStats ? `<div class="ui-row" style="font-size:11px;color:#cbd5e1;margin-top:5px">
+            <span>Queue: <strong>${queuedCount}</strong> • Avg Wait: <strong>${Math.round(avgWaitSec)}s</strong> • Max: <strong>${Math.round(maxWaitSecLive)}s</strong></span>
+            <span>Left Today: <strong>${abandonsToday}</strong></span>
+          </div>` : ''}
         </div>
         ${waStats ? `<div class="ui-card">
           <div class="ui-row"><span><strong>Waiting Area</strong> • ${escapeHtml(waStats.tierName)}</span><span class="pill-badge sky">T${waStats.waitingTier}/3</span></div>
           <div class="ui-row" style="font-size:11px;color:#cbd5e1;margin-top:3px">
             <span>Queue: <strong>${queuedCount}/${waStats.queueCapacity}</strong></span>
-            <span>Comfort: <strong>${Math.round(comfortPct)}% (${escapeHtml(waStats.comfortLabel)})</strong></span>
+            <span>Comfort: <strong>${Math.round(effComfortPct)}%${comfortInfo && comfortInfo.weatherModifier < 0 ? ` (${weatherInfo.ico} ${comfortInfo.weatherModifier})` : ` (${escapeHtml(waStats.comfortLabel)})`}</strong></span>
             ${waStats.appealBonusPct > 0 ? `<span class="pill-badge green">+${waStats.appealBonusPct}% Appeal</span>` : ''}
           </div>
-          <div class="stat-bar" style="margin-top:4px"><div class="stat-bar-fill" style="width:${comfortPct}%;background:${comfortPct >= 80 ? '#38bdf8' : comfortPct >= 60 ? '#4ade80' : '#f4b942'}"></div></div>
+          <div class="ui-row" style="font-size:11px;color:#cbd5e1;margin-top:3px" id="insp-queue-stats">
+            <span>Avg Wait: <strong>${Math.round(avgWaitSec)}s</strong> • Max Wait: <strong>${Math.round(maxWaitSecLive)}s</strong></span>
+            <span>Left Queue Today: <strong>${abandonsToday}</strong></span>
+          </div>
+          <div class="stat-bar" style="margin-top:4px"><div class="stat-bar-fill" style="width:${effComfortPct}%;background:${effComfortPct >= 80 ? '#38bdf8' : effComfortPct >= 60 ? '#4ade80' : '#f4b942'}"></div></div>
           ${waStats.linkedPerks.length > 0
             ? `<div style="font-size:10.5px;color:#86efac;margin-top:5px">${waStats.linkedPerks.map(escapeHtml).join(' • ')}</div>`
             : `<div style="font-size:10.5px;color:#a7c4b5;margin-top:5px">Tip: Place a Bench, Water Bowl, Waste Bin, or Paved Path beside the waiting strip to expand comfort &amp; capacity.</div>`}
@@ -5953,14 +6329,27 @@
       const strikeLabel = strikes === 0 ? '0/4 • Clean' : strikes >= 3 ? `${strikes}/4 • 1 more = Ban!` : `${strikes}/4 fines`;
       const hasDoubleEntry = !!(v.permanentDoubleEntry || (prof && prof.permanentDoubleEntry));
       const funPct = clampPct(v.fun);
+      const happyPct = clampPct(typeof v.happiness === 'number' && Number.isFinite(v.happiness) ? v.happiness : 75);
       const hydPct = clampPct(100 - (Number(v.thirst) || 0));
+      const waitSec = v.activity === 'QUEUING' ? Math.max(0, Math.round(Number(v.queueWaitSec) || 0)) : 0;
+      const queuedStruct = v.activity === 'QUEUING' && v.queueStructureId
+        ? park.structures.find((x) => x.id === v.queueStructureId)
+        : null;
+      const queuedName = queuedStruct && CATALOG.STRUCTURES[queuedStruct.type]
+        ? CATALOG.STRUCTURES[queuedStruct.type].short
+        : null;
+      const abandonCount = Math.max(0, Math.round(Number(v.queueAbandonCount) || 0));
       title.textContent = `${v.dogName} (${v.breed})`;
       sub.textContent = `Owner: ${v.ownerName} • ${v.dogSize} Dog`;
       body.innerHTML = `
         <div class="ui-card">
           <div class="ui-row"><span>Activity</span><span class="pill-badge sky">${escapeHtml(v.activity)}</span></div>
+          ${v.activity === 'QUEUING' ? `<div class="ui-row" id="insp-visitor-queue-wait"><span>Queue Wait${queuedName ? ` (${escapeHtml(queuedName)})` : ''}</span><strong>${waitSec}s</strong></div>` : ''}
+          ${abandonCount > 0 ? `<div class="ui-row"><span>Queues Left</span><span class="pill-badge gold">${abandonCount}</span></div>` : ''}
           ${hasDoubleEntry ? `<div class="ui-row"><span>Entry Status</span><span class="pill-badge gold">2× Entry Penalty ($${park.admissionFee * 2}/visit)</span></div>` : ''}
           <div class="ui-row"><span>Litter Fines (7d)</span><span class="pill-badge ${strikeBadgeCls}">${escapeHtml(strikeLabel)}</span></div>
+          <div class="ui-row"><span>Happiness</span><strong>${Math.round(happyPct)}%</strong></div>
+          <div class="stat-bar"><div class="stat-bar-fill" style="width:${happyPct}%;background:${happyPct < 40 ? '#e85d56' : happyPct >= 68 ? '#4ade80' : '#f4b942'}"></div></div>
           <div class="ui-row"><span>Fun</span><strong>${Math.round(funPct)}%</strong></div>
           <div class="stat-bar"><div class="stat-bar-fill" style="width:${funPct}%"></div></div>
           <div class="ui-row"><span>Hydration</span><strong>${Math.round(hydPct)}%</strong></div>
@@ -6890,12 +7279,14 @@
             const prof = profileById.get(v.profileId);
             const strikes = prof ? recentFinesCount(prof, state.dayNumber) : (v.weeklyFineCount || 0);
             const hasDoubleEntry = !!(v.permanentDoubleEntry || (prof && prof.permanentDoubleEntry));
+            const happyPct = Math.round(clampPct(typeof v.happiness === 'number' && Number.isFinite(v.happiness) ? v.happiness : 75));
+            const waitPart = v.activity === 'QUEUING' ? ` • Wait ${Math.max(0, Math.round(Number(v.queueWaitSec) || 0))}s` : '';
             return `
             <div class="fg-card">
               <div class="fg-row"><strong>🐾 ${escapeHtml(v.dogName)} (${escapeHtml(v.breed)})</strong>
                 <div>${hasDoubleEntry ? '<span class="pill-badge gold">2× Entry</span> ' : ''}${strikes > 0 ? `<span class="pill-badge ${strikes >= 3 ? 'coral' : 'gold'}">${strikes}/4 fines</span> ` : ''}<span class="pill-badge sky">${escapeHtml(v.activity)}</span></div>
               </div>
-              <div class="fg-row"><span>Owner: ${escapeHtml(v.ownerName)} • Fun ${Math.round(clampPct(v.fun))}%</span><button class="ui-btn" data-jump-v="${escapeHtml(v.id)}">🎯 Find</button></div>
+              <div class="fg-row"><span>Owner: ${escapeHtml(v.ownerName)} • Happy ${happyPct}% • Fun ${Math.round(clampPct(v.fun))}%${waitPart}</span><button class="ui-btn" data-jump-v="${escapeHtml(v.id)}">🎯 Find</button></div>
             </div>`;
           }).join(''));
 
@@ -7341,6 +7732,15 @@
           : (trackedAdmDays.length === orderedHist.length
             ? `Admissions: ${trackedAdmDays.reduce((a, h) => a + Math.max(0, Math.round(h.admissions)), 0).toLocaleString()}`
             : `Admissions: ${trackedAdmDays.reduce((a, h) => a + Math.max(0, Math.round(h.admissions)), 0).toLocaleString()} (${trackedAdmDays.length}/${orderedHist.length}d tracked)`);
+        const trackedQueueDays = orderedHist.filter((h) => typeof h.queueAbandonments === 'number' && Number.isFinite(h.queueAbandonments));
+        const queueSummaryText = trackedQueueDays.length === 0
+          ? 'Queue metrics: Not tracked in older saves'
+          : (() => {
+            const totalAb = trackedQueueDays.reduce((a, h) => a + Math.max(0, Math.round(h.queueAbandonments)), 0);
+            const totalEx = trackedQueueDays.reduce((a, h) => a + (typeof h.earlyExits === 'number' && Number.isFinite(h.earlyExits) ? Math.max(0, Math.round(h.earlyExits)) : 0), 0);
+            const suffix = trackedQueueDays.length === orderedHist.length ? '' : ` (${trackedQueueDays.length}/${orderedHist.length}d tracked)`;
+            return `Left Queue: ${totalAb.toLocaleString()} • Early Exits: ${totalEx.toLocaleString()}${suffix}`;
+          })();
         const maxVal = Math.max(100, ...orderedHist.map((h) => Math.max(
           Number(h.revenue) || 0,
           Number(typeof h.opExpense === 'number' ? h.opExpense : h.expense) || 0
@@ -7358,7 +7758,7 @@
               <div class="banned-stat-card"><span class="banned-stat-label">Avg Net/Day</span><span class="banned-stat-value ${avgNet >= 0 ? 'green' : 'coral'}">${formatSignedCash(avgNet)}</span></div>
               <div class="banned-stat-card"><span class="banned-stat-label">Capital</span><span class="banned-stat-value sky">$${totalBuilds.toLocaleString()}</span></div>
             </div>
-            <div class="fg-meta" style="margin-top:4px">${escapeHtml(admSummaryText)} • Guest counts labeled "at close" reflect end-of-day headcount</div>
+            <div class="fg-meta" style="margin-top:4px">${escapeHtml(admSummaryText)} • ${escapeHtml(queueSummaryText)} • Guest counts labeled "at close" reflect end-of-day headcount</div>
           </div>`;
 
         const rowsHtml = orderedHist.map((h) => {
@@ -7372,6 +7772,11 @@
           const guestLabel = hasAdmissions
             ? `${Math.max(0, Math.round(h.admissions))} admitted • ${guestsNum} at close`
             : `${guestsNum} at close`;
+          const hasQueueAb = typeof h.queueAbandonments === 'number' && Number.isFinite(h.queueAbandonments);
+          const hasEarlyEx = typeof h.earlyExits === 'number' && Number.isFinite(h.earlyExits);
+          const queueLabel = (hasQueueAb || hasEarlyEx)
+            ? `Left Queue: ${hasQueueAb ? Math.max(0, Math.round(h.queueAbandonments)) : '—'} • Early Exits: ${hasEarlyEx ? Math.max(0, Math.round(h.earlyExits)) : '—'}`
+            : 'Queue metrics: —';
           const ratingStr = escapeHtml(formatBarksRating(Number.isFinite(Number(h.rating)) ? Number(h.rating) : 1.0));
           return `
           <div class="ui-card" data-analytics-day="${dayNum}">
@@ -7379,7 +7784,7 @@
               <strong>Day ${dayNum}</strong>
               <span class="pill-badge ${dayNet >= 0 ? 'green' : 'coral'}">${formatSignedCash(dayNet)} Net</span>
             </div>
-            <div class="fg-meta">${ratingStr} • ${escapeHtml(guestLabel)}</div>
+            <div class="fg-meta">${ratingStr} • ${escapeHtml(guestLabel)} • ${escapeHtml(queueLabel)}</div>
             <div>Rev $${revNum.toLocaleString()}</div>
             <div class="stat-bar"><div class="stat-bar-fill" style="width:${clampPct((revNum / maxVal) * 100)}%"></div></div>
             <div>Op. Exp $${expNum.toLocaleString()}${bldNum > 0 ? ` • Capital $${bldNum.toLocaleString()}` : ''}</div>
@@ -8549,10 +8954,12 @@
       const pop = document.getElementById('weather-popover');
       pop.classList.toggle('hidden');
       const park = activePark();
-      document.getElementById('weather-popover-body').innerHTML = [park.weather, ...park.forecast].map((w, i) => {
+      const forecastRowsHtml = [park.weather, ...park.forecast].map((w, i) => {
         const info = CATALOG.WEATHER_TYPES.find((x) => x.id === w) || CATALOG.WEATHER_TYPES[0];
         return `<div class="ui-row"><span>${i === 0 ? 'Today' : `Day ${state.dayNumber + i}`}</span><strong>${info.ico} ${info.label}</strong></div>`;
       }).join('');
+      const activeGuidance = getWeatherQueueGuidance(park.weather || 'SUNNY');
+      document.getElementById('weather-popover-body').innerHTML = `${forecastRowsHtml}<div class="fg-meta" id="weather-queue-guidance" style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.12);line-height:1.35">${escapeHtml(activeGuidance)}</div>`;
     };
     document.getElementById('weather-close-btn').onclick = () => document.getElementById('weather-popover').classList.add('hidden');
 
