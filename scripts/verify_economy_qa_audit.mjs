@@ -938,7 +938,10 @@ test('D14. Quarter-day payroll (4 installments) sums exactly to daily wages with
   assert.equal(log.day, 1);
   assert.equal(log.wages, expectedWages);
   assert.equal(log.upkeep, 0);
-  assert.equal(st.cash, cashStart - expectedWages + log.revenue);
+  const day2InProgress =
+    (park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops + park.todayIncome.fines) -
+    (park.todayExpense.wages || 0);
+  assert.equal(st.cash, cashStart - expectedWages + log.revenue + day2InProgress);
   assert.equal(park.payrollQuartersPaidToday, 0);
   assert.equal(park.todayExpense.wages, 0);
 });

@@ -497,5 +497,119 @@ class LegacySaveMigrationUnitTest {
             com.example.web.BarkitectNativeBridge.sanitizeExportFilename("../my/save file")
         )
     }
+
+    @Test
+    fun `Stage 7A S7-B13 clamps legacy staff morale to 0-100 and validates numeric customWage across roles`() {
+        val legacyWithEdgeCases = """
+            {
+              "version": 2,
+              "cash": 500,
+              "dayNumber": 15,
+              "activeParkId": "meadow",
+              "parks": [
+                {
+                  "parkId": "meadow",
+                  "unlocked": true,
+                  "rating": 2.5,
+                  "staff": [
+                    {
+                      "id": "emp_morale_zero",
+                      "name": "Zero",
+                      "role": "scooper",
+                      "level": 1,
+                      "morale": 0.0,
+                      "customWage": "not_a_number"
+                    },
+                    {
+                      "id": "emp_morale_neg",
+                      "name": "Low",
+                      "role": "trainer",
+                      "level": 2,
+                      "morale": -25.5,
+                      "customWage": "70abc"
+                    },
+                    {
+                      "id": "emp_morale_high",
+                      "name": "High",
+                      "role": "attendant",
+                      "level": 3,
+                      "morale": 145.0,
+                      "customWage": 72
+                    },
+                    {
+                      "id": "emp_missing_wage",
+                      "name": "Default",
+                      "role": "cleaner",
+                      "level": 1,
+                      "morale": 64.0
+                    },
+                    {
+                      "id": "emp_nonpos_wage",
+                      "name": "ZeroWage",
+                      "role": "scooper",
+                      "level": 1,
+                      "morale": 50.0,
+                      "customWage": 0
+                    },
+                    {
+                      "id": "emp_valid_scooper",
+                      "name": "ValidScoop",
+                      "role": "scooper",
+                      "level": 1,
+                      "morale": 8.5,
+                      "customWage": 31
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val migratedJson = LegacyAndroidSaveMigrator.migrateLegacyFranchiseJson(legacyWithEdgeCases)
+        assertNotNull(migratedJson)
+        val meadow = SaveJson.parseObject(migratedJson!!)
+            .getJSONObject("parks")
+            .getJSONObject("NEIGHBORHOOD_MEADOW")
+        val staff = meadow.getJSONArray("staff")
+        assertEquals(6, staff.length())
+
+        // 1. Morale 0 preserved (not forced up to 10); malformed string customWage omitted (not forced to 48)
+        val s0 = staff.getJSONObject(0)
+        assertEquals("SCOOPER", s0.optString("role"))
+        assertEquals(0.0, s0.optDouble("morale", -1.0), 0.0001)
+        assertFalse("Malformed string customWage must be omitted for SCOOPER", s0.has("customWage"))
+
+        // 2. Negative morale clamped to 0.0; malformed string customWage omitted for TRAINER
+        val s1 = staff.getJSONObject(1)
+        assertEquals("TRAINER", s1.optString("role"))
+        assertEquals(0.0, s1.optDouble("morale", -1.0), 0.0001)
+        assertFalse("Malformed string customWage must be omitted for TRAINER", s1.has("customWage"))
+
+        // 3. Morale > 100 clamped to 100.0; valid numeric customWage preserved for ATTENDANT
+        val s2 = staff.getJSONObject(2)
+        assertEquals("ATTENDANT", s2.optString("role"))
+        assertEquals(100.0, s2.optDouble("morale", -1.0), 0.0001)
+        assertTrue(s2.has("customWage"))
+        assertEquals(72, s2.optInt("customWage", -1))
+
+        // 4. Missing customWage omitted cleanly for CLEANER
+        val s3 = staff.getJSONObject(3)
+        assertEquals("CLEANER", s3.optString("role"))
+        assertEquals(64.0, s3.optDouble("morale", -1.0), 0.0001)
+        assertFalse("Missing customWage must remain omitted", s3.has("customWage"))
+
+        // 5. Non-positive numeric customWage (0) omitted cleanly
+        val s4 = staff.getJSONObject(4)
+        assertEquals("SCOOPER", s4.optString("role"))
+        assertFalse("Non-positive customWage must be omitted", s4.has("customWage"))
+
+        // 6. Morale between 0 and 10 preserved accurately (8.5) and valid SCOOPER customWage preserved
+        val s5 = staff.getJSONObject(5)
+        assertEquals("SCOOPER", s5.optString("role"))
+        assertEquals(8.5, s5.optDouble("morale", -1.0), 0.0001)
+        assertTrue(s5.has("customWage"))
+        assertEquals(31, s5.optInt("customWage", -1))
+    }
 }
+
 

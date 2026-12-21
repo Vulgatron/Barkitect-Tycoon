@@ -329,13 +329,16 @@ object LegacyAndroidSaveMigrator {
             for (i in 0 until srcStaff.length()) {
                 val st = srcStaff.optJSONObject(i) ?: continue
                 val role = mapStaffRole(st.optString("role", "scooper"))
+                val morale = st.optDouble("morale", 80.0)
+                    .let { if (it.isFinite()) it else 80.0 }
+                    .coerceIn(0.0, 100.0)
                 val obj = JsonObj()
                     .put("id", st.optString("id", "emp_$i"))
                     .put("name", st.optString("name", "Staff"))
                     .put("role", role)
                     .put("level", st.optInt("level", 1).coerceIn(1, 5))
                     .put("duty", mapDuty(st.optString("duty", "floating")))
-                    .put("morale", st.optDouble("morale", 80.0).coerceIn(10.0, 100.0))
+                    .put("morale", morale)
                     .put("lastFeedbackDay", st.optInt("lastFbDay", 0).coerceAtLeast(0))
                     .put("fx", st.optDouble("fx", 17.5))
                     .put("fy", st.optDouble("fy", 20.5))
@@ -344,8 +347,12 @@ object LegacyAndroidSaveMigrator {
                     .put("assignedStructureId", null)
                     .put("skinToneIndex", st.optInt("skin", 0))
                     .put("hairStyleIndex", st.optInt("hair", 0))
-                if (st.has("customWage") && !st.isNull("customWage")) {
-                    obj.put("customWage", st.optInt("customWage", 48))
+                val parsedCustomWage = when (val rawWage = st.raw("customWage")) {
+                    is Number -> rawWage.toDouble().takeIf { it.isFinite() && it > 0.0 }?.roundToInt()
+                    else -> null
+                }
+                if (parsedCustomWage != null && parsedCustomWage > 0) {
+                    obj.put("customWage", parsedCustomWage)
                 }
                 staffArr.put(obj)
             }

@@ -289,6 +289,12 @@ body {
   color: #fff;
 }
 
+.rail-badge.alert.warn {
+  background: var(--gold);
+  border-color: #fff;
+  color: #16231a;
+}
+
 .side-rail-pull {
   position: fixed;
   left: calc(var(--safe-left) + 6px);

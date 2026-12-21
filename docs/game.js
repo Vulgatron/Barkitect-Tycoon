@@ -2623,15 +2623,57 @@
     // Advance ordered single-file ride/shop queues & smoothly step queued pairs forward
     advanceStructureQueues(park, simDt);
 
-    // Update Staff (coordinate nearest unclaimed litter so multiple Scoopers spread out across mega-parks)
+    // Update Staff (reconcile runtime-only litter & repair target claims across ticks)
+    const litterById = new Map();
+    for (const lit of park.litter) litterById.set(lit.id, lit);
+    const structById = new Map();
+    for (const s of park.structures) structById.set(s.id, s);
+
     const claimedLitterIds = new Set();
+    const claimedRepairIds = new Set();
+
     for (const st of park.staff) {
+      const rt = getStaffRuntimeTarget(st);
+      const canClean = st.role === 'SCOOPER' || (st.role === 'CLEANER' && st.duty !== 'REPAIRS');
+      const canRepair = st.role === 'CLEANER' && st.duty !== 'CLEANING';
+      const hasPath = Array.isArray(st.path) && st.path.length > 0;
+
+      if (rt.litterId) {
+        const lit = litterById.get(rt.litterId);
+        const stillValid = !!lit && canClean && (hasPath || Math.hypot(lit.fx - st.fx, lit.fy - st.fy) < 1.3);
+        if (stillValid && !claimedLitterIds.has(rt.litterId)) {
+          claimedLitterIds.add(rt.litterId);
+        } else {
+          if (hasPath && (!lit || !canClean)) st.path = [];
+          rt.litterId = null;
+        }
+      }
+
+      if (rt.repairStructId) {
+        const s = structById.get(rt.repairStructId);
+        const tiles = s ? navCache.interactionTilesByStruct.get(s.id) : null;
+        const hasTiles = !!(tiles && tiles.length > 0);
+        const onSpot = hasTiles && tiles.some((t) => t.x === Math.floor(st.fx) && t.y === Math.floor(st.fy));
+        const stillValid = !!s && canRepair && structureNeedsRepair(s) && hasTiles && (hasPath || onSpot);
+        if (stillValid && !claimedRepairIds.has(rt.repairStructId)) {
+          claimedRepairIds.add(rt.repairStructId);
+        } else {
+          if (hasPath && (!s || !canRepair || !structureNeedsRepair(s) || !hasTiles)) st.path = [];
+          rt.repairStructId = null;
+        }
+      }
+    }
+
+    for (const st of park.staff) {
+      const rt = getStaffRuntimeTarget(st);
       if (!navCache.isWalkable(Math.floor(st.fx), Math.floor(st.fy))) {
         const safe = ParkNav.findNearestReachable(navCache, st.fx, st.fy);
         if (safe) {
           st.fx = safe.x + 0.5;
           st.fy = safe.y + 0.5;
           st.path = [];
+          if (rt.litterId) { claimedLitterIds.delete(rt.litterId); rt.litterId = null; }
+          if (rt.repairStructId) { claimedRepairIds.delete(rt.repairStructId); rt.repairStructId = null; }
         }
       }
 
@@ -2650,68 +2692,151 @@
       const arrived = stepEntityAlongPath(st, (1.8 + st.level * 0.15) * effMult * roleSpeedMult, simDt, park, false);
       if (!arrived) continue;
 
+      const sx = Math.floor(st.fx);
+      const sy = Math.floor(st.fy);
+
       if (st.role === 'ATTENDANT') {
         const mine = park.structures.find((s) => s.assignedAttendantId === st.id);
         if (mine) {
           const tiles = navCache.interactionTilesByStruct.get(mine.id);
           if (tiles && tiles.length > 0) {
             const t = tiles[0];
-            if (Math.floor(st.fx) !== t.x || Math.floor(st.fy) !== t.y) {
-              const path = ParkNav.findPath(navCache, park, Math.floor(st.fx), Math.floor(st.fy), [t]);
+            if (sx !== t.x || sy !== t.y) {
+              const path = ParkNav.findPath(navCache, park, sx, sy, [t]) ||
+                (tiles.length > 1 ? ParkNav.findPath(navCache, park, sx, sy, tiles) : null);
               if (path) st.path = path.slice(1);
             }
           }
+          continue;
         }
       } else if (st.role === 'SCOOPER' || (st.role === 'CLEANER' && st.duty !== 'REPAIRS')) {
-        // Clean litter
+        // Clean nearby litter immediately
         const nearLitIdx = park.litter.findIndex((l) => Math.hypot(l.fx - st.fx, l.fy - st.fy) < 1.3);
         if (nearLitIdx >= 0) {
-          park.litter.splice(nearLitIdx, 1);
+          const cleaned = park.litter.splice(nearLitIdx, 1)[0];
+          if (cleaned) {
+            litterById.delete(cleaned.id);
+            claimedLitterIds.delete(cleaned.id);
+            if (rt.litterId === cleaned.id) rt.litterId = null;
+          }
           addPopup(park, st.fx, st.fy, '✨ Clean', '#4ade80');
           continue;
         }
-        if (park.litter.length > 0 && (st.role === 'SCOOPER' || st.duty === 'CLEANING' || !park.structures.some((s) => s.condition < 65))) {
-          let bestUnclaimed = null;
-          let bestUnclaimedDist = Infinity;
-          let bestAny = null;
-          let bestAnyDist = Infinity;
+
+        // Release any unfulfilled litter claim held by this employee before re-evaluating
+        if (rt.litterId) {
+          claimedLitterIds.delete(rt.litterId);
+          rt.litterId = null;
+        }
+
+        const shouldPrioritizeRepair = st.role === 'CLEANER' && st.duty === 'FLOATING' && park.structures.some((s) => {
+          if (!structureNeedsRepair(s)) return false;
+          if (claimedRepairIds.has(s.id) && rt.repairStructId !== s.id) return false;
+          const tiles = navCache.interactionTilesByStruct.get(s.id);
+          return !!(tiles && tiles.length > 0);
+        });
+
+        if (park.litter.length > 0 && !shouldPrioritizeRepair) {
+          const unclaimedCandidates = [];
           for (const lit of park.litter) {
-            const d = Math.hypot(lit.fx - st.fx, lit.fy - st.fy);
-            if (d < bestAnyDist) { bestAnyDist = d; bestAny = lit; }
-            if (!claimedLitterIds.has(lit.id) && d < bestUnclaimedDist) {
-              bestUnclaimedDist = d;
-              bestUnclaimed = lit;
+            if (claimedLitterIds.has(lit.id)) continue;
+            unclaimedCandidates.push({ lit, dist: Math.hypot(lit.fx - st.fx, lit.fy - st.fy) });
+          }
+          unclaimedCandidates.sort((a, b) => a.dist - b.dist);
+          let dispatchedLitter = false;
+          for (const cand of unclaimedCandidates) {
+            const path = ParkNav.findPath(navCache, park, sx, sy, [{ x: Math.floor(cand.lit.fx), y: Math.floor(cand.lit.fy) }]);
+            if (path) {
+              if (rt.repairStructId) {
+                claimedRepairIds.delete(rt.repairStructId);
+                rt.repairStructId = null;
+              }
+              rt.litterId = cand.lit.id;
+              claimedLitterIds.add(cand.lit.id);
+              st.path = path.slice(1);
+              dispatchedLitter = true;
+              break;
             }
           }
-          const target = bestUnclaimed || bestAny;
-          if (target) {
-            claimedLitterIds.add(target.id);
-            const path = ParkNav.findPath(navCache, park, Math.floor(st.fx), Math.floor(st.fy), [{ x: Math.floor(target.fx), y: Math.floor(target.fy) }]);
-            if (path) { st.path = path.slice(1); continue; }
-          }
+          if (dispatchedLitter) continue;
         }
       }
 
       if (st.role === 'CLEANER' && st.duty !== 'CLEANING') {
-        const damaged = park.structures.find((s) => s.isBroken || s.condition < 70);
-        if (damaged) {
-          const tiles = navCache.interactionTilesByStruct.get(damaged.id);
-          if (tiles && tiles.length > 0) {
-            const onSpot = tiles.some((t) => t.x === Math.floor(st.fx) && t.y === Math.floor(st.fy));
-            if (onSpot) {
-              damaged.condition = 100;
-              damaged.isBroken = false;
-              addPopup(park, st.fx, st.fy, '🔧 Fixed!', '#38bdf8');
-              if (state.tutorialStep === 10 && (!state.tutorialProgress.demoBrokenId || damaged.id === state.tutorialProgress.demoBrokenId)) {
-                completeTutorialStep(10, 'Your Park Ranger handled the repair!');
-              }
-            } else {
-              const path = ParkNav.findPath(navCache, park, Math.floor(st.fx), Math.floor(st.fy), tiles);
-              if (path) st.path = path.slice(1);
-            }
-            continue;
+        // First check if already standing on an interaction tile of a damaged structure
+        let onSpotStruct = null;
+        if (rt.repairStructId) {
+          const claimedS = structById.get(rt.repairStructId);
+          const claimedTiles = claimedS ? navCache.interactionTilesByStruct.get(claimedS.id) : null;
+          if (claimedS && structureNeedsRepair(claimedS) && claimedTiles && claimedTiles.some((t) => t.x === sx && t.y === sy)) {
+            onSpotStruct = claimedS;
           }
         }
+        if (!onSpotStruct) {
+          for (const s of park.structures) {
+            if (!structureNeedsRepair(s)) continue;
+            const tiles = navCache.interactionTilesByStruct.get(s.id);
+            if (tiles && tiles.some((t) => t.x === sx && t.y === sy)) {
+              if (!onSpotStruct || (s.isBroken && !onSpotStruct.isBroken) || ((!!s.isBroken === !!onSpotStruct.isBroken) && (s.condition ?? 100) < (onSpotStruct.condition ?? 100))) {
+                onSpotStruct = s;
+              }
+            }
+          }
+        }
+        if (onSpotStruct) {
+          onSpotStruct.condition = 100;
+          onSpotStruct.isBroken = false;
+          if (rt.repairStructId === onSpotStruct.id) rt.repairStructId = null;
+          claimedRepairIds.delete(onSpotStruct.id);
+          addPopup(park, st.fx, st.fy, '🔧 Fixed!', '#38bdf8');
+          if (state.tutorialStep === 10 && (!state.tutorialProgress.demoBrokenId || onSpotStruct.id === state.tutorialProgress.demoBrokenId)) {
+            completeTutorialStep(10, 'Your Park Ranger handled the repair!');
+          }
+          continue;
+        }
+
+        // Release any unfulfilled repair claim held by this employee before selecting the best target
+        if (rt.repairStructId) {
+          claimedRepairIds.delete(rt.repairStructId);
+          rt.repairStructId = null;
+        }
+
+        const repairCandidates = [];
+        for (const s of park.structures) {
+          if (!structureNeedsRepair(s)) continue;
+          if (claimedRepairIds.has(s.id)) continue;
+          const tiles = navCache.interactionTilesByStruct.get(s.id);
+          if (!tiles || tiles.length === 0) continue;
+          const def = CATALOG.STRUCTURES[s.type];
+          const w = def ? def.w : 1;
+          const h = def ? def.h : 1;
+          const dist = Math.hypot((s.x + w * 0.5) - st.fx, (s.y + h * 0.5) - st.fy);
+          repairCandidates.push({ s, tiles, dist });
+        }
+        repairCandidates.sort((a, b) => {
+          const brokenDiff = (b.s.isBroken ? 1 : 0) - (a.s.isBroken ? 1 : 0);
+          if (brokenDiff !== 0) return brokenDiff;
+          const condDiff = (a.s.condition ?? 100) - (b.s.condition ?? 100);
+          if (condDiff !== 0) return condDiff;
+          return a.dist - b.dist;
+        });
+
+        let dispatchedRepair = false;
+        for (const cand of repairCandidates) {
+          const path = ParkNav.findPath(navCache, park, sx, sy, cand.tiles);
+          if (path) {
+            if (rt.litterId) {
+              claimedLitterIds.delete(rt.litterId);
+              rt.litterId = null;
+            }
+            rt.repairStructId = cand.s.id;
+            claimedRepairIds.add(cand.s.id);
+            st.path = path.slice(1);
+            dispatchedRepair = true;
+            break;
+          }
+        }
+        if (dispatchedRepair) continue;
       }
 
       // Patrol reachable tiles
@@ -2719,7 +2844,7 @@
         const arr = Array.from(navCache.reachable);
         if (arr.length > 0) {
           const pick = arr[Math.floor(Math.random() * arr.length)].split(',').map(Number);
-          const path = ParkNav.findPath(navCache, park, Math.floor(st.fx), Math.floor(st.fy), [{ x: pick[0], y: pick[1] }]);
+          const path = ParkNav.findPath(navCache, park, sx, sy, [{ x: pick[0], y: pick[1] }]);
           if (path) st.path = path.slice(1);
         }
       }
@@ -3173,6 +3298,7 @@
       }
     }
     for (const st of park.staff) {
+      const stationedAttendant = st.role === 'ATTENDANT' && !!st.assignedStructureId && (!st.path || st.path.length === 0);
       actors.push({
         kind: 'STAFF',
         id: st.id,
@@ -3182,9 +3308,9 @@
         y: st.fy,
         dx: 0,
         dy: 0,
-        moving: !!st.isMovingNow,
+        moving: !stationedAttendant && !!st.isMovingNow,
         yaw: typeof st.yaw === 'number' ? st.yaw : 0,
-        weight: 0.9
+        weight: stationedAttendant ? 0 : 0.9
       });
     }
 
@@ -3320,6 +3446,50 @@
     if (pay.tier === 'GENEROUS') m += 0.08;
     else if (pay.tier === 'UNDERPAID') m -= 0.08;
     return Math.max(0.62, Math.min(1.30, m));
+  }
+
+  const CLEANER_REPAIR_THRESHOLD = 70;
+  const STAFF_MORALE_WARN_THRESHOLD = 30;
+  const STAFF_MORALE_CRITICAL_THRESHOLD = 20;
+  const staffRuntimeTargets = new WeakMap();
+
+  function getStaffRuntimeTarget(st) {
+    if (!st || typeof st !== 'object') return { litterId: null, repairStructId: null };
+    let rt = staffRuntimeTargets.get(st);
+    if (!rt) {
+      rt = { litterId: null, repairStructId: null };
+      staffRuntimeTargets.set(st, rt);
+    }
+    return rt;
+  }
+
+  function structureNeedsRepair(s) {
+    return !!(s && (s.isBroken || (typeof s.condition === 'number' && s.condition < CLEANER_REPAIR_THRESHOLD)));
+  }
+
+  function classifyStaffAlerts(park) {
+    const list = (park && Array.isArray(park.staff)) ? park.staff : [];
+    let total = 0;
+    let critical = 0;
+    let warning = 0;
+    for (const e of list) {
+      const morale = typeof e.morale === 'number' ? e.morale : 80;
+      const isCritical = !!e.resignationWarningDay || morale < STAFF_MORALE_CRITICAL_THRESHOLD;
+      const isWarning = !isCritical && (!!e.pendingPayRequest || morale < STAFF_MORALE_WARN_THRESHOLD);
+      if (isCritical) {
+        critical++;
+        total++;
+      } else if (isWarning) {
+        warning++;
+        total++;
+      }
+    }
+    return {
+      total,
+      critical,
+      warning,
+      severity: critical > 0 ? 'critical' : (warning > 0 ? 'warn' : 'none')
+    };
   }
 
   function payrollInstallmentAmount(totalDailyWages, quarterIndex) {
@@ -3494,7 +3664,7 @@
         category = 'WAGE';
         st.morale = Math.max(20, (st.morale ?? 76) - 10);
         message = `My $${actual}/day pay is below the $${market}/day market rate—a small raise would really help!`;
-      } else if (ratio >= 1.15) {
+      } else if (ratio > 1.15) {
         sentiment = 'POSITIVE';
         category = 'WAGE';
         st.morale = Math.min(100, (st.morale ?? 76) + 8);
@@ -3529,7 +3699,7 @@
       });
       park.unreadStaffFeedback = (park.unreadStaffFeedback || 0) + 1;
     }
-    park.staffFeedbackLog = park.staffFeedbackLog.slice(0, 32);
+    park.staffFeedbackLog = park.staffFeedbackLog.slice(0, 48);
   }
 
   function generateMonthlyGuestSummary(park, completedDay) {
@@ -4708,9 +4878,9 @@
       }
     }
     const invAlerts = park.structures.filter((s) => s.isBroken).length + park.blockedStructureIds.length;
-    const staffAlerts = (park.staff || []).filter((e) => !!e.pendingPayRequest || !!e.resignationWarningDay || (e.morale ?? 80) < 20).length;
+    const staffAlertSummary = classifyStaffAlerts(park);
     const pullDot = document.getElementById('rail-pull-dot');
-    if (pullDot) pullDot.classList.toggle('hidden', invAlerts + park.unreadSocial + pendingAppeals + staffAlerts <= 0);
+    if (pullDot) pullDot.classList.toggle('hidden', invAlerts + park.unreadSocial + pendingAppeals + staffAlertSummary.total <= 0);
   }
 
   function syncLiveHudBadges(park) {
@@ -4722,11 +4892,13 @@
       invBadge.classList.toggle('alert', invAlerts > 0);
     }
 
-    const staffAlerts = (park.staff || []).filter((e) => !!e.pendingPayRequest || !!e.resignationWarningDay || (e.morale ?? 80) < 20).length;
+    const staffAlertSummary = classifyStaffAlerts(park);
     const staffBadge = document.getElementById('badge-staff');
     if (staffBadge) {
-      staffBadge.textContent = staffAlerts > 0 ? `!${staffAlerts}` : String((park.staff || []).length);
-      staffBadge.classList.toggle('alert', staffAlerts > 0);
+      staffBadge.textContent = staffAlertSummary.total > 0 ? `!${staffAlertSummary.total}` : String((park.staff || []).length);
+      staffBadge.classList.toggle('alert', staffAlertSummary.total > 0);
+      staffBadge.classList.toggle('warn', staffAlertSummary.total > 0 && staffAlertSummary.critical === 0);
+      if (staffBadge.dataset) staffBadge.dataset.severity = staffAlertSummary.severity;
     }
 
     const guestsCapInfo = computeParkGuestCapacity(park);

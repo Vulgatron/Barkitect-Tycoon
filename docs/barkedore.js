@@ -443,17 +443,21 @@
       });
     }
 
-    // 3. Staff Resignation Warnings, Pay Requests, or Critical Morale
+    // 3. Staff Resignation Warnings, Pay Requests, Critical (<20) or Low (<30) Morale
     const resigningStaff = staff.filter((e) => !!e.resignationWarningDay);
+    const criticalMoraleStaff = staff.filter((e) => typeof e.morale === 'number' && e.morale < 20);
     const payReqStaff = staff.filter((e) => !!e.pendingPayRequest);
-    const criticalMoraleStaff = staff.filter((e) => typeof e.morale === 'number' && e.morale < 30);
-    const staffAttentionSet = new Set([...resigningStaff, ...payReqStaff, ...criticalMoraleStaff]);
+    const lowMoraleStaff = staff.filter((e) => typeof e.morale === 'number' && e.morale < 30);
+    const staffAttentionSet = new Set([...resigningStaff, ...criticalMoraleStaff, ...payReqStaff, ...lowMoraleStaff]);
     if (staffAttentionSet.size > 0) {
-      const lead = resigningStaff[0] || payReqStaff[0] || criticalMoraleStaff[0];
+      const hasCritical = resigningStaff.length > 0 || criticalMoraleStaff.length > 0;
+      const lead = resigningStaff[0] || criticalMoraleStaff[0] || payReqStaff[0] || lowMoraleStaff[0];
       const staffName = lead && lead.name ? lead.name : 'a staff member';
       let detail = `${staffName} needs attention`;
       if (resigningStaff.length > 0) {
         detail = `${staffName} has a resignation warning (${Math.round(lead.morale ?? 0)}% morale)`;
+      } else if (criticalMoraleStaff.length > 0) {
+        detail = `${staffName} has critical morale (${Math.round(lead.morale ?? 0)}%)`;
       } else if (payReqStaff.length > 0) {
         detail = `${staffName} submitted a pay request`;
       } else {
@@ -462,8 +466,8 @@
       const moreStaff = staffAttentionSet.size > 1 ? ` (+${staffAttentionSet.size - 1} more crew)` : '';
       issues.push({
         id: 'staff_alerts',
-        severity: resigningStaff.length > 0 ? 'critical' : 'warn',
-        priority: resigningStaff.length > 0 ? 92 : 88,
+        severity: hasCritical ? 'critical' : 'warn',
+        priority: hasCritical ? 92 : 88,
         badge: 'Staff',
         text: `Team pulse check: ${detail}${moreStaff}. Open Staff Roster to review morale and wages.`,
         modal: 'staffRoster',
