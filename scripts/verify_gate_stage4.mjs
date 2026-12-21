@@ -1163,3 +1163,66 @@ test('S4-20: Portable export/import preserves both 2-tile and legacy 1-tile entr
   const d1 = imported1.data || (imported1.envelope && imported1.envelope.data);
   assert.deepEqual(plain(d1.parks.NEIGHBORHOOD_MEADOW.entranceTile), { x: 19, y: 23, rotation: 0, width: 1 });
 });
+
+// 21. Malformed rotation/width handling, out-of-bounds/unowned second tile, invalid relocation immutability & walkable spawning
+test('S4-21: Malformed rotation/width sanitize safely, out-of-bounds/unowned second tiles reject without mutating state, and visitors spawn on walkable tiles', () => {
+  const env = createSandbox();
+  const { SaveCore } = env.Barkitect;
+  const { qa, park } = env;
+  const { ParkNav, CATALOG } = qa;
+
+  // Malformed rotation & width fields in imported saves normalize safely without throwing or auto-expanding
+  const baseEnv = SaveCore.createCanonicalEnvelope(env.state, 5);
+  const badCases = [
+    { input: { x: 17, y: 23, rotation: 99, width: 3 }, expected: { x: 17, y: 23, rotation: 3, width: 1 } },
+    { input: { x: 17, y: 23, rotation: -3, width: 0 }, expected: { x: 17, y: 23, rotation: 1, width: 1 } },
+    { input: { x: 17, y: 23, rotation: 'bad', width: '2' }, expected: { x: 17, y: 23, rotation: 0, width: 1 } },
+    { input: { x: 35, y: 23, rotation: 0, width: 2 }, expected: { x: 34, y: 23, rotation: 0, width: 2 } },
+    { input: { x: 23, y: 35, rotation: 3, width: 2 }, expected: { x: 23, y: 34, rotation: 3, width: 2 } }
+  ];
+  for (const tc of badCases) {
+    const payload = plain(baseEnv);
+    const parksObj = payload.data ? payload.data.parks : payload.parks;
+    parksObj.NEIGHBORHOOD_MEADOW.entranceTile = tc.input;
+    const res = SaveCore.validateAndMigrateSavePayload(JSON.stringify(payload));
+    assert.equal(res.ok, true, `Expected malformed entrance payload ${JSON.stringify(tc.input)} to sanitize cleanly`);
+    const outData = res.data || (res.envelope && res.envelope.data);
+    assert.deepEqual(plain(outData.parks.NEIGHBORHOOD_MEADOW.entranceTile), tc.expected);
+  }
+
+  // Unowned second tile (e.g. x=23, y=23 rot=0 width=2 -> tile 1 at x=24 is unowned) rejected
+  const unownedSecond = ParkNav.validateEntrancePlacement(park, CATALOG, 23, 23, 0, 2);
+  assert.equal(unownedSecond.valid, false);
+  assert.equal(unownedSecond.reason, 'outside_bounds');
+
+  // Out-of-bounds world edge second tile (x=35, y=23 rot=0 width=2 -> tile 1 at x=36 out of world) rejected
+  const oobSecond = ParkNav.validateEntrancePlacement(park, CATALOG, 35, 23, 0, 2);
+  assert.equal(oobSecond.valid, false);
+  assert.equal(oobSecond.reason, 'outside_bounds');
+
+  // Invalid placement attempt leaves committed entranceTile completely unchanged
+  const committedBefore = plain(park.entranceTile);
+  qa.setTool({ kind: 'relocate' });
+  env.tapWorld(committedBefore.x + 0.5, committedBefore.y + 0.5);
+  env.tapWorld(18.5, 18.5); // Interior tile -> invalid
+  assert.deepEqual(plain(park.entranceTile), committedBefore);
+  qa.cancelMoveMode();
+  assert.deepEqual(plain(park.entranceTile), committedBefore);
+
+  // Visitor spawning on a rotated 2-tile entrance places visitors on valid walkable owned tiles
+  park.structures = [];
+  park.fences = {};
+  park.entranceTile = { x: 12, y: 17, rotation: 1, width: 2 };
+  qa.rebuildNav();
+  const prevVisCount = park.visitors.length;
+  qa.spawnVisitor(park, 1);
+  assert.ok(park.visitors.length > prevVisCount, 'Expected visitor to spawn at rotated 2-tile entrance');
+  const spawned = park.visitors[park.visitors.length - 1];
+  assert.ok(Number.isFinite(spawned.fx) && Number.isFinite(spawned.fy), 'Expected finite visitor fx/fy');
+  assert.ok(Number.isFinite(spawned.ownerFx) && Number.isFinite(spawned.ownerFy), 'Expected finite ownerFx/ownerFy');
+  const spawnTx = Math.floor(spawned.fx);
+  const spawnTy = Math.floor(spawned.fy);
+  assert.equal(ParkNav.isTileOwned(park, spawnTx, spawnTy), true, `Spawned visitor at (${spawned.fx}, ${spawned.fy}) must be on an owned walkable tile`);
+  assert.equal(ParkNav.isEntranceTile(park, spawnTx, spawnTy), true, `Spawned visitor tile (${spawnTx}, ${spawnTy}) must lie within the 2-tile entrance opening`);
+});
+
