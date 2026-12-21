@@ -592,17 +592,19 @@
     <button id="barkedore-assistant-fab" class="barkedore-assistant-fab hidden" type="button" title="Ask Barkedore for Park Tips" aria-label="Ask Barkedore for Park Tips" aria-expanded="false" aria-controls="barkedore-assistant-panel">
       <span id="barkedore-fab-avatar" class="barkedore-fab-avatar" aria-hidden="true"></span>
       <span class="barkedore-fab-label">Barkedore</span>
+      <span id="barkedore-fab-badge" class="barkedore-fab-badge hidden" aria-hidden="true">0</span>
     </button>
     <aside id="barkedore-assistant-panel" class="barkedore-assistant-panel hidden" role="dialog" aria-label="Barkedore Park Companion Tips">
       <div class="barkedore-assistant-header">
         <div id="barkedore-assistant-avatar" class="barkedore-assistant-avatar" aria-hidden="true"></div>
         <div class="barkedore-assistant-title-wrap">
           <strong class="barkedore-assistant-name">Barkedore</strong>
-          <span class="barkedore-assistant-role">Park Companion &amp; Tips</span>
+          <span class="barkedore-assistant-role">Park Companion &amp; Reports</span>
         </div>
         <button id="barkedore-assistant-close" class="icon-close barkedore-assistant-close" type="button" aria-label="Close Barkedore tips">✕</button>
       </div>
-      <div id="barkedore-assistant-tip" class="barkedore-assistant-tip"></div>
+      <div id="barkedore-assistant-tip" class="barkedore-assistant-tip" role="tabpanel" aria-live="polite"></div>
+      <div id="barkedore-assistant-report" class="barkedore-assistant-report hidden" aria-label="Barkedore live park report and shortcuts"></div>
       <div id="barkedore-assistant-topics" class="barkedore-assistant-topics" role="tablist" aria-label="Barkedore help topics"></div>
     </aside>
 

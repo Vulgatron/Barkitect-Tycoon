@@ -345,22 +345,36 @@
   function sanitizeMonthlySummary(raw) {
     if (!isPlainObject(raw)) return null;
     const mapItems = (arr) => (Array.isArray(arr)
-      ? arr.filter((o) => isPlainObject(o)).slice(0, 12).map((o) => ({
-        label: sanitizeText(o.label, 'Park Highlight', 80),
-        count: clamp(safeInt(o.count, 1), 1, 99999),
-        detail: sanitizeText(o.detail ?? o.quote ?? o.tip, '', 240)
-      }))
+      ? arr.slice(0, 12).map((o) => {
+        if (typeof o === 'string') {
+          const lbl = sanitizeText(o, '', 80);
+          return lbl ? { label: lbl, count: 1, detail: '' } : null;
+        }
+        if (!isPlainObject(o)) return null;
+        return {
+          label: sanitizeText(o.label, 'Park Highlight', 80),
+          count: clamp(safeInt(o.count, 1), 1, 99999),
+          detail: sanitizeText(o.detail ?? o.quote ?? o.tip, '', 240)
+        };
+      }).filter(Boolean)
       : []);
-    const score = clamp(safeInt(raw.sentimentScore ?? raw.avgSat, 75), 15, 98);
-    const sentiment = sanitizeText(
-      raw.overallSentiment,
-      score >= 78 ? 'Thriving' : score >= 58 ? 'Positive' : score >= 42 ? 'Mixed' : 'Needs Care',
-      40
-    );
+    const isRecordedV2 = raw.dataSource === 'recorded_v2';
+    let score;
+    if (isRecordedV2) {
+      score = (typeof raw.sentimentScore === 'number' && Number.isFinite(raw.sentimentScore))
+        ? clamp(Math.round(raw.sentimentScore), 0, 100)
+        : null;
+    } else {
+      score = clamp(safeInt(raw.sentimentScore ?? raw.avgSat, 75), 15, 98);
+    }
+    const defaultSentiment = score == null
+      ? 'No Posts Logged'
+      : (score >= 78 ? 'Thriving' : score >= 58 ? 'Positive' : score >= 42 ? 'Mixed' : 'Needs Care');
+    const sentiment = sanitizeText(raw.overallSentiment, defaultSentiment, 40);
     const totalRevenue = safeInt(raw.totalRevenue ?? raw.revenue, 0);
     const netProfit = typeof raw.netProfit === 'number' && Number.isFinite(raw.netProfit)
       ? Math.round(raw.netProfit)
-      : (totalRevenue - safeInt(raw.expense, 0));
+      : (totalRevenue - safeInt(raw.totalOperatingExpense ?? raw.expense, 0));
     let avgRatingStr = '3.5';
     if (typeof raw.averageRating === 'number' && Number.isFinite(raw.averageRating)) {
       avgRatingStr = clamp(raw.averageRating, 0, 5).toFixed(1);
@@ -370,7 +384,8 @@
     } else if (typeof raw.avgRating === 'number' && Number.isFinite(raw.avgRating)) {
       avgRatingStr = clamp(raw.avgRating, 0, 5).toFixed(1);
     }
-    return {
+    const base = {
+      dataSource: isRecordedV2 ? 'recorded_v2' : 'legacy',
       monthNumber: Math.max(1, safeInt(raw.monthNumber ?? raw.month, 1)),
       startDay: Math.max(1, safeInt(raw.startDay, 1)),
       endDay: Math.max(1, safeInt(raw.endDay, 30)),
@@ -384,6 +399,34 @@
       recurringComplaints: mapItems(raw.recurringComplaints || raw.complaints),
       focusRecommendation: sanitizeText(raw.focusRecommendation ?? raw.rec ?? raw.headline, '', 280)
     };
+    if (isRecordedV2) {
+      const validCoverage = ['complete', 'partial', 'unavailable'];
+      const admissionsCoverage = validCoverage.includes(raw.admissionsCoverage) ? raw.admissionsCoverage : 'unavailable';
+      const totalAdmissions = (typeof raw.totalAdmissions === 'number' && Number.isFinite(raw.totalAdmissions))
+        ? Math.max(0, Math.round(raw.totalAdmissions))
+        : null;
+      base.daysRecorded = clamp(safeInt(raw.daysRecorded, 0), 0, 31);
+      base.totalAdmissions = totalAdmissions;
+      base.admissionsCoverage = admissionsCoverage;
+      base.admissionsTrackedDays = clamp(safeInt(raw.admissionsTrackedDays, 0), 0, 31);
+      base.avgEndOfDayGuests = (typeof raw.avgEndOfDayGuests === 'number' && Number.isFinite(raw.avgEndOfDayGuests))
+        ? Number(clamp(raw.avgEndOfDayGuests, 0, 9999).toFixed(1))
+        : 0;
+      base.totalGuestsServed = totalAdmissions;
+      base.totalOperatingExpense = Math.max(
+        0,
+        safeInt(raw.totalOperatingExpense ?? raw.expense, Math.max(0, totalRevenue - netProfit))
+      );
+      base.feedSampleCount = clamp(safeInt(raw.feedSampleCount, 0), 0, 1000);
+      base.feedSampleCapped = !!raw.feedSampleCapped;
+      base.raveCount = clamp(safeInt(raw.raveCount, 0), 0, 1000);
+      base.mixedCount = clamp(safeInt(raw.mixedCount, 0), 0, 1000);
+      base.complaintCount = clamp(safeInt(raw.complaintCount, 0), 0, 1000);
+      base.monthEndSnapshot = Array.isArray(raw.monthEndSnapshot)
+        ? raw.monthEndSnapshot.slice(0, 8).map((s) => sanitizeText(s, '', 180)).filter(Boolean)
+        : [];
+    }
+    return base;
   }
 
   const LEGACY_STAFF_ROLE_MAP = {
@@ -864,15 +907,29 @@
 
   function sanitizeHistoryEntry(raw) {
     if (!isPlainObject(raw)) return null;
+    const expense = Math.max(0, safeInt(raw.expense, 0));
+    const opExpense = typeof raw.opExpense === 'number' && Number.isFinite(raw.opExpense)
+      ? Math.max(0, Math.round(raw.opExpense))
+      : expense;
     const out = {
       day: Math.max(1, safeInt(raw.day, 1)),
       revenue: Math.max(0, safeInt(raw.revenue, 0)),
-      expense: Math.max(0, safeInt(raw.expense, 0)),
+      expense,
+      opExpense,
       guests: Math.max(0, safeInt(raw.guests, 0)),
       rating: Number(clamp(safeNum(raw.rating, 1.0), 0.5, 5.0).toFixed(2))
     };
     if (typeof raw.builds === 'number' && Number.isFinite(raw.builds)) {
       out.builds = Math.max(0, Math.round(raw.builds));
+    }
+    if (typeof raw.refunds === 'number' && Number.isFinite(raw.refunds)) {
+      out.refunds = Math.max(0, Math.round(raw.refunds));
+    }
+    if (typeof raw.grants === 'number' && Number.isFinite(raw.grants)) {
+      out.grants = Math.max(0, Math.round(raw.grants));
+    }
+    if (typeof raw.admissions === 'number' && Number.isFinite(raw.admissions)) {
+      out.admissions = Math.max(0, Math.round(raw.admissions));
     }
     return out;
   }
@@ -1156,6 +1213,7 @@
         shops: safeInt(park.todayIncome && park.todayIncome.shops, 0),
         fines: safeInt(park.todayIncome && park.todayIncome.fines, 0)
       },
+      todayAdmissions: Math.max(0, safeInt(park.todayAdmissions, 0)),
       todayRefunds: safeInt(park.todayRefunds, 0),
       todayGrants: safeInt(park.todayGrants, 0),
       todayExpense: {

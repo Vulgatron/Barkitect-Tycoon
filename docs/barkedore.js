@@ -280,18 +280,37 @@
     "Almost got it! Follow the glowing highlight—or tap Skip anytime if you want free play."
   ];
 
+  function escapeHtml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatCompactSignedCash(amount) {
+    const n = Math.round(Number(amount) || 0);
+    if (n < 0) return `-$${Math.abs(n).toLocaleString()}`;
+    return `$${n.toLocaleString()}`;
+  }
+
   // ---------- POST-TUTORIAL ASSISTANT TOPICS (STRICTLY REAL IMPLEMENTED FEATURES) ----------
   const ASSISTANT_TOPICS = [
     {
       id: 'pulse',
       label: 'Park Pulse',
       mood: 'welcome',
-      getTip: ({ park, catalog }) => buildLiveParkPulseTip(park, catalog)
+      getTip: ({ park, state, catalog, extras }) => buildLiveParkPulseTip(park, catalog, { state, ...(extras || {}) })
     },
     {
       id: 'building',
       label: 'Building & Fences',
       mood: 'instruct',
+      quickLinks: [
+        { modal: 'inventory', label: 'Items' },
+        { modal: 'analytics', label: 'Stats' }
+      ],
       getTip: () =>
         "Lay Paths from the Entrance Gate so visitors reach attractions smoothly. For an off-leash Dog Paddock, enclose at least a 2×3 (or 3×2) yard with Fences, then add 1 Fence Gate on an edge."
     },
@@ -299,6 +318,9 @@
       id: 'moving',
       label: 'Move & Rotate',
       mood: 'instruct',
+      quickLinks: [
+        { modal: 'inventory', label: 'Items' }
+      ],
       getTip: () =>
         "Tap Move on the side rail (or Move inside the Inspector) to auto-pause and reposition items. Touch or click and drag any selected structure—or the Park Entrance Gate along the border—rotate with Left/Right, and tap Done to confirm!"
     },
@@ -306,13 +328,21 @@
       id: 'dogs',
       label: 'Dogs & Play',
       mood: 'celebrate',
+      quickLinks: [
+        { modal: 'visitors', label: 'Guests' },
+        { modal: 'social', label: 'BarkFeed' }
+      ],
       getTip: () =>
-        "Balance hydration (Water Bowls), play attractions (Agility Ramps, Weave Poles, Ball Launchers where dogs chase launched balls!), and paid rides like the Puppy Slide to maximize Dog Fun and Barks Rating."
+        "Balance hydration (Water Bowls and Splash Pads), play attractions (Agility Ramps, Weave Poles, Ball Launchers where dogs chase launched balls!), and paid rides like the Puppy Slide to maximize Dog Fun and Barks Rating."
     },
     {
       id: 'staff',
       label: 'Staff & Morale',
       mood: 'welcome',
+      quickLinks: [
+        { modal: 'staffRoster', label: 'Staff Roster' },
+        { modal: 'ledger', label: 'Payroll Ledger' }
+      ],
       getTip: () =>
         "Park Attendants staff Treat Stands and paid rides, Poop Scoopers clear messes, and Park Rangers clean & maintain attractions. Check the Staff Roster modal to monitor morale and pay requests."
     },
@@ -320,6 +350,11 @@
       id: 'finances',
       label: 'Prices & Cash',
       mood: 'instruct',
+      quickLinks: [
+        { modal: 'prices', label: 'Prices' },
+        { modal: 'ledger', label: 'Ledger' },
+        { modal: 'analytics', label: 'Stats' }
+      ],
       getTip: () =>
         "Open Prices to tune Gate Admission, Ride Tickets, and Concession prices using the Fair Value helper. Watch daily profit and grants in Ledger, and unlock adjacent +144-tile parcels in Land when cash grows."
     },
@@ -327,64 +362,271 @@
       id: 'repairs',
       label: 'Repairs & Controls',
       mood: 'hint',
+      quickLinks: [
+        { modal: 'inventory', label: 'Items & Repair' },
+        { modal: 'settings', label: 'Controls & Save' }
+      ],
       getTip: () =>
         "Heavy play wears down attractions—tap any worn structure (or open Items) for Emergency Repair. Use the Compass cluster to rotate 360°, tilt to dog eye-level, zoom, or switch 1-finger Pan/Orbit in Menu."
     }
   ];
 
-  function buildLiveParkPulseTip(park, catalog) {
+  function analyzeParkPulse(park, catalog, opts = {}) {
     if (!park) {
-      return "Your park is ready for paw-some builds! Pick a topic below whenever you want a quick refresher.";
+      return {
+        summaryText: "Your park is ready for paw-some builds! Pick a topic below whenever you want a quick refresher.",
+        mood: 'welcome',
+        issues: [],
+        urgentCount: 0,
+        metrics: {
+          rating: '1.0',
+          cash: 0,
+          guests: 0,
+          guestCap: null,
+          structures: 0,
+          staff: 0,
+          litter: 0,
+          monthlyCount: 0,
+          hasPendingMonthly: false
+        }
+      };
     }
+
+    const st = opts.state || null;
     const structures = Array.isArray(park.structures) ? park.structures : [];
     const staff = Array.isArray(park.staff) ? park.staff : [];
-    const broken = structures.find((s) => s.isBroken || (typeof s.condition === 'number' && s.condition < 45));
-    if (broken) {
-      const def = catalog && catalog.STRUCTURES && catalog.STRUCTURES[broken.type];
-      const name = def ? def.short : 'attraction';
-      return `Heads up! Your ${name} is worn down (${Math.round(broken.condition || 0)}%). Tap it or open Items on the side rail to run an Emergency Repair before guests grumble!`;
-    }
-
+    const visitors = Array.isArray(park.visitors) ? park.visitors : [];
+    const litterCount = Array.isArray(park.litter) ? park.litter.length : 0;
     const blockedCount = Array.isArray(park.blockedStructureIds) ? park.blockedStructureIds.length : 0;
-    if (blockedCount > 0) {
-      return `Sniff test: ${blockedCount} structure${blockedCount === 1 ? ' is' : 's are'} unreachable! Connect a clear Path from the Entrance Gate (or drag-move the object in Move mode) so pups can get there.`;
+    const paddocksCount = Array.isArray(park.paddocks) ? park.paddocks.length : 0;
+    const monthlyCount = Array.isArray(park.monthlySummaryHistory) ? park.monthlySummaryHistory.length : 0;
+    const hasPendingMonthly = !!park.pendingMonthlySummary;
+    const cash = st && typeof st.cash === 'number' && Number.isFinite(st.cash)
+      ? st.cash
+      : (typeof opts.cash === 'number' && Number.isFinite(opts.cash) ? opts.cash : null);
+    const admEval = opts.admissionEval || null;
+    const crowdCap = opts.crowdCap || null;
+    const rating = typeof park.rating === 'number' && Number.isFinite(park.rating) ? park.rating.toFixed(1) : '1.0';
+
+    const issues = [];
+
+    // 1. Cash Deficit
+    if (typeof cash === 'number' && cash < 0) {
+      issues.push({
+        id: 'cash_deficit',
+        severity: 'critical',
+        priority: 100,
+        badge: 'Cash',
+        text: `Cash deficit (${formatCompactSignedCash(cash)})! Review Payroll & Upkeep in Ledger or adjust park prices.`,
+        modal: 'ledger',
+        actionLabel: 'Ledger'
+      });
     }
 
-    const needsAttendant = structures.some((s) => {
+    // 2. Broken / Worn Structures
+    const wornStructures = structures
+      .filter((s) => s.isBroken || (typeof s.condition === 'number' && s.condition < 45))
+      .sort((a, b) => (a.isBroken === b.isBroken ? (a.condition || 0) - (b.condition || 0) : (a.isBroken ? -1 : 1)));
+    if (wornStructures.length > 0) {
+      const worst = wornStructures[0];
+      const def = catalog && catalog.STRUCTURES && catalog.STRUCTURES[worst.type];
+      const name = def ? def.short : 'attraction';
+      const extraNote = wornStructures.length > 1 ? ` (+${wornStructures.length - 1} more worn)` : '';
+      issues.push({
+        id: 'broken_structures',
+        severity: 'critical',
+        priority: 95,
+        badge: 'Repair',
+        text: `Heads up! Your ${name} is worn down (${Math.round(worst.condition || 0)}%)${extraNote}. Open Items for Emergency Repair before guests grumble!`,
+        modal: 'inventory',
+        actionLabel: 'Items'
+      });
+    }
+
+    // 3. Staff Resignation Warnings, Pay Requests, or Critical Morale
+    const resigningStaff = staff.filter((e) => !!e.resignationWarningDay);
+    const payReqStaff = staff.filter((e) => !!e.pendingPayRequest);
+    const criticalMoraleStaff = staff.filter((e) => typeof e.morale === 'number' && e.morale < 30);
+    const staffAttentionSet = new Set([...resigningStaff, ...payReqStaff, ...criticalMoraleStaff]);
+    if (staffAttentionSet.size > 0) {
+      const lead = resigningStaff[0] || payReqStaff[0] || criticalMoraleStaff[0];
+      const staffName = lead && lead.name ? lead.name : 'a staff member';
+      let detail = `${staffName} needs attention`;
+      if (resigningStaff.length > 0) {
+        detail = `${staffName} has a resignation warning (${Math.round(lead.morale ?? 0)}% morale)`;
+      } else if (payReqStaff.length > 0) {
+        detail = `${staffName} submitted a pay request`;
+      } else {
+        detail = `${staffName} has low morale (${Math.round(lead.morale ?? 0)}%)`;
+      }
+      const moreStaff = staffAttentionSet.size > 1 ? ` (+${staffAttentionSet.size - 1} more crew)` : '';
+      issues.push({
+        id: 'staff_alerts',
+        severity: resigningStaff.length > 0 ? 'critical' : 'warn',
+        priority: resigningStaff.length > 0 ? 92 : 88,
+        badge: 'Staff',
+        text: `Team pulse check: ${detail}${moreStaff}. Open Staff Roster to review morale and wages.`,
+        modal: 'staffRoster',
+        actionLabel: 'Staff'
+      });
+    }
+
+    // 4. Unstaffed Paid Rides & Concessions (authoritative catalog flags + actual attendant assignment)
+    const attendantRequiredStructs = structures.filter((s) => {
       const def = catalog && catalog.STRUCTURES && catalog.STRUCTURES[s.type];
-      return def && (def.isConcession || def.isRide || def.needsStaff);
+      return !!(def && (def.requiresAttendant || def.isConcession || def.isPaidRide));
     });
-    const hasAttendant = staff.some((e) => e.role === 'ATTENDANT');
-    if (needsAttendant && !hasAttendant) {
-      return "You have a Treat Stand or Ride waiting for a friendly face! Open Hire and recruit a Park Attendant so it can serve guests and earn cash.";
+    const unstaffedStructs = attendantRequiredStructs.filter((s) => !s.assignedAttendantId);
+    if (unstaffedStructs.length > 0) {
+      const firstDef = catalog && catalog.STRUCTURES && catalog.STRUCTURES[unstaffedStructs[0].type];
+      const firstName = firstDef ? firstDef.short : 'ride or stand';
+      const attendantCount = staff.filter((e) => e.role === 'ATTENDANT').length;
+      const countText = unstaffedStructs.length === 1
+        ? `${firstName} needs a Park Attendant`
+        : `${unstaffedStructs.length} rides/stands (${firstName} & more) need Park Attendants`;
+      const crewHint = attendantCount === 0
+        ? 'Recruit a Park Attendant so it can open and serve guests.'
+        : `You have ${attendantCount} Attendant${attendantCount === 1 ? '' : 's'} for ${attendantRequiredStructs.length} staffed attractions—hire more in Staff Roster.`;
+      issues.push({
+        id: 'unstaffed_attractions',
+        severity: 'critical',
+        priority: 85,
+        badge: 'Staffing',
+        text: `${countText}. ${crewHint}`,
+        modal: 'staffRoster',
+        actionLabel: 'Hire / Staff'
+      });
     }
 
-    const lowMoraleStaff = staff.find((e) => !!e.pendingPayRequest || !!e.resignationWarningDay || (typeof e.morale === 'number' && e.morale < 30));
-    if (lowMoraleStaff) {
-      return `Team pulse check: ${lowMoraleStaff.name || 'a staff member'} needs attention! Open the Staff Roster modal to check morale or pay requests.`;
+    // 5. Blocked / Unreachable Structures
+    if (blockedCount > 0) {
+      issues.push({
+        id: 'blocked_structures',
+        severity: 'warn',
+        priority: 80,
+        badge: 'Paths',
+        text: `Sniff test: ${blockedCount} structure${blockedCount === 1 ? ' is' : 's are'} unreachable! Connect a clear Path from the Entrance Gate (or move the object) so pups can reach it.`,
+        modal: 'inventory',
+        actionLabel: 'Items'
+      });
     }
 
-    const poops = Array.isArray(park.poops) ? park.poops.length : 0;
-    if (poops >= 4 && !staff.some((e) => e.role === 'SCOOPER' || e.role === 'CLEANER')) {
-      return `Whew—${poops} messes spotted on the lawn! Open Hire and recruit a Poop Scooper or Park Ranger to keep cleanliness and Barks Rating high.`;
+    // 6. Unscooped Waste / Litter (actual park.litter array)
+    if (litterCount >= 4) {
+      const hasCleanupCrew = staff.some((e) => e.role === 'SCOOPER' || e.role === 'CLEANER');
+      const cleanupAdvice = hasCleanupCrew
+        ? 'Your cleanup crew is stretched thin—consider adding another Poop Scooper or Waste Station.'
+        : 'Recruit a Poop Scooper or Park Ranger to keep cleanliness and Barks Rating high.';
+      issues.push({
+        id: 'litter_messes',
+        severity: litterCount >= 8 ? 'critical' : 'warn',
+        priority: litterCount >= 8 ? 82 : 74,
+        badge: 'Cleanliness',
+        text: `Whew—${litterCount} messes spotted on the grounds! ${cleanupAdvice}`,
+        modal: 'staffRoster',
+        actionLabel: 'Staff'
+      });
     }
 
-    const hasWater = structures.some((s) => s.type === 'WATER_BOWL' || s.type === 'SPLASH_FOUNTAIN');
+    // 7. Overpriced Admission Gate
+    if (admEval && admEval.isOverpriced) {
+      const curFee = Number(park.admissionFee) || 0;
+      const fairFee = Number(admEval.fairPrice ?? admEval.fairFee) || 0;
+      issues.push({
+        id: 'overpriced_admission',
+        severity: 'warn',
+        priority: 70,
+        badge: 'Pricing',
+        text: `Gate admission ($${curFee}) is overpriced (fair ~ $${fairFee}) and may turn away visitors. Open Prices to rebalance.`,
+        modal: 'prices',
+        actionLabel: 'Prices'
+      });
+    }
+
+    // 8. Pending Monthly Consolidated Report
+    if (hasPendingMonthly) {
+      issues.push({
+        id: 'pending_monthly',
+        severity: 'info',
+        priority: 55,
+        badge: 'Report',
+        text: `Month ${Number(park.pendingMonthlySummary.monthNumber) || 1} consolidated park report is ready to review.`,
+        modal: 'monthlySummary',
+        actionLabel: 'View Report'
+      });
+    }
+
+    // 9. Hydration / Splash Attractions (real catalog IDs: WATER_BOWL, SPLASH_PAD, SPLASH_FLUME)
+    const hasWater = structures.some((s) => s.type === 'WATER_BOWL' || s.type === 'SPLASH_PAD' || s.type === 'SPLASH_FLUME');
     if (!hasWater) {
-      return "Pups get thirsty fast! Place a Water Bowl from the Shops tab so dogs stay hydrated and stick around longer.";
+      issues.push({
+        id: 'missing_water',
+        severity: 'tip',
+        priority: 40,
+        badge: 'Hydration',
+        text: "Pups get thirsty fast! Place a Water Bowl or Splash Pad so dogs stay hydrated and stick around longer.",
+        modal: null,
+        actionLabel: null
+      });
     }
 
-    const paddocks = Array.isArray(park.paddocks) ? park.paddocks.length : 0;
-    if (paddocks === 0) {
-      return "Want happy off-leash zoomies? Enclose at least a 2×3 yard with Fences and place 1 Fence Gate to open a Dog Paddock!";
+    // 10. Off-Leash Dog Paddock
+    if (paddocksCount === 0) {
+      issues.push({
+        id: 'missing_paddock',
+        severity: 'tip',
+        priority: 30,
+        badge: 'Play',
+        text: "Want happy off-leash zoomies? Enclose at least a 2×3 yard with Fences and place 1 Fence Gate to open a Dog Paddock!",
+        modal: null,
+        actionLabel: null
+      });
     }
 
-    const rating = typeof park.rating === 'number' ? park.rating.toFixed(1) : '1.0';
-    return `Tail-wagging shape! Your park is humming at ${rating} Barks with ${structures.length} structure${structures.length === 1 ? '' : 's'} and ${staff.length} crew. Try dragging objects in Move mode or expanding Land next!`;
+    issues.sort((a, b) => b.priority - a.priority);
+
+    const urgentCount = issues.filter((it) => it.severity === 'critical' || it.severity === 'warn').length;
+    let summaryText = '';
+    let mood = 'welcome';
+
+    if (issues.length > 0) {
+      const top = issues[0];
+      const extraCount = issues.length - 1;
+      summaryText = extraCount > 0
+        ? `${top.text} (+${extraCount} more ${extraCount === 1 ? 'item' : 'items'} below)`
+        : top.text;
+      mood = top.severity === 'critical' ? 'encourage' : (top.severity === 'warn' ? 'hint' : 'welcome');
+    } else {
+      summaryText = `Tail-wagging shape! Your park is humming at ${rating} Barks with ${structures.length} structure${structures.length === 1 ? '' : 's'} and ${staff.length} crew. Try dragging objects in Move mode or expanding Land next!`;
+      mood = 'celebrate';
+    }
+
+    return {
+      summaryText,
+      mood,
+      issues,
+      urgentCount,
+      metrics: {
+        rating,
+        cash,
+        guests: visitors.length,
+        guestCap: crowdCap && typeof crowdCap.effectiveCap === 'number' ? crowdCap.effectiveCap : null,
+        structures: structures.length,
+        staff: staff.length,
+        litter: litterCount,
+        monthlyCount,
+        hasPendingMonthly
+      }
+    };
+  }
+
+  function buildLiveParkPulseTip(park, catalog, opts) {
+    return analyzeParkPulse(park, catalog, opts).summaryText;
   }
 
   // ---------- CONTROLLER ----------
   function createController() {
+    const ASSISTANT_REFRESH_INTERVAL_SEC = 0.75;
     let initialized = false;
     let currentMood = 'idle';
     let flashMood = null;
@@ -405,6 +647,26 @@
     let activeTopicId = 'pulse';
     let lastContext = null;
     let graduationWaveRemaining = 0;
+    let assistantRefreshAccum = 0;
+    let postTutorialSampleAccum = 0;
+    let lastAlertSig = '';
+    let assistantRefreshCount = 0;
+    let contextSampleCount = 0;
+    let actionHandlers = {
+      openModal: null,
+      openMonthlyArchive: null,
+      closeInspector: null,
+      closeCompass: null,
+      getFreshContext: null
+    };
+
+    function setActionHandlers(handlers) {
+      if (!handlers || typeof handlers !== 'object') return;
+      actionHandlers = {
+        ...actionHandlers,
+        ...handlers
+      };
+    }
 
     function mountMascotArt() {
       const tutHost = document.getElementById('barkedore-tutorial-avatar');
@@ -458,6 +720,13 @@
       ].join('|');
     }
 
+    function computeAssistantSignature(pulse) {
+      if (!pulse) return '';
+      const ids = pulse.issues.map((it) => `${it.id}:${it.text}`).join('|');
+      const m = pulse.metrics || {};
+      return `${pulse.urgentCount}|${m.rating}|${m.cash}|${m.guests}|${m.litter}|${m.monthlyCount}|${m.hasPendingMonthly ? 1 : 0}|${ids}`;
+    }
+
     function getStepDialogue(ctx) {
       const { spec, state, park, catalog, gateStatus, isAwaiting, isReviewing, activeStep, totalSteps, emergencyRepairCost, nextPlotCost } = ctx;
       const entry = (spec && STEP_SCRIPTS[spec.id]) || null;
@@ -507,6 +776,17 @@
         el.classList.remove('barkedore-hint-pulse');
         el.classList.add('barkedore-hint-pulse');
       });
+    }
+
+    function handleQuickAction(modalKind, subTab) {
+      closeAssistant();
+      if (modalKind === 'monthlyArchive' && typeof actionHandlers.openMonthlyArchive === 'function') {
+        actionHandlers.openMonthlyArchive();
+        return;
+      }
+      if (modalKind && typeof actionHandlers.openModal === 'function') {
+        actionHandlers.openModal(modalKind, subTab);
+      }
     }
 
     function syncTutorialPresentation(ctx) {
@@ -584,45 +864,138 @@
       syncAssistantPresentation(ctx);
     }
 
+    function renderAssistantReport(reportEl, topic, pulse) {
+      if (!reportEl) return;
+      if (topic.id === 'pulse' && pulse) {
+        const m = pulse.metrics || {};
+        const guestText = m.guestCap ? `${m.guests}/${m.guestCap}` : String(m.guests || 0);
+        const cashText = typeof m.cash === 'number' ? formatCompactSignedCash(m.cash) : '$0';
+        const alertCls = pulse.urgentCount > 0 ? 'coral' : 'green';
+        const visibleIssues = pulse.issues.slice(0, 4);
+        const hiddenIssueCount = Math.max(0, pulse.issues.length - visibleIssues.length);
+
+        const issuesHtml = visibleIssues.length > 0
+          ? `<div class="bd-issue-list">${visibleIssues.map((it) => `
+              <div class="bd-issue-row sev-${escapeHtml(it.severity)}">
+                <div class="bd-issue-copy">
+                  <span class="bd-sev-pill sev-${escapeHtml(it.severity)}">${escapeHtml(it.badge)}</span>
+                  <span class="bd-issue-text">${escapeHtml(it.text)}</span>
+                </div>
+                ${it.modal ? `<button type="button" class="bd-quick-btn compact" data-bd-open-modal="${escapeHtml(it.modal)}">${escapeHtml(it.actionLabel || 'Open')}</button>` : ''}
+              </div>`).join('')}
+              ${hiddenIssueCount > 0 ? `<div class="bd-issue-more">+${hiddenIssueCount} more park item${hiddenIssueCount === 1 ? '' : 's'}</div>` : ''}
+            </div>`
+          : '';
+
+        const quickLinks = [
+          { modal: 'ledger', label: 'Ledger' },
+          { modal: 'analytics', label: 'Stats' },
+          { modal: 'monthlyArchive', label: m.monthlyCount > 0 ? `Monthly (${m.monthlyCount})` : 'Monthly' },
+          { modal: 'social', label: 'Feed' },
+          { modal: 'staffRoster', label: 'Staff' },
+          { modal: 'prices', label: 'Prices' }
+        ];
+
+        reportEl.innerHTML = `
+          <div class="bd-kpi-strip" aria-label="Live park snapshot">
+            <span class="bd-kpi-pill"><strong>${escapeHtml(m.rating)} B</strong></span>
+            <span class="bd-kpi-pill ${typeof m.cash === 'number' && m.cash < 0 ? 'coral' : ''}"><strong>${escapeHtml(cashText)}</strong></span>
+            <span class="bd-kpi-pill"><strong>${escapeHtml(guestText)}</strong> guests</span>
+            <span class="bd-kpi-pill ${alertCls}"><strong>${pulse.urgentCount}</strong> alert${pulse.urgentCount === 1 ? '' : 's'}</span>
+          </div>
+          ${issuesHtml}
+          <div class="bd-quick-row" role="group" aria-label="Open park reports">
+            ${quickLinks.map((ql) => `<button type="button" class="bd-quick-btn" data-bd-open-modal="${escapeHtml(ql.modal)}">${escapeHtml(ql.label)}</button>`).join('')}
+          </div>`;
+        reportEl.classList.remove('hidden');
+      } else if (Array.isArray(topic.quickLinks) && topic.quickLinks.length > 0) {
+        reportEl.innerHTML = `
+          <div class="bd-quick-row" role="group" aria-label="Related park screens">
+            ${topic.quickLinks.map((ql) => `<button type="button" class="bd-quick-btn" data-bd-open-modal="${escapeHtml(ql.modal)}">${escapeHtml(ql.label)}</button>`).join('')}
+          </div>`;
+        reportEl.classList.remove('hidden');
+      } else {
+        reportEl.innerHTML = '';
+        reportEl.classList.add('hidden');
+      }
+
+      if (typeof reportEl.querySelectorAll === 'function') {
+        reportEl.querySelectorAll('[data-bd-open-modal]').forEach((btn) => {
+          btn.onclick = (e) => {
+            if (e && e.stopPropagation) e.stopPropagation();
+            const targetModal = btn.dataset && btn.dataset.bdOpenModal;
+            if (targetModal) handleQuickAction(targetModal);
+          };
+        });
+      }
+    }
+
     function syncAssistantPresentation(ctx) {
+      if (ctx) lastContext = ctx;
+      const cur = ctx || lastContext;
       const fabBtn = document.getElementById('barkedore-assistant-fab');
+      const fabBadge = document.getElementById('barkedore-fab-badge');
       const panel = document.getElementById('barkedore-assistant-panel');
       const topicsRow = document.getElementById('barkedore-assistant-topics');
       const tipEl = document.getElementById('barkedore-assistant-tip');
+      const reportEl = document.getElementById('barkedore-assistant-report');
       const avatarEl = document.getElementById('barkedore-assistant-avatar');
 
       const showAssistantFab = !!(
-        ctx &&
-        !ctx.isTutorialActive &&
-        !ctx.state.isPhotoMode &&
-        !ctx.state.isPortraitBlocked
+        cur &&
+        !cur.isTutorialActive &&
+        !cur.state.isPhotoMode &&
+        !cur.state.isPortraitBlocked
       );
 
       if (!showAssistantFab && assistantOpen) {
         assistantOpen = false;
       }
 
+      const pulse = showAssistantFab
+        ? analyzeParkPulse(cur.park, cur.catalog, {
+            state: cur.state,
+            admissionEval: cur.admissionEval,
+            crowdCap: cur.crowdCap
+          })
+        : null;
+
+      if (pulse) {
+        lastAlertSig = computeAssistantSignature(pulse);
+      }
+
       if (fabBtn) {
+        const urgentCount = pulse ? pulse.urgentCount : 0;
         fabBtn.classList.toggle('hidden', !showAssistantFab);
         fabBtn.classList.toggle('is-open', assistantOpen);
         fabBtn.classList.toggle('is-waving', graduationWaveRemaining > 0);
-        fabBtn.classList.toggle('dock-raised', !!(ctx && ctx.state && ctx.state.dockExpanded));
+        fabBtn.classList.toggle('has-alerts', urgentCount > 0);
+        fabBtn.classList.toggle('dock-raised', !!(cur && cur.state && cur.state.dockExpanded));
         if (fabBtn.setAttribute) {
           fabBtn.setAttribute('aria-expanded', assistantOpen ? 'true' : 'false');
+          const baseLabel = 'Ask Barkedore for Park Tips and Live Report';
+          fabBtn.setAttribute('aria-label', urgentCount > 0 ? `${baseLabel} (${urgentCount} park alert${urgentCount === 1 ? '' : 's'})` : baseLabel);
         }
+      }
+
+      if (fabBadge) {
+        const urgentCount = pulse ? pulse.urgentCount : 0;
+        fabBadge.textContent = urgentCount > 9 ? '9+' : String(urgentCount);
+        fabBadge.classList.toggle('hidden', !(showAssistantFab && urgentCount > 0));
       }
 
       if (panel) {
         panel.classList.toggle('hidden', !(showAssistantFab && assistantOpen));
-        panel.classList.toggle('dock-raised', !!(ctx && ctx.state && ctx.state.dockExpanded));
+        panel.classList.toggle('dock-raised', !!(cur && cur.state && cur.state.dockExpanded));
       }
 
       if (showAssistantFab && assistantOpen) {
         const topic = ASSISTANT_TOPICS.find((t) => t.id === activeTopicId) || ASSISTANT_TOPICS[0];
         if (topicsRow) {
-          topicsRow.innerHTML = ASSISTANT_TOPICS.map((t) =>
-            `<button type="button" class="bd-topic-chip ${t.id === topic.id ? 'active' : ''}" data-bd-topic="${t.id}">${t.label}</button>`
-          ).join('');
+          topicsRow.innerHTML = ASSISTANT_TOPICS.map((t) => {
+            const isActive = t.id === topic.id;
+            return `<button type="button" class="bd-topic-chip ${isActive ? 'active' : ''}" role="tab" aria-selected="${isActive ? 'true' : 'false'}" aria-controls="barkedore-assistant-tip" data-bd-topic="${escapeHtml(t.id)}">${escapeHtml(t.label)}</button>`;
+          }).join('');
           topicsRow.querySelectorAll('[data-bd-topic]').forEach((btn) => {
             btn.onclick = () => {
               activeTopicId = btn.dataset.bdTopic || 'pulse';
@@ -631,14 +1004,44 @@
           });
         }
         if (tipEl) {
-          tipEl.textContent = topic.getTip({
-            park: ctx.park,
-            state: ctx.state,
-            catalog: ctx.catalog
-          });
+          tipEl.textContent = topic.id === 'pulse' && pulse
+            ? pulse.summaryText
+            : topic.getTip({
+                park: cur.park,
+                state: cur.state,
+                catalog: cur.catalog,
+                extras: { admissionEval: cur.admissionEval, crowdCap: cur.crowdCap }
+              });
         }
-        applyMoodClass(avatarEl, topic.mood || 'welcome');
+        renderAssistantReport(reportEl, topic, pulse);
+        applyMoodClass(avatarEl, (topic.id === 'pulse' && pulse) ? pulse.mood : (topic.mood || 'welcome'));
+        assistantRefreshCount++;
       }
+    }
+
+    function shouldSampleContext(dt, isTutorial) {
+      if (isTutorial) {
+        contextSampleCount++;
+        return true;
+      }
+      if (!(dt > 0)) return false;
+      postTutorialSampleAccum += dt;
+      if (flashMoodRemaining > 0) flashMoodRemaining = Math.max(0, flashMoodRemaining - dt);
+      if (reactionRemaining > 0) reactionRemaining = Math.max(0, reactionRemaining - dt);
+      if (graduationWaveRemaining > 0) {
+        graduationWaveRemaining = Math.max(0, graduationWaveRemaining - dt);
+        if (graduationWaveRemaining === 0) {
+          postTutorialSampleAccum = 0;
+          contextSampleCount++;
+          return true;
+        }
+      }
+      if (postTutorialSampleAccum >= ASSISTANT_REFRESH_INTERVAL_SEC) {
+        postTutorialSampleAccum = 0;
+        contextSampleCount++;
+        return true;
+      }
+      return false;
     }
 
     function tick(dt, ctx) {
@@ -697,6 +1100,24 @@
               pulseSpotlightTargets();
               needsSync = true;
             }
+          }
+        }
+      }
+
+      // Post-tutorial throttled live refresh when panel is open OR alert state changes
+      if (!cur.isTutorialActive && !cur.state.isPhotoMode) {
+        assistantRefreshAccum += dt;
+        if (assistantRefreshAccum >= ASSISTANT_REFRESH_INTERVAL_SEC || needsSync) {
+          assistantRefreshAccum = 0;
+          const pulse = analyzeParkPulse(cur.park, cur.catalog, {
+            state: cur.state,
+            admissionEval: cur.admissionEval,
+            crowdCap: cur.crowdCap
+          });
+          const nextSig = computeAssistantSignature(pulse);
+          if (needsSync || nextSig !== lastAlertSig) {
+            syncAssistantPresentation(cur);
+            return;
           }
         }
       }
@@ -790,7 +1211,17 @@
     }
 
     function openAssistant(topicId) {
+      if (typeof actionHandlers.getFreshContext === 'function') {
+        const fresh = actionHandlers.getFreshContext();
+        if (fresh) lastContext = fresh;
+      }
       if (!lastContext || lastContext.isTutorialActive || lastContext.state.isPortraitBlocked) return false;
+      if (typeof actionHandlers.closeInspector === 'function') {
+        actionHandlers.closeInspector();
+      }
+      if (typeof actionHandlers.closeCompass === 'function') {
+        actionHandlers.closeCompass();
+      }
       if (topicId && ASSISTANT_TOPICS.some((t) => t.id === topicId)) {
         activeTopicId = topicId;
       } else {
@@ -798,14 +1229,21 @@
       }
       assistantOpen = true;
       graduationWaveRemaining = 0;
+      assistantRefreshAccum = 0;
       syncAssistantPresentation(lastContext);
       return true;
     }
 
-    function closeAssistant() {
+    function closeAssistant(opts = {}) {
       if (!assistantOpen) return false;
       assistantOpen = false;
       if (lastContext) syncAssistantPresentation(lastContext);
+      if (opts && opts.restoreFocus) {
+        const fabBtn = document.getElementById('barkedore-assistant-fab');
+        if (fabBtn && typeof fabBtn.focus === 'function' && !fabBtn.classList.contains('hidden')) {
+          fabBtn.focus();
+        }
+      }
       return true;
     }
 
@@ -838,8 +1276,18 @@
       if (closeBtn) {
         closeBtn.onclick = (e) => {
           if (e && e.stopPropagation) e.stopPropagation();
-          closeAssistant();
+          closeAssistant({ restoreFocus: true });
         };
+      }
+
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('keydown', (e) => {
+          if (!e) return;
+          if ((e.key === 'Escape' || e.key === 'Esc') && assistantOpen) {
+            if (typeof e.preventDefault === 'function') e.preventDefault();
+            closeAssistant({ restoreFocus: true });
+          }
+        });
       }
     }
 
@@ -854,7 +1302,11 @@
         reactionNote,
         assistantOpen,
         activeTopicId,
-        stuckHintDelaySec: STUCK_HINT_DELAY_SEC
+        stuckHintDelaySec: STUCK_HINT_DELAY_SEC,
+        assistantRefreshIntervalSec: ASSISTANT_REFRESH_INTERVAL_SEC,
+        assistantRefreshCount,
+        contextSampleCount,
+        lastAlertSig
       };
     }
 
@@ -862,9 +1314,13 @@
       MASCOT_NAME,
       WELCOME_INTRO_LINE,
       STUCK_HINT_DELAY_SEC,
+      ASSISTANT_REFRESH_INTERVAL_SEC,
       ASSISTANT_TOPICS,
       renderMascotSvg,
+      analyzeParkPulse,
       buildLiveParkPulseTip,
+      setActionHandlers,
+      shouldSampleContext,
       wireDomEvents,
       syncTutorialPresentation,
       syncAssistantPresentation,

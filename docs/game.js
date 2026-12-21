@@ -1307,6 +1307,7 @@
       payrollQuartersPaidToday: 0,
       blockedStructureIds: [],
       todayIncome: { admission: 0, rides: 0, shops: 0, fines: 0 },
+      todayAdmissions: 0,
       todayRefunds: 0,
       todayGrants: 0,
       todayExpense: { wages: 0, upkeep: 0, builds: 0 },
@@ -1440,6 +1441,7 @@
       if (typeof pk.totalBanFeesCollected !== 'number') pk.totalBanFeesCollected = 0;
       if (!pk.todayIncome) pk.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
       if (typeof pk.todayIncome.fines !== 'number') pk.todayIncome.fines = 0;
+      if (typeof pk.todayAdmissions !== 'number' || !Number.isFinite(pk.todayAdmissions)) pk.todayAdmissions = 0;
       if (typeof pk.todayRefunds !== 'number') pk.todayRefunds = 0;
       if (typeof pk.todayGrants !== 'number') pk.todayGrants = 0;
       for (const s of pk.structures || []) {
@@ -1921,6 +1923,7 @@
     }
     state.cash += fee;
     park.todayIncome.admission += fee;
+    park.todayAdmissions = (park.todayAdmissions || 0) + 1;
     addPopup(park, ex, ey, isDoublePenalty ? `+$${fee} (2× Entry)` : `+$${fee}`, isDoublePenalty ? '#f4b942' : '#86efac');
     if (state.tutorialStep === 0 && state.tutorialIntroConfirmed && state.cash >= CATALOG.PATH_TIERS[0].cost) {
       completeTutorialStep(0);
@@ -3186,66 +3189,126 @@
     const totalRev = windowHist.reduce((acc, h) => acc + (h.revenue || 0), 0);
     const totalOpExp = windowHist.reduce((acc, h) => acc + (typeof h.opExpense === 'number' ? h.opExpense : (h.expense || 0)), 0);
     const netProfit = totalRev - totalOpExp;
-    const totalGuests = windowHist.reduce((acc, h) => acc + (h.guests || 0), 0);
     const avgRating = windowHist.length > 0
       ? Number((windowHist.reduce((acc, h) => acc + (h.rating || park.rating), 0) / windowHist.length).toFixed(1))
       : Number((park.rating || 1).toFixed(1));
 
-    const praise = [];
-    const complaints = [];
-    const paidRides = (park.structures || []).filter((s) => CATALOG.STRUCTURES[s.type]?.isPaidRide);
+    // Truthful admissions: aggregate ONLY days that actually recorded admission events (never infer from midnight headcount)
+    const admissionDays = windowHist.filter((h) => typeof h.admissions === 'number' && Number.isFinite(h.admissions));
+    const daysRecorded = windowHist.length;
+    let admissionsCoverage = 'unavailable';
+    let totalAdmissions = null;
+    if (daysRecorded > 0 && admissionDays.length === daysRecorded) {
+      admissionsCoverage = 'complete';
+      totalAdmissions = admissionDays.reduce((acc, h) => acc + Math.max(0, Math.round(h.admissions)), 0);
+    } else if (admissionDays.length > 0) {
+      admissionsCoverage = 'partial';
+      totalAdmissions = admissionDays.reduce((acc, h) => acc + Math.max(0, Math.round(h.admissions)), 0);
+    }
+    const avgEndOfDayGuests = daysRecorded > 0
+      ? Number((windowHist.reduce((acc, h) => acc + (Number(h.guests) || 0), 0) / daysRecorded).toFixed(1))
+      : null;
+
+    // Truthful BarkFeed aggregation from posts actually retained in the [startDay..completedDay] window (cap: 32 most recent posts)
+    const allFeed = Array.isArray(park.socialFeed) ? park.socialFeed : [];
+    const monthPosts = allFeed.filter((p) => {
+      const d = Number(p && p.day) || 0;
+      return d >= startDay && d <= completedDay;
+    });
+    const feedSampleCapped = allFeed.length >= 32;
+    const topicLabels = {
+      attractions: 'Attractions & Rides',
+      pricing: 'Pricing & Value',
+      cleanliness: 'Park Cleanliness',
+      amenities: 'Amenities & Comfort'
+    };
+    const praiseByTopic = new Map();
+    const complaintByTopic = new Map();
+    let raveCount = 0;
+    let mixedCount = 0;
+    let complaintCount = 0;
+
+    for (const p of monthPosts) {
+      const sent = p.sentiment || (p.stars >= 4 ? 'rave' : p.stars === 3 ? 'mixed' : 'complaint');
+      const topicKey = (typeof p.topic === 'string' && topicLabels[p.topic]) ? p.topic : 'attractions';
+      const topicLabel = topicLabels[topicKey];
+      const snippet = typeof p.text === 'string' ? p.text.trim().slice(0, 140) : '';
+      if (sent === 'rave') {
+        raveCount++;
+        const existing = praiseByTopic.get(topicKey) || { label: topicLabel, count: 0, detail: snippet };
+        existing.count++;
+        if (!existing.detail && snippet) existing.detail = snippet;
+        praiseByTopic.set(topicKey, existing);
+      } else if (sent === 'complaint') {
+        complaintCount++;
+        const existing = complaintByTopic.get(topicKey) || { label: topicLabel, count: 0, detail: snippet };
+        existing.count++;
+        if (!existing.detail && snippet) existing.detail = snippet;
+        complaintByTopic.set(topicKey, existing);
+      } else {
+        mixedCount++;
+      }
+    }
+
+    const praise = Array.from(praiseByTopic.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 3);
+    const complaints = Array.from(complaintByTopic.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 3);
+
+    const sentimentScore = monthPosts.length > 0
+      ? Math.max(0, Math.min(100, Math.round(((raveCount + mixedCount * 0.5) / monthPosts.length) * 100)))
+      : null;
+    const sentimentLabel = sentimentScore === null
+      ? 'No Posts Recorded'
+      : (sentimentScore >= 75 ? 'Thriving' : sentimentScore >= 55 ? 'Positive' : sentimentScore >= 40 ? 'Mixed' : 'Needs Care');
+
+    // Explicit Day-30 operational snapshot (clearly separated from recorded guest feedback)
     const broken = (park.structures || []).filter((s) => s.isBroken).length;
     const litter = (park.litter || []).length;
     const unstaffed = (park.structures || []).filter((s) => CATALOG.STRUCTURES[s.type]?.requiresAttendant && !s.assignedAttendantId).length;
     const admEval = evaluateAdmissionFeedback(park);
+    const monthEndSnapshot = [];
+    if (broken > 0) monthEndSnapshot.push(`${broken} broken attraction${broken === 1 ? '' : 's'} needing repair`);
+    if (unstaffed > 0) monthEndSnapshot.push(`${unstaffed} unstaffed ride${unstaffed === 1 ? '' : 's'}/stand${unstaffed === 1 ? '' : 's'}`);
+    if (litter >= 5) monthEndSnapshot.push(`${litter} unscooped messes on grounds`);
+    if (admEval.isOverpriced) monthEndSnapshot.push(`Gate fee ($${park.admissionFee}) above fair value (~$${admEval.fairPrice})`);
 
-    if (park.structures.length >= 2) {
-      praise.push({ label: 'Attractions & Play Variety', count: Math.max(4, park.structures.length * 2), detail: 'Dogs are loving the rides and play zones.' });
+    let focusRecommendation = 'Operating performance is steady. Review Analytics or expand attractions when ready.';
+    if (netProfit < 0) {
+      focusRecommendation = `Operating net was ${formatSignedCash(netProfit)} across ${daysRecorded} recorded day${daysRecorded === 1 ? '' : 's'} — review Payroll & Prices in Ledger.`;
+    } else if (monthEndSnapshot.length > 0) {
+      focusRecommendation = `Day ${completedDay} operational priority: ${monthEndSnapshot[0]}.`;
+    } else if (complaints.length > 0) {
+      focusRecommendation = `Most frequent recorded complaint topic: ${complaints[0].label} (${complaints[0].count} post${complaints[0].count === 1 ? '' : 's'} in retained BarkFeed).`;
     }
-    if (litter <= 3) {
-      praise.push({ label: 'Spotless Park Grounds', count: Math.max(3, 8 - litter), detail: 'Guests appreciate the tidy walkways and lawns.' });
-    }
-    if (!admEval.isOverpriced) {
-      praise.push({ label: 'Fair Gate Value', count: 5, detail: admEval.reason });
-    }
-    if (paidRides.length > 0) {
-      praise.push({ label: 'Thrilling Dog Rides', count: paidRides.length * 3, detail: 'Owners are snapping photos at the big rides.' });
-    }
-
-    if (broken > 0) {
-      complaints.push({ label: 'Broken Equipment', count: broken * 3, detail: `${broken} ride(s) need immediate Park Ranger repairs.` });
-    }
-    if (unstaffed > 0) {
-      complaints.push({ label: 'Closed Stands / Rides', count: unstaffed * 3, detail: `${unstaffed} structure(s) are waiting for a Ride Attendant.` });
-    }
-    if (litter >= 5) {
-      complaints.push({ label: 'Unscooped Waste', count: litter, detail: 'Add Waste Stations or Scoop Crew to keep paths fresh.' });
-    }
-    if (admEval.isOverpriced) {
-      complaints.push({ label: 'High Admission Price', count: 4, detail: admEval.reason });
-    }
-    if (park.structures.length === 0) {
-      complaints.push({ label: 'Needs Attractions', count: 6, detail: 'Build a Water Bowl and agility play zones to boost fun!' });
-    }
-
-    const sentimentScore = Math.max(15, Math.min(98, Math.round(52 + avgRating * 8 - complaints.length * 9 + praise.length * 4)));
-    const sentimentLabel = sentimentScore >= 78 ? 'Thriving' : sentimentScore >= 58 ? 'Positive' : sentimentScore >= 42 ? 'Mixed' : 'Needs Care';
-    const focusRecommendation = complaints.length > 0
-      ? `Focus next month on: ${complaints[0].label} — ${complaints[0].detail}`
-      : 'Momentum is strong! Consider upgrading a top attraction or expanding into an adjacent parcel.';
 
     return {
+      dataSource: 'recorded_v2',
       monthNumber,
       startDay,
       endDay: completedDay,
+      daysRecorded,
       overallSentiment: sentimentLabel,
       sentimentScore,
       averageRating: avgRating,
-      totalGuestsServed: Math.max(totalGuests, park.visitors.length),
+      totalAdmissions,
+      admissionsCoverage,
+      admissionsTrackedDays: admissionDays.length,
+      avgEndOfDayGuests,
+      totalGuestsServed: totalAdmissions,
       totalRevenue: totalRev,
+      totalOperatingExpense: totalOpExp,
       netProfit,
-      topPraise: praise.slice(0, 3),
-      recurringComplaints: complaints.slice(0, 3),
+      feedSampleCount: monthPosts.length,
+      feedSampleCapped,
+      raveCount,
+      mixedCount,
+      complaintCount,
+      topPraise: praise,
+      recurringComplaints: complaints,
+      monthEndSnapshot,
       focusRecommendation
     };
   }
@@ -3276,6 +3339,7 @@
     const buildsToday = park.todayExpense.builds || 0;
     const refundsToday = park.todayRefunds || 0;
     const grantsToday = park.todayGrants || 0;
+    const admissionsToday = Math.max(0, Math.round(Number(park.todayAdmissions) || 0));
     const cashBeforeRollover = state.cash;
     state.cash -= (remainingWages + upkeep);
     park.todayExpense.wages = wagesPaidTotal;
@@ -3302,12 +3366,14 @@
       builds: buildsToday,
       refunds: refundsToday,
       grants: grantsToday,
+      admissions: admissionsToday,
       guests: park.visitors.length,
       rating: Number(park.rating.toFixed(1))
     });
     park.history = park.history.slice(-30);
 
     park.todayIncome = { admission: 0, rides: 0, shops: 0, fines: 0 };
+    park.todayAdmissions = 0;
     park.todayRefunds = 0;
     park.todayGrants = 0;
     park.todayExpense = { wages: 0, upkeep: 0, builds: 0 };
@@ -4287,6 +4353,48 @@
     if (pullDot) pullDot.classList.toggle('hidden', invAlerts + park.unreadSocial + pendingAppeals + staffAlerts <= 0);
   }
 
+  function syncLiveHudBadges(park) {
+    if (!park) return;
+    const invAlerts = (park.structures || []).filter((s) => s.isBroken).length + (park.blockedStructureIds || []).length;
+    const invBadge = document.getElementById('badge-inventory');
+    if (invBadge) {
+      invBadge.textContent = invAlerts > 0 ? String(invAlerts) : String((park.structures || []).length);
+      invBadge.classList.toggle('alert', invAlerts > 0);
+    }
+
+    const staffAlerts = (park.staff || []).filter((e) => !!e.pendingPayRequest || !!e.resignationWarningDay || (e.morale ?? 80) < 20).length;
+    const staffBadge = document.getElementById('badge-staff');
+    if (staffBadge) {
+      staffBadge.textContent = staffAlerts > 0 ? `!${staffAlerts}` : String((park.staff || []).length);
+      staffBadge.classList.toggle('alert', staffAlerts > 0);
+    }
+
+    const guestsCapInfo = computeParkGuestCapacity(park);
+    const guestsBadgeEl = document.getElementById('badge-guests');
+    if (guestsBadgeEl) {
+      guestsBadgeEl.textContent = String((park.visitors || []).length);
+      const guestsBtn = typeof guestsBadgeEl.closest === 'function' ? guestsBadgeEl.closest('button') : null;
+      if (guestsBtn) {
+        guestsBtn.title = `Guests (${(park.visitors || []).length} / ${guestsCapInfo.effectiveCap})`;
+        guestsBtn.setAttribute('aria-label', `Guests: ${(park.visitors || []).length} of ${guestsCapInfo.effectiveCap}`);
+      }
+    }
+
+    const socBadge = document.getElementById('badge-social');
+    if (socBadge) {
+      socBadge.textContent = String(park.unreadSocial || 0);
+      socBadge.classList.toggle('hidden', (park.unreadSocial || 0) <= 0);
+    }
+
+    const phoBadge = document.getElementById('badge-photos');
+    if (phoBadge) {
+      phoBadge.textContent = String(state.unreadPhotos || 0);
+      phoBadge.classList.toggle('hidden', (state.unreadPhotos || 0) <= 0);
+    }
+
+    updateBannedBadges(park);
+  }
+
   // ---------- UI RENDERING ----------
   function updateHud() {
     const park = activePark();
@@ -4310,38 +4418,7 @@
     document.getElementById('hud-weather-ico').textContent = wInfo.ico;
     document.getElementById('hud-day').textContent = `D${state.dayNumber}`;
 
-    // Badges
-    const invAlerts = park.structures.filter((s) => s.isBroken).length + park.blockedStructureIds.length;
-    const invBadge = document.getElementById('badge-inventory');
-    invBadge.textContent = invAlerts > 0 ? String(invAlerts) : String(park.structures.length);
-    invBadge.classList.toggle('alert', invAlerts > 0);
-
-    const staffAlerts = (park.staff || []).filter((e) => !!e.pendingPayRequest || !!e.resignationWarningDay || (e.morale ?? 80) < 20).length;
-    const staffBadge = document.getElementById('badge-staff');
-    if (staffBadge) {
-      staffBadge.textContent = staffAlerts > 0 ? `!${staffAlerts}` : String(park.staff.length);
-      staffBadge.classList.toggle('alert', staffAlerts > 0);
-    }
-    const guestsCapInfo = computeParkGuestCapacity(park);
-    const guestsBadgeEl = document.getElementById('badge-guests');
-    if (guestsBadgeEl) {
-      guestsBadgeEl.textContent = String(park.visitors.length);
-      const guestsBtn = typeof guestsBadgeEl.closest === 'function' ? guestsBadgeEl.closest('button') : null;
-      if (guestsBtn) {
-        guestsBtn.title = `Guests (${park.visitors.length} / ${guestsCapInfo.effectiveCap})`;
-        guestsBtn.setAttribute('aria-label', `Guests: ${park.visitors.length} of ${guestsCapInfo.effectiveCap}`);
-      }
-    }
-
-    const socBadge = document.getElementById('badge-social');
-    socBadge.textContent = String(park.unreadSocial);
-    socBadge.classList.toggle('hidden', park.unreadSocial <= 0);
-
-    const phoBadge = document.getElementById('badge-photos');
-    phoBadge.textContent = String(state.unreadPhotos);
-    phoBadge.classList.toggle('hidden', state.unreadPhotos <= 0);
-
-    updateBannedBadges(park);
+    syncLiveHudBadges(park);
 
     document.getElementById('photo-count-lbl').textContent = String(state.savedPhotos.length);
 
@@ -4474,8 +4551,6 @@
     app.classList.toggle('dock-open', !!state.dockExpanded);
     document.getElementById('side-rail').classList.toggle('hidden', state.railCollapsed || state.isPhotoMode);
     document.getElementById('side-rail-pull').classList.toggle('hidden', !state.railCollapsed || state.isPhotoMode);
-    const pendingAppeals = (park.bannedGuests || []).filter((r) => !!r.activeAppeal).length;
-    document.getElementById('rail-pull-dot').classList.toggle('hidden', invAlerts + park.unreadSocial + pendingAppeals + staffAlerts <= 0);
 
     // Collapsible small-screen camera controls drawer (auto-open during Tutorial Step 2: 3D Camera)
     const compassCluster = document.getElementById('compass-cluster');
@@ -5187,6 +5262,8 @@
       activeSpec: active ? TUTORIAL_STEPS[activeStep] : null,
       nextSpec: active ? (TUTORIAL_STEPS[activeStep + 1] || null) : null,
       gateStatus: park ? getGatePrerequisite(park) : { unlocked: false, solidFenceCount: 0 },
+      admissionEval: (!active && park) ? evaluateAdmissionFeedback(park) : null,
+      crowdCap: (!active && park) ? computeParkGuestCapacity(park) : null,
       emergencyRepairCost,
       nextPlotCost
     };
@@ -5687,6 +5764,9 @@
     const park = activePark();
     const sel = state.inspector;
     if (!sel) { card.classList.add('hidden'); return; }
+    if (Barkedore && typeof Barkedore.closeAssistant === 'function') {
+      Barkedore.closeAssistant();
+    }
     if (state.cameraControlsExpanded) {
       state.cameraControlsExpanded = false;
       const compassCluster = document.getElementById('compass-cluster');
@@ -6561,21 +6641,29 @@
       const refundsToday = park.todayRefunds || 0;
       const grantsToday = park.todayGrants || 0;
       const buildsToday = park.todayExpense.builds || 0;
-      const wagesToday = park.todayExpense.wages || 0;
+      const wagesPaidToday = park.todayExpense.wages || 0;
+      const upkeepPaidToday = park.todayExpense.upkeep || 0;
+      const quartersPaid = park.payrollQuartersPaidToday || 0;
       const inc = park.todayIncome.admission + park.todayIncome.rides + park.todayIncome.shops + finesToday;
+      const actualOpExpSoFar = wagesPaidToday + upkeepPaidToday;
+      const actualOpNetSoFar = inc - actualOpExpSoFar;
       const projectedUpkeep = (park.structures || []).reduce((sum, s) => sum + (CATALOG.STRUCTURES[s.type]?.upkeep ?? 3), 0);
       const projectedWages = (park.staff || []).reduce((sum, e) => sum + staffEffectiveWage(e), 0);
-      const liveOpNet = inc - (wagesToday + projectedUpkeep);
+      const projectedFullDayOpExp = projectedWages + projectedUpkeep;
+      const remainingScheduledOpExp = Math.max(0, projectedWages - wagesPaidToday) + Math.max(0, projectedUpkeep - upkeepPaidToday);
+      const projectedFullDayOpNet = inc - projectedFullDayOpExp;
       const lifetimeEnf = (park.totalFinesCollected || 0) + (park.totalBanFeesCollected || 0);
       body.innerHTML = `
         <div class="fg-card">
           <div class="fg-row"><strong>Current Balance</strong><span class="pill-badge ${state.cash < 0 ? 'coral' : 'green'}">${formatHudCash(state.cash)}</span></div>
-          <div class="fg-row" style="margin-top:4px"><strong>Today's Live Revenue</strong><span class="pill-badge green">+$${inc.toLocaleString()}</span></div>
+          <div class="fg-row" style="margin-top:6px"><strong>Today's Revenue (Actual So Far)</strong><span class="pill-badge green">+$${inc.toLocaleString()}</span></div>
           <div>Admission: $${park.todayIncome.admission} • Paid Rides: $${park.todayIncome.rides} • Shops: $${park.todayIncome.shops} • Fines &amp; Fees: $${finesToday}</div>
-          <div class="fg-row" style="margin-top:4px"><span>Projected Daily Expenses</span><span>Payroll $${projectedWages}/day • Upkeep $${projectedUpkeep}/day</span></div>
-          <div class="fg-row" style="margin-top:4px"><strong>Today's Operating Net</strong><span class="pill-badge ${liveOpNet >= 0 ? 'green' : 'coral'}">${formatSignedCash(liveOpNet)} Operating Net</span></div>
+          <div class="fg-row" style="margin-top:4px"><span>Paid Operating Costs So Far</span><span>Payroll -$${wagesPaidToday} (${quartersPaid}/4 qtrs) • Upkeep -$${upkeepPaidToday} (billed at day end)</span></div>
+          <div class="fg-row" style="margin-top:4px"><strong>Actual Operating Net (So Far Today)</strong><span class="pill-badge ${actualOpNetSoFar >= 0 ? 'green' : 'coral'}">${formatSignedCash(actualOpNetSoFar)} Operating Net</span></div>
           <div class="fg-meta">Capital / Builds: -$${buildsToday.toLocaleString()} • Refunds: +$${refundsToday.toLocaleString()}${grantsToday > 0 ? ` • Grants: +$${grantsToday.toLocaleString()}` : ''}</div>
-          <div class="fg-meta">Quarter-day payroll paid so far today: $${wagesToday} (${park.payrollQuartersPaidToday || 0}/4) • Lifetime Fines &amp; Fees: $${lifetimeEnf}</div>
+          <div class="fg-row" style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(167,196,181,0.18)"><span>Projected Full-Day Operating Costs</span><span>Payroll $${projectedWages}/day • Upkeep $${projectedUpkeep}/day ($${projectedFullDayOpExp}/day total)</span></div>
+          <div class="fg-row" style="margin-top:4px"><span>vs. Full-Day Operating Costs (Today's Rev − Full-Day Costs)</span><span class="pill-badge ${projectedFullDayOpNet >= 0 ? 'sky' : 'gold'}">${formatSignedCash(projectedFullDayOpNet)}</span></div>
+          <div class="fg-meta">Remaining scheduled payroll &amp; upkeep today: $${remainingScheduledOpExp.toLocaleString()} • Lifetime Fines &amp; Fees: $${lifetimeEnf}</div>
         </div>
         <strong>Daily Payroll &amp; Expense Log</strong>
         ${park.payrollLog.length === 0 ? '<p>Complete Day 1 to record your first daily payroll summary.</p>' : park.payrollLog.map((l) => {
@@ -6599,13 +6687,13 @@
       park.unreadSocial = 0;
       updateHud();
       const feed = park.socialFeed || [];
+      const hasPosts = feed.length > 0;
       const raves = feed.filter((p) => (p.sentiment || (p.stars >= 4 ? 'rave' : p.stars === 3 ? 'mixed' : 'complaint')) === 'rave').length;
       const mixed = feed.filter((p) => (p.sentiment || (p.stars >= 4 ? 'rave' : p.stars === 3 ? 'mixed' : 'complaint')) === 'mixed').length;
       const comps = feed.filter((p) => (p.sentiment || (p.stars >= 4 ? 'rave' : p.stars === 3 ? 'mixed' : 'complaint')) === 'complaint').length;
-      const total = Math.max(1, feed.length);
-      const posPct = Math.round((raves / total) * 100);
-      const mixPct = Math.round((mixed / total) * 100);
-      const negPct = Math.max(0, 100 - posPct - mixPct);
+      const posPct = hasPosts ? Math.round((raves / feed.length) * 100) : 0;
+      const mixPct = hasPosts ? Math.round((mixed / feed.length) * 100) : 0;
+      const negPct = hasPosts ? Math.max(0, 100 - posPct - mixPct) : 0;
       const moodF = uiFilters.feedMood || 'all';
       const topicF = uiFilters.feedTopic || 'all';
       const filtered = feed.filter((p) => {
@@ -6613,7 +6701,14 @@
         const t = p.topic || 'attractions';
         return (moodF === 'all' || s === moodF) && (topicF === 'all' || t === topicF);
       });
-      const statusHeadline = posPct >= 70 ? 'Tails Are Wagging!' : posPct >= 45 ? 'Steady Paws' : 'Guests Need Attention';
+      const statusHeadline = !hasPosts
+        ? 'Awaiting First Reviews'
+        : (posPct >= 70 ? 'Tails Are Wagging!' : posPct >= 45 ? 'Steady Paws' : 'Guests Need Attention');
+      const statusColor = !hasPosts ? '#a7c4b5' : (posPct >= 70 ? '#86efac' : posPct >= 45 ? '#fde68a' : '#fca5a5');
+      const meterBadgeHtml = !hasPosts
+        ? '<span class="pill-badge sky">No Posts Yet</span>'
+        : `<span class="pill-badge ${posPct >= 70 ? 'green' : posPct >= 45 ? 'gold' : 'coral'}">${posPct}% Pos</span>`;
+      const feedCapNote = feed.length >= 32 ? ' • Showing up to 32 most recent posts' : '';
       setHeader('🐾', 'green', 'BarkFeed', `${theme.name} • Live guest reviews, photos & sentiment`);
 
       const topicCounts = ['attractions', 'pricing', 'cleanliness', 'amenities'].map((k) => [k, feed.filter((p) => (p.topic || 'attractions') === k).length]);
@@ -6621,14 +6716,14 @@
         <div class="barkfeed-layout">
           <div class="barkfeed-sidebar">
             <div class="fg-card">
-              <div class="fg-row"><strong>BarkMeter Sentiment</strong><span class="pill-badge green">${posPct}% Pos</span></div>
-              <div class="barkmeter-bar">
+              <div class="fg-row"><strong>BarkMeter Sentiment</strong>${meterBadgeHtml}</div>
+              <div class="barkmeter-bar" role="img" aria-label="${hasPosts ? `${posPct}% positive, ${mixPct}% mixed, ${negPct}% alerts` : 'No posts recorded yet'}">
                 <div style="width:${posPct}%;background:#4ade80"></div>
                 <div style="width:${mixPct}%;background:#f4b942"></div>
                 <div style="width:${negPct}%;background:#e85d56"></div>
               </div>
-              <div class="fg-title" style="color:#86efac;margin-top:2px">${statusHeadline}</div>
-              <div class="fg-meta">${raves} raves • ${mixed} mixed • ${comps} alerts</div>
+              <div class="fg-title" style="color:${statusColor};margin-top:2px">${statusHeadline}</div>
+              <div class="fg-meta">${hasPosts ? `${raves} raves • ${mixed} mixed • ${comps} alerts${feedCapNote}` : 'No guest reviews yet — open your gates and build attractions to collect feedback.'}</div>
             </div>
             <div class="fg-card">
               <strong style="font-size:12px">Filter by Mood</strong>
@@ -7197,29 +7292,122 @@
         };
       });
     } else if (kind === 'analytics') {
-      setHeader('📈', 'sky', '30-Day Park Analytics', `${theme.name} • Daily operating revenue & expenses`);
       const hist = park.history || [];
-      if (hist.length === 0) {
-        body.innerHTML = '<div class="ui-card"><p style="margin:0;color:#a7c4b5">Complete Day 1 to record your first daily analytics report.</p></div>';
+      const monthlyHist = Array.isArray(park.monthlySummaryHistory) ? park.monthlySummaryHistory : [];
+      const activeTab = uiFilters.analyticsTab === 'monthly' ? 'monthly' : 'daily';
+      setHeader(
+        '📈',
+        'sky',
+        '30-Day Park Analytics',
+        `${theme.name} • ${activeTab === 'monthly' ? `${monthlyHist.length} archived monthly report${monthlyHist.length === 1 ? '' : 's'}` : 'Daily operating revenue, expenses & net profit'}`
+      );
+
+      let tabContentHtml = '';
+      if (activeTab === 'monthly') {
+        if (monthlyHist.length === 0) {
+          const daysIntoMonth = ((Math.max(1, state.dayNumber) - 1) % ENFORCEMENT.DAYS_PER_MONTH) + 1;
+          tabContentHtml = `
+            <div class="ui-card" id="monthly-archive-empty">
+              <strong>No Monthly Reports Archived Yet</strong>
+              <p style="margin:6px 0 0;color:#a7c4b5;font-size:12px">Your first consolidated monthly report generates automatically at the end of Day ${ENFORCEMENT.DAYS_PER_MONTH}. Currently on Day ${daysIntoMonth} of ${ENFORCEMENT.DAYS_PER_MONTH}.</p>
+            </div>`;
+        } else {
+          const selectedIdx = Math.max(0, Math.min(monthlyHist.length - 1, Number(uiFilters.selectedMonthlyIdx) || 0));
+          const selectedSum = monthlyHist[selectedIdx];
+          tabContentHtml = `
+            <div class="fg-filter-strip" id="monthly-archive-selector" role="tablist" aria-label="Archived monthly reports">
+              ${monthlyHist.map((m, idx) => {
+                const mNum = Math.max(1, Math.round(Number(m.monthNumber) || (monthlyHist.length - idx)));
+                const isSel = idx === selectedIdx;
+                return `<button type="button" class="fg-filter-chip ${isSel ? 'active' : ''}" role="tab" aria-selected="${isSel ? 'true' : 'false'}" data-month-idx="${idx}">Month ${mNum} (D${Number(m.startDay) || 1}–${Number(m.endDay) || 30})</button>`;
+              }).join('')}
+            </div>
+            <div id="monthly-archive-detail">
+              ${renderMonthlySummaryCardsHtml(selectedSum)}
+            </div>`;
+        }
+      } else if (hist.length === 0) {
+        tabContentHtml = '<div class="ui-card"><p style="margin:0;color:#a7c4b5">Complete Day 1 to record your first daily analytics report.</p></div>';
       } else {
-        const maxVal = Math.max(100, ...hist.map((h) => Math.max(Number(h.revenue) || 0, Number(h.expense) || 0)));
-        body.innerHTML = hist.map((h) => {
+        const orderedHist = [...hist].sort((a, b) => (Number(b.day) || 0) - (Number(a.day) || 0));
+        const totalRev = orderedHist.reduce((acc, h) => acc + Math.max(0, Math.round(Number(h.revenue) || 0)), 0);
+        const totalOpExp = orderedHist.reduce((acc, h) => acc + Math.max(0, Math.round(Number(typeof h.opExpense === 'number' ? h.opExpense : h.expense) || 0)), 0);
+        const totalNet = totalRev - totalOpExp;
+        const avgNet = Math.round(totalNet / orderedHist.length);
+        const totalBuilds = orderedHist.reduce((acc, h) => acc + Math.max(0, Math.round(Number(h.builds) || 0)), 0);
+        const trackedAdmDays = orderedHist.filter((h) => typeof h.admissions === 'number' && Number.isFinite(h.admissions));
+        const admSummaryText = trackedAdmDays.length === 0
+          ? 'Admissions: Legacy days only'
+          : (trackedAdmDays.length === orderedHist.length
+            ? `Admissions: ${trackedAdmDays.reduce((a, h) => a + Math.max(0, Math.round(h.admissions)), 0).toLocaleString()}`
+            : `Admissions: ${trackedAdmDays.reduce((a, h) => a + Math.max(0, Math.round(h.admissions)), 0).toLocaleString()} (${trackedAdmDays.length}/${orderedHist.length}d tracked)`);
+        const maxVal = Math.max(100, ...orderedHist.map((h) => Math.max(
+          Number(h.revenue) || 0,
+          Number(typeof h.opExpense === 'number' ? h.opExpense : h.expense) || 0
+        )));
+
+        const summaryHtml = `
+          <div class="fg-card" id="analytics-period-summary">
+            <div class="fg-row">
+              <strong>${orderedHist.length}-Day Summary (Newest First)</strong>
+              <span class="pill-badge ${totalNet >= 0 ? 'green' : 'coral'}">${formatSignedCash(totalNet)} Net</span>
+            </div>
+            <div class="banned-summary-grid" style="margin-top:6px">
+              <div class="banned-stat-card"><span class="banned-stat-label">Total Rev</span><span class="banned-stat-value green">$${totalRev.toLocaleString()}</span></div>
+              <div class="banned-stat-card"><span class="banned-stat-label">Op. Exp</span><span class="banned-stat-value coral">$${totalOpExp.toLocaleString()}</span></div>
+              <div class="banned-stat-card"><span class="banned-stat-label">Avg Net/Day</span><span class="banned-stat-value ${avgNet >= 0 ? 'green' : 'coral'}">${formatSignedCash(avgNet)}</span></div>
+              <div class="banned-stat-card"><span class="banned-stat-label">Capital</span><span class="banned-stat-value sky">$${totalBuilds.toLocaleString()}</span></div>
+            </div>
+            <div class="fg-meta" style="margin-top:4px">${escapeHtml(admSummaryText)} • Guest counts labeled "at close" reflect end-of-day headcount</div>
+          </div>`;
+
+        const rowsHtml = orderedHist.map((h) => {
           const dayNum = Math.max(1, Math.round(Number(h.day) || 1));
           const revNum = Math.max(0, Math.round(Number(h.revenue) || 0));
-          const expNum = Math.max(0, Math.round(Number(h.expense) || 0));
+          const expNum = Math.max(0, Math.round(Number(typeof h.opExpense === 'number' ? h.opExpense : h.expense) || 0));
+          const dayNet = revNum - expNum;
           const bldNum = Math.max(0, Math.round(Number(h.builds) || 0));
           const guestsNum = Math.max(0, Math.round(Number(h.guests) || 0));
+          const hasAdmissions = typeof h.admissions === 'number' && Number.isFinite(h.admissions);
+          const guestLabel = hasAdmissions
+            ? `${Math.max(0, Math.round(h.admissions))} admitted • ${guestsNum} at close`
+            : `${guestsNum} at close`;
           const ratingStr = escapeHtml(formatBarksRating(Number.isFinite(Number(h.rating)) ? Number(h.rating) : 1.0));
           return `
-          <div class="ui-card">
-            <div class="ui-row"><strong>Day ${dayNum}</strong><span>${ratingStr} • ${guestsNum} guests</span></div>
-            <div>Rev $${revNum}</div>
+          <div class="ui-card" data-analytics-day="${dayNum}">
+            <div class="ui-row">
+              <strong>Day ${dayNum}</strong>
+              <span class="pill-badge ${dayNet >= 0 ? 'green' : 'coral'}">${formatSignedCash(dayNet)} Net</span>
+            </div>
+            <div class="fg-meta">${ratingStr} • ${escapeHtml(guestLabel)}</div>
+            <div>Rev $${revNum.toLocaleString()}</div>
             <div class="stat-bar"><div class="stat-bar-fill" style="width:${clampPct((revNum / maxVal) * 100)}%"></div></div>
-            <div>Op. Exp $${expNum}${bldNum > 0 ? ` • Capital $${bldNum}` : ''}</div>
+            <div>Op. Exp $${expNum.toLocaleString()}${bldNum > 0 ? ` • Capital $${bldNum.toLocaleString()}` : ''}</div>
             <div class="stat-bar"><div class="stat-bar-fill" style="width:${clampPct((expNum / maxVal) * 100)}%;background:#e85d56"></div></div>
           </div>`;
         }).join('');
+        tabContentHtml = summaryHtml + rowsHtml;
       }
+
+      body.innerHTML = `
+        <div class="fg-seg-tabs" role="tablist" aria-label="Analytics views">
+          <button type="button" class="fg-seg-tab ${activeTab === 'daily' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'daily' ? 'true' : 'false'}" data-atab="daily">Daily Log (${hist.length})</button>
+          <button type="button" class="fg-seg-tab ${activeTab === 'monthly' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'monthly' ? 'true' : 'false'}" data-atab="monthly">Monthly Archive (${monthlyHist.length})</button>
+        </div>
+        ${tabContentHtml}`;
+
+      body.querySelectorAll('[data-atab]').forEach((btn) => {
+        btn.onclick = () => {
+          uiFilters.analyticsTab = btn.dataset.atab || 'daily';
+          openModal('analytics');
+        };
+      });
+      body.querySelectorAll('[data-month-idx]').forEach((btn) => {
+        btn.onclick = () => {
+          uiFilters.selectedMonthlyIdx = Number(btn.dataset.monthIdx) || 0;
+          openModal('analytics');
+        };
+      });
     } else if (kind === 'install') {
       const isSafari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg/.test(navigator.userAgent);
       setHeader('📲', 'gold', 'Install Barkitect Tycoon', 'Fullscreen standalone Progressive Web App with offline play');
@@ -7661,35 +7849,24 @@
         return;
       }
       setHeader('📋', 'gold', `Month ${sum.monthNumber} Guest Feedback Summary`, `${theme.name} • Days ${Number(sum.startDay) || 1}–${Number(sum.endDay) || 30}`);
-      const sentCls = sum.sentimentScore >= 78 ? 'green' : sum.sentimentScore >= 58 ? 'sky' : sum.sentimentScore >= 42 ? 'gold' : 'coral';
-      const topPraise = Array.isArray(sum.topPraise) ? sum.topPraise : [];
-      const recComplaints = Array.isArray(sum.recurringComplaints) ? sum.recurringComplaints : [];
+      const monthlyHist = Array.isArray(park.monthlySummaryHistory) ? park.monthlySummaryHistory : [];
       body.innerHTML = `
-        <div class="ui-card">
-          <div class="ui-row">
-            <strong>Days ${Number(sum.startDay) || 1}–${Number(sum.endDay) || 30} Consolidated Report</strong>
-            <span class="pill-badge ${sentCls}">${escapeHtml(sum.overallSentiment)} (${Number(sum.sentimentScore) || 75}/100)</span>
-          </div>
-          <div class="banned-summary-grid" style="margin-top:8px">
-            <div class="banned-stat-card"><span class="banned-stat-label">Avg Rating</span><span class="banned-stat-value gold">${escapeHtml(formatBarksRating(sum.averageRating))}</span></div>
-            <div class="banned-stat-card"><span class="banned-stat-label">Guests</span><span class="banned-stat-value sky">${Number(sum.totalGuestsServed) || 0}</span></div>
-            <div class="banned-stat-card"><span class="banned-stat-label">Revenue</span><span class="banned-stat-value green">$${Number(sum.totalRevenue) || 0}</span></div>
-            <div class="banned-stat-card"><span class="banned-stat-label">Net Profit</span><span class="banned-stat-value ${(Number(sum.netProfit) || 0) >= 0 ? 'green' : 'coral'}">${(Number(sum.netProfit) || 0) >= 0 ? '+' : ''}$${Number(sum.netProfit) || 0}</span></div>
-          </div>
-        </div>
-        <div class="ui-card">
-          <strong>Top Guest Praise</strong>
-          ${topPraise.length === 0 ? '<div style="font-size:12px;color:#a7c4b5">Build attractions and amenities to earn rave reviews!</div>' : topPraise.map((p) => `<div style="font-size:12px;margin-top:4px">• <strong>${escapeHtml(p.label)}</strong> (${Number(p.count) || 1}×): ${escapeHtml(p.detail)}</div>`).join('')}
-        </div>
-        <div class="ui-card ${recComplaints.length > 0 ? 'warn' : ''}">
-          <strong>Recurring Complaints</strong>
-          ${recComplaints.length === 0 ? '<div style="font-size:12px;color:#86efac">Zero recurring guest complaints this month!</div>' : recComplaints.map((c) => `<div style="font-size:12px;margin-top:4px">• <strong>${escapeHtml(c.label)}</strong> (${Number(c.count) || 1}×): ${escapeHtml(c.detail)}</div>`).join('')}
-        </div>
-        <div class="ui-card">
-          <strong>Manager Next-Month Focus</strong>
-          <div style="font-size:12px;color:#fde68a;margin-top:3px">${escapeHtml(sum.focusRecommendation)}</div>
-        </div>
-        <button type="button" class="ui-btn primary" id="btn-dismiss-monthly" style="width:100%">Continue to Month ${(Number(sum.monthNumber) || 1) + 1}</button>`;
+        ${renderMonthlySummaryCardsHtml(sum)}
+        <div class="ui-row" style="gap:8px">
+          ${monthlyHist.length > 0 ? '<button type="button" class="ui-btn" id="btn-open-monthly-archive" style="flex:1">View Monthly Archive</button>' : ''}
+          <button type="button" class="ui-btn primary" id="btn-dismiss-monthly" style="flex:2">Continue to Month ${(Number(sum.monthNumber) || 1) + 1}</button>
+        </div>`;
+      const archiveBtn = document.getElementById('btn-open-monthly-archive');
+      if (archiveBtn) {
+        archiveBtn.onclick = () => {
+          park.pendingMonthlySummary = null;
+          resumeFromDecisionModal();
+          saveState(true);
+          uiFilters.analyticsTab = 'monthly';
+          uiFilters.selectedMonthlyIdx = 0;
+          openModal('analytics');
+        };
+      }
       document.getElementById('btn-dismiss-monthly').onclick = () => {
         park.pendingMonthlySummary = null;
         resumeFromDecisionModal();
@@ -7698,6 +7875,104 @@
         updateHud();
       };
     }
+  }
+
+  function renderMonthlySummaryCardsHtml(sum) {
+    if (!sum || typeof sum !== 'object') {
+      return '<div class="ui-card"><p style="margin:0;color:#a7c4b5">Monthly report unavailable.</p></div>';
+    }
+    const isRecordedV2 = sum.dataSource === 'recorded_v2';
+    const startDay = Math.max(1, Math.round(Number(sum.startDay) || 1));
+    const endDay = Math.max(startDay, Math.round(Number(sum.endDay) || 30));
+    const hasScore = typeof sum.sentimentScore === 'number' && Number.isFinite(sum.sentimentScore);
+    const scoreVal = hasScore ? Math.max(0, Math.min(100, Math.round(sum.sentimentScore))) : null;
+    const sentCls = scoreVal === null ? 'sky' : (scoreVal >= 75 ? 'green' : scoreVal >= 55 ? 'sky' : scoreVal >= 40 ? 'gold' : 'coral');
+    const sentimentBadgeText = scoreVal === null
+      ? escapeHtml(sum.overallSentiment || 'No Posts Recorded')
+      : `${escapeHtml(sum.overallSentiment || 'Recorded')} (${scoreVal}/100)`;
+    const netNum = Math.round(Number(sum.netProfit) || 0);
+    const revNum = Math.max(0, Math.round(Number(sum.totalRevenue) || 0));
+
+    let guestStatLabel = 'Admissions';
+    let guestStatValue = 'Unavailable';
+    if (isRecordedV2) {
+      if (sum.admissionsCoverage === 'complete' && typeof sum.totalAdmissions === 'number') {
+        guestStatValue = sum.totalAdmissions.toLocaleString();
+      } else if (sum.admissionsCoverage === 'partial' && typeof sum.totalAdmissions === 'number') {
+        const tracked = Math.max(0, Math.round(Number(sum.admissionsTrackedDays) || 0));
+        const recorded = Math.max(tracked, Math.round(Number(sum.daysRecorded) || 0));
+        guestStatValue = `${sum.totalAdmissions.toLocaleString()} (${tracked}/${recorded}d)`;
+      } else {
+        guestStatValue = 'Legacy N/A';
+      }
+    } else {
+      guestStatLabel = 'Legacy Guests';
+      guestStatValue = typeof sum.totalGuestsServed === 'number' && Number.isFinite(sum.totalGuestsServed)
+        ? `${Math.max(0, Math.round(sum.totalGuestsServed)).toLocaleString()}*`
+        : 'Legacy N/A';
+    }
+
+    const topPraise = Array.isArray(sum.topPraise) ? sum.topPraise : [];
+    const recComplaints = Array.isArray(sum.recurringComplaints) ? sum.recurringComplaints : [];
+    const monthEndSnapshot = Array.isArray(sum.monthEndSnapshot) ? sum.monthEndSnapshot : [];
+
+    const formatFeedbackItem = (item) => {
+      if (typeof item === 'string') {
+        return `<div style="font-size:12px;margin-top:4px">• <strong>${escapeHtml(item)}</strong></div>`;
+      }
+      if (!item || typeof item !== 'object') return '';
+      const lbl = escapeHtml(item.label || 'Park Highlight');
+      const cnt = Math.max(1, Math.round(Number(item.count) || 1));
+      const unit = isRecordedV2 ? `${cnt} post${cnt === 1 ? '' : 's'}` : `${cnt}×`;
+      const det = item.detail ? `: ${escapeHtml(item.detail)}` : '';
+      return `<div style="font-size:12px;margin-top:4px">• <strong>${lbl}</strong> (${unit})${det}</div>`;
+    };
+
+    const feedNote = isRecordedV2
+      ? (Number(sum.feedSampleCount) > 0
+        ? `Based on ${Number(sum.feedSampleCount)} BarkFeed post${Number(sum.feedSampleCount) === 1 ? '' : 's'} retained from Days ${startDay}–${endDay}${sum.feedSampleCapped ? ' (BarkFeed retains up to 32 most recent posts)' : ''}.`
+        : `No BarkFeed posts were retained for Days ${startDay}–${endDay}.`)
+      : 'Legacy report format — saved prior to recorded admission and BarkFeed window tracking; historical guest count (*) reflects an older snapshot.';
+
+    const extraHeadcountNote = isRecordedV2 && typeof sum.avgEndOfDayGuests === 'number' && Number.isFinite(sum.avgEndOfDayGuests)
+      ? ` • Avg end-of-day headcount: ${sum.avgEndOfDayGuests}`
+      : '';
+
+    return `
+      <div class="ui-card">
+        <div class="ui-row">
+          <strong>Days ${startDay}–${endDay} Consolidated Report</strong>
+          <span class="pill-badge ${sentCls}">${sentimentBadgeText}</span>
+        </div>
+        <div class="banned-summary-grid" style="margin-top:8px">
+          <div class="banned-stat-card"><span class="banned-stat-label">Avg Rating</span><span class="banned-stat-value gold">${escapeHtml(formatBarksRating(sum.averageRating))}</span></div>
+          <div class="banned-stat-card"><span class="banned-stat-label">${escapeHtml(guestStatLabel)}</span><span class="banned-stat-value sky">${escapeHtml(guestStatValue)}</span></div>
+          <div class="banned-stat-card"><span class="banned-stat-label">Revenue</span><span class="banned-stat-value green">$${revNum}</span></div>
+          <div class="banned-stat-card"><span class="banned-stat-label">Net Profit</span><span class="banned-stat-value ${netNum >= 0 ? 'green' : 'coral'}">${escapeHtml(formatSignedCash(netNum))}</span></div>
+        </div>
+        <div class="fg-meta" style="margin-top:6px">${escapeHtml(feedNote + extraHeadcountNote)}</div>
+      </div>
+      <div class="ui-card">
+        <strong>${isRecordedV2 ? 'Recorded Guest Praise (Retained Feed)' : 'Top Guest Praise (Legacy)'}</strong>
+        ${topPraise.length === 0
+          ? `<div style="font-size:12px;color:#a7c4b5;margin-top:4px">${isRecordedV2 ? 'No rave posts recorded in retained BarkFeed for this window.' : 'No praise highlights recorded.'}</div>`
+          : topPraise.map(formatFeedbackItem).join('')}
+      </div>
+      <div class="ui-card ${recComplaints.length > 0 ? 'warn' : ''}">
+        <strong>${isRecordedV2 ? 'Recorded Guest Complaints (Retained Feed)' : 'Recurring Complaints (Legacy)'}</strong>
+        ${recComplaints.length === 0
+          ? `<div style="font-size:12px;color:#86efac;margin-top:4px">${isRecordedV2 ? 'No complaint posts recorded in retained BarkFeed for this window.' : 'Zero recurring guest complaints recorded.'}</div>`
+          : recComplaints.map(formatFeedbackItem).join('')}
+      </div>
+      ${monthEndSnapshot.length > 0 ? `
+        <div class="ui-card warn">
+          <strong>Day ${endDay} Operational Snapshot</strong>
+          ${monthEndSnapshot.map((line) => `<div style="font-size:12px;margin-top:4px">• ${escapeHtml(line)}</div>`).join('')}
+        </div>` : ''}
+      <div class="ui-card">
+        <strong>Manager Next-Month Focus</strong>
+        <div style="font-size:12px;color:#fde68a;margin-top:3px">${escapeHtml(sum.focusRecommendation || 'Keep building and monitoring park reports.')}</div>
+      </div>`;
   }
 
   function closeModal() {
@@ -8352,6 +8627,46 @@
       openModal('skipTutorialConfirm');
     };
     if (Barkedore) {
+      if (typeof Barkedore.setActionHandlers === 'function') {
+        Barkedore.setActionHandlers({
+          openModal: (modalKind) => {
+            if (!modalKind) return;
+            if (!TutorialGate.isModalAllowed(modalKind)) {
+              tutorialLockNotice();
+              return;
+            }
+            if (modalKind === 'analytics') {
+              uiFilters.analyticsTab = 'daily';
+            }
+            openModal(modalKind);
+          },
+          openMonthlyArchive: () => {
+            if (!TutorialGate.isModalAllowed('analytics')) {
+              tutorialLockNotice();
+              return;
+            }
+            uiFilters.analyticsTab = 'monthly';
+            uiFilters.selectedMonthlyIdx = 0;
+            openModal('analytics');
+          },
+          closeInspector: () => {
+            if (state.inspector) {
+              state.inspector = null;
+              renderInspector();
+            }
+          },
+          closeCompass: () => {
+            if (state.cameraControlsExpanded) {
+              state.cameraControlsExpanded = false;
+              const compassCluster = document.getElementById('compass-cluster');
+              const compassExpandBtn = document.getElementById('compass-expand-btn');
+              if (compassCluster && compassCluster.classList) compassCluster.classList.remove('is-expanded');
+              if (compassExpandBtn && compassExpandBtn.setAttribute) compassExpandBtn.setAttribute('aria-expanded', 'false');
+            }
+          },
+          getFreshContext: () => buildBarkedoreContext(activePark())
+        });
+      }
       Barkedore.wireDomEvents();
     }
     const importFileInput = document.getElementById('save-import-file-input');
@@ -9161,14 +9476,20 @@
         // while multi-second stalls/pauses stay safely bounded.
         const simElapsed = appBackgrounded ? 0 : Math.min(MAX_FOREGROUND_CATCHUP, rawDtMs / 1000);
         if (!appBackgrounded && simElapsed > 0) {
+          const tutActiveNow = isTutorialActive();
           let remaining = simElapsed;
           while (remaining > 1e-6) {
             const step = Math.min(MAX_SIM_SUBSTEP, remaining);
             simulateTick(step);
-            if (Barkedore) {
+            if (Barkedore && tutActiveNow) {
               Barkedore.tick(step, buildBarkedoreContext(activePark()));
             }
             remaining -= step;
+          }
+          if (Barkedore && !tutActiveNow && typeof Barkedore.shouldSampleContext === 'function') {
+            if (Barkedore.shouldSampleContext(simElapsed, false)) {
+              Barkedore.tick(Barkedore.ASSISTANT_REFRESH_INTERVAL_SEC || 0.75, buildBarkedoreContext(activePark()));
+            }
           }
         }
 
@@ -9201,9 +9522,10 @@
             hudRatingEl.title = `Park Barks Rating: ${formatBarksRating(pk.rating)}`;
           }
           if (hudRatingFillEl) hudRatingFillEl.style.width = `${Math.min(100, Math.max(4, (pk.rating / 5) * 100)).toFixed(1)}%`;
-          if (badgeGuestsEl) badgeGuestsEl.textContent = String(pk.visitors.length);
-          updateBannedBadges(pk);
-          updateTutorialUI();
+          syncLiveHudBadges(pk);
+          if (isTutorialActive()) {
+            updateTutorialUI();
+          }
         }
         requestAnimationFrame(frame);
       }

@@ -3544,12 +3544,40 @@ div.build-card:active {
   animation: barkedoreBlink 4.8s linear infinite;
 }
 
+.barkedore-assistant-fab.has-alerts {
+  border-color: #f87171;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.44), 0 0 0 2px rgba(248, 113, 113, 0.25);
+}
+
 .barkedore-fab-label {
   font-size: 11.5px;
   font-weight: 800;
   letter-spacing: 0.2px;
   color: #fde68a;
   white-space: nowrap;
+}
+
+.barkedore-fab-badge {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 18px;
+  text-align: center;
+  border: 1.5px solid #0d1e16;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.barkedore-fab-badge.hidden {
+  display: none !important;
 }
 
 .barkedore-assistant-panel {
@@ -3632,8 +3660,8 @@ div.build-card:active {
 }
 
 .barkedore-assistant-close {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .barkedore-assistant-tip {
@@ -3646,6 +3674,150 @@ div.build-card:active {
   line-height: 1.42;
 }
 
+.barkedore-assistant-report {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.barkedore-assistant-report.hidden {
+  display: none !important;
+}
+
+.bd-kpi-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bd-kpi-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #e6f4ea;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(167, 196, 181, 0.22);
+  border-radius: 999px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+.bd-kpi-pill.neg {
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.48);
+  background: rgba(220, 38, 38, 0.16);
+}
+
+.bd-issue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bd-issue-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(167, 196, 181, 0.2);
+}
+
+.bd-issue-row.sev-critical {
+  border-color: rgba(248, 113, 113, 0.52);
+  background: rgba(220, 38, 38, 0.12);
+}
+
+.bd-issue-row.sev-warn {
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(217, 119, 6, 0.11);
+}
+
+.bd-issue-row.sev-info {
+  border-color: rgba(96, 165, 250, 0.42);
+  background: rgba(37, 99, 235, 0.10);
+}
+
+.bd-issue-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bd-issue-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.bd-issue-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.bd-issue-detail {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.bd-sev-pill {
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #e6f4ea;
+}
+
+.bd-sev-pill.sev-critical {
+  background: rgba(220, 38, 38, 0.28);
+  color: #fecaca;
+}
+
+.bd-sev-pill.sev-warn {
+  background: rgba(217, 119, 6, 0.28);
+  color: #fde68a;
+}
+
+.bd-sev-pill.sev-info {
+  background: rgba(37, 99, 235, 0.28);
+  color: #bfdbfe;
+}
+
+.bd-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bd-quick-btn {
+  min-height: 34px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(244, 185, 66, 0.46);
+  background: rgba(244, 185, 66, 0.12);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.bd-quick-btn:hover {
+  background: rgba(244, 185, 66, 0.24);
+  border-color: var(--gold);
+}
+
 .barkedore-assistant-topics {
   display: flex;
   flex-wrap: wrap;
@@ -3653,11 +3825,12 @@ div.build-card:active {
 }
 
 .bd-topic-chip {
+  min-height: 36px;
   border: 1px solid rgba(167, 196, 181, 0.34);
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
   border-radius: 999px;
-  padding: 5px 9px;
+  padding: 6px 10px;
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
@@ -4126,6 +4299,12 @@ div.build-card:active {
     line-height: 1.36;
   }
   .bd-topic-chip {
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 10.5px;
+  }
+  .bd-quick-btn {
+    min-height: 30px;
     padding: 4px 8px;
     font-size: 10.5px;
   }
@@ -4359,7 +4538,11 @@ button.build-card:focus-visible,
 .chip-tool:focus-visible,
 .neg-step-btn:focus-visible,
 .fg-range:focus-visible,
-.barkedore-assistant-fab:focus-visible {
+.barkedore-assistant-fab:focus-visible,
+.barkedore-assistant-close:focus-visible,
+.barkedore-tutorial-avatar:focus-visible,
+.bd-topic-chip:focus-visible,
+.bd-quick-btn:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
