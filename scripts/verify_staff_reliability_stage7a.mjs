@@ -636,3 +636,50 @@ test('S7A-10. Save compatibility (SCHEMA_VERSION=2, zero runtime target or XP/lo
   assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v54';"), 'sw.js must be at barkitect-pwa-v54');
   assert.ok(docsHtml.includes('id="badge-staff"') && rootHtml.includes('id="badge-staff"'));
 });
+
+test('S7A-11. [S7-B3 & S7-B9] Floating Cleaner selects reachable litter when damaged structure has interaction tiles but no path from Cleaner', () => {
+  const env = createGameEnv();
+  const park = setupOpenPark(env);
+  const { hooks, B } = env;
+
+  // Damaged structure outside near entrance -> non-empty interaction tiles (reachable from entrance)
+  const sOutside = makeStruct({ id: 's_outside_broken', type: 'BENCH', x: 20, y: 20, condition: 35, isBroken: true });
+  park.structures.push(sOutside);
+
+  // Fence off a 4x4 walkable pocket (x: 13..16, y: 13..16) containing a Floating Cleaner and a reachable litter pile
+  fenceBoxAroundStructure(hooks.getNavCache(), park, { x: 13, y: 13 }, 4, 4);
+  hooks.rebuildNav();
+
+  const cl = makeStaff({ id: 'cl_enclosed', role: 'CLEANER', duty: 'FLOATING', fx: 13.5, fy: 13.5 });
+  const lit = { id: 'lit_inside', fx: 16.5, fy: 16.5 };
+  park.staff.push(cl);
+  park.litter.push(lit);
+
+  const nav = hooks.getNavCache();
+  const structTiles = nav.interactionTilesByStruct.get(sOutside.id);
+  assert.ok(structTiles && structTiles.length > 0, 'Damaged structure must have non-empty interaction tiles');
+  assert.equal(
+    B.ParkNav.findPath(nav, park, Math.floor(cl.fx), Math.floor(cl.fy), structTiles),
+    null,
+    'Floating Cleaner must have no valid path to the damaged structure tiles'
+  );
+  assert.ok(
+    B.ParkNav.findPath(nav, park, Math.floor(cl.fx), Math.floor(cl.fy), [{ x: Math.floor(lit.fx), y: Math.floor(lit.fy) }]),
+    'Litter pile inside enclosure must be reachable from the Floating Cleaner'
+  );
+
+  // Tick: Floating Cleaner must NOT suppress litter due to the unreachable damaged structure
+  hooks.simulateTick(0.1);
+  assert.equal(
+    hooks.getStaffRuntimeTarget(cl).repairStructId,
+    null,
+    'Floating Cleaner must not claim an unreachable damaged structure'
+  );
+  assert.equal(
+    hooks.getStaffRuntimeTarget(cl).litterId,
+    lit.id,
+    'Floating Cleaner must select reachable unclaimed litter when all damaged structures are unreachable from that Cleaner'
+  );
+  assert.ok(cl.path.length > 0, 'Floating Cleaner must begin walking toward the reachable litter');
+});
+

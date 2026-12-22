@@ -2694,6 +2694,7 @@
 
       const sx = Math.floor(st.fx);
       const sy = Math.floor(st.fy);
+      let precomputedRepairTarget;
 
       if (st.role === 'ATTENDANT') {
         const mine = park.structures.find((s) => s.assignedAttendantId === st.id);
@@ -2729,12 +2730,18 @@
           rt.litterId = null;
         }
 
-        const shouldPrioritizeRepair = st.role === 'CLEANER' && st.duty === 'FLOATING' && park.structures.some((s) => {
-          if (!structureNeedsRepair(s)) return false;
-          if (claimedRepairIds.has(s.id) && rt.repairStructId !== s.id) return false;
-          const tiles = navCache.interactionTilesByStruct.get(s.id);
-          return !!(tiles && tiles.length > 0);
-        });
+        if (st.role === 'CLEANER' && st.duty === 'FLOATING') {
+          precomputedRepairTarget = findBestReachableRepairTarget(
+            park,
+            navCache,
+            st,
+            sx,
+            sy,
+            claimedRepairIds,
+            rt.repairStructId
+          );
+        }
+        const shouldPrioritizeRepair = !!precomputedRepairTarget;
 
         if (park.litter.length > 0 && !shouldPrioritizeRepair) {
           const unclaimedCandidates = [];
@@ -2801,42 +2808,19 @@
           rt.repairStructId = null;
         }
 
-        const repairCandidates = [];
-        for (const s of park.structures) {
-          if (!structureNeedsRepair(s)) continue;
-          if (claimedRepairIds.has(s.id)) continue;
-          const tiles = navCache.interactionTilesByStruct.get(s.id);
-          if (!tiles || tiles.length === 0) continue;
-          const def = CATALOG.STRUCTURES[s.type];
-          const w = def ? def.w : 1;
-          const h = def ? def.h : 1;
-          const dist = Math.hypot((s.x + w * 0.5) - st.fx, (s.y + h * 0.5) - st.fy);
-          repairCandidates.push({ s, tiles, dist });
-        }
-        repairCandidates.sort((a, b) => {
-          const brokenDiff = (b.s.isBroken ? 1 : 0) - (a.s.isBroken ? 1 : 0);
-          if (brokenDiff !== 0) return brokenDiff;
-          const condDiff = (a.s.condition ?? 100) - (b.s.condition ?? 100);
-          if (condDiff !== 0) return condDiff;
-          return a.dist - b.dist;
-        });
-
-        let dispatchedRepair = false;
-        for (const cand of repairCandidates) {
-          const path = ParkNav.findPath(navCache, park, sx, sy, cand.tiles);
-          if (path) {
-            if (rt.litterId) {
-              claimedLitterIds.delete(rt.litterId);
-              rt.litterId = null;
-            }
-            rt.repairStructId = cand.s.id;
-            claimedRepairIds.add(cand.s.id);
-            st.path = path.slice(1);
-            dispatchedRepair = true;
-            break;
+        const repairTarget = precomputedRepairTarget !== undefined
+          ? precomputedRepairTarget
+          : findBestReachableRepairTarget(park, navCache, st, sx, sy, claimedRepairIds, null);
+        if (repairTarget && repairTarget.path) {
+          if (rt.litterId) {
+            claimedLitterIds.delete(rt.litterId);
+            rt.litterId = null;
           }
+          rt.repairStructId = repairTarget.s.id;
+          claimedRepairIds.add(repairTarget.s.id);
+          st.path = repairTarget.path.slice(1);
+          continue;
         }
-        if (dispatchedRepair) continue;
       }
 
       // Patrol reachable tiles
@@ -3465,6 +3449,38 @@
 
   function structureNeedsRepair(s) {
     return !!(s && (s.isBroken || (typeof s.condition === 'number' && s.condition < CLEANER_REPAIR_THRESHOLD)));
+  }
+
+  function findBestReachableRepairTarget(park, nav, st, sx, sy, claimedRepairIds, ownRepairId) {
+    const candidates = [];
+    for (const s of park.structures) {
+      if (!structureNeedsRepair(s)) continue;
+      if (claimedRepairIds.has(s.id) && s.id !== ownRepairId) continue;
+      const tiles = nav.interactionTilesByStruct.get(s.id);
+      if (!tiles || tiles.length === 0) continue;
+      const def = CATALOG.STRUCTURES[s.type];
+      const w = def ? def.w : 1;
+      const h = def ? def.h : 1;
+      const dist = Math.hypot((s.x + w * 0.5) - st.fx, (s.y + h * 0.5) - st.fy);
+      candidates.push({ s, tiles, dist });
+    }
+    candidates.sort((a, b) => {
+      const brokenDiff = (b.s.isBroken ? 1 : 0) - (a.s.isBroken ? 1 : 0);
+      if (brokenDiff !== 0) return brokenDiff;
+      const condDiff = (a.s.condition ?? 100) - (b.s.condition ?? 100);
+      if (condDiff !== 0) return condDiff;
+      return a.dist - b.dist;
+    });
+    for (const cand of candidates) {
+      if (cand.tiles.some((t) => t.x === sx && t.y === sy)) {
+        return { s: cand.s, path: null, onSpot: true };
+      }
+      const path = ParkNav.findPath(nav, park, sx, sy, cand.tiles);
+      if (path) {
+        return { s: cand.s, path, onSpot: false };
+      }
+    }
+    return null;
   }
 
   function classifyStaffAlerts(park) {
