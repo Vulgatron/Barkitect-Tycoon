@@ -81,6 +81,9 @@ function createGameEnv(htmlSource = docsHtml) {
     staffUpgradeCost: (r, l) => staffUpgradeCost(r, l),
     checkAutoSatisfyPayRequest: (p, st) => checkAutoSatisfyPayRequest(p, st),
     openPayRequestModal: (staffId) => openPayRequestModal(staffId),
+    requestHireStaff: (role, returnModal) => requestHireStaff(role, returnModal),
+    confirmPendingHire: (token) => confirmPendingHire(token),
+    getPendingHireToken: () => (pendingHireCandidate ? pendingHireCandidate.token : null),
     setInspector: (sel) => { state.inspector = sel; },
     renderInspector: () => renderInspector(),
     openModal: (name) => openModal(name),
@@ -270,7 +273,7 @@ test('S7C-02. Malformed moraleHistory is sanitized safely, valid history persist
   assert.deepEqual(plain(savedOwen.moraleHistory), plain(cleaned), 'valid moraleHistory must persist through SaveCore');
   assert.equal(savedOwen.hiredDayUncertain, false);
   assert.deepEqual(plain(savedTessa.moraleHistory), [], 'missing moraleHistory must default to empty [] with zero fabricated samples');
-  assert.equal(savedTessa.hiredDayUncertain, false, 'explicit valid hiredDay must remain verified');
+  assert.equal(savedTessa.hiredDayUncertain, true, 'legacy unflagged hiredDay === 1 must conservatively infer hiredDayUncertain = true');
 
   // Legacy Android-array save migration must not invent history and must mark hire date uncertain
   const legacyArrayJson = JSON.stringify({
@@ -840,4 +843,130 @@ test('S7C-12. Save schema stays at v2 with zero loyalty fields, and root/docs SW
   // Manifest and HTML entry parity
   assert.ok(docsHtml.includes('id="badge-staff"') && rootHtml.includes('id="badge-staff"'));
   assert.equal(JSON.parse(docsManifest).name, JSON.parse(rootManifest).name);
+});
+
+// =========================================================================
+// S7C-13: Legacy v2 hiredDay === 1 conservative uncertainty inference vs verified hires
+// =========================================================================
+test('S7C-13. Legacy v2 unflagged hiredDay=1 is conservatively uncertain while current day-1 hires, hiredDay>1, and explicit flags behave accurately across round trips', () => {
+  const env = createGameEnv();
+  const park = setupOpenPark(env);
+  const { hooks, B } = env;
+  const state = hooks.getState();
+
+  // 1. Real current-game Day-1 hire via confirmPendingHire -> must have hiredDay: 1 and hiredDayUncertain: false
+  state.dayNumber = 1;
+  state.cash = 50000;
+  hooks.requestHireStaff('SCOOPER', null);
+  const token = hooks.getPendingHireToken();
+  assert.ok(token, 'pending hire candidate token must be generated');
+  const hiredOk = hooks.confirmPendingHire(token);
+  assert.equal(hiredOk, true, 'Day-1 hire must succeed');
+  const day1Hire = park.staff[park.staff.length - 1];
+  assert.equal(day1Hire.hiredDay, 1);
+  assert.equal(day1Hire.hiredDayUncertain, false, 'new Day-1 hire must initialize hiredDayUncertain: false');
+
+  // Verify legitimate Day-1 hire earns 7/14/30-day milestones
+  const day1AtDay8 = B.StaffSystem.getTenureInfo(day1Hire, 8);
+  assert.equal(day1AtDay8.uncertain, false, 'verified Day-1 hire must not be treated as uncertain');
+  assert.equal(day1AtDay8.completedDays, 7);
+  assert.deepEqual(plain(day1AtDay8.achievedMilestones), [7]);
+  assert.equal(day1AtDay8.justReachedMilestone, 7);
+
+  // 2. Older v2 save payload containing multiple edge-case records (no hiredDayUncertain on legacy entries)
+  const mixedV2Json = JSON.stringify({
+    format: B.SaveCore.FORMAT_ID,
+    schemaVersion: 2,
+    data: {
+      cash: 8000,
+      dayNumber: 25,
+      activeParkId: 'NEIGHBORHOOD_MEADOW',
+      parks: {
+        NEIGHBORHOOD_MEADOW: {
+          parkId: 'NEIGHBORHOOD_MEADOW',
+          structures: [],
+          paths: [],
+          staff: [
+            // Older v2 record: hiredDay: 1, no uncertainty flag, no moraleHistory -> conservatively uncertain
+            { id: 'leg_d1_unflagged', name: 'LegacyDayOne', role: 'SCOOPER', level: 1, morale: 80, hiredDay: 1 },
+            // Verified current Day-1 hire: hiredDay: 1, explicit hiredDayUncertain: false -> verified
+            { id: 'cur_d1_verified', name: 'CurrentDayOne', role: 'SCOOPER', level: 1, morale: 80, hiredDay: 1, hiredDayUncertain: false },
+            // Verified older hire: hiredDay > 1, no uncertainty flag -> verified
+            { id: 'leg_d4_unflagged', name: 'LegacyDayFour', role: 'CLEANER', level: 2, morale: 82, hiredDay: 4 },
+            // Explicitly true uncertainty flag even with hiredDay > 1 -> stays true
+            { id: 'explicit_true_d4', name: 'MarkedUncertain', role: 'ATTENDANT', level: 1, morale: 78, hiredDay: 4, hiredDayUncertain: true },
+            // Malformed non-integer hiredDay with explicit false -> invalid hire date remains uncertain
+            { id: 'malformed_hired', name: 'MalformedDate', role: 'SCOOPER', level: 1, morale: 75, hiredDay: 2.5, hiredDayUncertain: false }
+          ]
+        }
+      }
+    }
+  });
+
+  const validated = B.SaveCore.validateAndMigrateSavePayload(mixedV2Json);
+  assert.equal(validated.ok, true, `mixed v2 payload must validate (${validated.error || ''})`);
+  const parsedStaff = validated.envelope.data.parks.NEIGHBORHOOD_MEADOW.staff;
+  const byId = (list, id) => list.find((s) => s.id === id);
+
+  // Check sanitizer inference
+  const sLegD1 = byId(parsedStaff, 'leg_d1_unflagged');
+  assert.equal(sLegD1.hiredDay, 1);
+  assert.equal(sLegD1.hiredDayUncertain, true, 'older v2 record with hiredDay: 1 and no flag must be uncertain');
+  assert.deepEqual(plain(sLegD1.moraleHistory), [], 'older v2 record without history must stay empty []');
+  const tLegD1 = B.StaffSystem.getTenureInfo(sLegD1, 25);
+  assert.equal(tLegD1.uncertain, true);
+  assert.deepEqual(plain(tLegD1.achievedMilestones), [], 'uncertain legacy Day-1 record must not fabricate milestones');
+  assert.equal(tLegD1.highestMilestone, null);
+  assert.equal(tLegD1.justReachedMilestone, null);
+
+  // Even direct getTenureInfo on a raw unnormalized legacy object { hiredDay: 1 } must be conservative
+  const tRawUnflaggedD1 = B.StaffSystem.getTenureInfo({ id: 'raw_d1', hiredDay: 1 }, 25);
+  assert.equal(tRawUnflaggedD1.uncertain, true, 'getTenureInfo on unflagged hiredDay: 1 must be conservative');
+  assert.deepEqual(plain(tRawUnflaggedD1.achievedMilestones), []);
+
+  const sCurD1 = byId(parsedStaff, 'cur_d1_verified');
+  assert.equal(sCurD1.hiredDay, 1);
+  assert.equal(sCurD1.hiredDayUncertain, false, 'verified current Day-1 hire must stay verified');
+  const tCurD1 = B.StaffSystem.getTenureInfo(sCurD1, 25);
+  assert.equal(tCurD1.uncertain, false);
+  assert.equal(tCurD1.completedDays, 24);
+  assert.deepEqual(plain(tCurD1.achievedMilestones), [7, 14]);
+
+  const sLegD4 = byId(parsedStaff, 'leg_d4_unflagged');
+  assert.equal(sLegD4.hiredDay, 4);
+  assert.equal(sLegD4.hiredDayUncertain, false, 'older v2 record with valid hiredDay > 1 and no flag must remain verified');
+  const tLegD4 = B.StaffSystem.getTenureInfo(sLegD4, 25);
+  assert.equal(tLegD4.uncertain, false);
+  assert.equal(tLegD4.completedDays, 21);
+  assert.deepEqual(plain(tLegD4.achievedMilestones), [7, 14]);
+
+  const sExpTrue = byId(parsedStaff, 'explicit_true_d4');
+  assert.equal(sExpTrue.hiredDay, 4);
+  assert.equal(sExpTrue.hiredDayUncertain, true, 'explicitly true hiredDayUncertain must remain true');
+  assert.equal(B.StaffSystem.getTenureInfo(sExpTrue, 25).uncertain, true);
+
+  const sMalformed = byId(parsedStaff, 'malformed_hired');
+  assert.equal(sMalformed.hiredDay, 1);
+  assert.equal(sMalformed.hiredDayUncertain, true, 'non-integer/malformed hiredDay must remain uncertain');
+
+  // 3. Direct normalizeLoadedState check (independent of SaveCore) + full save/load round trip
+  const rawLoaded = JSON.parse(mixedV2Json).data;
+  const normalized = hooks.normalizeLoadedState(rawLoaded);
+  const normStaff = normalized.parks.NEIGHBORHOOD_MEADOW.staff;
+  assert.equal(byId(normStaff, 'leg_d1_unflagged').hiredDayUncertain, true, 'normalizeLoadedState must infer uncertain for unflagged hiredDay === 1');
+  assert.equal(byId(normStaff, 'cur_d1_verified').hiredDayUncertain, false, 'normalizeLoadedState must preserve explicit false for Day-1 hire');
+  assert.equal(byId(normStaff, 'leg_d4_unflagged').hiredDayUncertain, false, 'normalizeLoadedState must treat unflagged hiredDay > 1 as verified');
+  assert.equal(byId(normStaff, 'explicit_true_d4').hiredDayUncertain, true, 'normalizeLoadedState must preserve explicit true');
+  assert.equal(byId(normStaff, 'malformed_hired').hiredDayUncertain, true, 'normalizeLoadedState must mark malformed hiredDay uncertain');
+
+  // Save/load round trip via SaveCore.createCanonicalEnvelope -> JSON -> validateAndMigrateSavePayload preserves all inferred flags
+  const roundTripEnv = B.SaveCore.createCanonicalEnvelope(normalized, 2);
+  const roundTripRes = B.SaveCore.validateAndMigrateSavePayload(JSON.stringify(roundTripEnv));
+  assert.equal(roundTripRes.ok, true);
+  const rtStaff = roundTripRes.envelope.data.parks.NEIGHBORHOOD_MEADOW.staff;
+  assert.equal(byId(rtStaff, 'leg_d1_unflagged').hiredDayUncertain, true);
+  assert.equal(byId(rtStaff, 'cur_d1_verified').hiredDayUncertain, false);
+  assert.equal(byId(rtStaff, 'leg_d4_unflagged').hiredDayUncertain, false);
+  assert.equal(byId(rtStaff, 'explicit_true_d4').hiredDayUncertain, true);
+  assert.equal(byId(rtStaff, 'malformed_hired').hiredDayUncertain, true);
 });

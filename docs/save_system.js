@@ -669,9 +669,11 @@
       Number.isInteger(st.hiredDay) &&
       st.hiredDay >= 1;
     const hiredDay = hasValidExplicitHiredDay ? st.hiredDay : 1;
-    const hiredDayUncertain = typeof st.hiredDayUncertain === 'boolean'
-      ? st.hiredDayUncertain
-      : !hasValidExplicitHiredDay;
+    const hiredDayUncertain = !hasValidExplicitHiredDay
+      ? true
+      : (typeof st.hiredDayUncertain === 'boolean'
+        ? st.hiredDayUncertain
+        : hiredDay <= 1);
     const moraleHistoryMap = new Map();
     if (Array.isArray(st.moraleHistory)) {
       for (const entry of st.moraleHistory) {

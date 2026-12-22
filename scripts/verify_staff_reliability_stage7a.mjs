@@ -649,7 +649,7 @@ test('S7A-10. Save compatibility (SCHEMA_VERSION=2, zero runtime target or loyal
     assert.equal(s.totalJobs, 0);
     assert.equal(s.lastLevelUpDay, null);
     assert.deepEqual(s.moraleHistory, []);
-    assert.equal(s.hiredDayUncertain, false);
+    assert.equal(s.hiredDayUncertain, true);
   }
 
   // Root / docs SW parity at v56

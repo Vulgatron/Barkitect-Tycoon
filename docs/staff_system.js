@@ -802,9 +802,12 @@
       if (!st.personality || !PERSONALITIES[st.personality]) {
         st.personality = assignPersonality(st.id || st.name);
       }
-      if (typeof st.hiredDay !== 'number' || !Number.isFinite(st.hiredDay) || st.hiredDay <= 0) {
+      const hasValidHiredDay = typeof st.hiredDay === 'number' && Number.isFinite(st.hiredDay) && Number.isInteger(st.hiredDay) && st.hiredDay >= 1;
+      if (!hasValidHiredDay) {
         st.hiredDay = Math.max(1, completedDay - 1);
         st.hiredDayUncertain = true;
+      } else if (typeof st.hiredDayUncertain !== 'boolean') {
+        st.hiredDayUncertain = st.hiredDay <= 1;
       }
       if (typeof st.lowMoraleDays !== 'number') st.lowMoraleDays = 0;
       if (typeof st.criticalMoraleDays !== 'number') st.criticalMoraleDays = 0;
@@ -1334,7 +1337,11 @@
     const rawHired = st && typeof st.hiredDay === 'number' && Number.isFinite(st.hiredDay) && Number.isInteger(st.hiredDay) && st.hiredDay >= 1
       ? st.hiredDay
       : null;
-    const uncertain = Boolean(st && st.hiredDayUncertain) || rawHired === null;
+    const uncertain = rawHired === null
+      ? true
+      : (typeof st.hiredDayUncertain === 'boolean'
+        ? st.hiredDayUncertain
+        : rawHired <= 1);
     if (uncertain) {
       return {
         uncertain: true,

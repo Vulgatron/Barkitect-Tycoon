@@ -1498,7 +1498,11 @@
         }
         const hasValidHiredDay = typeof st.hiredDay === 'number' && Number.isFinite(st.hiredDay) && Number.isInteger(st.hiredDay) && st.hiredDay >= 1;
         if (!hasValidHiredDay) st.hiredDay = 1;
-        st.hiredDayUncertain = typeof st.hiredDayUncertain === 'boolean' ? st.hiredDayUncertain : !hasValidHiredDay;
+        st.hiredDayUncertain = !hasValidHiredDay
+          ? true
+          : (typeof st.hiredDayUncertain === 'boolean'
+            ? st.hiredDayUncertain
+            : st.hiredDay <= 1);
         if (typeof st.lowMoraleDays !== 'number') st.lowMoraleDays = 0;
         if (typeof st.criticalMoraleDays !== 'number') st.criticalMoraleDays = 0;
         if (typeof st.lastPayRequestDay !== 'number') st.lastPayRequestDay = 0;
