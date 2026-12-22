@@ -3489,21 +3489,280 @@
   const STAFF_MORALE_CRITICAL_THRESHOLD = 20;
   const staffRuntimeTargets = new WeakMap();
   const visitorActiveService = new WeakMap();
+  const activeRosterWageDragIds = new Set();
+  const deferredRosterSyncStaffIds = new Set();
+
+  function clearRosterInteractionState(staffId) {
+    if (typeof staffId === 'string') {
+      activeRosterWageDragIds.delete(staffId);
+      deferredRosterSyncStaffIds.delete(staffId);
+    } else {
+      activeRosterWageDragIds.clear();
+      deferredRosterSyncStaffIds.clear();
+    }
+  }
+
+  function getStaffProgressViewModel(st) {
+    const xpInfo = StaffSystem && typeof StaffSystem.getXpProgress === 'function'
+      ? StaffSystem.getXpProgress(st)
+      : { level: st.level || 1, xp: st.xp || 0, nextThreshold: 100, pct: 0, isMaxLevel: (st.level || 1) >= 5 };
+    const jobsToday = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
+      ? StaffSystem.sanitizeJobCount(st.jobsToday)
+      : Math.max(0, Math.floor(Number(st.jobsToday) || 0));
+    const totalJobs = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
+      ? StaffSystem.sanitizeJobCount(st.totalJobs)
+      : Math.max(0, Math.floor(Number(st.totalJobs) || 0));
+    const safeName = st && st.name ? String(st.name) : 'Staff';
+    const xpTitleText = xpInfo.isMaxLevel ? 'Level 5 • Max Level' : `XP to Lvl ${xpInfo.level + 1}`;
+    const xpBadgeText = xpInfo.isMaxLevel ? `MAX LEVEL (${xpInfo.xp} XP)` : `${xpInfo.xp} / ${xpInfo.nextThreshold} XP`;
+    const xpRosterTextHtml = xpInfo.isMaxLevel
+      ? `<strong>Lvl 5 • Max Level</strong> (${xpInfo.xp} XP)`
+      : `XP: <strong>${xpInfo.xp} / ${xpInfo.nextThreshold}</strong> to Lvl ${xpInfo.level + 1}`;
+    const xpAriaLabel = `Work experience progress for ${safeName}`;
+    const xpAriaMax = xpInfo.isMaxLevel ? 700 : (xpInfo.nextThreshold || 100);
+    const xpAriaValueText = xpInfo.isMaxLevel
+      ? `Level 5 max level (${xpInfo.xp} XP)`
+      : `${xpInfo.xp} of ${xpInfo.nextThreshold} XP toward Level ${xpInfo.level + 1}`;
+    return {
+      xpInfo,
+      jobsToday,
+      totalJobs,
+      xpTitleText,
+      xpBadgeText,
+      xpRosterTextHtml,
+      xpAriaLabel,
+      xpAriaMax,
+      xpAriaValueText
+    };
+  }
+
+  function renderSharedMoraleBarHtml(morale, mState, staffName) {
+    const safePct = Math.round(clampPct(morale));
+    const safeName = escapeHtml(staffName || 'Staff');
+    const safeLbl = escapeHtml(mState.label || 'Morale');
+    return `<div class="morale-bar-wrap" role="progressbar" aria-label="Morale for ${safeName}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${safePct}" aria-valuetext="${safePct}% ${safeLbl}"><div class="morale-bar-fill ${escapeHtml(mState.cls)}" style="width:${safePct}%"></div></div>`;
+  }
+
+  function renderSharedMoraleTrendHtml(trend, attr) {
+    if (!trend) return '';
+    const summaryText = trend.summary || trend.label || 'Tracking';
+    const barsHtml = trend.bars.length > 0
+      ? `<div class="morale-trend-bars" role="img" aria-label="7-day morale trend: ${escapeHtml(summaryText)}">${trend.bars.map((b) =>
+          `<span class="morale-trend-bar ${escapeHtml(b.cls)}" style="height:${Math.max(18, Math.round(b.morale))}%" title="Day ${b.day}: ${b.morale}%" aria-hidden="true"></span>`
+        ).join('')}</div>`
+      : `<span class="morale-trend-summary">${escapeHtml(summaryText)}</span>`;
+    return `<div class="morale-trend-row" ${attr} data-trend-dir="${escapeHtml(trend.direction)}">
+      <span>Trend: <span class="pill-badge ${escapeHtml(trend.cls)}">${escapeHtml(trend.arrow)} ${escapeHtml(trend.label)}</span></span>
+      ${barsHtml}
+    </div>`;
+  }
+
+  function renderSharedTrainingPreviewHtml(trainPreview, attr, compact = false) {
+    if (!trainPreview) return '';
+    const heading = compact
+      ? `<div><strong>Train Lvl ${trainPreview.currentLevel} → Lvl ${trainPreview.nextLevel}:</strong> Cost $${trainPreview.trainingCost} • Market wage $${trainPreview.currentMarketWage} → $${trainPreview.nextMarketWage}/day</div>`
+      : `<div><strong>Training Preview:</strong> Lvl ${trainPreview.currentLevel} → Lvl ${trainPreview.nextLevel} • Cost: <strong>$${trainPreview.trainingCost}</strong></div>
+          <div>Market Wage: $${trainPreview.currentMarketWage}/day → $${trainPreview.nextMarketWage}/day</div>`;
+    const note = trainPreview.hasCustomWage
+      ? `<div class="staff-train-preview-note">Custom wage preserved ($${trainPreview.customWagePreservedValue}/day) — training does not change actual custom pay.</div>`
+      : compact
+        ? `<div class="staff-train-preview-note">Standard pay tracks market wage ($${trainPreview.nextMarketWage}/day after training).</div>`
+        : `<div class="staff-train-preview-note">Standard pay updates with market wage ($${trainPreview.nextMarketWage}/day).</div>`;
+    return `<div class="staff-train-preview" ${attr}>${heading}${note}</div>`;
+  }
+
+  function renderSharedPayClarityHtml(paySummary, attr) {
+    if (!paySummary) return '';
+    return `<div class="staff-pay-clarity" ${attr} data-pay-band="${escapeHtml(paySummary.band)}">
+      <div>${escapeHtml(paySummary.comparisonText)}</div>
+      <div class="staff-pay-clarity-note">${escapeHtml(paySummary.moraleNote)}</div>
+      ${paySummary.declinedNote ? `<div class="staff-declined-note">• ${escapeHtml(paySummary.declinedNote)}</div>` : ''}
+    </div>`;
+  }
+
+  function findVisibleRosterCard(staffId) {
+    if (state.activeModal !== 'staffRoster') return null;
+    if ((uiFilters.staffTab || 'roster') !== 'roster') return null;
+    const modalBody = document.getElementById('modal-body');
+    if (!modalBody) return null;
+    const cards = modalBody.querySelectorAll('[data-staff-card]');
+    for (const card of cards) {
+      if (card.dataset && card.dataset.staffCard === staffId) return card;
+    }
+    return null;
+  }
+
+  function syncLiveStaffProgressUI(park, st, xpRes) {
+    if (!park || park !== activePark() || !st || !st.id) return;
+    const liveSt = Array.isArray(park.staff) ? park.staff.find((x) => x.id === st.id) : null;
+    if (!liveSt) {
+      clearRosterInteractionState(st.id);
+      return;
+    }
+
+    const vm = getStaffProgressViewModel(liveSt);
+    const leveledUp = Boolean(xpRes && xpRes.leveledUp);
+
+    // 1. Live update for open Staff Inspector showing this exact employee
+    if (state.inspector && state.inspector.kind === 'staff' && state.inspector.id === liveSt.id) {
+      const inspCard = document.getElementById('inspector-card');
+      if (inspCard && !inspCard.classList.contains('hidden')) {
+        if (leveledUp) {
+          renderInspector();
+        } else {
+          const xpHeading = document.getElementById('insp-xp-heading');
+          if (xpHeading) xpHeading.textContent = vm.xpTitleText;
+          const xpLabel = document.getElementById('insp-xp-label');
+          if (xpLabel) {
+            xpLabel.textContent = vm.xpBadgeText;
+            xpLabel.className = `pill-badge ${vm.xpInfo.isMaxLevel ? 'gold' : 'sky'}`;
+          }
+          const xpWrap = document.getElementById('insp-xp-bar-wrap');
+          if (xpWrap) {
+            xpWrap.setAttribute('aria-valuenow', String(vm.xpInfo.xp));
+            xpWrap.setAttribute('aria-valuemax', String(vm.xpAriaMax));
+            xpWrap.setAttribute('aria-valuetext', vm.xpAriaValueText);
+          }
+          const xpBar = document.getElementById('insp-xp-bar');
+          if (xpBar) {
+            xpBar.style.width = `${vm.xpInfo.pct}%`;
+            xpBar.classList.toggle('max', vm.xpInfo.isMaxLevel);
+          }
+          const jobsTodayEl = document.getElementById('insp-jobs-today');
+          if (jobsTodayEl) jobsTodayEl.textContent = String(vm.jobsToday);
+          const totalJobsEl = document.getElementById('insp-total-jobs');
+          if (totalJobsEl) totalJobsEl.textContent = String(vm.totalJobs);
+        }
+      }
+    }
+
+    // 2. Targeted in-place update for visible Staff Roster card (never rebuilds the full Roster)
+    const rosterCard = findVisibleRosterCard(liveSt.id);
+    if (!rosterCard) return;
+
+    const xpTextEl = rosterCard.querySelector('[data-staff-xp-text]');
+    if (xpTextEl) xpTextEl.innerHTML = vm.xpRosterTextHtml;
+    const jobsEl = rosterCard.querySelector('[data-staff-jobs]');
+    if (jobsEl) jobsEl.textContent = `Jobs: ${vm.jobsToday} today • ${vm.totalJobs} lifetime`;
+    const xpWrapEl = rosterCard.querySelector('[data-staff-xp-wrap]');
+    if (xpWrapEl) {
+      xpWrapEl.setAttribute('aria-valuenow', String(vm.xpInfo.xp));
+      xpWrapEl.setAttribute('aria-valuemax', String(vm.xpAriaMax));
+      xpWrapEl.setAttribute('aria-valuetext', vm.xpAriaValueText);
+    }
+    const xpBarEl = rosterCard.querySelector('[data-staff-xp-bar]');
+    if (xpBarEl) {
+      xpBarEl.style.width = `${vm.xpInfo.pct}%`;
+      xpBarEl.classList.toggle('max', vm.xpInfo.isMaxLevel);
+    }
+
+    if (!leveledUp) return;
+
+    const staffHelpers = { staffUpgradeCost, staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage };
+    const r = CATALOG.STAFF_ROLES[liveSt.role] || CATALOG.STAFF_ROLES.SCOOPER;
+    const pay = evaluateStaffPay(liveSt);
+    const minW = staffMinWage(liveSt);
+    const maxW = staffMaxWage(liveSt);
+    const spdPct = Math.round((staffEfficiencyMultiplier(liveSt) - 1) * 100);
+    const trainCost = staffUpgradeCost(liveSt.role, liveSt.level);
+    const trainPreview = StaffSystem && typeof StaffSystem.buildTrainingPreview === 'function'
+      ? StaffSystem.buildTrainingPreview(liveSt, staffHelpers)
+      : null;
+    const tenureInfo = StaffSystem && typeof StaffSystem.getTenureInfo === 'function'
+      ? StaffSystem.getTenureInfo(liveSt, state.dayNumber)
+      : null;
+    const paySummary = StaffSystem && typeof StaffSystem.getPaySatisfactionSummary === 'function'
+      ? StaffSystem.getPaySatisfactionSummary(liveSt, staffHelpers)
+      : null;
+    const safeStaffId = escapeHtml(liveSt.id);
+
+    const lvlBadge = rosterCard.querySelector('[data-staff-level-badge]');
+    if (lvlBadge) lvlBadge.textContent = `Lvl ${liveSt.level}`;
+    const metaEl = rosterCard.querySelector('[data-staff-meta]');
+    if (metaEl) {
+      const tenureLabel = tenureInfo ? tenureInfo.durationLabel : `${Math.max(0, state.dayNumber - (liveSt.hiredDay || 1))} completed days`;
+      metaEl.textContent = `${r.name} • ${tenureLabel} • Speed ${spdPct >= 0 ? '+' : ''}${spdPct}% • Pay: ${paySummary ? paySummary.shortLabel : pay.label}`;
+    }
+    const previewSlot = rosterCard.querySelector('[data-staff-train-preview-slot]');
+    if (previewSlot) {
+      previewSlot.innerHTML = renderSharedTrainingPreviewHtml(trainPreview, `data-train-preview="${safeStaffId}"`, true);
+    }
+    const payClaritySlot = rosterCard.querySelector('[data-staff-pay-clarity-slot]');
+    if (payClaritySlot) {
+      payClaritySlot.innerHTML = renderSharedPayClarityHtml(paySummary, `data-pay-clarity="${safeStaffId}"`);
+    }
+
+    // Protect active wage slider drags & focused slider interactions from being overwritten mid-drag
+    const slider = rosterCard.querySelector('[data-wage-range]');
+    const sliderBusy = activeRosterWageDragIds.has(liveSt.id) || (slider && document.activeElement === slider);
+    if (sliderBusy) {
+      deferredRosterSyncStaffIds.add(liveSt.id);
+    } else {
+      const wPct = Math.round(clampPct(((pay.paid - minW) / Math.max(1, maxW - minW)) * 100));
+      const wageReadout = rosterCard.querySelector('[data-wage-readout]');
+      if (wageReadout) {
+        wageReadout.textContent = `$${pay.paid}/day`;
+        wageReadout.style.color = pay.cls === 'coral' ? '#fca5a5' : pay.cls === 'gold' ? '#fde68a' : '#86efac';
+      }
+      const wageMarketNote = rosterCard.querySelector('[data-wage-market-note]');
+      if (wageMarketNote) {
+        wageMarketNote.textContent = `(${paySummary && paySummary.hasCustomWage ? 'Custom' : 'Standard'} • Market $${pay.fair})`;
+      }
+      const wageBounds = rosterCard.querySelector('[data-wage-bounds]');
+      if (wageBounds) {
+        wageBounds.textContent = `$${minW}–$${maxW}`;
+      }
+      if (slider) {
+        slider.min = String(minW);
+        slider.max = String(maxW);
+        slider.value = String(pay.paid);
+        slider.classList.toggle('warn', pay.tier === 'UNDERPAID');
+        if (slider.style && typeof slider.style.setProperty === 'function') {
+          slider.style.setProperty('--pct', `${wPct}%`);
+        }
+      }
+      const modalSub = document.getElementById('modal-sub');
+      if (modalSub) {
+        const dailyWages = park.staff.reduce((sum, e) => sum + staffEffectiveWage(e), 0);
+        const pendingReqs = park.staff.filter((e) => !!e.pendingPayRequest).length;
+        modalSub.textContent = `${park.staff.length} staff • $${dailyWages}/day payroll${pendingReqs > 0 ? ` • ${pendingReqs} pay request(s)` : ''}`;
+      }
+    }
+
+    // Protect focused Train button from detachment/focus loss when leveling up
+    const trainSlot = rosterCard.querySelector('[data-staff-train-slot]');
+    if (trainSlot) {
+      const existingTrainBtn = trainSlot.querySelector('[data-train-e]');
+      if (liveSt.level < 5) {
+        if (existingTrainBtn) {
+          existingTrainBtn.textContent = `⬆ $${trainCost}`;
+          existingTrainBtn.disabled = false;
+        }
+      } else if (existingTrainBtn && document.activeElement === existingTrainBtn) {
+        existingTrainBtn.textContent = '★ MAX';
+        existingTrainBtn.setAttribute('aria-disabled', 'true');
+        existingTrainBtn.setAttribute('aria-label', `${liveSt.name} reached maximum level 5`);
+        deferredRosterSyncStaffIds.add(liveSt.id);
+      } else {
+        trainSlot.innerHTML = '<span class="fg-max-pill">★ MAX</span>';
+      }
+    }
+  }
 
   function clearVisitorActiveService(v) {
     if (v && typeof v === 'object') visitorActiveService.delete(v);
   }
 
   function recordStaffJobCompletion(park, st, jobType) {
-    if (!st || !StaffSystem || typeof StaffSystem.awardWorkXp !== 'function') return null;
+    if (!park || !st || !StaffSystem || typeof StaffSystem.awardWorkXp !== 'function') return null;
+    if (!Array.isArray(park.staff) || !park.staff.some((x) => x.id === st.id)) return null;
     const res = StaffSystem.awardWorkXp(st, jobType, state.dayNumber);
-    if (res && res.leveledUp) {
+    if (!res) return null;
+    if (res.leveledUp) {
       addPopup(park, st.fx, st.fy, `⭐ Lvl ${res.nextLevel}!`, '#f4b942');
       showToast(`${st.name} reached Level ${res.nextLevel} through work experience!`);
-      if (state.inspector && state.inspector.kind === 'staff' && state.inspector.id === st.id) {
-        renderInspector();
-      }
     }
+    syncLiveStaffProgressUI(park, st, res);
     return res;
   }
 
@@ -6636,19 +6895,6 @@
       });
     };
 
-    const renderStaffMoraleTrendHtml = (trend, attr) => {
-      if (!trend) return '';
-      const barsHtml = trend.bars.length > 0
-        ? `<div class="morale-trend-bars" aria-label="7-day morale history">${trend.bars.map((b) =>
-            `<span class="morale-trend-bar ${escapeHtml(b.cls)}" style="height:${Math.max(18, Math.round(b.morale))}%" title="Day ${b.day}: ${b.morale}%"></span>`
-          ).join('')}</div>`
-        : `<span style="font-size:10.5px;opacity:0.85">${escapeHtml(trend.summary)}</span>`;
-      return `<div class="morale-trend-row" ${attr} data-trend-dir="${escapeHtml(trend.direction)}">
-        <span>Trend: <span class="pill-badge ${escapeHtml(trend.cls)}">${escapeHtml(trend.arrow)} ${escapeHtml(trend.label)}</span></span>
-        ${barsHtml}
-      </div>`;
-    };
-
     const renderStaffTenureHtml = (tenure, attr) => {
       if (!tenure) return '';
       const extraNext = !tenure.uncertain && tenure.highestMilestone !== null && tenure.nextMilestone !== null
@@ -6657,15 +6903,6 @@
       return `<div class="staff-tenure-row" ${attr} data-tenure-uncertain="${tenure.uncertain ? 'true' : 'false'}">
         <span>Tenure: <strong>${escapeHtml(tenure.durationLabel)}</strong>${extraNext ? ` • ${extraNext}` : ''}</span>
         <span class="pill-badge ${escapeHtml(tenure.milestoneCls)}">${escapeHtml(tenure.milestoneBadge)}</span>
-      </div>`;
-    };
-
-    const renderStaffPayClarityHtml = (paySummary, attr) => {
-      if (!paySummary) return '';
-      return `<div class="staff-pay-clarity" ${attr} data-pay-band="${escapeHtml(paySummary.band)}">
-        <div>${escapeHtml(paySummary.comparisonText)}</div>
-        <div class="staff-pay-clarity-note">${escapeHtml(paySummary.moraleNote)}</div>
-        ${paySummary.declinedNote ? `<div class="staff-declined-note">• ${escapeHtml(paySummary.declinedNote)}</div>` : ''}
       </div>`;
     };
 
@@ -6689,15 +6926,8 @@
       const mState = StaffSystem ? StaffSystem.getMoraleState(morale) : { label: morale >= 60 ? 'Satisfied' : 'Unhappy', cls: morale >= 60 ? 'green' : 'gold' };
       const trait = StaffSystem ? StaffSystem.getPersonality(st) : { label: 'Cheerful', color: '#4ade80' };
       const speedPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
-      const xpInfo = StaffSystem && typeof StaffSystem.getXpProgress === 'function'
-        ? StaffSystem.getXpProgress(st)
-        : { level: st.level || 1, xp: st.xp || 0, nextThreshold: 100, pct: 0, isMaxLevel: (st.level || 1) >= 5 };
-      const jobsToday = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
-        ? StaffSystem.sanitizeJobCount(st.jobsToday)
-        : Math.max(0, Math.floor(Number(st.jobsToday) || 0));
-      const totalJobs = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
-        ? StaffSystem.sanitizeJobCount(st.totalJobs)
-        : Math.max(0, Math.floor(Number(st.totalJobs) || 0));
+      const vm = getStaffProgressViewModel(st);
+      const { xpInfo, jobsToday, totalJobs } = vm;
       const staffHelpers = { staffUpgradeCost, staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage };
       const trainPreview = StaffSystem && typeof StaffSystem.buildTrainingPreview === 'function'
         ? StaffSystem.buildTrainingPreview(st, staffHelpers)
@@ -6725,25 +6955,25 @@
         </div>` : ''}
         <div class="ui-card">
           <div class="ui-row"><span>Morale</span><span class="pill-badge ${escapeHtml(mState.cls)}">${morale}% • ${escapeHtml(mState.label)}</span></div>
-          <div class="morale-bar-wrap"><div class="morale-bar-fill ${escapeHtml(mState.cls)}" style="width:${morale}%"></div></div>
-          ${renderStaffMoraleTrendHtml(moraleTrend, 'id="insp-morale-trend"')}
+          ${renderSharedMoraleBarHtml(morale, mState, st.name)}
+          ${renderSharedMoraleTrendHtml(moraleTrend, 'id="insp-morale-trend"')}
           ${renderStaffTenureHtml(tenureInfo, 'id="insp-tenure"')}
-          <div class="ui-row" style="margin-top:6px">
-            <span>${xpInfo.isMaxLevel ? 'Level 5 • Max Level' : `XP to Lvl ${xpInfo.level + 1}`}</span>
-            <span class="pill-badge ${xpInfo.isMaxLevel ? 'gold' : 'sky'}" id="insp-xp-label">${xpInfo.isMaxLevel ? `MAX LEVEL (${xpInfo.xp} XP)` : `${xpInfo.xp} / ${xpInfo.nextThreshold} XP`}</span>
+          <div class="ui-row staff-insp-xp-head" style="margin-top:6px">
+            <span id="insp-xp-heading">${escapeHtml(vm.xpTitleText)}</span>
+            <span class="pill-badge ${xpInfo.isMaxLevel ? 'gold' : 'sky'}" id="insp-xp-label">${escapeHtml(vm.xpBadgeText)}</span>
           </div>
-          <div class="xp-bar-wrap"><div class="xp-bar-fill ${xpInfo.isMaxLevel ? 'max' : ''}" id="insp-xp-bar" style="width:${xpInfo.pct}%"></div></div>
-          <div class="ui-row" style="margin-top:6px">
+          <div class="xp-bar-wrap" id="insp-xp-bar-wrap" role="progressbar" aria-label="${escapeHtml(vm.xpAriaLabel)}" aria-valuemin="0" aria-valuemax="${vm.xpAriaMax}" aria-valuenow="${xpInfo.xp}" aria-valuetext="${escapeHtml(vm.xpAriaValueText)}"><div class="xp-bar-fill ${xpInfo.isMaxLevel ? 'max' : ''}" id="insp-xp-bar" style="width:${xpInfo.pct}%"></div></div>
+          <div class="ui-row staff-insp-jobs-row" style="margin-top:6px">
             <span>Jobs Today: <strong id="insp-jobs-today">${jobsToday}</strong></span>
             <span>Lifetime Jobs: <strong id="insp-total-jobs">${totalJobs}</strong></span>
           </div>
           <div class="ui-row" style="margin-top:6px"><span>Daily Wage</span><span class="pill-badge ${escapeHtml(pay.cls)}">$${pay.paid}/day • ${escapeHtml(paySummary ? paySummary.shortLabel : pay.label)}</span></div>
-          <div class="ui-row">
+          <div class="ui-row staff-insp-wage-controls">
             <button class="ui-btn" id="insp-wage-dn">−$2</button>
             <button class="ui-btn" id="insp-wage-up">+$2</button>
             <span class="pill-badge sky">Speed ${speedPct >= 0 ? '+' : ''}${speedPct}%</span>
           </div>
-          ${renderStaffPayClarityHtml(paySummary, 'id="insp-pay-clarity"')}
+          ${renderSharedPayClarityHtml(paySummary, 'id="insp-pay-clarity"')}
           ${(!resignationGuidance || !resignationGuidance.active) && freshFactors.length > 0 ? `<div class="staff-factors-list">• ${freshFactors.map(escapeHtml).join(' • ')}</div>` : ''}
         </div>
         ${st.role === 'CLEANER' ? `<div class="ui-card"><strong>Ranger Duty</strong>
@@ -6752,14 +6982,8 @@
             <button class="ui-btn ${st.duty === 'REPAIRS' ? 'gold' : ''}" data-duty="REPAIRS">Repairs</button>
             <button class="ui-btn ${st.duty === 'CLEANING' ? 'primary' : ''}" data-duty="CLEANING">Cleaning</button>
           </div></div>` : ''}
-        ${trainPreview ? `<div class="staff-train-preview" id="insp-train-preview">
-          <div><strong>Training Preview:</strong> Lvl ${trainPreview.currentLevel} → Lvl ${trainPreview.nextLevel} • Cost: <strong>$${trainPreview.trainingCost}</strong></div>
-          <div>Market Wage: $${trainPreview.currentMarketWage}/day → $${trainPreview.nextMarketWage}/day</div>
-          ${trainPreview.hasCustomWage
-            ? `<div class="staff-train-preview-note">Custom wage preserved ($${trainPreview.customWagePreservedValue}/day) — training does not change actual custom pay.</div>`
-            : `<div class="staff-train-preview-note">Standard pay updates with market wage ($${trainPreview.nextMarketWage}/day).</div>`}
-        </div>` : ''}
-        <div class="ui-row">
+        ${renderSharedTrainingPreviewHtml(trainPreview, 'id="insp-train-preview"', false)}
+        <div class="ui-row staff-insp-actions">
           ${st.level < 5 ? `<button class="ui-btn gold" id="insp-train">⬆ Train ($${trainCost})</button>` : '<span class="pill-badge gold" id="insp-max-level">★ MAX LEVEL</span>'}
           <button class="ui-btn coral" id="insp-fire">Dismiss</button>
         </div>`;
@@ -6796,6 +7020,7 @@
       }
       document.getElementById('insp-fire').onclick = () => {
         park.staff = park.staff.filter((x) => x.id !== st.id);
+        clearRosterInteractionState(st.id);
         if (pendingPayRequestStaffId === st.id) pendingPayRequestStaffId = null;
         assignAttendants(park); state.inspector = null; saveState(true); updateHud(); renderInspector();
       };
@@ -6829,6 +7054,9 @@
     }
     if (Barkedore) Barkedore.closeAssistant();
     const prevModal = state.activeModal;
+    if (prevModal === 'staffRoster' || kind === 'staffRoster') {
+      clearRosterInteractionState();
+    }
     if (prevModal && prevModal !== kind) {
       if (prevModal === 'importConfirm') {
         pendingImportCandidate = null;
@@ -7207,15 +7435,8 @@
                 const trait = StaffSystem ? StaffSystem.getPersonality(st) : { label: 'Cheerful', color: '#4ade80' };
                 const spdPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
                 const trainCost = staffUpgradeCost(st.role, st.level);
-                const xpInfo = StaffSystem && typeof StaffSystem.getXpProgress === 'function'
-                  ? StaffSystem.getXpProgress(st)
-                  : { level: st.level || 1, xp: st.xp || 0, nextThreshold: 100, pct: 0, isMaxLevel: (st.level || 1) >= 5 };
-                const jobsToday = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
-                  ? StaffSystem.sanitizeJobCount(st.jobsToday)
-                  : Math.max(0, Math.floor(Number(st.jobsToday) || 0));
-                const totalJobs = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
-                  ? StaffSystem.sanitizeJobCount(st.totalJobs)
-                  : Math.max(0, Math.floor(Number(st.totalJobs) || 0));
+                const vm = getStaffProgressViewModel(st);
+                const { xpInfo, jobsToday, totalJobs } = vm;
                 const staffHelpers = { staffUpgradeCost, staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage };
                 const trainPreview = StaffSystem && typeof StaffSystem.buildTrainingPreview === 'function'
                   ? StaffSystem.buildTrainingPreview(st, staffHelpers)
@@ -7252,14 +7473,7 @@
                 const safeMorale = Math.round(clampPct(morale));
                 const safeWPct = Math.round(clampPct(wPct));
                 const rCol = roleColors[st.role] || '#4ade80';
-                const trendHtml = moraleTrend ? `<div class="morale-trend-row" data-morale-trend="${safeStaffId}" data-trend-dir="${escapeHtml(moraleTrend.direction)}">
-                  <span>Trend: <span class="pill-badge ${escapeHtml(moraleTrend.cls)}">${escapeHtml(moraleTrend.arrow)} ${escapeHtml(moraleTrend.label)}</span></span>
-                  ${moraleTrend.bars.length > 0
-                    ? `<div class="morale-trend-bars" aria-label="7-day morale history">${moraleTrend.bars.map((b) =>
-                        `<span class="morale-trend-bar ${escapeHtml(b.cls)}" style="height:${Math.max(18, Math.round(b.morale))}%" title="Day ${b.day}: ${b.morale}%"></span>`
-                      ).join('')}</div>`
-                    : `<span style="font-size:10.5px;opacity:0.85">${escapeHtml(moraleTrend.summary)}</span>`}
-                </div>` : '';
+                const trendHtml = renderSharedMoraleTrendHtml(moraleTrend, `data-morale-trend="${safeStaffId}"`);
                 const tenureHtml = tenureInfo ? `<div class="staff-tenure-row" data-tenure="${safeStaffId}" data-tenure-uncertain="${tenureInfo.uncertain ? 'true' : 'false'}">
                   <span>Tenure: <strong>${escapeHtml(tenureInfo.durationLabel)}</strong>${!tenureInfo.uncertain && tenureInfo.highestMilestone !== null && tenureInfo.nextMilestone !== null ? ` • <span style="font-size:10.5px;opacity:0.85">${escapeHtml(tenureInfo.nextLabel)}</span>` : ''}</span>
                   <span class="pill-badge ${escapeHtml(tenureInfo.milestoneCls)}">${escapeHtml(tenureInfo.milestoneBadge)}</span>
@@ -7271,46 +7485,36 @@
                     ${resignationGuidance.actions.length > 0 ? `<div class="staff-warning-detail"><strong>Next Step:</strong> ${resignationGuidance.actions.map(escapeHtml).join(' • ')}</div>` : ''}
                     ${resignationGuidance.recoveryNote ? `<div class="staff-warning-detail">${escapeHtml(resignationGuidance.recoveryNote)}</div>` : ''}
                   </div>` : '';
-                const payClarityHtml = paySummary ? `<div class="staff-pay-clarity" data-pay-clarity="${safeStaffId}" data-pay-band="${escapeHtml(paySummary.band)}">
-                  <div>${escapeHtml(paySummary.comparisonText)}</div>
-                  <div class="staff-pay-clarity-note">${escapeHtml(paySummary.moraleNote)}</div>
-                  ${paySummary.declinedNote ? `<div class="staff-declined-note">• ${escapeHtml(paySummary.declinedNote)}</div>` : ''}
-                </div>` : '';
+                const payClarityHtml = renderSharedPayClarityHtml(paySummary, `data-pay-clarity="${safeStaffId}"`);
                 return `
-                  <div class="fg-card ${(resignationGuidance && resignationGuidance.active) || st.pendingPayRequest ? 'warn' : ''}">
-                    <div class="fg-row">
-                      <div style="display:flex;align-items:center;gap:10px">
+                  <div class="fg-card ${(resignationGuidance && resignationGuidance.active) || st.pendingPayRequest ? 'warn' : ''}" data-staff-card="${safeStaffId}">
+                    <div class="fg-row staff-roster-head">
+                      <div class="staff-roster-identity">
                         <div class="fg-avatar-wrap" style="background:${rCol}22;color:${rCol};border-color:${rCol}66">${safeAvatar}</div>
-                        <div>
-                          <div class="fg-title">${safeStaffName} <span class="pill-badge sky">Lvl ${st.level}</span> <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${escapeHtml(trait.label)}</span> <span class="pill-badge ${escapeHtml(mState.cls)}">${escapeHtml(mState.label)} (${safeMorale}%)</span></div>
-                          <div class="fg-meta">${escapeHtml(r.name)} • ${escapeHtml(tenureInfo ? tenureInfo.durationLabel : `${Math.max(0, state.dayNumber - (st.hiredDay || 1))} completed days`)} • Speed ${spdPct >= 0 ? '+' : ''}${spdPct}% • Pay: ${escapeHtml(paySummary ? paySummary.shortLabel : pay.label)}</div>
-                          <div class="morale-bar-wrap"><div class="morale-bar-fill ${escapeHtml(mState.cls)}" style="width:${safeMorale}%"></div></div>
+                        <div class="staff-roster-body">
+                          <div class="fg-title">${safeStaffName} <span class="pill-badge sky" data-staff-level-badge>Lvl ${st.level}</span> <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${escapeHtml(trait.label)}</span> <span class="pill-badge ${escapeHtml(mState.cls)}">${escapeHtml(mState.label)} (${safeMorale}%)</span></div>
+                          <div class="fg-meta" data-staff-meta>${escapeHtml(r.name)} • ${escapeHtml(tenureInfo ? tenureInfo.durationLabel : `${Math.max(0, state.dayNumber - (st.hiredDay || 1))} completed days`)} • Speed ${spdPct >= 0 ? '+' : ''}${spdPct}% • Pay: ${escapeHtml(paySummary ? paySummary.shortLabel : pay.label)}</div>
+                          ${renderSharedMoraleBarHtml(safeMorale, mState, st.name)}
                           ${trendHtml}
                           ${tenureHtml}
                           <div class="staff-xp-row" data-xp-readout="${safeStaffId}">
-                            <span>${xpInfo.isMaxLevel ? `<strong>Lvl 5 • Max Level</strong> (${xpInfo.xp} XP)` : `XP: <strong>${xpInfo.xp} / ${xpInfo.nextThreshold}</strong> to Lvl ${xpInfo.level + 1}`}</span>
-                            <span>Jobs: ${jobsToday} today • ${totalJobs} lifetime</span>
+                            <span data-staff-xp-text>${vm.xpRosterTextHtml}</span>
+                            <span data-staff-jobs>Jobs: ${jobsToday} today • ${totalJobs} lifetime</span>
                           </div>
-                          <div class="xp-bar-wrap"><div class="xp-bar-fill ${xpInfo.isMaxLevel ? 'max' : ''}" style="width:${xpInfo.pct}%"></div></div>
+                          <div class="xp-bar-wrap" data-staff-xp-wrap role="progressbar" aria-label="${escapeHtml(vm.xpAriaLabel)}" aria-valuemin="0" aria-valuemax="${vm.xpAriaMax}" aria-valuenow="${xpInfo.xp}" aria-valuetext="${escapeHtml(vm.xpAriaValueText)}"><div class="xp-bar-fill ${xpInfo.isMaxLevel ? 'max' : ''}" data-staff-xp-bar style="width:${xpInfo.pct}%"></div></div>
                           <div style="font-size:11px;color:#cde4d4;margin-top:3px;font-style:italic">"${escapeHtml(taskNote)}"</div>
                           ${(!resignationGuidance || !resignationGuidance.active) && freshFactors.length > 0 ? `<div class="staff-factors-list">• ${freshFactors.map(escapeHtml).join(' • ')}</div>` : ''}
                         </div>
                       </div>
-                      <div style="display:flex;align-items:center;gap:6px">
-                        <button type="button" class="ui-btn" data-jump-e="${safeStaffId}" title="Jump to staff">🎯</button>
-                        ${st.level >= 5
+                      <div class="staff-roster-actions">
+                        <button type="button" class="ui-btn" data-jump-e="${safeStaffId}" title="Jump to staff" aria-label="Jump to ${safeStaffName}">🎯</button>
+                        <span data-staff-train-slot>${st.level >= 5
                           ? '<span class="fg-max-pill">★ MAX</span>'
-                          : `<button type="button" class="ui-btn gold" data-train-e="${safeStaffId}">⬆ $${trainCost}</button>`}
-                        <button type="button" class="ui-btn coral" data-fire-e="${safeStaffId}" title="Dismiss">✕</button>
+                          : `<button type="button" class="ui-btn gold" data-train-e="${safeStaffId}">⬆ $${trainCost}</button>`}</span>
+                        <button type="button" class="ui-btn coral" data-fire-e="${safeStaffId}" title="Dismiss" aria-label="Dismiss ${safeStaffName}">✕</button>
                       </div>
                     </div>
-                    ${trainPreview ? `
-                      <div class="staff-train-preview" data-train-preview="${safeStaffId}">
-                        <div><strong>Train Lvl ${trainPreview.currentLevel} → Lvl ${trainPreview.nextLevel}:</strong> Cost $${trainPreview.trainingCost} • Market wage $${trainPreview.currentMarketWage} → $${trainPreview.nextMarketWage}/day</div>
-                        ${trainPreview.hasCustomWage
-                          ? `<div class="staff-train-preview-note">Custom wage preserved ($${trainPreview.customWagePreservedValue}/day) — training does not change actual custom pay.</div>`
-                          : `<div class="staff-train-preview-note">Standard pay tracks market wage ($${trainPreview.nextMarketWage}/day after training).</div>`}
-                      </div>` : ''}
+                    <div data-staff-train-preview-slot>${renderSharedTrainingPreviewHtml(trainPreview, `data-train-preview="${safeStaffId}"`, true)}</div>
                     ${resignationHtml}
                     ${st.pendingPayRequest ? `
                       <div class="staff-alert-box payreq" data-payreq-box="${safeStaffId}">
@@ -7320,15 +7524,15 @@
                         </div>
                         <div style="font-size:11px;opacity:0.92">${escapeHtml(st.pendingPayRequest.reason)}</div>
                       </div>` : ''}
-                    <div class="fg-row" style="margin-top:4px">
-                      <span style="font-size:12px;font-weight:700">Daily Wage: <span data-wage-readout="${safeStaffId}" style="color:${pay.cls === 'coral' ? '#fca5a5' : pay.cls === 'gold' ? '#fde68a' : '#86efac'}">$${pay.paid}/day</span> <span class="fg-meta">(${paySummary && paySummary.hasCustomWage ? 'Custom' : 'Standard'} • Market $${pay.fair})</span></span>
-                      <span class="fg-meta">$${minW}–$${maxW}</span>
+                    <div class="fg-row staff-roster-wage-row" style="margin-top:4px">
+                      <span style="font-size:12px;font-weight:700">Daily Wage: <span data-wage-readout="${safeStaffId}" style="color:${pay.cls === 'coral' ? '#fca5a5' : pay.cls === 'gold' ? '#fde68a' : '#86efac'}">$${pay.paid}/day</span> <span class="fg-meta" data-wage-market-note>(${paySummary && paySummary.hasCustomWage ? 'Custom' : 'Standard'} • Market $${pay.fair})</span></span>
+                      <span class="fg-meta" data-wage-bounds>$${minW}–$${maxW}</span>
                     </div>
-                    ${payClarityHtml}
+                    <div data-staff-pay-clarity-slot>${payClarityHtml}</div>
                     <div class="fg-slider-wrap">
-                      <button type="button" class="fg-circle-step" data-wage-step="${safeStaffId}" data-delta="-2">−</button>
-                      <input type="range" class="fg-range ${pay.tier === 'UNDERPAID' ? 'warn' : ''}" data-wage-range="${safeStaffId}" min="${minW}" max="${maxW}" value="${pay.paid}" style="--pct:${safeWPct}%">
-                      <button type="button" class="fg-circle-step" data-wage-step="${safeStaffId}" data-delta="2">+</button>
+                      <button type="button" class="fg-circle-step" data-wage-step="${safeStaffId}" data-delta="-2" aria-label="Decrease daily wage for ${safeStaffName}">−</button>
+                      <input type="range" class="fg-range ${pay.tier === 'UNDERPAID' ? 'warn' : ''}" data-wage-range="${safeStaffId}" aria-label="Daily wage for ${safeStaffName}" min="${minW}" max="${maxW}" value="${pay.paid}" style="--pct:${safeWPct}%">
+                      <button type="button" class="fg-circle-step" data-wage-step="${safeStaffId}" data-delta="2" aria-label="Increase daily wage for ${safeStaffName}">+</button>
                     </div>
                     ${st.role === 'CLEANER' ? `
                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -7392,8 +7596,30 @@
         };
       });
       body.querySelectorAll('[data-wage-range]').forEach((inp) => {
+        const staffId = inp.dataset.wageRange;
+        const beginDrag = () => {
+          if (staffId) activeRosterWageDragIds.add(staffId);
+        };
+        const endDragAndFlush = () => {
+          if (!staffId) return;
+          activeRosterWageDragIds.delete(staffId);
+          if (deferredRosterSyncStaffIds.has(staffId) && document.activeElement !== inp) {
+            deferredRosterSyncStaffIds.delete(staffId);
+            const liveEmp = park.staff.find((x) => x.id === staffId);
+            if (liveEmp) syncLiveStaffProgressUI(park, liveEmp, { leveledUp: true });
+          }
+        };
+        inp.onpointerdown = beginDrag;
+        inp.onmousedown = beginDrag;
+        inp.ontouchstart = beginDrag;
+        inp.onfocus = beginDrag;
+        inp.onpointerup = endDragAndFlush;
+        inp.onmouseup = endDragAndFlush;
+        inp.ontouchend = endDragAndFlush;
+        inp.onblur = endDragAndFlush;
         inp.oninput = () => {
-          const e = park.staff.find((x) => x.id === inp.dataset.wageRange);
+          beginDrag();
+          const e = park.staff.find((x) => x.id === staffId);
           if (!e) return;
           const minW = staffMinWage(e);
           const maxW = staffMaxWage(e);
@@ -7407,7 +7633,8 @@
           if (readout) readout.textContent = `$${nextW}/day`;
         };
         inp.onchange = () => {
-          const e = park.staff.find((x) => x.id === inp.dataset.wageRange);
+          clearRosterInteractionState(staffId);
+          const e = park.staff.find((x) => x.id === staffId);
           if (e) {
             e.customWage = Math.max(staffMinWage(e), Math.min(staffMaxWage(e), Number(inp.value)));
             checkAutoSatisfyPayRequest(park, e);
@@ -7422,8 +7649,16 @@
         };
       });
       body.querySelectorAll('[data-train-e]').forEach((b) => {
+        const staffId = b.dataset.trainE;
+        b.onblur = () => {
+          if (staffId && deferredRosterSyncStaffIds.has(staffId)) {
+            deferredRosterSyncStaffIds.delete(staffId);
+            const liveEmp = park.staff.find((x) => x.id === staffId);
+            if (liveEmp) syncLiveStaffProgressUI(park, liveEmp, { leveledUp: true });
+          }
+        };
         b.onclick = () => {
-          const e = park.staff.find((x) => x.id === b.dataset.trainE);
+          const e = park.staff.find((x) => x.id === staffId);
           if (!e || e.level >= 5) return;
           const cost = staffUpgradeCost(e.role, e.level);
           if (state.cash < cost) return showToast(`Need $${cost}!`);
@@ -7440,6 +7675,7 @@
         b.onclick = () => {
           const fireId = b.dataset.fireE;
           park.staff = park.staff.filter((x) => x.id !== fireId);
+          clearRosterInteractionState(fireId);
           if (state.inspector && state.inspector.kind === 'staff' && state.inspector.id === fireId) {
             state.inspector = null;
             renderInspector();
@@ -8839,6 +9075,9 @@
       resumeFromDecisionModal();
     }
     const closingModal = state.activeModal;
+    if (closingModal === 'staffRoster') {
+      clearRosterInteractionState();
+    }
     state.activeModal = null;
     if (MENU_PAUSE_MODALS.has(closingModal)) {
       PauseManager.exitMenuPause();

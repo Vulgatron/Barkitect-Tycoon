@@ -2806,9 +2806,10 @@ div.build-card:active {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  row-gap: 3px;
+  column-gap: 10px;
   font-size: 11px;
-  color: #cde4d4;
+  color: #d6ede0;
   margin-top: 5px;
   flex-wrap: wrap;
 }
@@ -2833,6 +2834,41 @@ div.build-card:active {
   background: #f4b942;
 }
 
+.staff-roster-head {
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.staff-roster-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.staff-roster-body {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.staff-roster-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.staff-insp-xp-head,
+.staff-insp-jobs-row,
+.staff-insp-wage-controls,
+.staff-insp-actions,
+.staff-roster-wage-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  column-gap: 8px;
+}
+
 .staff-train-preview {
   margin-top: 6px;
   padding: 7px 9px;
@@ -2840,7 +2876,7 @@ div.build-card:active {
   background: rgba(244, 185, 66, 0.10);
   border: 1px solid rgba(244, 185, 66, 0.35);
   font-size: 11px;
-  line-height: 1.4;
+  line-height: 1.42;
   color: #eefaf2;
   display: flex;
   flex-direction: column;
@@ -2857,7 +2893,7 @@ div.build-card:active {
   padding: 8px 10px;
   border-radius: 10px;
   font-size: 11.5px;
-  line-height: 1.35;
+  line-height: 1.38;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2884,12 +2920,12 @@ div.build-card:active {
 .staff-warning-detail {
   font-size: 11px;
   line-height: 1.38;
-  opacity: 0.95;
+  opacity: 0.96;
 }
 
 .staff-factors-list {
   font-size: 10.5px;
-  color: var(--text-secondary);
+  color: #b7d4c2;
   margin-top: 3px;
 }
 
@@ -2897,10 +2933,17 @@ div.build-card:active {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  column-gap: 8px;
   margin-top: 5px;
   font-size: 11px;
-  color: var(--text-secondary);
+  color: #cde4d4;
+}
+
+.morale-trend-summary {
+  font-size: 10.5px;
+  color: #b7d4c2;
 }
 
 .morale-trend-bars {
@@ -2911,7 +2954,7 @@ div.build-card:active {
   padding: 2px 5px;
   border-radius: 6px;
   background: rgba(15, 29, 23, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.10);
 }
 
 .morale-trend-bar {
@@ -2931,21 +2974,22 @@ div.build-card:active {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px;
+  row-gap: 4px;
+  column-gap: 6px;
   margin-top: 5px;
   font-size: 11px;
-  color: #cde4d4;
+  color: #d6ede0;
 }
 
 .staff-pay-clarity {
   margin-top: 4px;
   font-size: 11px;
-  line-height: 1.38;
-  color: #cde4d4;
+  line-height: 1.4;
+  color: #d6ede0;
 }
 
 .staff-pay-clarity-note {
-  color: var(--text-secondary);
+  color: #b7d4c2;
   font-size: 10.5px;
 }
 
@@ -3017,6 +3061,34 @@ div.build-card:active {
   }
   .inspector-card {
     right: calc(var(--safe-right) + 6px);
+  }
+  .staff-roster-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .staff-roster-actions {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .staff-roster-actions .ui-btn,
+  .staff-insp-actions .ui-btn,
+  .staff-insp-wage-controls .ui-btn {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+  .staff-xp-row,
+  .morale-trend-row,
+  .staff-tenure-row {
+    row-gap: 4px;
+    column-gap: 8px;
+  }
+  .staff-train-preview {
+    padding: 6px 8px;
+    line-height: 1.44;
   }
   .chip {
     padding: 4px 6px;
