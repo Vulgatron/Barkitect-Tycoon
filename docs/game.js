@@ -3754,7 +3754,7 @@
   }
 
   function recordStaffJobCompletion(park, st, jobType) {
-    if (!park || !st || !StaffSystem || typeof StaffSystem.awardWorkXp !== 'function') return null;
+    if (!park || park !== activePark() || !st || !StaffSystem || typeof StaffSystem.awardWorkXp !== 'function') return null;
     if (!Array.isArray(park.staff) || !park.staff.some((x) => x.id === st.id)) return null;
     const res = StaffSystem.awardWorkXp(st, jobType, state.dayNumber);
     if (!res) return null;

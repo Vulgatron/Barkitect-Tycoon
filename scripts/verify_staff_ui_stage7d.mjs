@@ -720,3 +720,75 @@ test('S7D-10: Save schema v2, service worker v56 parity, and excluded mechanics 
   assert.deepEqual(Array.from(B.StaffSystem.STAFF_XP_THRESHOLDS), [0, 100, 250, 450, 700]);
   assert.equal(B.StaffSystem.STAFF_MAX_XP, 700);
 });
+
+test('S7D-11: Inactive-park completion callbacks award no XP, no job counts, and no UI updates while active-park completion works normally', () => {
+  const env = createGameEnv();
+  const { document, hooks } = env;
+  const activePark = setupOpenPark(env);
+  const state = hooks.getState();
+
+  const otherParkId = Object.keys(state.parks || {}).find((id) => id !== state.activeParkId);
+  const inactivePark = otherParkId
+    ? state.parks[otherParkId]
+    : { id: 'INACTIVE_PARK', staff: [], popups: [], structures: [], litter: [], visitors: [] };
+  if (!Array.isArray(inactivePark.staff)) inactivePark.staff = [];
+  if (!Array.isArray(inactivePark.popups)) inactivePark.popups = [];
+  assert.notStrictEqual(inactivePark, activePark, 'Test requires a distinct non-active park instance');
+
+  // Place a staff member near level-up in the non-active park and another active employee in the active park
+  const inactiveEmp = makeStaff({
+    id: 'st_inactive_1',
+    name: 'Waffles',
+    role: 'CLEANER',
+    level: 1,
+    xp: 95,
+    jobsToday: 2,
+    totalJobs: 7
+  });
+  inactivePark.staff.push(inactiveEmp);
+
+  const activeEmp = makeStaff({
+    id: 'st_active_1',
+    name: 'Clover',
+    role: 'SCOOPER',
+    level: 1,
+    xp: 20,
+    jobsToday: 1,
+    totalJobs: 4
+  });
+  activePark.staff.push(activeEmp);
+
+  hooks.setInspector({ kind: 'staff', id: activeEmp.id });
+  hooks.renderInspector();
+  hooks.openModal('staffRoster');
+
+  const inspXpBefore = document.getElementById('insp-xp-label').textContent;
+  const inspTodayBefore = document.getElementById('insp-jobs-today').textContent;
+  const rosterCardBefore = document.querySelector('[data-staff-card="st_active_1"]').innerHTML;
+  const popupsBefore = inactivePark.popups.length;
+
+  // Late callback targeting the non-active park must be rejected before awardWorkXp()
+  const staleRes = hooks.recordStaffJobCompletion(inactivePark, inactiveEmp, 'REPAIR');
+  assert.equal(staleRes, null, 'Inactive-park completion must return null');
+  assert.equal(inactiveEmp.xp, 95, 'Inactive-park employee must receive 0 XP');
+  assert.equal(inactiveEmp.level, 1, 'Inactive-park employee must not level up');
+  assert.equal(inactiveEmp.jobsToday, 2, 'Inactive-park employee jobsToday must not increment');
+  assert.equal(inactiveEmp.totalJobs, 7, 'Inactive-park employee totalJobs must not increment');
+  assert.equal(inactivePark.popups.length, popupsBefore, 'Inactive-park callback must not add popups');
+  assert.equal(document.getElementById('insp-xp-label').textContent, inspXpBefore, 'Open Inspector must remain untouched');
+  assert.equal(document.getElementById('insp-jobs-today').textContent, inspTodayBefore);
+  assert.equal(document.querySelector('[data-staff-card="st_active_1"]').innerHTML, rosterCardBefore, 'Open Roster must remain untouched');
+
+  // Active-park job completion continues to work normally and updates both Inspector and Roster live
+  const activeRes = hooks.recordStaffJobCompletion(activePark, activeEmp, 'LITTER');
+  assert.ok(activeRes && activeRes.awarded === true && activeRes.xpAdded === 5 && !activeRes.leveledUp);
+  assert.equal(activeEmp.xp, 25);
+  assert.equal(activeEmp.jobsToday, 2);
+  assert.equal(activeEmp.totalJobs, 5);
+  assert.equal(document.getElementById('insp-xp-label').textContent, '25 / 100 XP');
+  assert.equal(document.getElementById('insp-jobs-today').textContent, '2');
+  assert.equal(document.getElementById('insp-total-jobs').textContent, '5');
+  assert.match(document.querySelector('[data-staff-card="st_active_1"] [data-staff-xp-text]').textContent, /25 \/ 100/);
+  assert.equal(document.querySelector('[data-staff-card="st_active_1"] [data-staff-jobs]').textContent, 'Jobs: 2 today • 5 lifetime');
+});
+
