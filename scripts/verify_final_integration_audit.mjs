@@ -746,6 +746,28 @@ test('INT-3: Staff wages, raises & resignations stay synchronized with payroll a
   const park = qa.activePark();
   st.cash = 3000;
 
+  // Track exact quarter-by-quarter payroll synchronization as live staff levels/wages evolve (including Stage 7B work XP)
+  function advanceDayTrackingExactPayroll(dt = 0.25) {
+    const startDay = st.dayNumber;
+    if (st.simSpeed === 0) st.simSpeed = 1;
+    let expectedWages = 0;
+    let lastQ = park.payrollQuartersPaidToday || 0;
+    let ticks = 0;
+    while (st.dayNumber === startDay && ticks < 600) {
+      const liveDailySum = park.staff.reduce((sum, e) => sum + qa.staffEffectiveWage(e), 0);
+      qa.simulateTick(dt);
+      const curQ = st.dayNumber === startDay ? (park.payrollQuartersPaidToday || 0) : 4;
+      for (let q = lastQ; q < curQ; q++) {
+        const base = Math.floor(liveDailySum / 4);
+        const rem = liveDailySum % 4;
+        expectedWages += liveDailySum > 0 ? (base + (q < rem ? 1 : 0)) : 0;
+      }
+      lastQ = curQ;
+      ticks++;
+    }
+    return expectedWages;
+  }
+
   // Ensure we have 1 attendant assigned to Treat Stand or Puppy Slide
   const att = park.staff.find((e) => e.role === 'ATTENDANT');
   assert.ok(att && att.assignedStructureId, 'Initial attendant must be assigned to a paid structure');
@@ -753,18 +775,18 @@ test('INT-3: Staff wages, raises & resignations stay synchronized with payroll a
   const assignedStruct = park.structures.find((s) => s.id === assignedStructId);
   assert.equal(assignedStruct.assignedAttendantId, att.id);
 
-  // Give custom raise and verify payroll matches exact new wage
+  // Give custom raise and verify payroll matches exact quarter-synchronized live wage sum (including customWage)
+  const attWageBeforeRaise = qa.staffEffectiveWage(att);
   att.customWage = 95;
-  const expectedDailyWages = park.staff.reduce((sum, e) => sum + qa.staffEffectiveWage(e), 0);
-  env.advanceOneDay(0.25);
-  assert.equal(park.payrollLog[0].wages, expectedDailyWages, 'Day payroll log must exactly match updated custom wage sum');
+  assert.ok(qa.staffEffectiveWage(att) > attWageBeforeRaise, 'Custom raise must increase effective wage');
+  const expectedDailyWages = advanceDayTrackingExactPayroll(0.25);
+  assert.equal(park.payrollLog[0].wages, expectedDailyWages, 'Day payroll log must exactly match quarter-synchronized updated custom wage sum');
 
   // Drive attendant to critical morale resignation (requires >= 2 days after warning with criticalMoraleDays >= 2)
   att.morale = 5;
   att.criticalMoraleDays = 5;
   att.resignationWarningDay = Math.max(1, st.dayNumber - 2);
   att.customWage = 10;
-  const wagesWithoutAtt = park.staff.filter((e) => e.id !== att.id).reduce((sum, e) => sum + qa.staffEffectiveWage(e), 0);
   env.advanceOneDay(0.25);
   if (park.staff.find((e) => e.id === att.id)) {
     att.morale = 5;
@@ -775,9 +797,10 @@ test('INT-3: Staff wages, raises & resignations stay synchronized with payroll a
   assert.equal(stillThere, undefined, 'Sustained critical morale after warning must trigger resignation');
   assert.equal(assignedStruct.assignedAttendantId, null, 'Resigned attendant must be cleared from assigned structure');
 
-  // Next day payroll must immediately reflect wages without the departed attendant
-  env.advanceOneDay(0.25);
-  assert.equal(park.payrollLog[0].wages, wagesWithoutAtt, 'Next day payroll must drop by exact departed attendant wage');
+  // Next day payroll must immediately reflect only remaining staff without the departed attendant
+  const expectedWagesWithoutAtt = advanceDayTrackingExactPayroll(0.25);
+  assert.equal(park.payrollLog[0].wages, expectedWagesWithoutAtt, 'Next day payroll must exactly match remaining staff wages without departed attendant');
+  assert.equal(park.payrollLog[0].note.includes(att.name), false, 'Departed attendant must not appear in next day payroll breakdown');
 });
 
 test('INT-4: Moving and rotating structures updates footprints, collision maps & preserves enclosure validity', () => {

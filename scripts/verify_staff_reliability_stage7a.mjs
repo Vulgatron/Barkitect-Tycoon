@@ -600,7 +600,7 @@ test('S7A-9. [S7-B11] Fallback evaluateWeeklyStaffFeedback retains up to 48 feed
   assert.equal(park.staffFeedbackLog.length, 48, 'Fallback feedback log must retain exactly 48 entries');
 });
 
-test('S7A-10. Save compatibility (SCHEMA_VERSION=2, zero runtime target or XP/loyalty leakage) and root/docs SW v54 parity', () => {
+test('S7A-10. Save compatibility (SCHEMA_VERSION=2, zero runtime target or Stage 7C loyalty leakage, exact Stage 7B persistent keys only) and root/docs SW v55 parity', () => {
   const env = createGameEnv();
   const park = setupOpenPark(env);
   const { hooks, B } = env;
@@ -625,15 +625,34 @@ test('S7A-10. Save compatibility (SCHEMA_VERSION=2, zero runtime target or XP/lo
   assert.equal(parsed.schemaVersion, 2);
   const savedStaff = parsed.data.parks[hooks.getState().activeParkId].staff;
   assert.equal(savedStaff.length, 2);
+
+  // Strict schema key allowlist: Stage 7A canonical sanitizeStaff keys + exactly the 4 Stage 7B persistent fields
+  const allowedStaffKeys = new Set([
+    'id', 'name', 'role', 'level', 'duty', 'morale', 'personality',
+    'hiredDay', 'lastFeedbackDay', 'lowMoraleDays', 'criticalMoraleDays',
+    'lastPayRequestDay', 'payRequestDeclines', 'resignationWarningDay',
+    'pendingPayRequest', 'recentDialogueIds', 'lastMoraleFactors',
+    'fx', 'fy', 'path', 'animPhase', 'assignedStructureId',
+    'skinToneIndex', 'hairStyleIndex', 'customWage',
+    'xp', 'jobsToday', 'totalJobs', 'lastLevelUpDay'
+  ]);
   for (const s of savedStaff) {
-    for (const forbidden of ['litterId', 'repairStructId', 'targetLitterId', 'targetStructId', 'xp', 'loyalty', 'jobsToday', 'totalJobs']) {
-      assert.equal(forbidden in s, false, `Saved staff must not contain Phase 7B/runtime key '${forbidden}'`);
+    for (const forbidden of ['litterId', 'repairStructId', 'targetLitterId', 'targetStructId', 'loyalty']) {
+      assert.equal(forbidden in s, false, `Saved staff must not contain runtime/Stage 7C key '${forbidden}'`);
     }
+    for (const key of Object.keys(s)) {
+      assert.equal(allowedStaffKeys.has(key), true, `Saved staff contains unexpected non-schema key '${key}'`);
+    }
+    // Verify the 4 Stage 7B persistent fields exist with clean defaults
+    assert.equal(s.xp, 0);
+    assert.equal(s.jobsToday, 0);
+    assert.equal(s.totalJobs, 0);
+    assert.equal(s.lastLevelUpDay, null);
   }
 
-  // Root / docs SW parity at v54
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v54';"), 'docs/sw.js must be at barkitect-pwa-v54');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v54';"), 'sw.js must be at barkitect-pwa-v54');
+  // Root / docs SW parity at v55
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"), 'docs/sw.js must be at barkitect-pwa-v55');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"), 'sw.js must be at barkitect-pwa-v55');
   assert.ok(docsHtml.includes('id="badge-staff"') && rootHtml.includes('id="badge-staff"'));
 });
 

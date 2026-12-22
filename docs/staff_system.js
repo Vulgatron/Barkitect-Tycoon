@@ -1074,11 +1074,163 @@
     };
   }
 
+  // ---------- 5. STAGE 7B: WORK-EARNED XP, JOB STATS & TRAINING PREVIEW ----------
+  const STAFF_XP_THRESHOLDS = [0, 100, 250, 450, 700];
+  const STAFF_MAX_LEVEL = 5;
+  const STAFF_MAX_XP = 700;
+  const STAFF_JOB_XP = {
+    LITTER: 5,
+    REPAIR: 15,
+    GUEST_SERVICE: 5,
+    TRAINER: 0
+  };
+
+  function sanitizeXpValue(raw) {
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) return 0;
+    return Math.min(STAFF_MAX_XP, Math.floor(raw));
+  }
+
+  function sanitizeJobCount(raw) {
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) return 0;
+    return Math.floor(raw);
+  }
+
+  function sanitizeLastLevelUpDay(raw) {
+    if (typeof raw !== 'number' || !Number.isFinite(raw) || !Number.isInteger(raw) || raw < 1) return null;
+    return raw;
+  }
+
+  function getLevelForXp(xp) {
+    const safeXp = sanitizeXpValue(xp);
+    let lvl = 1;
+    for (let i = STAFF_XP_THRESHOLDS.length - 1; i >= 0; i--) {
+      if (safeXp >= STAFF_XP_THRESHOLDS[i]) {
+        lvl = i + 1;
+        break;
+      }
+    }
+    return lvl;
+  }
+
+  function getXpForJob(role, jobType) {
+    if (role === 'TRAINER') return 0;
+    if (jobType === 'LITTER' && (role === 'SCOOPER' || role === 'CLEANER')) return STAFF_JOB_XP.LITTER;
+    if (jobType === 'REPAIR' && role === 'CLEANER') return STAFF_JOB_XP.REPAIR;
+    if (jobType === 'GUEST_SERVICE' && role === 'ATTENDANT') return STAFF_JOB_XP.GUEST_SERVICE;
+    return 0;
+  }
+
+  function getXpProgress(st) {
+    const rawLevel = st && typeof st.level === 'number' && Number.isFinite(st.level) ? st.level : 1;
+    const level = Math.max(1, Math.min(STAFF_MAX_LEVEL, Math.floor(rawLevel)));
+    const xp = sanitizeXpValue(st ? st.xp : 0);
+    const isMaxLevel = level >= STAFF_MAX_LEVEL;
+    const currentFloor = STAFF_XP_THRESHOLDS[level - 1] ?? 0;
+    const nextThreshold = isMaxLevel ? STAFF_MAX_XP : (STAFF_XP_THRESHOLDS[level] ?? STAFF_MAX_XP);
+    const span = Math.max(1, nextThreshold - currentFloor);
+    const pct = isMaxLevel
+      ? 100
+      : Math.max(0, Math.min(100, Math.round(((xp - currentFloor) / span) * 100)));
+    return {
+      level,
+      xp,
+      currentFloor,
+      nextThreshold,
+      remainingXp: isMaxLevel ? 0 : Math.max(0, nextThreshold - xp),
+      pct,
+      isMaxLevel
+    };
+  }
+
+  function awardWorkXp(st, jobType, currentDay) {
+    if (!st || typeof st !== 'object') {
+      return { awarded: false, xpAdded: 0, leveledUp: false, prevLevel: 1, nextLevel: 1 };
+    }
+    const xpGrant = getXpForJob(st.role, jobType);
+    if (xpGrant <= 0) {
+      return {
+        awarded: false,
+        xpAdded: 0,
+        leveledUp: false,
+        prevLevel: st.level || 1,
+        nextLevel: st.level || 1
+      };
+    }
+
+    const rawLevel = typeof st.level === 'number' && Number.isFinite(st.level) ? st.level : 1;
+    const prevLevel = Math.max(1, Math.min(STAFF_MAX_LEVEL, Math.floor(rawLevel)));
+    const prevXp = sanitizeXpValue(st.xp);
+
+    st.jobsToday = sanitizeJobCount(st.jobsToday) + 1;
+    st.totalJobs = sanitizeJobCount(st.totalJobs) + 1;
+    if (st.lastLevelUpDay === undefined) st.lastLevelUpDay = null;
+
+    if (prevLevel >= STAFF_MAX_LEVEL) {
+      st.level = STAFF_MAX_LEVEL;
+      st.xp = prevXp;
+      return {
+        awarded: true,
+        xpAdded: 0,
+        leveledUp: false,
+        prevLevel: STAFF_MAX_LEVEL,
+        nextLevel: STAFF_MAX_LEVEL
+      };
+    }
+
+    const nextXp = Math.min(STAFF_MAX_XP, prevXp + xpGrant);
+    const xpAdded = nextXp - prevXp;
+    st.xp = nextXp;
+
+    // Preserve paid-trained level (never downgrade if cumulative XP is below current level threshold)
+    const xpLevel = getLevelForXp(nextXp);
+    const nextLevel = Math.max(prevLevel, Math.min(STAFF_MAX_LEVEL, xpLevel));
+    const leveledUp = nextLevel > prevLevel;
+    st.level = nextLevel;
+
+    if (leveledUp) {
+      const validDay = typeof currentDay === 'number' && Number.isFinite(currentDay) && currentDay >= 1
+        ? Math.floor(currentDay)
+        : 1;
+      st.lastLevelUpDay = validDay;
+    }
+
+    return { awarded: true, xpAdded, leveledUp, prevLevel, nextLevel };
+  }
+
+  function buildTrainingPreview(st, helpers) {
+    if (!st || !helpers) return null;
+    const rawLevel = typeof st.level === 'number' && Number.isFinite(st.level) ? st.level : 1;
+    const currentLevel = Math.max(1, Math.min(STAFF_MAX_LEVEL, Math.floor(rawLevel)));
+    if (currentLevel >= STAFF_MAX_LEVEL) return null;
+    const nextLevel = currentLevel + 1;
+    const trainingCost = helpers.staffUpgradeCost(st.role, currentLevel);
+    const currentMarketWage = helpers.staffMarketWage(st);
+    const nextMarketWage = helpers.staffMarketWage({ ...st, level: nextLevel });
+    const hasCustomWage = typeof st.customWage === 'number' && Number.isFinite(st.customWage) && st.customWage > 0;
+    const currentEffectiveWage = helpers.staffEffectiveWage(st);
+    const customWagePreservedValue = hasCustomWage ? Math.round(st.customWage) : null;
+    return {
+      currentLevel,
+      nextLevel,
+      trainingCost,
+      currentMarketWage,
+      nextMarketWage,
+      marketWageDelta: nextMarketWage - currentMarketWage,
+      hasCustomWage,
+      currentEffectiveWage,
+      customWagePreservedValue
+    };
+  }
+
   B.StaffSystem = {
     MORALE_TIERS,
     PERSONALITIES,
     PERSONALITY_IDS,
     DIALOGUE_LIBRARY,
+    STAFF_XP_THRESHOLDS,
+    STAFF_MAX_LEVEL,
+    STAFF_MAX_XP,
+    STAFF_JOB_XP,
     getMoraleState,
     assignPersonality,
     getPersonality,
@@ -1086,6 +1238,14 @@
     computeParkSnapshot,
     evaluateEmployeeMoraleFactors,
     processDailyStaffUpdate,
-    resolvePayRequest
+    resolvePayRequest,
+    sanitizeXpValue,
+    sanitizeJobCount,
+    sanitizeLastLevelUpDay,
+    getLevelForXp,
+    getXpForJob,
+    getXpProgress,
+    awardWorkXp,
+    buildTrainingPreview
   };
 })();

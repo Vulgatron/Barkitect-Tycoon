@@ -1505,6 +1505,18 @@
         if (typeof st.pendingPayRequest === 'undefined') st.pendingPayRequest = null;
         if (!Array.isArray(st.recentDialogueIds)) st.recentDialogueIds = [];
         if (!Array.isArray(st.lastMoraleFactors)) st.lastMoraleFactors = [];
+        st.xp = typeof st.xp === 'number' && Number.isFinite(st.xp) && st.xp >= 0
+          ? Math.min(700, Math.floor(st.xp))
+          : 0;
+        st.jobsToday = typeof st.jobsToday === 'number' && Number.isFinite(st.jobsToday) && st.jobsToday >= 0
+          ? Math.floor(st.jobsToday)
+          : 0;
+        st.totalJobs = typeof st.totalJobs === 'number' && Number.isFinite(st.totalJobs) && st.totalJobs >= 0
+          ? Math.floor(st.totalJobs)
+          : 0;
+        st.lastLevelUpDay = typeof st.lastLevelUpDay === 'number' && Number.isFinite(st.lastLevelUpDay) && Number.isInteger(st.lastLevelUpDay) && st.lastLevelUpDay >= 1
+          ? st.lastLevelUpDay
+          : null;
       }
       if (Array.isArray(pk.socialFeed)) {
         pk.socialFeed = pk.socialFeed.filter((post) => {
@@ -1907,6 +1919,7 @@
 
   function routeVisitorToEntrance(v, park, reason = 'NORMAL') {
     if (!v || !park) return;
+    clearVisitorActiveService(v);
     if (BallLauncherFetch && v.fetchState) BallLauncherFetch.cancelFetchForVisitor(park, v);
     v.activity = 'LEAVING';
     v.stayTimer = 0;
@@ -1942,6 +1955,7 @@
       v.queueWaitSec = 0;
       v.queueStallSec = 0;
       if (v.targetStructId === structId) v.targetStructId = null;
+      clearVisitorActiveService(v);
       if (inQueue || walkingTo) {
         v.path = [];
         if ((v.stayTimer ?? 0) <= 0) {
@@ -2052,6 +2066,7 @@
       if (!v) continue;
       if (v.lastAbandonedStructId === structId) v.lastAbandonedStructId = null;
       if (v.activeRideStructureId === structId || v.targetStructId === structId || v.queueStructureId === structId) {
+        clearVisitorActiveService(v);
         v.activeRideStructureId = null;
         v.targetStructId = null;
         v.queueStructureId = null;
@@ -2540,6 +2555,23 @@
         if (v.activity === 'PLAYING') v.fun = Math.min(100, v.fun + simDt * 10);
         if (v.activity === 'DRINKING') v.thirst = Math.max(0, v.thirst - simDt * 25);
         if (v.actionTimer <= 0) {
+          const activeSvc = visitorActiveService.get(v) || null;
+          clearVisitorActiveService(v);
+          if (activeSvc && activeSvc.structId && activeSvc.attendantId) {
+            const svcStruct = (park.structures || []).find((x) => x.id === activeSvc.structId);
+            const svcDef = svcStruct ? CATALOG.STRUCTURES[svcStruct.type] : null;
+            const svcAtt = (park.staff || []).find((e) => e.id === activeSvc.attendantId && e.role === 'ATTENDANT');
+            if (
+              svcStruct &&
+              svcDef &&
+              svcDef.requiresAttendant &&
+              svcAtt &&
+              svcStruct.assignedAttendantId === svcAtt.id &&
+              (!svcAtt.assignedStructureId || svcAtt.assignedStructureId === svcStruct.id)
+            ) {
+              recordStaffJobCompletion(park, svcAtt, 'GUEST_SERVICE');
+            }
+          }
           if (v.returnTile) {
             v.fx = v.returnTile.x + 0.5;
             v.fy = v.returnTile.y + 0.5;
@@ -2719,6 +2751,7 @@
             litterById.delete(cleaned.id);
             claimedLitterIds.delete(cleaned.id);
             if (rt.litterId === cleaned.id) rt.litterId = null;
+            recordStaffJobCompletion(park, st, 'LITTER');
           }
           addPopup(park, st.fx, st.fy, '✨ Clean', '#4ade80');
           continue;
@@ -2790,11 +2823,12 @@
             }
           }
         }
-        if (onSpotStruct) {
+        if (onSpotStruct && structureNeedsRepair(onSpotStruct)) {
           onSpotStruct.condition = 100;
           onSpotStruct.isBroken = false;
           if (rt.repairStructId === onSpotStruct.id) rt.repairStructId = null;
           claimedRepairIds.delete(onSpotStruct.id);
+          recordStaffJobCompletion(park, st, 'REPAIR');
           addPopup(park, st.fx, st.fy, '🔧 Fixed!', '#38bdf8');
           if (state.tutorialStep === 10 && (!state.tutorialProgress.demoBrokenId || onSpotStruct.id === state.tutorialProgress.demoBrokenId)) {
             completeTutorialStep(10, 'Your Park Ranger handled the repair!');
@@ -2881,6 +2915,7 @@
   }
 
   function enterStructureNow(v, s, park, opts = null) {
+    clearVisitorActiveService(v);
     const def = s ? CATALOG.STRUCTURES[s.type] : null;
     const enforceStaffing = !!(opts && opts.enforceStaffing);
     if (!s || !def || s.isBroken || (enforceStaffing && def.requiresAttendant && !s.assignedAttendantId)) {
@@ -3014,12 +3049,14 @@
         }
       }
     } else if (s.type === 'WATER_BOWL') {
+      v.targetStructId = s.id;
       v.activity = 'DRINKING';
       v.actionTimer = 3.2;
       v.isMovingNow = false;
       v.ownerMovingNow = false;
       setVisitorThought(park, v, `${v.dogName} cooled off at the ${tierTitle}!`, 3.6);
     } else {
+      v.targetStructId = s.id;
       v.activity = 'RESTING';
       v.actionTimer = 3.0;
       v.isMovingNow = false;
@@ -3037,6 +3074,12 @@
           ? `$${s.price} at ${def.short} is pricey (fair ~$${priceEval.fairPrice})`
           : `${v.ownerName} loved the ${tierTitle}!`;
       setVisitorThought(park, v, msg, 3.8);
+    }
+    if (def.requiresAttendant && s.assignedAttendantId) {
+      const assignedAtt = (park.staff || []).find((e) => e.id === s.assignedAttendantId && e.role === 'ATTENDANT');
+      if (assignedAtt && (!assignedAtt.assignedStructureId || assignedAtt.assignedStructureId === s.id)) {
+        visitorActiveService.set(v, { structId: s.id, attendantId: assignedAtt.id });
+      }
     }
     return true;
   }
@@ -3436,6 +3479,24 @@
   const STAFF_MORALE_WARN_THRESHOLD = 30;
   const STAFF_MORALE_CRITICAL_THRESHOLD = 20;
   const staffRuntimeTargets = new WeakMap();
+  const visitorActiveService = new WeakMap();
+
+  function clearVisitorActiveService(v) {
+    if (v && typeof v === 'object') visitorActiveService.delete(v);
+  }
+
+  function recordStaffJobCompletion(park, st, jobType) {
+    if (!st || !StaffSystem || typeof StaffSystem.awardWorkXp !== 'function') return null;
+    const res = StaffSystem.awardWorkXp(st, jobType, state.dayNumber);
+    if (res && res.leveledUp) {
+      addPopup(park, st.fx, st.fy, `⭐ Lvl ${res.nextLevel}!`, '#f4b942');
+      showToast(`${st.name} reached Level ${res.nextLevel} through work experience!`);
+      if (state.inspector && state.inspector.kind === 'staff' && state.inspector.id === st.id) {
+        renderInspector();
+      }
+    }
+    return res;
+  }
 
   function getStaffRuntimeTarget(st) {
     if (!st || typeof st !== 'object') return { litterId: null, repairStructId: null };
@@ -3921,6 +3982,7 @@
     park.todayExpense = { wages: 0, upkeep: 0, builds: 0 };
     park.payrollQuartersPaidToday = 0;
     for (const s of park.structures) { s.usesToday = 0; s.revToday = 0; s.queueAbandonmentsToday = 0; }
+    for (const st of park.staff || []) { st.jobsToday = 0; }
 
     // Daily workplace morale evaluation, pay increase requests, warnings & resignations
     let staffEventNotice = null;
@@ -6184,7 +6246,11 @@
       animPhase: 0,
       assignedStructureId: null,
       skinToneIndex: cand.skinToneIndex,
-      hairStyleIndex: cand.hairStyleIndex
+      hairStyleIndex: cand.hairStyleIndex,
+      xp: 0,
+      jobsToday: 0,
+      totalJobs: 0,
+      lastLevelUpDay: null
     });
     assignAttendants(park);
     triggerHaptic('medium');
@@ -6559,6 +6625,18 @@
       const trait = StaffSystem ? StaffSystem.getPersonality(st) : { label: 'Cheerful', color: '#4ade80' };
       const daysEmp = Math.max(1, state.dayNumber - (st.hiredDay || 1) + 1);
       const speedPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
+      const xpInfo = StaffSystem && typeof StaffSystem.getXpProgress === 'function'
+        ? StaffSystem.getXpProgress(st)
+        : { level: st.level || 1, xp: st.xp || 0, nextThreshold: 100, pct: 0, isMaxLevel: (st.level || 1) >= 5 };
+      const jobsToday = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
+        ? StaffSystem.sanitizeJobCount(st.jobsToday)
+        : Math.max(0, Math.floor(Number(st.jobsToday) || 0));
+      const totalJobs = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
+        ? StaffSystem.sanitizeJobCount(st.totalJobs)
+        : Math.max(0, Math.floor(Number(st.totalJobs) || 0));
+      const trainPreview = StaffSystem && typeof StaffSystem.buildTrainingPreview === 'function'
+        ? StaffSystem.buildTrainingPreview(st, { staffUpgradeCost, staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage })
+        : null;
       title.textContent = `${st.name} • Lvl ${st.level}`;
       sub.textContent = `${def.name} • ${trait.label} • ${daysEmp}d employed`;
       body.innerHTML = `
@@ -6570,6 +6648,15 @@
         <div class="ui-card">
           <div class="ui-row"><span>Morale</span><span class="pill-badge ${escapeHtml(mState.cls)}">${morale}% • ${escapeHtml(mState.label)}</span></div>
           <div class="morale-bar-wrap"><div class="morale-bar-fill ${escapeHtml(mState.cls)}" style="width:${morale}%"></div></div>
+          <div class="ui-row" style="margin-top:6px">
+            <span>${xpInfo.isMaxLevel ? 'Level 5 • Max Level' : `XP to Lvl ${xpInfo.level + 1}`}</span>
+            <span class="pill-badge ${xpInfo.isMaxLevel ? 'gold' : 'sky'}" id="insp-xp-label">${xpInfo.isMaxLevel ? `MAX LEVEL (${xpInfo.xp} XP)` : `${xpInfo.xp} / ${xpInfo.nextThreshold} XP`}</span>
+          </div>
+          <div class="xp-bar-wrap"><div class="xp-bar-fill ${xpInfo.isMaxLevel ? 'max' : ''}" id="insp-xp-bar" style="width:${xpInfo.pct}%"></div></div>
+          <div class="ui-row" style="margin-top:6px">
+            <span>Jobs Today: <strong id="insp-jobs-today">${jobsToday}</strong></span>
+            <span>Lifetime Jobs: <strong id="insp-total-jobs">${totalJobs}</strong></span>
+          </div>
           <div class="ui-row" style="margin-top:6px"><span>Daily Wage</span><span class="pill-badge ${escapeHtml(pay.cls)}">$${pay.paid}/day • ${escapeHtml(pay.label)}</span></div>
           <div class="ui-row">
             <button class="ui-btn" id="insp-wage-dn">−$2</button>
@@ -6584,8 +6671,15 @@
             <button class="ui-btn ${st.duty === 'REPAIRS' ? 'gold' : ''}" data-duty="REPAIRS">Repairs</button>
             <button class="ui-btn ${st.duty === 'CLEANING' ? 'primary' : ''}" data-duty="CLEANING">Cleaning</button>
           </div></div>` : ''}
+        ${trainPreview ? `<div class="staff-train-preview" id="insp-train-preview">
+          <div><strong>Training Preview:</strong> Lvl ${trainPreview.currentLevel} → Lvl ${trainPreview.nextLevel} • Cost: <strong>$${trainPreview.trainingCost}</strong></div>
+          <div>Market Wage: $${trainPreview.currentMarketWage}/day → $${trainPreview.nextMarketWage}/day</div>
+          ${trainPreview.hasCustomWage
+            ? `<div class="staff-train-preview-note">Custom wage preserved ($${trainPreview.customWagePreservedValue}/day) — training does not change actual custom pay.</div>`
+            : `<div class="staff-train-preview-note">Standard pay updates with market wage ($${trainPreview.nextMarketWage}/day).</div>`}
+        </div>` : ''}
         <div class="ui-row">
-          ${st.level < 5 ? `<button class="ui-btn gold" id="insp-train">⬆ Train ($${trainCost})</button>` : '<span class="pill-badge gold">MAX LVL</span>'}
+          ${st.level < 5 ? `<button class="ui-btn gold" id="insp-train">⬆ Train ($${trainCost})</button>` : '<span class="pill-badge gold" id="insp-max-level">★ MAX LEVEL</span>'}
           <button class="ui-btn coral" id="insp-fire">Dismiss</button>
         </div>`;
       if (document.getElementById('insp-review-payreq')) {
@@ -6612,7 +6706,7 @@
           if (state.cash < trainCost) return showToast(`Need $${trainCost}!`);
           state.cash -= trainCost;
           park.todayExpense.builds = (park.todayExpense.builds || 0) + trainCost;
-          st.level++;
+          st.level = Math.min(5, (st.level || 1) + 1);
           triggerHaptic('medium');
           saveState(true);
           updateHud();
@@ -7033,6 +7127,18 @@
                 const daysEmp = Math.max(1, state.dayNumber - (st.hiredDay || 1) + 1);
                 const spdPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
                 const trainCost = staffUpgradeCost(st.role, st.level);
+                const xpInfo = StaffSystem && typeof StaffSystem.getXpProgress === 'function'
+                  ? StaffSystem.getXpProgress(st)
+                  : { level: st.level || 1, xp: st.xp || 0, nextThreshold: 100, pct: 0, isMaxLevel: (st.level || 1) >= 5 };
+                const jobsToday = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
+                  ? StaffSystem.sanitizeJobCount(st.jobsToday)
+                  : Math.max(0, Math.floor(Number(st.jobsToday) || 0));
+                const totalJobs = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
+                  ? StaffSystem.sanitizeJobCount(st.totalJobs)
+                  : Math.max(0, Math.floor(Number(st.totalJobs) || 0));
+                const trainPreview = StaffSystem && typeof StaffSystem.buildTrainingPreview === 'function'
+                  ? StaffSystem.buildTrainingPreview(st, { staffUpgradeCost, staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage })
+                  : null;
                 const taskNote = st.role === 'ATTENDANT'
                   ? (st.assignedStructureId ? 'Operating assigned ride / concession stall' : 'Ready to operate a ride or stall')
                   : st.role === 'CLEANER'
@@ -7055,6 +7161,11 @@
                           <div class="fg-title">${safeStaffName} <span class="pill-badge sky">Lvl ${st.level}</span> <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${escapeHtml(trait.label)}</span> <span class="pill-badge ${escapeHtml(mState.cls)}">${escapeHtml(mState.label)} (${safeMorale}%)</span></div>
                           <div class="fg-meta">${escapeHtml(r.name)} • ${daysEmp}d employed • Speed ${spdPct >= 0 ? '+' : ''}${spdPct}% • Pay: ${escapeHtml(pay.label)}</div>
                           <div class="morale-bar-wrap"><div class="morale-bar-fill ${escapeHtml(mState.cls)}" style="width:${safeMorale}%"></div></div>
+                          <div class="staff-xp-row" data-xp-readout="${safeStaffId}">
+                            <span>${xpInfo.isMaxLevel ? `<strong>Lvl 5 • Max Level</strong> (${xpInfo.xp} XP)` : `XP: <strong>${xpInfo.xp} / ${xpInfo.nextThreshold}</strong> to Lvl ${xpInfo.level + 1}`}</span>
+                            <span>Jobs: ${jobsToday} today • ${totalJobs} lifetime</span>
+                          </div>
+                          <div class="xp-bar-wrap"><div class="xp-bar-fill ${xpInfo.isMaxLevel ? 'max' : ''}" style="width:${xpInfo.pct}%"></div></div>
                           <div style="font-size:11px;color:#cde4d4;margin-top:3px;font-style:italic">"${escapeHtml(taskNote)}"</div>
                           ${Array.isArray(st.lastMoraleFactors) && st.lastMoraleFactors.length > 0 ? `<div class="staff-factors-list">• ${st.lastMoraleFactors.map(escapeHtml).join(' • ')}</div>` : ''}
                         </div>
@@ -7067,6 +7178,13 @@
                         <button type="button" class="ui-btn coral" data-fire-e="${safeStaffId}" title="Dismiss">✕</button>
                       </div>
                     </div>
+                    ${trainPreview ? `
+                      <div class="staff-train-preview" data-train-preview="${safeStaffId}">
+                        <div><strong>Train Lvl ${trainPreview.currentLevel} → Lvl ${trainPreview.nextLevel}:</strong> Cost $${trainPreview.trainingCost} • Market wage $${trainPreview.currentMarketWage} → $${trainPreview.nextMarketWage}/day</div>
+                        ${trainPreview.hasCustomWage
+                          ? `<div class="staff-train-preview-note">Custom wage preserved ($${trainPreview.customWagePreservedValue}/day) — training does not change actual custom pay.</div>`
+                          : `<div class="staff-train-preview-note">Standard pay tracks market wage ($${trainPreview.nextMarketWage}/day after training).</div>`}
+                      </div>` : ''}
                     ${st.resignationWarningDay ? `
                       <div class="staff-alert-box warning">
                         <strong>⚠ Resignation Warning (Day ${Number(st.resignationWarningDay) || 1}):</strong> Morale is critical (${safeMorale}%). Raise pay or ease workload soon or ${safeStaffName} will resign!

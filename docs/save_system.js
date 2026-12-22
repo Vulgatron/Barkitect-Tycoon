@@ -703,7 +703,19 @@
       animPhase: safeNum(st.animPhase, 0),
       assignedStructureId,
       skinToneIndex: clamp(safeInt(st.skinToneIndex, 0), 0, 32),
-      hairStyleIndex: clamp(safeInt(st.hairStyleIndex, 0), 0, 32)
+      hairStyleIndex: clamp(safeInt(st.hairStyleIndex, 0), 0, 32),
+      xp: typeof st.xp === 'number' && Number.isFinite(st.xp) && st.xp >= 0
+        ? clamp(Math.floor(st.xp), 0, 700)
+        : 0,
+      jobsToday: typeof st.jobsToday === 'number' && Number.isFinite(st.jobsToday) && st.jobsToday >= 0
+        ? clamp(Math.floor(st.jobsToday), 0, 9999999)
+        : 0,
+      totalJobs: typeof st.totalJobs === 'number' && Number.isFinite(st.totalJobs) && st.totalJobs >= 0
+        ? clamp(Math.floor(st.totalJobs), 0, 99999999)
+        : 0,
+      lastLevelUpDay: typeof st.lastLevelUpDay === 'number' && Number.isFinite(st.lastLevelUpDay) && Number.isInteger(st.lastLevelUpDay) && st.lastLevelUpDay >= 1
+        ? st.lastLevelUpDay
+        : null
     };
     if (typeof st.customWage === 'number' && Number.isFinite(st.customWage)) {
       out.customWage = clamp(Math.round(st.customWage), 1, 5000);
@@ -1660,7 +1672,11 @@
             animPhase: 0,
             assignedStructureId: null,
             skinToneIndex: safeInt(st.skin, 0),
-            hairStyleIndex: safeInt(st.hair, 0)
+            hairStyleIndex: safeInt(st.hair, 0),
+            xp: 0,
+            jobsToday: 0,
+            totalJobs: 0,
+            lastLevelUpDay: null
           };
           if (typeof st.customWage === 'number' && Number.isFinite(st.customWage)) {
             emp.customWage = Math.round(st.customWage);
