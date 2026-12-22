@@ -664,6 +664,28 @@
     const assignedStructureId = structIds
       ? structIds.resolveRef(st.assignedStructureId, false)
       : (isValidId(st.assignedStructureId) ? st.assignedStructureId : null);
+    const hasValidExplicitHiredDay = typeof st.hiredDay === 'number' &&
+      Number.isFinite(st.hiredDay) &&
+      Number.isInteger(st.hiredDay) &&
+      st.hiredDay >= 1;
+    const hiredDay = hasValidExplicitHiredDay ? st.hiredDay : 1;
+    const hiredDayUncertain = typeof st.hiredDayUncertain === 'boolean'
+      ? st.hiredDayUncertain
+      : !hasValidExplicitHiredDay;
+    const moraleHistoryMap = new Map();
+    if (Array.isArray(st.moraleHistory)) {
+      for (const entry of st.moraleHistory) {
+        if (!isPlainObject(entry)) continue;
+        const d = Number(entry.day);
+        const m = Number(entry.morale);
+        if (!Number.isFinite(d) || !Number.isInteger(d) || d < 1) continue;
+        if (!Number.isFinite(m)) continue;
+        moraleHistoryMap.set(d, { day: d, morale: clamp(Math.round(m), 0, 100) });
+      }
+    }
+    const moraleHistory = Array.from(moraleHistoryMap.values())
+      .sort((a, b) => a.day - b.day)
+      .slice(-7);
     const out = {
       id,
       name,
@@ -672,7 +694,9 @@
       duty,
       morale: clamp(safeNum(st.morale, 80), 0, 100),
       personality,
-      hiredDay: Math.max(1, safeInt(st.hiredDay, 1)),
+      hiredDay,
+      hiredDayUncertain,
+      moraleHistory,
       lastFeedbackDay: Math.max(0, safeInt(st.lastFeedbackDay, 0)),
       lowMoraleDays: Math.max(0, safeInt(st.lowMoraleDays, 0)),
       criticalMoraleDays: Math.max(0, safeInt(st.criticalMoraleDays, 0)),
@@ -1657,6 +1681,8 @@
             morale: clamp(safeNum(st.morale, 80), 0, 100),
             personality: fallbackPersonality(empId || empName),
             hiredDay: 1,
+            hiredDayUncertain: true,
+            moraleHistory: [],
             lastFeedbackDay: Math.max(0, safeInt(st.lastFbDay, 0)),
             lowMoraleDays: 0,
             criticalMoraleDays: 0,

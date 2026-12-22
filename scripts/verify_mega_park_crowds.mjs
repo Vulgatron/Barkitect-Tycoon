@@ -721,8 +721,8 @@ test('BR3. Root/docs HTML and SW parity plus deferred handleBackgroundPause() gu
 
   const docsSw = fs.readFileSync(path.join(DOCS_DIR, 'sw.js'), 'utf8');
   const rootSw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"));
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"));
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v56';"));
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v56';"));
 
   // Deferred Stage 1 cleanup: handleBackgroundPause() avoids duplicate Android sync while still flushing saves
   const env = createGameEnv();

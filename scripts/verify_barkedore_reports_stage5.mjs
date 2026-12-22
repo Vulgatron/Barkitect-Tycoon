@@ -579,6 +579,6 @@ test('S5-11. Root and docs HTML + Service Workers remain strictly synchronized a
     assert.ok(docsHtml.includes(snippet), `docs/index.html missing ${snippet}`);
     assert.ok(rootHtml.includes(snippet), `index.html missing ${snippet}`);
   }
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"), 'docs/sw.js must be at v55');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"), 'sw.js must be at v55');
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v56';"), 'docs/sw.js must be at v56');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v56';"), 'sw.js must be at v56');
 });

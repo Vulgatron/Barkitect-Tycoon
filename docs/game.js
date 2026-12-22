@@ -1496,7 +1496,9 @@
         if (!st.personality || (StaffSystem && !StaffSystem.PERSONALITIES[st.personality])) {
           st.personality = StaffSystem ? StaffSystem.assignPersonality(st.id || st.name) : 'CHEERFUL';
         }
-        if (typeof st.hiredDay !== 'number' || st.hiredDay < 1) st.hiredDay = 1;
+        const hasValidHiredDay = typeof st.hiredDay === 'number' && Number.isFinite(st.hiredDay) && Number.isInteger(st.hiredDay) && st.hiredDay >= 1;
+        if (!hasValidHiredDay) st.hiredDay = 1;
+        st.hiredDayUncertain = typeof st.hiredDayUncertain === 'boolean' ? st.hiredDayUncertain : !hasValidHiredDay;
         if (typeof st.lowMoraleDays !== 'number') st.lowMoraleDays = 0;
         if (typeof st.criticalMoraleDays !== 'number') st.criticalMoraleDays = 0;
         if (typeof st.lastPayRequestDay !== 'number') st.lastPayRequestDay = 0;
@@ -1505,6 +1507,9 @@
         if (typeof st.pendingPayRequest === 'undefined') st.pendingPayRequest = null;
         if (!Array.isArray(st.recentDialogueIds)) st.recentDialogueIds = [];
         if (!Array.isArray(st.lastMoraleFactors)) st.lastMoraleFactors = [];
+        st.moraleHistory = StaffSystem && typeof StaffSystem.sanitizeMoraleHistory === 'function'
+          ? StaffSystem.sanitizeMoraleHistory(st.moraleHistory)
+          : [];
         st.xp = typeof st.xp === 'number' && Number.isFinite(st.xp) && st.xp >= 0
           ? Math.min(700, Math.floor(st.xp))
           : 0;
@@ -6231,6 +6236,7 @@
       morale: 84,
       personality: cand.personality || (StaffSystem ? StaffSystem.assignPersonality(cand.id) : 'CHEERFUL'),
       hiredDay: state.dayNumber,
+      hiredDayUncertain: false,
       lastFeedbackDay: 0,
       lowMoraleDays: 0,
       criticalMoraleDays: 0,
@@ -6240,6 +6246,7 @@
       pendingPayRequest: null,
       recentDialogueIds: [],
       lastMoraleFactors: [],
+      moraleHistory: [],
       fx: ParkNav.entranceFootprint(park.entranceTile).centerX,
       fy: ParkNav.entranceFootprint(park.entranceTile).centerY,
       path: [],
@@ -6614,6 +6621,60 @@
       return;
     }
 
+    const getFreshStaffFactors = (st, paySummary) => {
+      const raw = Array.isArray(st && st.lastMoraleFactors) ? st.lastMoraleFactors : [];
+      return raw.filter((label) => {
+        if (typeof label !== 'string' || !label.trim()) return false;
+        const lower = label.toLowerCase();
+        const isPayFactor = lower.includes('underpaid') || lower.includes('below market pay') || lower.includes('without competitive pay');
+        if (isPayFactor && paySummary && paySummary.ratio >= 0.95) return false;
+        return true;
+      });
+    };
+
+    const renderStaffMoraleTrendHtml = (trend, attr) => {
+      if (!trend) return '';
+      const barsHtml = trend.bars.length > 0
+        ? `<div class="morale-trend-bars" aria-label="7-day morale history">${trend.bars.map((b) =>
+            `<span class="morale-trend-bar ${escapeHtml(b.cls)}" style="height:${Math.max(18, Math.round(b.morale))}%" title="Day ${b.day}: ${b.morale}%"></span>`
+          ).join('')}</div>`
+        : `<span style="font-size:10.5px;opacity:0.85">${escapeHtml(trend.summary)}</span>`;
+      return `<div class="morale-trend-row" ${attr} data-trend-dir="${escapeHtml(trend.direction)}">
+        <span>Trend: <span class="pill-badge ${escapeHtml(trend.cls)}">${escapeHtml(trend.arrow)} ${escapeHtml(trend.label)}</span></span>
+        ${barsHtml}
+      </div>`;
+    };
+
+    const renderStaffTenureHtml = (tenure, attr) => {
+      if (!tenure) return '';
+      const extraNext = !tenure.uncertain && tenure.highestMilestone !== null && tenure.nextMilestone !== null
+        ? `<span style="font-size:10.5px;opacity:0.85">${escapeHtml(tenure.nextLabel)}</span>`
+        : '';
+      return `<div class="staff-tenure-row" ${attr} data-tenure-uncertain="${tenure.uncertain ? 'true' : 'false'}">
+        <span>Tenure: <strong>${escapeHtml(tenure.durationLabel)}</strong>${extraNext ? ` • ${extraNext}` : ''}</span>
+        <span class="pill-badge ${escapeHtml(tenure.milestoneCls)}">${escapeHtml(tenure.milestoneBadge)}</span>
+      </div>`;
+    };
+
+    const renderStaffPayClarityHtml = (paySummary, attr) => {
+      if (!paySummary) return '';
+      return `<div class="staff-pay-clarity" ${attr} data-pay-band="${escapeHtml(paySummary.band)}">
+        <div>${escapeHtml(paySummary.comparisonText)}</div>
+        <div class="staff-pay-clarity-note">${escapeHtml(paySummary.moraleNote)}</div>
+        ${paySummary.declinedNote ? `<div class="staff-declined-note">• ${escapeHtml(paySummary.declinedNote)}</div>` : ''}
+      </div>`;
+    };
+
+    const renderStaffResignationHtml = (guidance, attr) => {
+      if (!guidance || !guidance.active) return '';
+      return `<div class="staff-alert-box ${escapeHtml(guidance.cls)}" ${attr} data-resignation-state="${escapeHtml(guidance.state)}">
+        <div><strong>${escapeHtml(guidance.title)}</strong></div>
+        ${guidance.drivers.length > 0 ? `<div class="staff-warning-detail"><strong>Top Drivers:</strong> ${guidance.drivers.map(escapeHtml).join(' • ')}</div>` : ''}
+        ${guidance.actions.length > 0 ? `<div class="staff-warning-detail"><strong>Next Step:</strong> ${guidance.actions.map(escapeHtml).join(' • ')}</div>` : ''}
+        ${guidance.recoveryNote ? `<div class="staff-warning-detail">${escapeHtml(guidance.recoveryNote)}</div>` : ''}
+      </div>`;
+    };
+
     if (sel.kind === 'staff') {
       const st = park.staff.find((x) => x.id === sel.id);
       if (!st) { state.inspector = null; card.classList.add('hidden'); return; }
@@ -6623,7 +6684,6 @@
       const morale = Math.round(clampPct(st.morale ?? 76));
       const mState = StaffSystem ? StaffSystem.getMoraleState(morale) : { label: morale >= 60 ? 'Satisfied' : 'Unhappy', cls: morale >= 60 ? 'green' : 'gold' };
       const trait = StaffSystem ? StaffSystem.getPersonality(st) : { label: 'Cheerful', color: '#4ade80' };
-      const daysEmp = Math.max(1, state.dayNumber - (st.hiredDay || 1) + 1);
       const speedPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
       const xpInfo = StaffSystem && typeof StaffSystem.getXpProgress === 'function'
         ? StaffSystem.getXpProgress(st)
@@ -6634,20 +6694,36 @@
       const totalJobs = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
         ? StaffSystem.sanitizeJobCount(st.totalJobs)
         : Math.max(0, Math.floor(Number(st.totalJobs) || 0));
+      const staffHelpers = { staffUpgradeCost, staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage };
       const trainPreview = StaffSystem && typeof StaffSystem.buildTrainingPreview === 'function'
-        ? StaffSystem.buildTrainingPreview(st, { staffUpgradeCost, staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage })
+        ? StaffSystem.buildTrainingPreview(st, staffHelpers)
         : null;
+      const moraleTrend = StaffSystem && typeof StaffSystem.getMoraleTrend === 'function'
+        ? StaffSystem.getMoraleTrend(st)
+        : null;
+      const tenureInfo = StaffSystem && typeof StaffSystem.getTenureInfo === 'function'
+        ? StaffSystem.getTenureInfo(st, state.dayNumber)
+        : null;
+      const paySummary = StaffSystem && typeof StaffSystem.getPaySatisfactionSummary === 'function'
+        ? StaffSystem.getPaySatisfactionSummary(st, staffHelpers)
+        : null;
+      const resignationGuidance = StaffSystem && typeof StaffSystem.getResignationGuidance === 'function'
+        ? StaffSystem.getResignationGuidance(st, state.dayNumber, staffHelpers)
+        : null;
+      const freshFactors = getFreshStaffFactors(st, paySummary);
       title.textContent = `${st.name} • Lvl ${st.level}`;
-      sub.textContent = `${def.name} • ${trait.label} • ${daysEmp}d employed`;
+      sub.textContent = `${def.name} • ${trait.label} • ${tenureInfo ? tenureInfo.durationLabel : `${Math.max(0, state.dayNumber - (st.hiredDay || 1))} completed days`}`;
       body.innerHTML = `
-        ${st.resignationWarningDay ? `<div class="staff-alert-box warning"><strong>⚠ Resignation Risk!</strong> Critical morale — raise pay or improve park conditions soon or ${escapeHtml(st.name)} will resign.</div>` : ''}
-        ${st.pendingPayRequest ? `<div class="staff-alert-box payreq">
-          <div><strong>💼 Pay Raise Requested:</strong> $${Number(st.pendingPayRequest.currentWage) || 0} → $${Number(st.pendingPayRequest.requestedWage) || 0}/day (+${Number(st.pendingPayRequest.pctIncrease) || 0}%)</div>
+        ${renderStaffResignationHtml(resignationGuidance, 'id="insp-resignation-banner"')}
+        ${st.pendingPayRequest ? `<div class="staff-alert-box payreq" id="insp-payreq-box">
+          <div><strong>💼 Pay Raise Requested:</strong> $${pay.paid} → $${Number(st.pendingPayRequest.requestedWage) || 0}/day (+${Number(st.pendingPayRequest.pctIncrease) || 0}% • Market $${pay.fair}/day)</div>
           <button type="button" class="ui-btn gold" id="insp-review-payreq">Review Pay Request</button>
         </div>` : ''}
         <div class="ui-card">
           <div class="ui-row"><span>Morale</span><span class="pill-badge ${escapeHtml(mState.cls)}">${morale}% • ${escapeHtml(mState.label)}</span></div>
           <div class="morale-bar-wrap"><div class="morale-bar-fill ${escapeHtml(mState.cls)}" style="width:${morale}%"></div></div>
+          ${renderStaffMoraleTrendHtml(moraleTrend, 'id="insp-morale-trend"')}
+          ${renderStaffTenureHtml(tenureInfo, 'id="insp-tenure"')}
           <div class="ui-row" style="margin-top:6px">
             <span>${xpInfo.isMaxLevel ? 'Level 5 • Max Level' : `XP to Lvl ${xpInfo.level + 1}`}</span>
             <span class="pill-badge ${xpInfo.isMaxLevel ? 'gold' : 'sky'}" id="insp-xp-label">${xpInfo.isMaxLevel ? `MAX LEVEL (${xpInfo.xp} XP)` : `${xpInfo.xp} / ${xpInfo.nextThreshold} XP`}</span>
@@ -6657,13 +6733,14 @@
             <span>Jobs Today: <strong id="insp-jobs-today">${jobsToday}</strong></span>
             <span>Lifetime Jobs: <strong id="insp-total-jobs">${totalJobs}</strong></span>
           </div>
-          <div class="ui-row" style="margin-top:6px"><span>Daily Wage</span><span class="pill-badge ${escapeHtml(pay.cls)}">$${pay.paid}/day • ${escapeHtml(pay.label)}</span></div>
+          <div class="ui-row" style="margin-top:6px"><span>Daily Wage</span><span class="pill-badge ${escapeHtml(pay.cls)}">$${pay.paid}/day • ${escapeHtml(paySummary ? paySummary.shortLabel : pay.label)}</span></div>
           <div class="ui-row">
             <button class="ui-btn" id="insp-wage-dn">−$2</button>
             <button class="ui-btn" id="insp-wage-up">+$2</button>
             <span class="pill-badge sky">Speed ${speedPct >= 0 ? '+' : ''}${speedPct}%</span>
           </div>
-          ${Array.isArray(st.lastMoraleFactors) && st.lastMoraleFactors.length > 0 ? `<div class="staff-factors-list">• ${st.lastMoraleFactors.map(escapeHtml).join(' • ')}</div>` : ''}
+          ${renderStaffPayClarityHtml(paySummary, 'id="insp-pay-clarity"')}
+          ${(!resignationGuidance || !resignationGuidance.active) && freshFactors.length > 0 ? `<div class="staff-factors-list">• ${freshFactors.map(escapeHtml).join(' • ')}</div>` : ''}
         </div>
         ${st.role === 'CLEANER' ? `<div class="ui-card"><strong>Ranger Duty</strong>
           <div class="ui-row">
@@ -7124,7 +7201,6 @@
                 const morale = Math.round(st.morale ?? 80);
                 const mState = StaffSystem ? StaffSystem.getMoraleState(morale) : { label: morale >= 60 ? 'Satisfied' : 'Unhappy', cls: morale >= 60 ? 'green' : 'gold' };
                 const trait = StaffSystem ? StaffSystem.getPersonality(st) : { label: 'Cheerful', color: '#4ade80' };
-                const daysEmp = Math.max(1, state.dayNumber - (st.hiredDay || 1) + 1);
                 const spdPct = Math.round((staffEfficiencyMultiplier(st) - 1) * 100);
                 const trainCost = staffUpgradeCost(st.role, st.level);
                 const xpInfo = StaffSystem && typeof StaffSystem.getXpProgress === 'function'
@@ -7136,9 +7212,29 @@
                 const totalJobs = StaffSystem && typeof StaffSystem.sanitizeJobCount === 'function'
                   ? StaffSystem.sanitizeJobCount(st.totalJobs)
                   : Math.max(0, Math.floor(Number(st.totalJobs) || 0));
+                const staffHelpers = { staffUpgradeCost, staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage };
                 const trainPreview = StaffSystem && typeof StaffSystem.buildTrainingPreview === 'function'
-                  ? StaffSystem.buildTrainingPreview(st, { staffUpgradeCost, staffMarketWage, staffEffectiveWage, staffMinWage, staffMaxWage })
+                  ? StaffSystem.buildTrainingPreview(st, staffHelpers)
                   : null;
+                const moraleTrend = StaffSystem && typeof StaffSystem.getMoraleTrend === 'function'
+                  ? StaffSystem.getMoraleTrend(st)
+                  : null;
+                const tenureInfo = StaffSystem && typeof StaffSystem.getTenureInfo === 'function'
+                  ? StaffSystem.getTenureInfo(st, state.dayNumber)
+                  : null;
+                const paySummary = StaffSystem && typeof StaffSystem.getPaySatisfactionSummary === 'function'
+                  ? StaffSystem.getPaySatisfactionSummary(st, staffHelpers)
+                  : null;
+                const resignationGuidance = StaffSystem && typeof StaffSystem.getResignationGuidance === 'function'
+                  ? StaffSystem.getResignationGuidance(st, state.dayNumber, staffHelpers)
+                  : null;
+                const freshFactors = (Array.isArray(st.lastMoraleFactors) ? st.lastMoraleFactors : []).filter((label) => {
+                  if (typeof label !== 'string' || !label.trim()) return false;
+                  const lower = label.toLowerCase();
+                  const isPayFactor = lower.includes('underpaid') || lower.includes('below market pay') || lower.includes('without competitive pay');
+                  if (isPayFactor && paySummary && paySummary.ratio >= 0.95) return false;
+                  return true;
+                });
                 const taskNote = st.role === 'ATTENDANT'
                   ? (st.assignedStructureId ? 'Operating assigned ride / concession stall' : 'Ready to operate a ride or stall')
                   : st.role === 'CLEANER'
@@ -7152,22 +7248,48 @@
                 const safeMorale = Math.round(clampPct(morale));
                 const safeWPct = Math.round(clampPct(wPct));
                 const rCol = roleColors[st.role] || '#4ade80';
+                const trendHtml = moraleTrend ? `<div class="morale-trend-row" data-morale-trend="${safeStaffId}" data-trend-dir="${escapeHtml(moraleTrend.direction)}">
+                  <span>Trend: <span class="pill-badge ${escapeHtml(moraleTrend.cls)}">${escapeHtml(moraleTrend.arrow)} ${escapeHtml(moraleTrend.label)}</span></span>
+                  ${moraleTrend.bars.length > 0
+                    ? `<div class="morale-trend-bars" aria-label="7-day morale history">${moraleTrend.bars.map((b) =>
+                        `<span class="morale-trend-bar ${escapeHtml(b.cls)}" style="height:${Math.max(18, Math.round(b.morale))}%" title="Day ${b.day}: ${b.morale}%"></span>`
+                      ).join('')}</div>`
+                    : `<span style="font-size:10.5px;opacity:0.85">${escapeHtml(moraleTrend.summary)}</span>`}
+                </div>` : '';
+                const tenureHtml = tenureInfo ? `<div class="staff-tenure-row" data-tenure="${safeStaffId}" data-tenure-uncertain="${tenureInfo.uncertain ? 'true' : 'false'}">
+                  <span>Tenure: <strong>${escapeHtml(tenureInfo.durationLabel)}</strong>${!tenureInfo.uncertain && tenureInfo.highestMilestone !== null && tenureInfo.nextMilestone !== null ? ` • <span style="font-size:10.5px;opacity:0.85">${escapeHtml(tenureInfo.nextLabel)}</span>` : ''}</span>
+                  <span class="pill-badge ${escapeHtml(tenureInfo.milestoneCls)}">${escapeHtml(tenureInfo.milestoneBadge)}</span>
+                </div>` : '';
+                const resignationHtml = resignationGuidance && resignationGuidance.active ? `
+                  <div class="staff-alert-box ${escapeHtml(resignationGuidance.cls)}" data-resignation-banner="${safeStaffId}" data-resignation-state="${escapeHtml(resignationGuidance.state)}">
+                    <div><strong>${escapeHtml(resignationGuidance.title)}</strong></div>
+                    ${resignationGuidance.drivers.length > 0 ? `<div class="staff-warning-detail"><strong>Top Drivers:</strong> ${resignationGuidance.drivers.map(escapeHtml).join(' • ')}</div>` : ''}
+                    ${resignationGuidance.actions.length > 0 ? `<div class="staff-warning-detail"><strong>Next Step:</strong> ${resignationGuidance.actions.map(escapeHtml).join(' • ')}</div>` : ''}
+                    ${resignationGuidance.recoveryNote ? `<div class="staff-warning-detail">${escapeHtml(resignationGuidance.recoveryNote)}</div>` : ''}
+                  </div>` : '';
+                const payClarityHtml = paySummary ? `<div class="staff-pay-clarity" data-pay-clarity="${safeStaffId}" data-pay-band="${escapeHtml(paySummary.band)}">
+                  <div>${escapeHtml(paySummary.comparisonText)}</div>
+                  <div class="staff-pay-clarity-note">${escapeHtml(paySummary.moraleNote)}</div>
+                  ${paySummary.declinedNote ? `<div class="staff-declined-note">• ${escapeHtml(paySummary.declinedNote)}</div>` : ''}
+                </div>` : '';
                 return `
-                  <div class="fg-card ${st.resignationWarningDay || st.pendingPayRequest ? 'warn' : ''}">
+                  <div class="fg-card ${(resignationGuidance && resignationGuidance.active) || st.pendingPayRequest ? 'warn' : ''}">
                     <div class="fg-row">
                       <div style="display:flex;align-items:center;gap:10px">
                         <div class="fg-avatar-wrap" style="background:${rCol}22;color:${rCol};border-color:${rCol}66">${safeAvatar}</div>
                         <div>
                           <div class="fg-title">${safeStaffName} <span class="pill-badge sky">Lvl ${st.level}</span> <span class="staff-personality-pill" style="border-color:${trait.color}66;color:${trait.color}">${escapeHtml(trait.label)}</span> <span class="pill-badge ${escapeHtml(mState.cls)}">${escapeHtml(mState.label)} (${safeMorale}%)</span></div>
-                          <div class="fg-meta">${escapeHtml(r.name)} • ${daysEmp}d employed • Speed ${spdPct >= 0 ? '+' : ''}${spdPct}% • Pay: ${escapeHtml(pay.label)}</div>
+                          <div class="fg-meta">${escapeHtml(r.name)} • ${escapeHtml(tenureInfo ? tenureInfo.durationLabel : `${Math.max(0, state.dayNumber - (st.hiredDay || 1))} completed days`)} • Speed ${spdPct >= 0 ? '+' : ''}${spdPct}% • Pay: ${escapeHtml(paySummary ? paySummary.shortLabel : pay.label)}</div>
                           <div class="morale-bar-wrap"><div class="morale-bar-fill ${escapeHtml(mState.cls)}" style="width:${safeMorale}%"></div></div>
+                          ${trendHtml}
+                          ${tenureHtml}
                           <div class="staff-xp-row" data-xp-readout="${safeStaffId}">
                             <span>${xpInfo.isMaxLevel ? `<strong>Lvl 5 • Max Level</strong> (${xpInfo.xp} XP)` : `XP: <strong>${xpInfo.xp} / ${xpInfo.nextThreshold}</strong> to Lvl ${xpInfo.level + 1}`}</span>
                             <span>Jobs: ${jobsToday} today • ${totalJobs} lifetime</span>
                           </div>
                           <div class="xp-bar-wrap"><div class="xp-bar-fill ${xpInfo.isMaxLevel ? 'max' : ''}" style="width:${xpInfo.pct}%"></div></div>
                           <div style="font-size:11px;color:#cde4d4;margin-top:3px;font-style:italic">"${escapeHtml(taskNote)}"</div>
-                          ${Array.isArray(st.lastMoraleFactors) && st.lastMoraleFactors.length > 0 ? `<div class="staff-factors-list">• ${st.lastMoraleFactors.map(escapeHtml).join(' • ')}</div>` : ''}
+                          ${(!resignationGuidance || !resignationGuidance.active) && freshFactors.length > 0 ? `<div class="staff-factors-list">• ${freshFactors.map(escapeHtml).join(' • ')}</div>` : ''}
                         </div>
                       </div>
                       <div style="display:flex;align-items:center;gap:6px">
@@ -7185,22 +7307,20 @@
                           ? `<div class="staff-train-preview-note">Custom wage preserved ($${trainPreview.customWagePreservedValue}/day) — training does not change actual custom pay.</div>`
                           : `<div class="staff-train-preview-note">Standard pay tracks market wage ($${trainPreview.nextMarketWage}/day after training).</div>`}
                       </div>` : ''}
-                    ${st.resignationWarningDay ? `
-                      <div class="staff-alert-box warning">
-                        <strong>⚠ Resignation Warning (Day ${Number(st.resignationWarningDay) || 1}):</strong> Morale is critical (${safeMorale}%). Raise pay or ease workload soon or ${safeStaffName} will resign!
-                      </div>` : ''}
+                    ${resignationHtml}
                     ${st.pendingPayRequest ? `
-                      <div class="staff-alert-box payreq">
+                      <div class="staff-alert-box payreq" data-payreq-box="${safeStaffId}">
                         <div class="fg-row">
-                          <span><strong>💼 Pay Increase Request:</strong> $${Number(st.pendingPayRequest.currentWage) || 0} → <strong>$${Number(st.pendingPayRequest.requestedWage) || 0}/day</strong> (+${Number(st.pendingPayRequest.pctIncrease) || 0}%)</span>
+                          <span><strong>💼 Pay Increase Request:</strong> $${pay.paid} → <strong>$${Number(st.pendingPayRequest.requestedWage) || 0}/day</strong> (+${Number(st.pendingPayRequest.pctIncrease) || 0}% • Market $${pay.fair}/day)</span>
                           <button type="button" class="ui-btn gold" data-review-payreq="${safeStaffId}">Review Request</button>
                         </div>
                         <div style="font-size:11px;opacity:0.92">${escapeHtml(st.pendingPayRequest.reason)}</div>
                       </div>` : ''}
                     <div class="fg-row" style="margin-top:4px">
-                      <span style="font-size:12px;font-weight:700">Daily Wage: <span data-wage-readout="${safeStaffId}" style="color:${pay.cls === 'coral' ? '#fca5a5' : pay.cls === 'gold' ? '#fde68a' : '#86efac'}">$${pay.paid}/day</span> <span class="fg-meta">(Fair $${pay.fair})</span></span>
+                      <span style="font-size:12px;font-weight:700">Daily Wage: <span data-wage-readout="${safeStaffId}" style="color:${pay.cls === 'coral' ? '#fca5a5' : pay.cls === 'gold' ? '#fde68a' : '#86efac'}">$${pay.paid}/day</span> <span class="fg-meta">(${paySummary && paySummary.hasCustomWage ? 'Custom' : 'Standard'} • Market $${pay.fair})</span></span>
                       <span class="fg-meta">$${minW}–$${maxW}</span>
                     </div>
+                    ${payClarityHtml}
                     <div class="fg-slider-wrap">
                       <button type="button" class="fg-circle-step" data-wage-step="${safeStaffId}" data-delta="-2">−</button>
                       <input type="range" class="fg-range ${pay.tier === 'UNDERPAID' ? 'warn' : ''}" data-wage-range="${safeStaffId}" min="${minW}" max="${maxW}" value="${pay.paid}" style="--pct:${safeWPct}%">
@@ -8399,6 +8519,9 @@
       const morale = Math.round(clampPct(st.morale ?? 50));
       const mState = StaffSystem ? StaffSystem.getMoraleState(morale) : { label: 'Unhappy', cls: 'gold' };
       const liveWage = staffEffectiveWage(st);
+      const marketWage = staffMarketWage(st);
+      const hasCustomWage = typeof st.customWage === 'number' && Number.isFinite(st.customWage) && st.customWage > 0;
+      const declinesCount = Math.max(0, Math.floor(Number(st.payRequestDeclines) || 0));
       const safeReqWage = Math.max(liveWage + 1, Math.round(Number(req.requestedWage) || (liveWage + 1)));
       const diff = Math.max(1, safeReqWage - liveWage);
       const livePct = Math.max(1, Math.round((diff / Math.max(1, liveWage)) * 100));
@@ -8416,9 +8539,12 @@
             <span class="hire-summary-label">Current Morale</span>
             <span class="hire-summary-val"><span class="pill-badge ${escapeHtml(mState.cls)}">${morale}% • ${escapeHtml(mState.label)}</span></span>
             <span class="hire-summary-label">Current Daily Wage</span>
-            <span class="hire-summary-val">$${liveWage}/day</span>
+            <span class="hire-summary-val" id="payreq-current-wage">$${liveWage}/day (${hasCustomWage ? 'Custom' : 'Standard'})</span>
+            <span class="hire-summary-label">Market Reference Wage</span>
+            <span class="hire-summary-val" id="payreq-market-wage">$${marketWage}/day</span>
             <span class="hire-summary-label">Requested Daily Wage</span>
-            <span class="hire-summary-val good">$${safeReqWage}/day (+$${diff}/day • +${livePct}%)</span>
+            <span class="hire-summary-val good" id="payreq-requested-wage">$${safeReqWage}/day (+$${diff}/day • +${livePct}%)</span>
+            ${declinesCount > 0 ? `<span class="hire-summary-label">Prior Declined Requests</span><span class="hire-summary-val" id="payreq-prior-declines">${declinesCount}</span>` : ''}
           </div>
           <div style="font-size:12px;color:#fde68a;line-height:1.4;margin-top:4px">${escapeHtml(req.reason)}</div>
         </div>

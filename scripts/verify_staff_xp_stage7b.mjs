@@ -960,7 +960,7 @@ test('S7B-13. Save/load persistence (SCHEMA_VERSION=2), legacy save defaults, an
   assert.equal(normSt.lastLevelUpDay, null);
 });
 
-test('S7B-14. Economy wage/training formulas remain unchanged and root/docs parity holds at barkitect-pwa-v55', () => {
+test('S7B-14. Economy wage/training formulas remain unchanged and root/docs parity holds at barkitect-pwa-v56', () => {
   const env = createGameEnv();
   const { hooks } = env;
 
@@ -978,9 +978,9 @@ test('S7B-14. Economy wage/training formulas remain unchanged and root/docs pari
   assert.equal(hooks.staffUpgradeCost('CLEANER', 1), Math.floor(roles.CLEANER.hire * (0.9 + 1 * 0.85)));
   assert.equal(hooks.staffUpgradeCost('CLEANER', 2), Math.floor(roles.CLEANER.hire * (0.9 + 2 * 0.85)));
 
-  // Root / docs SW parity at barkitect-pwa-v55
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"), 'docs/sw.js must be at barkitect-pwa-v55');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"), 'sw.js must be at barkitect-pwa-v55');
+  // Root / docs SW parity at barkitect-pwa-v56
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v56';"), 'docs/sw.js must be at barkitect-pwa-v56');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v56';"), 'sw.js must be at barkitect-pwa-v56');
   assert.equal(docsSw, rootSw.replace(/'\.\/docs\//g, "'./"), 'docs/sw.js and root sw.js must stay strictly mirrored');
 
   // Manifests & HTML entry parity

@@ -802,8 +802,9 @@
       if (!st.personality || !PERSONALITIES[st.personality]) {
         st.personality = assignPersonality(st.id || st.name);
       }
-      if (typeof st.hiredDay !== 'number' || st.hiredDay <= 0) {
+      if (typeof st.hiredDay !== 'number' || !Number.isFinite(st.hiredDay) || st.hiredDay <= 0) {
         st.hiredDay = Math.max(1, completedDay - 1);
+        st.hiredDayUncertain = true;
       }
       if (typeof st.lowMoraleDays !== 'number') st.lowMoraleDays = 0;
       if (typeof st.criticalMoraleDays !== 'number') st.criticalMoraleDays = 0;
@@ -817,6 +818,7 @@
       const nextMorale = Math.max(0, Math.min(100, Math.round(prevMorale + evalInfo.delta)));
       st.morale = nextMorale;
       st.lastMoraleFactors = evalInfo.factors.slice(0, 3).map((f) => f.label);
+      recordMoraleHistorySample(st, completedDay, nextMorale);
 
       const dialogueCtx = {
         wage: evalInfo.actual,
@@ -1222,6 +1224,355 @@
     };
   }
 
+  // ---------- 6. STAGE 7C: MORALE HISTORY, TENURE MILESTONES, PAY & RETENTION CLARITY ----------
+  const MAX_MORALE_HISTORY = 7;
+  const TENURE_MILESTONES = [7, 14, 30];
+
+  function sanitizeMoraleHistory(raw) {
+    if (!Array.isArray(raw)) return [];
+    const byDay = new Map();
+    for (const item of raw) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const dayNum = Number(item.day);
+      const moraleNum = Number(item.morale);
+      if (!Number.isFinite(dayNum) || !Number.isInteger(dayNum) || dayNum < 1) continue;
+      if (!Number.isFinite(moraleNum)) continue;
+      const clampedMorale = Math.max(0, Math.min(100, Math.round(moraleNum)));
+      byDay.set(dayNum, { day: dayNum, morale: clampedMorale });
+    }
+    const sorted = Array.from(byDay.values()).sort((a, b) => a.day - b.day);
+    return sorted.length > MAX_MORALE_HISTORY ? sorted.slice(-MAX_MORALE_HISTORY) : sorted;
+  }
+
+  function recordMoraleHistorySample(st, completedDay, moraleValue) {
+    if (!st || typeof st !== 'object') return [];
+    const safeDay = typeof completedDay === 'number' && Number.isFinite(completedDay) && completedDay >= 1
+      ? Math.floor(completedDay)
+      : 1;
+    const safeMorale = typeof moraleValue === 'number' && Number.isFinite(moraleValue)
+      ? Math.max(0, Math.min(100, Math.round(moraleValue)))
+      : 80;
+    const existing = sanitizeMoraleHistory(st.moraleHistory);
+    const byDay = new Map(existing.map((e) => [e.day, e]));
+    byDay.set(safeDay, { day: safeDay, morale: safeMorale });
+    const next = Array.from(byDay.values()).sort((a, b) => a.day - b.day).slice(-MAX_MORALE_HISTORY);
+    st.moraleHistory = next;
+    return next;
+  }
+
+  function getMoraleTrend(st) {
+    const samples = sanitizeMoraleHistory(st && st.moraleHistory);
+    const bars = samples.map((s) => ({
+      day: s.day,
+      morale: s.morale,
+      cls: getMoraleState(s.morale).cls
+    }));
+    if (samples.length < 2) {
+      return {
+        direction: 'TRACKING',
+        label: samples.length === 1 ? '1d Logged' : 'Tracking',
+        arrow: '•',
+        cls: 'sky',
+        delta: 0,
+        sampleCount: samples.length,
+        samples,
+        bars,
+        summary: samples.length === 1
+          ? `Day ${samples[0].day}: ${samples[0].morale}% (trend builds after 2+ days)`
+          : 'Daily morale trend starts after the next day rollover'
+      };
+    }
+    const first = samples[0];
+    const last = samples[samples.length - 1];
+    const prev = samples[samples.length - 2];
+    const delta = last.morale - first.morale;
+    const recentDelta = last.morale - prev.morale;
+    const signedDelta = `${delta >= 0 ? '+' : ''}${delta}`;
+    if (delta >= 4 || (delta >= 2 && recentDelta >= 3)) {
+      return {
+        direction: 'IMPROVING',
+        label: `Improving (${signedDelta})`,
+        arrow: '↗',
+        cls: 'green',
+        delta,
+        sampleCount: samples.length,
+        samples,
+        bars,
+        summary: `Improving ${signedDelta} pts over ${samples.length}d (${first.morale}% → ${last.morale}%)`
+      };
+    }
+    if (delta <= -4 || (delta <= -2 && recentDelta <= -3)) {
+      return {
+        direction: 'DECLINING',
+        label: `Declining (${signedDelta})`,
+        arrow: '↘',
+        cls: 'coral',
+        delta,
+        sampleCount: samples.length,
+        samples,
+        bars,
+        summary: `Declining ${signedDelta} pts over ${samples.length}d (${first.morale}% → ${last.morale}%)`
+      };
+    }
+    return {
+      direction: 'STABLE',
+      label: 'Stable',
+      arrow: '→',
+      cls: 'sky',
+      delta,
+      sampleCount: samples.length,
+      samples,
+      bars,
+      summary: `Stable (${signedDelta} pts over ${samples.length}d)`
+    };
+  }
+
+  function getTenureInfo(st, currentDay) {
+    const safeDay = typeof currentDay === 'number' && Number.isFinite(currentDay) && currentDay >= 1
+      ? Math.floor(currentDay)
+      : 1;
+    const rawHired = st && typeof st.hiredDay === 'number' && Number.isFinite(st.hiredDay) && Number.isInteger(st.hiredDay) && st.hiredDay >= 1
+      ? st.hiredDay
+      : null;
+    const uncertain = Boolean(st && st.hiredDayUncertain) || rawHired === null;
+    if (uncertain) {
+      return {
+        uncertain: true,
+        hiredDay: rawHired,
+        completedDays: null,
+        achievedMilestones: [],
+        highestMilestone: null,
+        nextMilestone: null,
+        daysUntilNext: null,
+        justReachedMilestone: null,
+        durationLabel: 'Hire date unverified (legacy)',
+        milestoneBadge: 'Legacy record',
+        milestoneCls: 'sky',
+        nextLabel: 'Milestones require a verified hire date'
+      };
+    }
+    const completedDays = Math.max(0, safeDay - rawHired);
+    const achievedMilestones = TENURE_MILESTONES.filter((m) => completedDays >= m);
+    const highestMilestone = achievedMilestones.length > 0 ? achievedMilestones[achievedMilestones.length - 1] : null;
+    const nextMilestone = TENURE_MILESTONES.find((m) => m > completedDays) ?? null;
+    const daysUntilNext = nextMilestone !== null ? (nextMilestone - completedDays) : 0;
+    const justReachedMilestone = TENURE_MILESTONES.includes(completedDays) ? completedDays : null;
+
+    const durationLabel = completedDays === 0
+      ? 'Hired today (0d completed)'
+      : completedDays === 1
+        ? '1 completed day'
+        : `${completedDays} completed days`;
+
+    let milestoneBadge;
+    let milestoneCls;
+    if (justReachedMilestone !== null) {
+      milestoneBadge = `Reached ${justReachedMilestone}-Day Milestone`;
+      milestoneCls = 'gold';
+    } else if (highestMilestone !== null) {
+      milestoneBadge = `${highestMilestone}-Day Milestone`;
+      milestoneCls = 'green';
+    } else {
+      milestoneBadge = `Next: ${nextMilestone}-Day (${daysUntilNext}d left)`;
+      milestoneCls = 'sky';
+    }
+
+    const nextLabel = nextMilestone !== null
+      ? `Next: ${nextMilestone}d (${daysUntilNext}d left)`
+      : '30d milestone achieved';
+
+    return {
+      uncertain: false,
+      hiredDay: rawHired,
+      completedDays,
+      achievedMilestones,
+      highestMilestone,
+      nextMilestone,
+      daysUntilNext,
+      justReachedMilestone,
+      durationLabel,
+      milestoneBadge,
+      milestoneCls,
+      nextLabel
+    };
+  }
+
+  function getPaySatisfactionSummary(st, helpers) {
+    if (!st || !helpers) return null;
+    const market = helpers.staffMarketWage(st);
+    const effective = helpers.staffEffectiveWage(st);
+    const hasCustomWage = typeof st.customWage === 'number' && Number.isFinite(st.customWage) && st.customWage > 0;
+    const diff = effective - market;
+    const ratio = effective / Math.max(1, market);
+
+    let band;
+    let shortLabel;
+    let cls;
+    let moraleNote;
+    if (ratio < 0.72) {
+      band = 'SEVERELY_BELOW';
+      shortLabel = 'Well Below Market';
+      cls = 'coral';
+      moraleNote = 'Severely below market pay is strongly reducing daily morale.';
+    } else if (ratio < 0.85) {
+      band = 'BELOW';
+      shortLabel = 'Below Market';
+      cls = 'coral';
+      moraleNote = 'Below-market pay is lowering daily morale.';
+    } else if (ratio < 0.98) {
+      band = 'NEAR_BELOW';
+      shortLabel = 'Near Market';
+      cls = 'sky';
+      moraleNote = 'Slightly under market reference; pay impact is mild.';
+    } else if (ratio <= 1.15) {
+      band = 'AT_MARKET';
+      shortLabel = 'At Market';
+      cls = 'green';
+      moraleNote = 'Near market reference — supports steady morale.';
+    } else {
+      band = 'ABOVE';
+      shortLabel = 'Above Market';
+      cls = 'gold';
+      moraleNote = 'Above-market pay is boosting daily morale.';
+    }
+
+    const wageKind = hasCustomWage ? 'Custom' : 'Market';
+    let comparisonText;
+    if (diff === 0) {
+      comparisonText = hasCustomWage
+        ? `Custom $${effective}/day • Matches $${market}/day market`
+        : `Standard $${effective}/day • Matches market`;
+    } else if (diff < 0) {
+      comparisonText = `${wageKind} $${effective}/day • $${Math.abs(diff)} below $${market}/day market`;
+    } else {
+      comparisonText = `${wageKind} $${effective}/day • +$${diff} above $${market}/day market`;
+    }
+
+    const declinesCount = Math.max(0, Math.floor(Number(st.payRequestDeclines) || 0));
+    const pendingReq = st.pendingPayRequest && typeof st.pendingPayRequest === 'object'
+      ? {
+        currentWage: effective,
+        requestedWage: Math.max(effective + 1, Math.round(Number(st.pendingPayRequest.requestedWage) || (effective + 1))),
+        marketWage: market,
+        createdDay: Math.max(1, Math.floor(Number(st.pendingPayRequest.createdDay) || 1)),
+        reason: String(st.pendingPayRequest.reason || '')
+      }
+      : null;
+
+    const declinedNote = !pendingReq && declinesCount > 0
+      ? (declinesCount === 1 ? '1 prior raise request declined' : `${declinesCount} prior raise requests declined`)
+      : null;
+
+    return {
+      effective,
+      market,
+      diff,
+      ratio,
+      hasCustomWage,
+      band,
+      shortLabel,
+      cls,
+      moraleNote,
+      comparisonText,
+      pendingRequest: pendingReq,
+      declinesCount,
+      declinedNote
+    };
+  }
+
+  function getResignationGuidance(st, currentDay, helpers) {
+    if (!st || typeof st !== 'object') {
+      return { state: 'NONE', active: false, cls: '', title: '', drivers: [], actions: [], recoveryNote: '', lastMeasuredDay: null, factorsStale: false };
+    }
+    const morale = Math.max(0, Math.min(100, Math.round(typeof st.morale === 'number' && Number.isFinite(st.morale) ? st.morale : 78)));
+    const warningDay = Math.max(0, Math.floor(Number(st.resignationWarningDay) || 0));
+    const safeDay = typeof currentDay === 'number' && Number.isFinite(currentDay) && currentDay >= 1 ? Math.floor(currentDay) : 1;
+    const paySummary = helpers ? getPaySatisfactionSummary(st, helpers) : null;
+    const history = sanitizeMoraleHistory(st.moraleHistory);
+    const lastMeasuredDay = history.length > 0 ? history[history.length - 1].day : null;
+    const factorsStale = lastMeasuredDay !== null && (safeDay - lastMeasuredDay) > 1;
+
+    let state = 'NONE';
+    let cls = '';
+    let title = '';
+    let recoveryNote = '';
+
+    if (warningDay > 0 && morale < 20) {
+      state = 'WARNING_CRITICAL';
+      cls = 'warning';
+      title = `⚠ Resignation Warning (Day ${warningDay}) • Critical (${morale}%)`;
+      recoveryNote = 'Recovering morale to 30%+ (or approving a raise request) prevents resignation.';
+    } else if (warningDay > 0 && morale < 30) {
+      state = 'WARNING_RECOVERING';
+      cls = 'recovery';
+      title = `⏳ Fragile Recovery (Day ${warningDay} Warning Active • ${morale}%)`;
+      recoveryNote = 'Morale is improving but remains fragile below 30%. Reach 30%+ to clear resignation risk.';
+    } else if (warningDay > 0) {
+      state = 'WARNING_RECOVERING';
+      cls = 'recovery';
+      title = `⏳ Recovering (Day ${warningDay} Warning • ${morale}%)`;
+      recoveryNote = 'Morale reached 30%+ — warning will clear automatically on the next day rollover.';
+    } else if (morale < 20) {
+      state = 'AT_RISK';
+      cls = 'warning';
+      title = `⚠ Critical Morale (${morale}%) • Warning Risk`;
+      recoveryNote = 'Sustained critical morale triggers a resignation warning. Raising morale to 30%+ keeps retention safe.';
+    }
+
+    const drivers = [];
+    const actions = [];
+    const pushAction = (a) => { if (a && !actions.includes(a)) actions.push(a); };
+
+    if (paySummary && (paySummary.band === 'SEVERELY_BELOW' || paySummary.band === 'BELOW')) {
+      drivers.push(paySummary.comparisonText);
+      pushAction(`Raise daily wage toward market ($${paySummary.market}/day)`);
+    }
+
+    const rawFactors = Array.isArray(st.lastMoraleFactors) ? st.lastMoraleFactors : [];
+    for (const rawLabel of rawFactors) {
+      if (typeof rawLabel !== 'string' || !rawLabel.trim()) continue;
+      const lower = rawLabel.toLowerCase();
+      // Skip positive factors
+      if (lower.includes('generous pay') || lower.includes('thriving mega-park')) continue;
+      // Suppress stale pay complaints if live wage has already been raised near/at market
+      const isPayFactor = lower.includes('underpaid') || lower.includes('below market pay') || lower.includes('without competitive pay');
+      if (isPayFactor && paySummary && paySummary.ratio >= 0.95) continue;
+      if (isPayFactor && drivers.length > 0 && paySummary && (paySummary.band === 'SEVERELY_BELOW' || paySummary.band === 'BELOW')) continue;
+
+      if (!drivers.includes(rawLabel)) drivers.push(rawLabel);
+
+      if (isPayFactor) {
+        pushAction(paySummary ? `Raise daily wage toward market ($${paySummary.market}/day)` : 'Adjust daily wage');
+      } else if (lower.includes('litter') || lower.includes('messy') || lower.includes('cleanup')) {
+        pushAction('Reduce park litter or hire cleanup backup');
+      } else if (lower.includes('repair') || lower.includes('maintenance') || lower.includes('broken')) {
+        pushAction('Repair damaged attractions or assign a Ranger to Repairs');
+      } else if (lower.includes('crowd') || lower.includes('queue') || lower.includes('unstaffed') || lower.includes('workload') || lower.includes('staffing')) {
+        pushAction('Hire additional staff to reduce shift workload');
+      } else if (lower.includes('unhappy visitors')) {
+        pushAction('Improve park upkeep and guest satisfaction');
+      } else if (lower.includes('weather')) {
+        pushAction('Offset harsh weather strain with fair pay or lighter workload');
+      }
+    }
+
+    if (state !== 'NONE' && actions.length === 0) {
+      pushAction('Improve park conditions, ease workload, or raise daily pay');
+    }
+
+    return {
+      state,
+      active: state !== 'NONE',
+      cls,
+      title,
+      drivers: drivers.slice(0, 2),
+      actions: actions.slice(0, 2),
+      recoveryNote,
+      lastMeasuredDay,
+      factorsStale
+    };
+  }
+
   B.StaffSystem = {
     MORALE_TIERS,
     PERSONALITIES,
@@ -1231,6 +1582,8 @@
     STAFF_MAX_LEVEL,
     STAFF_MAX_XP,
     STAFF_JOB_XP,
+    MAX_MORALE_HISTORY,
+    TENURE_MILESTONES,
     getMoraleState,
     assignPersonality,
     getPersonality,
@@ -1246,6 +1599,12 @@
     getXpForJob,
     getXpProgress,
     awardWorkXp,
-    buildTrainingPreview
+    buildTrainingPreview,
+    sanitizeMoraleHistory,
+    recordMoraleHistorySample,
+    getMoraleTrend,
+    getTenureInfo,
+    getPaySatisfactionSummary,
+    getResignationGuidance
   };
 })();

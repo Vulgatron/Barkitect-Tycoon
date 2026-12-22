@@ -348,6 +348,6 @@ test('VC6. Stage 1 orientation guards, Stage 2 Barks system, and SW v49 parity r
   assert.ok(gameSrc.includes('function formatReviewBarks'));
 
   // SW v55 parity
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"));
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"));
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v56';"));
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v56';"));
 });

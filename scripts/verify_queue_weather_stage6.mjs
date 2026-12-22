@@ -828,9 +828,9 @@ test('S6-09. UI surfaces, Barkedore Park Pulse queue/weather alerts, and 3D gues
   );
 });
 
-test('S6-10. Service workers maintain strict parity at barkitect-pwa-v55 and HTML weather popover stays mirrored', () => {
-  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"), 'docs/sw.js must be at barkitect-pwa-v55');
-  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v55';"), 'sw.js must be at barkitect-pwa-v55');
+test('S6-10. Service workers maintain strict parity at barkitect-pwa-v56 and HTML weather popover stays mirrored', () => {
+  assert.ok(docsSw.includes("const CACHE_NAME = 'barkitect-pwa-v56';"), 'docs/sw.js must be at barkitect-pwa-v56');
+  assert.ok(rootSw.includes("const CACHE_NAME = 'barkitect-pwa-v56';"), 'sw.js must be at barkitect-pwa-v56');
   assert.ok(docsHtml.includes('id="weather-popover-body"'), 'docs/index.html must contain #weather-popover-body');
   assert.ok(rootHtml.includes('id="weather-popover-body"'), 'index.html must contain #weather-popover-body');
 });

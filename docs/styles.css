@@ -2875,10 +2875,84 @@ div.build-card:active {
   color: #fecaca;
 }
 
+.staff-alert-box.recovery {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.staff-warning-detail {
+  font-size: 11px;
+  line-height: 1.38;
+  opacity: 0.95;
+}
+
 .staff-factors-list {
   font-size: 10.5px;
   color: var(--text-secondary);
   margin-top: 3px;
+}
+
+.morale-trend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.morale-trend-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 16px;
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: rgba(15, 29, 23, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.morale-trend-bar {
+  width: 6px;
+  min-height: 3px;
+  border-radius: 2px 2px 0 0;
+  background: #38bdf8;
+}
+
+.morale-trend-bar.green { background: #4ade80; }
+.morale-trend-bar.sky { background: #38bdf8; }
+.morale-trend-bar.gold { background: #f4b942; }
+.morale-trend-bar.coral { background: #e85d56; }
+
+.staff-tenure-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: #cde4d4;
+}
+
+.staff-pay-clarity {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.38;
+  color: #cde4d4;
+}
+
+.staff-pay-clarity-note {
+  color: var(--text-secondary);
+  font-size: 10.5px;
+}
+
+.staff-declined-note {
+  margin-top: 2px;
+  color: #fde68a;
+  font-size: 10.5px;
 }
 
 /* ---------- RESPONSIVE VISIBILITY ---------- */
