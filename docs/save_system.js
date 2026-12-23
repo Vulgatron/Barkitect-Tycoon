@@ -541,7 +541,7 @@
       effectiveAgeOriginDay = day;
     }
 
-    const refurbishmentCount = (
+    let refurbishmentCount = (
       typeof raw.refurbishmentCount === 'number' &&
       Number.isFinite(raw.refurbishmentCount) &&
       Number.isInteger(raw.refurbishmentCount) &&
@@ -550,7 +550,7 @@
       ? Math.min(9999, raw.refurbishmentCount)
       : 0;
 
-    const lastRefurbishedDay = (
+    let lastRefurbishedDay = (
       refurbishmentCount > 0 &&
       isPositiveIntDay(raw.lastRefurbishedDay) &&
       raw.lastRefurbishedDay <= day &&
@@ -560,27 +560,39 @@
       : null;
 
     let refurbishment = null;
+    let completedOverdueRefurbishment = false;
     if (isPlainObject(raw.refurbishment)) {
       const r = raw.refurbishment;
-      const validStarted = isPositiveIntDay(r.startedDay) && r.startedDay <= day;
+      const validStarted = isPositiveIntDay(r.startedDay) && r.startedDay <= day && (builtDay === null || r.startedDay >= builtDay);
       const validDuration = isPositiveIntDay(r.durationDays) && r.durationDays >= 1 && r.durationDays <= 5;
       const validCompletion = validStarted && validDuration &&
         isPositiveIntDay(r.completionDay) &&
-        r.completionDay === r.startedDay + r.durationDays &&
-        r.completionDay > day;
+        r.completionDay === r.startedDay + r.durationDays;
       const validCost = typeof r.costPaid === 'number' && Number.isFinite(r.costPaid) && r.costPaid >= 0 && r.costPaid <= 50000;
       const validEffAge = typeof r.effectiveAgeAtStart === 'undefined' ||
         (typeof r.effectiveAgeAtStart === 'number' && Number.isFinite(r.effectiveAgeAtStart) && r.effectiveAgeAtStart >= 0);
       if (validCompletion && validCost && validEffAge) {
-        refurbishment = {
-          startedDay: r.startedDay,
-          durationDays: r.durationDays,
-          completionDay: r.completionDay,
-          costPaid: Math.round(r.costPaid),
-          effectiveAgeAtStart: typeof r.effectiveAgeAtStart === 'undefined'
-            ? 0
-            : Math.min(100000, Math.floor(r.effectiveAgeAtStart))
-        };
+        const overlapsRecordedHistory = lastRefurbishedDay !== null &&
+          (r.startedDay < lastRefurbishedDay || r.completionDay <= lastRefurbishedDay);
+        if (overlapsRecordedHistory) {
+          refurbishment = null;
+        } else if (r.completionDay > day) {
+          refurbishment = {
+            startedDay: r.startedDay,
+            durationDays: r.durationDays,
+            completionDay: r.completionDay,
+            costPaid: Math.round(r.costPaid),
+            effectiveAgeAtStart: typeof r.effectiveAgeAtStart === 'undefined'
+              ? 0
+              : Math.min(100000, Math.floor(r.effectiveAgeAtStart))
+          };
+        } else {
+          completedOverdueRefurbishment = true;
+          effectiveAgeOriginDay = day;
+          refurbishmentCount = Math.min(9999, refurbishmentCount + 1);
+          lastRefurbishedDay = r.completionDay;
+          refurbishment = null;
+        }
       }
     }
 
@@ -590,7 +602,8 @@
       effectiveAgeOriginDay,
       refurbishmentCount,
       lastRefurbishedDay,
-      refurbishment
+      refurbishment,
+      completedOverdueRefurbishment
     };
   }
 
@@ -1193,6 +1206,10 @@
           item.refurbishmentCount = lifecycleFields.refurbishmentCount;
           item.lastRefurbishedDay = lifecycleFields.lastRefurbishedDay;
           item.refurbishment = lifecycleFields.refurbishment;
+          if (lifecycleFields.completedOverdueRefurbishment) {
+            item.condition = 100;
+            item.isBroken = false;
+          }
         }
         rawStructureEntries.push({ item, rawAttendantId: s.assignedAttendantId });
         structures.push(item);

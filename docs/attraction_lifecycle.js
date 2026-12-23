@@ -168,12 +168,13 @@
 
   // ---------- 5. LIFECYCLE INITIALIZATION & SAFE SANITIZATION ----------
   /**
-   * Conservatively sanitizes persisted active refurbishment state.
-   * Any malformed, out-of-bounds, inconsistent, future-started, or already-past
-   * refurbishment record is safely cleared to `null` rather than leaving a
-   * structure permanently locked.
+   * Validates structural and logical integrity of a persisted refurbishment record.
+   * Returns a clean refurbishment object for structurally valid records (both
+   * in-progress `completionDay > currentDay` and overdue `completionDay <= currentDay`),
+   * or `null` for malformed, out-of-bounds, future-started, pre-construction, or
+   * otherwise impossible records.
    */
-  function sanitizeRefurbishmentState(raw, currentDay) {
+  function sanitizeRefurbishmentState(raw, currentDay, opts) {
     if (!isPlainObject(raw)) return null;
     const day = normalizeDayNumber(currentDay, 1);
     const startedDay = raw.startedDay;
@@ -183,11 +184,11 @@
     const effectiveAgeAtStart = raw.effectiveAgeAtStart;
 
     if (!isPositiveIntDay(startedDay) || startedDay > day) return null;
+    if (opts && isPositiveIntDay(opts.builtDay) && startedDay < opts.builtDay) return null;
     if (!isPositiveIntDay(durationDays) || durationDays < MIN_REFURB_DURATION_DAYS || durationDays > MAX_REFURB_DURATION_DAYS) {
       return null;
     }
     if (!isPositiveIntDay(completionDay) || completionDay !== startedDay + durationDays) return null;
-    if (completionDay <= day) return null;
     if (typeof costPaid !== 'number' || !Number.isFinite(costPaid) || costPaid < 0 || costPaid > MAX_REFURB_COST) {
       return null;
     }
@@ -261,7 +262,7 @@
     }
 
     const rawCount = rawStructure.refurbishmentCount;
-    const refurbishmentCount = (
+    let refurbishmentCount = (
       typeof rawCount === 'number' &&
       Number.isFinite(rawCount) &&
       Number.isInteger(rawCount) &&
@@ -271,7 +272,7 @@
       : 0;
 
     const rawLastRefurb = rawStructure.lastRefurbishedDay;
-    const lastRefurbishedDay = (
+    let lastRefurbishedDay = (
       refurbishmentCount > 0 &&
       isPositiveIntDay(rawLastRefurb) &&
       rawLastRefurb <= day &&
@@ -280,7 +281,28 @@
       ? rawLastRefurb
       : null;
 
-    const refurbishment = sanitizeRefurbishmentState(rawStructure.refurbishment, day);
+    const validRefurb = sanitizeRefurbishmentState(rawStructure.refurbishment, day, { builtDay });
+    let refurbishment = null;
+    let completedOverdueRefurbishment = false;
+
+    if (validRefurb) {
+      const overlapsRecordedHistory = lastRefurbishedDay !== null &&
+        (validRefurb.startedDay < lastRefurbishedDay || validRefurb.completionDay <= lastRefurbishedDay);
+      if (overlapsRecordedHistory) {
+        // Impossible overlap with already-recorded refurbishment history: clear conservatively without double-counting
+        refurbishment = null;
+      } else if (validRefurb.completionDay > day) {
+        // Valid active refurbishment scheduled to finish on a future day remains active
+        refurbishment = validRefurb;
+      } else {
+        // Valid overdue refurbishment (completionDay <= day): finalize completion exactly once
+        completedOverdueRefurbishment = true;
+        effectiveAgeOriginDay = day;
+        refurbishmentCount = Math.min(MAX_REFURB_COUNT, refurbishmentCount + 1);
+        lastRefurbishedDay = validRefurb.completionDay;
+        refurbishment = null;
+      }
+    }
 
     return {
       builtDay,
@@ -288,12 +310,14 @@
       effectiveAgeOriginDay,
       refurbishmentCount,
       lastRefurbishedDay,
-      refurbishment
+      refurbishment,
+      completedOverdueRefurbishment
     };
   }
 
   /**
-   * Sanitizes lifecycle fields in-place on a loaded eligible structure.
+   * Sanitizes lifecycle fields in-place on a loaded eligible structure,
+   * including idempotent completion of valid overdue refurbishments.
    * Leaves ineligible passive amenities untouched.
    */
   function sanitizeStructureLifecycle(structure, currentDay, catalog) {
@@ -305,6 +329,10 @@
     structure.refurbishmentCount = fields.refurbishmentCount;
     structure.lastRefurbishedDay = fields.lastRefurbishedDay;
     structure.refurbishment = fields.refurbishment;
+    if (fields.completedOverdueRefurbishment) {
+      structure.condition = 100;
+      structure.isBroken = false;
+    }
     return structure;
   }
 
@@ -331,19 +359,21 @@
     const effectiveAgeDays = getEffectiveAgeDays(structure, day, catalog);
     const chronologicalAgeDays = getChronologicalAgeDays(structure, day, catalog);
     const ageBand = getAgeBand(effectiveAgeDays);
+    const knownBuiltDay = isPositiveIntDay(structure.builtDay) && structure.ageUnknown !== true ? structure.builtDay : null;
+    const validRefurb = sanitizeRefurbishmentState(structure.refurbishment, day, { builtDay: knownBuiltDay });
     return {
       eligible: true,
       chronologicalAgeDays,
       effectiveAgeDays,
       ageUnknown: structure.ageUnknown === true || !isPositiveIntDay(structure.builtDay),
-      builtDay: isPositiveIntDay(structure.builtDay) && structure.ageUnknown !== true ? structure.builtDay : null,
+      builtDay: knownBuiltDay,
       effectiveAgeOriginDay: isPositiveIntDay(structure.effectiveAgeOriginDay) ? structure.effectiveAgeOriginDay : day,
       ageBand,
       refurbishmentCount: (typeof structure.refurbishmentCount === 'number' && Number.isFinite(structure.refurbishmentCount) && structure.refurbishmentCount > 0)
         ? Math.floor(structure.refurbishmentCount)
         : 0,
       lastRefurbishedDay: isPositiveIntDay(structure.lastRefurbishedDay) ? structure.lastRefurbishedDay : null,
-      hasActiveRefurbishment: sanitizeRefurbishmentState(structure.refurbishment, day) !== null
+      hasActiveRefurbishment: validRefurb !== null && validRefurb.completionDay > day
     };
   }
 

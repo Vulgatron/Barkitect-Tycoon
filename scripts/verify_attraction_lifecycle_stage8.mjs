@@ -618,17 +618,17 @@ test('S8A-05: Schema stays at v2, valid lifecycle & future Phase 8C refurbishmen
   }
 });
 
-test('S8A-06: Malformed, impossible, future, or overdue active refurbishment data is conservatively sanitized to null', () => {
+test('S8A-06: Malformed, impossible, future-started, pre-construction, or overlapping-history refurbishment records are cleared to null without triggering completion', () => {
   const badRefurbs = [
     ['string', 'active'],
     ['array', [40, 2, 42]],
     ['empty-object', {}],
     ['future-start', { startedDay: 55, durationDays: 2, completionDay: 57, costPaid: 120 }],
+    ['pre-construction-start', { startedDay: 15, durationDays: 2, completionDay: 17, costPaid: 120 }],
     ['zero-duration', { startedDay: 50, durationDays: 0, completionDay: 50, costPaid: 120 }],
     ['excessive-duration', { startedDay: 50, durationDays: 9, completionDay: 59, costPaid: 120 }],
     ['mismatched-completion', { startedDay: 49, durationDays: 2, completionDay: 55, costPaid: 120 }],
     ['inverted-completion', { startedDay: 49, durationDays: 2, completionDay: 45, costPaid: 120 }],
-    ['already-past-overdue', { startedDay: 45, durationDays: 3, completionDay: 48, costPaid: 120 }],
     ['negative-cost', { startedDay: 49, durationDays: 3, completionDay: 52, costPaid: -50 }],
     ['nan-cost', { startedDay: 49, durationDays: 3, completionDay: 52, costPaid: Number.NaN }],
     ['negative-eff-age', { startedDay: 49, durationDays: 3, completionDay: 52, costPaid: 120, effectiveAgeAtStart: -4 }],
@@ -645,7 +645,10 @@ test('S8A-06: Malformed, impossible, future, or overdue active refurbishment dat
       y: 13 + Math.floor(idx / 4) * 3,
       rotation: 0,
       tier: 1,
-      condition: 75,
+      condition: 42,
+      isBroken: true,
+      totalUses: 55,
+      totalRevenue: 440,
       builtDay: 20,
       ageUnknown: false,
       effectiveAgeOriginDay: 20,
@@ -654,6 +657,44 @@ test('S8A-06: Malformed, impossible, future, or overdue active refurbishment dat
       refurbishment: bad,
       _caseName: name
     }));
+
+    // Overlapping refurbishment history (stale duplicate or overlapping prior completion)
+    structures.push({
+      id: 'st_overlap_stale',
+      type: 'PUPPY_SLIDE',
+      x: 20,
+      y: 18,
+      rotation: 0,
+      tier: 2,
+      condition: 51,
+      isBroken: true,
+      totalUses: 120,
+      totalRevenue: 1080,
+      builtDay: 10,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 40,
+      refurbishmentCount: 1,
+      lastRefurbishedDay: 40,
+      refurbishment: { startedDay: 37, durationDays: 3, completionDay: 40, costPaid: 180, effectiveAgeAtStart: 27 }
+    });
+    structures.push({
+      id: 'st_overlap_partial',
+      type: 'BALL_LAUNCHER',
+      x: 22,
+      y: 18,
+      rotation: 0,
+      tier: 2,
+      condition: 63,
+      isBroken: false,
+      totalUses: 90,
+      totalRevenue: 720,
+      builtDay: 10,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 40,
+      refurbishmentCount: 1,
+      lastRefurbishedDay: 40,
+      refurbishment: { startedDay: 39, durationDays: 3, completionDay: 42, costPaid: 180, effectiveAgeAtStart: 29 }
+    });
 
     // Also include impossible future builtDay / inconsistent lastRefurbishedDay
     structures.push({
@@ -664,6 +705,7 @@ test('S8A-06: Malformed, impossible, future, or overdue active refurbishment dat
       rotation: 0,
       tier: 1,
       condition: 80,
+      isBroken: false,
       builtDay: 999,
       ageUnknown: false,
       effectiveAgeOriginDay: 999,
@@ -686,8 +728,31 @@ test('S8A-06: Malformed, impossible, future, or overdue active refurbishment dat
     const outStructs = res.stateData.parks.NEIGHBORHOOD_MEADOW.structures;
     for (let i = 0; i < badRefurbs.length; i++) {
       const s = outStructs.find((item) => item.id === `st_bad_${i}`);
-      assert.equal(s.refurbishment, null, `Case "${badRefurbs[i][0]}" (includeLifecycle=${includeLifecycle}) must sanitize to null`);
+      const label = `Case "${badRefurbs[i][0]}" (includeLifecycle=${includeLifecycle})`;
+      assert.equal(s.refurbishment, null, `${label} must sanitize refurbishment to null`);
+      assert.equal(s.condition, 42, `${label} must NOT restore condition`);
+      assert.equal(s.isBroken, true, `${label} must NOT clear isBroken`);
+      assert.equal(s.effectiveAgeOriginDay, 20, `${label} must NOT reset effectiveAgeOriginDay`);
+      assert.equal(s.refurbishmentCount, 0, `${label} must NOT increment refurbishmentCount`);
+      assert.equal(s.lastRefurbishedDay, null, `${label} must NOT set lastRefurbishedDay`);
+      assert.equal(s.totalUses, 55, `${label} must preserve totalUses`);
+      assert.equal(s.totalRevenue, 440, `${label} must preserve totalRevenue`);
     }
+
+    const overlapStale = outStructs.find((item) => item.id === 'st_overlap_stale');
+    assert.equal(overlapStale.refurbishment, null);
+    assert.equal(overlapStale.condition, 51, 'Stale duplicate refurbishment must not trigger completion');
+    assert.equal(overlapStale.isBroken, true);
+    assert.equal(overlapStale.effectiveAgeOriginDay, 40);
+    assert.equal(overlapStale.refurbishmentCount, 1);
+    assert.equal(overlapStale.lastRefurbishedDay, 40);
+
+    const overlapPartial = outStructs.find((item) => item.id === 'st_overlap_partial');
+    assert.equal(overlapPartial.refurbishment, null);
+    assert.equal(overlapPartial.condition, 63, 'Overlapping prior history must not trigger completion');
+    assert.equal(overlapPartial.effectiveAgeOriginDay, 40);
+    assert.equal(overlapPartial.refurbishmentCount, 1);
+    assert.equal(overlapPartial.lastRefurbishedDay, 40);
 
     const futureBuilt = outStructs.find((item) => item.id === 'st_future_built');
     assert.equal(futureBuilt.builtDay, null, 'Future builtDay must fall back to unknown');
@@ -696,7 +761,7 @@ test('S8A-06: Malformed, impossible, future, or overdue active refurbishment dat
     assert.equal(futureBuilt.lastRefurbishedDay, null, 'lastRefurbishedDay with count 0 must sanitize to null');
   }
 
-  // Also verify normalizeLoadedState in docs/game.js sanitizes legacy and malformed structures cleanly
+  // Also verify normalizeLoadedState in docs/game.js sanitizes legacy and malformed structures cleanly without completing corrupt records
   const env = createGameEnv();
   try {
     const rawLoaded = {
@@ -712,7 +777,8 @@ test('S8A-06: Malformed, impossible, future, or overdue active refurbishment dat
             y: 13,
             rotation: 0,
             tier: 2,
-            condition: 85,
+            condition: 58,
+            isBroken: true,
             totalUses: 44,
             totalRevenue: 440,
             refurbishment: { startedDay: 55, durationDays: 99, completionDay: 154, costPaid: 200 }
@@ -736,6 +802,10 @@ test('S8A-06: Malformed, impossible, future, or overdue active refurbishment dat
     assert.equal(flume.ageUnknown, true);
     assert.equal(flume.effectiveAgeOriginDay, 60);
     assert.equal(flume.refurbishment, null);
+    assert.equal(flume.condition, 58, 'Corrupt refurbishment in normalizeLoadedState must not restore condition');
+    assert.equal(flume.isBroken, true, 'Corrupt refurbishment in normalizeLoadedState must not clear isBroken');
+    assert.equal(flume.refurbishmentCount, 0);
+    assert.equal(flume.lastRefurbishedDay, null);
     assert.equal(flume.totalUses, 44);
     assert.equal(flume.totalRevenue, 440);
     assert.equal('builtDay' in bowl, false);
@@ -809,3 +879,204 @@ test('S8A-07: HTML script load order, root/docs parity, unchanged SW in Phase 8A
     env.cleanup();
   }
 });
+
+test('S8A-08: Overdue and exact-day active refurbishments complete exactly once on load normalization and remain idempotent across re-normalization and persistence', () => {
+  function makeOverduePayload() {
+    return {
+      format: 'barkitect-tycoon-save',
+      schemaVersion: 2,
+      saveSeq: 19,
+      savedAt: '2026-02-01T10:00:00.000Z',
+      data: {
+        cash: 7500,
+        dayNumber: 55,
+        dayProgress: 0.25,
+        simSpeed: 1,
+        activeParkId: 'NEIGHBORHOOD_MEADOW',
+        tutorialStep: 12,
+        tutorialV2: true,
+        tutorialIntroConfirmed: true,
+        parks: {
+          NEIGHBORHOOD_MEADOW: makeBaseMeadowPark([
+            {
+              // 1. Future completionDay (> 55): must stay active and untouched
+              id: 'st_future_refurb',
+              type: 'PAW_COASTER',
+              x: 13,
+              y: 13,
+              rotation: 0,
+              tier: 3,
+              condition: 47,
+              isBroken: true,
+              totalUses: 320,
+              totalRevenue: 4480,
+              builtDay: 8,
+              ageUnknown: false,
+              effectiveAgeOriginDay: 8,
+              refurbishmentCount: 0,
+              lastRefurbishedDay: null,
+              refurbishment: {
+                startedDay: 54,
+                durationDays: 3,
+                completionDay: 57,
+                costPaid: 420,
+                effectiveAgeAtStart: 46
+              }
+            },
+            {
+              // 2. Overdue completionDay (< 55): must complete once with lastRefurbishedDay = 48
+              id: 'st_overdue_refurb',
+              type: 'BARK_CAROUSEL',
+              x: 18,
+              y: 13,
+              rotation: 0,
+              tier: 2,
+              condition: 22,
+              isBroken: true,
+              totalUses: 210,
+              totalRevenue: 2520,
+              builtDay: 10,
+              ageUnknown: false,
+              effectiveAgeOriginDay: 10,
+              refurbishmentCount: 1,
+              lastRefurbishedDay: 30,
+              refurbishment: {
+                startedDay: 45,
+                durationDays: 3,
+                completionDay: 48,
+                costPaid: 290,
+                effectiveAgeAtStart: 35
+              }
+            },
+            {
+              // 3. Exact-day completionDay (=== 55) on a legacy unknown-age structure: must complete once with lastRefurbishedDay = 55
+              id: 'st_exact_day_refurb',
+              type: 'COFFEE_CART',
+              x: 21,
+              y: 14,
+              rotation: 0,
+              tier: 2,
+              condition: 41,
+              isBroken: true,
+              totalUses: 88,
+              totalRevenue: 792,
+              builtDay: null,
+              ageUnknown: true,
+              effectiveAgeOriginDay: 40,
+              refurbishmentCount: 0,
+              lastRefurbishedDay: null,
+              refurbishment: {
+                startedDay: 52,
+                durationDays: 3,
+                completionDay: 55,
+                costPaid: 165,
+                effectiveAgeAtStart: 12
+              }
+            }
+          ])
+        }
+      }
+    };
+  }
+
+  function assertExpectedState(structs, AL, contextLabel) {
+    const future = structs.find((s) => s.id === 'st_future_refurb');
+    assert.deepEqual(JSON.parse(JSON.stringify(future.refurbishment)), {
+      startedDay: 54,
+      durationDays: 3,
+      completionDay: 57,
+      costPaid: 420,
+      effectiveAgeAtStart: 46
+    }, `${contextLabel}: future refurbishment must remain active`);
+    assert.equal(future.condition, 47, `${contextLabel}: future refurbishment must not restore condition early`);
+    assert.equal(future.isBroken, true, `${contextLabel}: future refurbishment must not clear isBroken early`);
+    assert.equal(future.effectiveAgeOriginDay, 8);
+    assert.equal(future.refurbishmentCount, 0);
+    assert.equal(future.lastRefurbishedDay, null);
+    assert.equal('completedOverdueRefurbishment' in future, false);
+
+    const overdue = structs.find((s) => s.id === 'st_overdue_refurb');
+    assert.equal(overdue.condition, 100, `${contextLabel}: overdue refurbishment must restore condition to 100`);
+    assert.equal(overdue.isBroken, false, `${contextLabel}: overdue refurbishment must clear isBroken`);
+    assert.equal(overdue.builtDay, 10, `${contextLabel}: overdue refurbishment must preserve builtDay`);
+    assert.equal(overdue.ageUnknown, false, `${contextLabel}: overdue refurbishment must preserve ageUnknown`);
+    assert.equal(overdue.effectiveAgeOriginDay, 55, `${contextLabel}: overdue refurbishment must reset effectiveAgeOriginDay to currentDay`);
+    assert.equal(overdue.totalUses, 210, `${contextLabel}: overdue refurbishment must preserve totalUses`);
+    assert.equal(overdue.totalRevenue, 2520, `${contextLabel}: overdue refurbishment must preserve totalRevenue`);
+    assert.equal(overdue.refurbishmentCount, 2, `${contextLabel}: overdue refurbishment must increment refurbishmentCount exactly once`);
+    assert.equal(overdue.lastRefurbishedDay, 48, `${contextLabel}: overdue refurbishment must record scheduled completionDay (48)`);
+    assert.equal(overdue.refurbishment, null, `${contextLabel}: overdue refurbishment must clear active refurbishment`);
+    assert.equal('completedOverdueRefurbishment' in overdue, false, `${contextLabel}: internal completion flag must never persist`);
+    if (AL) {
+      assert.equal(AL.getEffectiveAgeDays(overdue, 55), 0);
+      assert.equal(AL.getChronologicalAgeDays(overdue, 55), 45);
+    }
+
+    const exactDay = structs.find((s) => s.id === 'st_exact_day_refurb');
+    assert.equal(exactDay.condition, 100, `${contextLabel}: exact-day refurbishment must restore condition to 100`);
+    assert.equal(exactDay.isBroken, false, `${contextLabel}: exact-day refurbishment must clear isBroken`);
+    assert.equal(exactDay.builtDay, null, `${contextLabel}: exact-day refurbishment must preserve legacy null builtDay`);
+    assert.equal(exactDay.ageUnknown, true, `${contextLabel}: exact-day refurbishment must preserve legacy ageUnknown`);
+    assert.equal(exactDay.effectiveAgeOriginDay, 55, `${contextLabel}: exact-day refurbishment must reset effectiveAgeOriginDay to currentDay`);
+    assert.equal(exactDay.totalUses, 88, `${contextLabel}: exact-day refurbishment must preserve totalUses`);
+    assert.equal(exactDay.totalRevenue, 792, `${contextLabel}: exact-day refurbishment must preserve totalRevenue`);
+    assert.equal(exactDay.refurbishmentCount, 1, `${contextLabel}: exact-day refurbishment must increment refurbishmentCount exactly once`);
+    assert.equal(exactDay.lastRefurbishedDay, 55, `${contextLabel}: exact-day refurbishment must record scheduled completionDay (55)`);
+    assert.equal(exactDay.refurbishment, null, `${contextLabel}: exact-day refurbishment must clear active refurbishment`);
+    assert.equal('completedOverdueRefurbishment' in exactDay, false, `${contextLabel}: internal completion flag must never persist`);
+    if (AL) {
+      assert.equal(AL.getEffectiveAgeDays(exactDay, 55), 0);
+      assert.equal(AL.getChronologicalAgeDays(exactDay, 55), null);
+    }
+  }
+
+  // Path A: SaveCore validation with and without AttractionLifecycle loaded + repeated SaveCore & persistence round-trip
+  for (const includeLifecycle of [true, false]) {
+    const B = createStandaloneSandbox({ includeLifecycle });
+    const { SaveCore, AttractionLifecycle: AL } = B;
+    const label = `SaveCore(includeLifecycle=${includeLifecycle})`;
+
+    const firstPass = SaveCore.validateAndMigrateSavePayload(makeOverduePayload());
+    assert.equal(firstPass.ok, true, firstPass.error);
+    assertExpectedState(firstPass.stateData.parks.NEIGHBORHOOD_MEADOW.structures, AL, `${label} pass 1`);
+
+    // Re-persist and re-validate to verify idempotency and finalized persistence
+    const persistedEnv = SaveCore.createCanonicalEnvelope(firstPass.stateData, 20);
+    assert.equal(persistedEnv.schemaVersion, 2);
+    const secondPass = SaveCore.validateAndMigrateSavePayload(JSON.stringify(persistedEnv));
+    assert.equal(secondPass.ok, true, secondPass.error);
+    assertExpectedState(secondPass.stateData.parks.NEIGHBORHOOD_MEADOW.structures, AL, `${label} pass 2 (persisted round-trip)`);
+  }
+
+  // Path B: Full game pipeline — SaveCore.sanitizeGameState -> normalizeLoadedState -> repeated normalizeLoadedState -> persist
+  const env = createGameEnv();
+  try {
+    const { SaveCore, AL, hooks } = env;
+    const validated = SaveCore.validateAndMigrateSavePayload(makeOverduePayload());
+    assert.equal(validated.ok, true, validated.error);
+    const norm1 = hooks.normalizeLoadedState(validated.stateData);
+    assertExpectedState(norm1.parks.NEIGHBORHOOD_MEADOW.structures, AL, 'SaveCore + normalizeLoadedState pass 1');
+    const norm2 = hooks.normalizeLoadedState(norm1);
+    assertExpectedState(norm2.parks.NEIGHBORHOOD_MEADOW.structures, AL, 'SaveCore + normalizeLoadedState pass 2');
+
+    // Path C: Direct normalizeLoadedState on raw un-sanitized state -> repeated normalizeLoadedState -> SaveCore persistence
+    const rawDirect = makeOverduePayload().data;
+    const direct1 = hooks.normalizeLoadedState(rawDirect);
+    assertExpectedState(direct1.parks.NEIGHBORHOOD_MEADOW.structures, AL, 'Direct normalizeLoadedState pass 1');
+    const direct2 = hooks.normalizeLoadedState(direct1);
+    assertExpectedState(direct2.parks.NEIGHBORHOOD_MEADOW.structures, AL, 'Direct normalizeLoadedState pass 2');
+    const directPersisted = SaveCore.createCanonicalEnvelope(direct2, 21);
+    const directReloaded = SaveCore.validateAndMigrateSavePayload(JSON.stringify(directPersisted));
+    assert.equal(directReloaded.ok, true, directReloaded.error);
+    assertExpectedState(directReloaded.stateData.parks.NEIGHBORHOOD_MEADOW.structures, AL, 'Direct normalizeLoadedState -> persist -> reload');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('S8A-09: Android app version in app/build.gradle.kts remains restored at versionCode 28 and versionName "28.0"', () => {
+  const gradleSrc = fs.readFileSync(path.join(ROOT, 'app', 'build.gradle.kts'), 'utf8');
+  assert.match(gradleSrc, /\bversionCode\s*=\s*28\b/, 'app/build.gradle.kts must keep versionCode = 28');
+  assert.match(gradleSrc, /\bversionName\s*=\s*"28\.0"/, 'app/build.gradle.kts must keep versionName = "28.0"');
+});
+
