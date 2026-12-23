@@ -110,6 +110,21 @@
     'PAW_COASTER'
   ]);
 
+  // Fallback eligibility list matching B.AttractionLifecycle (8 attractions + 3 staffed concessions)
+  const LIFECYCLE_ELIGIBLE_STRUCTURE_TYPES = new Set([
+    'AGILITY_RAMP',
+    'WEAVE_POLES',
+    'BALL_LAUNCHER',
+    'SPLASH_PAD',
+    'PUPPY_SLIDE',
+    'BARK_CAROUSEL',
+    'SPLASH_FLUME',
+    'PAW_COASTER',
+    'TREAT_STAND',
+    'COFFEE_CART',
+    'DOG_WASH'
+  ]);
+
   const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
   const MAX_OBJECT_DEPTH = 32;
   const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -494,6 +509,88 @@
       reason: sanitizeText(raw.reason, 'Sustained low morale and workload pressure.', 260),
       createdDay,
       moraleAtRequest: clamp(safeInt(raw.moraleAtRequest, 45), 0, 100)
+    };
+  }
+
+  function isPositiveIntDay(v) {
+    return typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v) && v >= 1;
+  }
+
+  function sanitizeStructureLifecycleForSave(rawStruct, mappedType, stateDay) {
+    const day = Math.max(1, safeInt(stateDay, 1));
+    if (B.AttractionLifecycle && typeof B.AttractionLifecycle.extractSanitizedLifecycleFields === 'function') {
+      const candidate = isPlainObject(rawStruct) ? Object.assign({}, rawStruct, { type: mappedType }) : { type: mappedType };
+      return B.AttractionLifecycle.extractSanitizedLifecycleFields(candidate, day);
+    }
+    if (!LIFECYCLE_ELIGIBLE_STRUCTURE_TYPES.has(mappedType)) return null;
+    const raw = isPlainObject(rawStruct) ? rawStruct : {};
+    const hasTrustworthyBuiltDay = raw.ageUnknown !== true &&
+      isPositiveIntDay(raw.builtDay) &&
+      raw.builtDay <= day;
+    const builtDay = hasTrustworthyBuiltDay ? raw.builtDay : null;
+    const ageUnknown = !hasTrustworthyBuiltDay;
+
+    let effectiveAgeOriginDay;
+    if (isPositiveIntDay(raw.effectiveAgeOriginDay) && raw.effectiveAgeOriginDay <= day) {
+      effectiveAgeOriginDay = (!ageUnknown && builtDay !== null)
+        ? Math.max(builtDay, raw.effectiveAgeOriginDay)
+        : raw.effectiveAgeOriginDay;
+    } else if (!ageUnknown && builtDay !== null) {
+      effectiveAgeOriginDay = builtDay;
+    } else {
+      effectiveAgeOriginDay = day;
+    }
+
+    const refurbishmentCount = (
+      typeof raw.refurbishmentCount === 'number' &&
+      Number.isFinite(raw.refurbishmentCount) &&
+      Number.isInteger(raw.refurbishmentCount) &&
+      raw.refurbishmentCount >= 0
+    )
+      ? Math.min(9999, raw.refurbishmentCount)
+      : 0;
+
+    const lastRefurbishedDay = (
+      refurbishmentCount > 0 &&
+      isPositiveIntDay(raw.lastRefurbishedDay) &&
+      raw.lastRefurbishedDay <= day &&
+      (builtDay === null || raw.lastRefurbishedDay >= builtDay)
+    )
+      ? raw.lastRefurbishedDay
+      : null;
+
+    let refurbishment = null;
+    if (isPlainObject(raw.refurbishment)) {
+      const r = raw.refurbishment;
+      const validStarted = isPositiveIntDay(r.startedDay) && r.startedDay <= day;
+      const validDuration = isPositiveIntDay(r.durationDays) && r.durationDays >= 1 && r.durationDays <= 5;
+      const validCompletion = validStarted && validDuration &&
+        isPositiveIntDay(r.completionDay) &&
+        r.completionDay === r.startedDay + r.durationDays &&
+        r.completionDay > day;
+      const validCost = typeof r.costPaid === 'number' && Number.isFinite(r.costPaid) && r.costPaid >= 0 && r.costPaid <= 50000;
+      const validEffAge = typeof r.effectiveAgeAtStart === 'undefined' ||
+        (typeof r.effectiveAgeAtStart === 'number' && Number.isFinite(r.effectiveAgeAtStart) && r.effectiveAgeAtStart >= 0);
+      if (validCompletion && validCost && validEffAge) {
+        refurbishment = {
+          startedDay: r.startedDay,
+          durationDays: r.durationDays,
+          completionDay: r.completionDay,
+          costPaid: Math.round(r.costPaid),
+          effectiveAgeAtStart: typeof r.effectiveAgeAtStart === 'undefined'
+            ? 0
+            : Math.min(100000, Math.floor(r.effectiveAgeAtStart))
+        };
+      }
+    }
+
+    return {
+      builtDay,
+      ageUnknown,
+      effectiveAgeOriginDay,
+      refurbishmentCount,
+      lastRefurbishedDay,
+      refurbishment
     };
   }
 
@@ -1024,8 +1121,9 @@
     };
   }
 
-  function sanitizePark(park, parkId, externalStructRemap) {
+  function sanitizePark(park, parkId, externalStructRemap, stateDay) {
     if (!isPlainObject(park)) return null;
+    const effectiveStateDay = Math.max(1, safeInt(stateDay, 1));
     const pathTiles = {};
     if (isPlainObject(park.pathTiles)) {
       for (const [k, tier] of Object.entries(park.pathTiles)) {
@@ -1087,6 +1185,15 @@
           totalUses: Math.max(0, safeInt(s.totalUses, safeInt(s.usesToday, 0))),
           totalRevenue: Math.max(0, safeInt(s.totalRevenue, safeInt(s.revToday, 0)))
         };
+        const lifecycleFields = sanitizeStructureLifecycleForSave(s, mappedType, effectiveStateDay);
+        if (lifecycleFields) {
+          item.builtDay = lifecycleFields.builtDay;
+          item.ageUnknown = lifecycleFields.ageUnknown;
+          item.effectiveAgeOriginDay = lifecycleFields.effectiveAgeOriginDay;
+          item.refurbishmentCount = lifecycleFields.refurbishmentCount;
+          item.lastRefurbishedDay = lifecycleFields.lastRefurbishedDay;
+          item.refurbishment = lifecycleFields.refurbishment;
+        }
         rawStructureEntries.push({ item, rawAttendantId: s.assignedAttendantId });
         structures.push(item);
       }
@@ -1314,11 +1421,12 @@
     if (!isPlainObject(state) || !isPlainObject(state.parks)) {
       throw new Error('Cannot serialize invalid game state.');
     }
+    const stateDay = Math.max(1, safeInt(state.dayNumber, 1));
     const parks = {};
     const allStructRemap = new Map();
     for (const pid of ALL_PARK_IDS) {
       if (isPlainObject(state.parks[pid])) {
-        parks[pid] = sanitizePark(state.parks[pid], pid, allStructRemap);
+        parks[pid] = sanitizePark(state.parks[pid], pid, allStructRemap, stateDay);
       }
     }
     if (!parks.NEIGHBORHOOD_MEADOW) {
@@ -1353,7 +1461,7 @@
 
     return {
       cash: safeInt(state.cash, 0),
-      dayNumber: Math.max(1, safeInt(state.dayNumber, 1)),
+      dayNumber: stateDay,
       dayProgress: clamp(safeNum(state.dayProgress, 0), 0, 1),
       simSpeed: clamp(safeInt(effectiveSimSpeed, 1), 0, 3),
       elapsedSec: Math.max(0, safeNum(state.elapsedSec, 0)),
@@ -1608,6 +1716,7 @@
     const ownLookup = (map, key) => (typeof key === 'string' && Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null);
     const mapParkId = (raw) => ownLookup(LEGACY_PARK_MAP, raw) || ownLookup(LEGACY_PARK_MAP, String(raw || '').toLowerCase()) || 'NEIGHBORHOOD_MEADOW';
     const mapStructType = (raw) => normalizeStructureType(raw);
+    const dayNumber = Math.max(1, safeInt(root.dayNumber, 1));
 
     const parks = {};
     let anyStructures = false;
@@ -1855,12 +1964,11 @@
           rotationDegrees: ((rotDeg % 360) + 360) % 360,
           pitchDegrees: clamp(safeNum(cam.pitchDeg, 38), 14, 58)
         }
-      }, pid);
+      }, pid, null, dayNumber);
     }
 
     if (!parks.NEIGHBORHOOD_MEADOW) return null;
 
-    const dayNumber = Math.max(1, safeInt(root.dayNumber, 1));
     const onboardingStep = safeInt(root.onboardingStep, 0);
     const tutorialStep = (onboardingStep >= 6 || dayNumber > 1 || anyStructures) ? 12 : clamp(onboardingStep, 0, 12);
 

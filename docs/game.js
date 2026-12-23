@@ -1,6 +1,6 @@
 (function () {
   const B = (window.Barkitect = window.Barkitect || {});
-  const { IsoMath, ParkNav, ParkRenderer, SaveCore, StaffSystem, RotationController, BallLauncherFetch, Barkedore } = B;
+  const { IsoMath, ParkNav, ParkRenderer, SaveCore, StaffSystem, AttractionLifecycle, RotationController, BallLauncherFetch, Barkedore } = B;
 
   const SAVE_KEY = SaveCore ? SaveCore.SAVE_KEY : 'barkitect_tycoon_pwa_v1';
   const escapeHtml = SaveCore.escapeHtml;
@@ -1451,11 +1451,15 @@
       if (typeof pk.todayEarlyExits !== 'number' || !Number.isFinite(pk.todayEarlyExits)) pk.todayEarlyExits = 0;
       if (typeof pk.todayRefunds !== 'number') pk.todayRefunds = 0;
       if (typeof pk.todayGrants !== 'number') pk.todayGrants = 0;
+      const loadDay = Math.max(1, Math.floor(Number(loaded.dayNumber) || 1));
       for (const s of pk.structures || []) {
         if (typeof s.totalUses !== 'number') s.totalUses = s.usesToday || 0;
         if (typeof s.totalRevenue !== 'number') s.totalRevenue = s.revToday || 0;
         if (typeof s.queueAbandonmentsToday !== 'number' || !Number.isFinite(s.queueAbandonmentsToday)) s.queueAbandonmentsToday = 0;
         s.waitingTier = Math.max(1, Math.min(3, Math.trunc(Number(s.waitingTier) || 1)));
+        if (AttractionLifecycle && typeof AttractionLifecycle.sanitizeStructureLifecycle === 'function') {
+          AttractionLifecycle.sanitizeStructureLifecycle(s, loadDay, CATALOG);
+        }
       }
       syncAllParkPrices(pk);
       const validStructIds = new Set((pk.structures || []).map((s) => s.id));
@@ -5043,6 +5047,9 @@
         totalUses: 0,
         totalRevenue: 0
       };
+      if (AttractionLifecycle && typeof AttractionLifecycle.initializeNewStructureLifecycle === 'function') {
+        AttractionLifecycle.initializeNewStructureLifecycle(s, state.dayNumber, CATALOG);
+      }
       park.structures.push(s);
       onStructureAddedOrUpgraded(park, tool.type, 1);
       addPopup(park, tx + 0.5, ty + 0.5, `-$${def.cost}`, '#e85d56');
