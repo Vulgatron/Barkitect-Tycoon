@@ -48,7 +48,7 @@
   // Refurbishment data bounds used strictly for safe persistence sanitization.
   const MIN_REFURB_DURATION_DAYS = 1;
   const MAX_REFURB_DURATION_DAYS = 5;
-  const MAX_REFURB_COST = 50000;
+  const MAX_REFURB_COST = 5000;
   const MAX_REFURB_COUNT = 9999;
 
   // ---------- 3. INTERNAL HELPERS ----------

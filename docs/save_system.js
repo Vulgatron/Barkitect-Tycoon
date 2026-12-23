@@ -568,7 +568,7 @@
       const validCompletion = validStarted && validDuration &&
         isPositiveIntDay(r.completionDay) &&
         r.completionDay === r.startedDay + r.durationDays;
-      const validCost = typeof r.costPaid === 'number' && Number.isFinite(r.costPaid) && r.costPaid >= 0 && r.costPaid <= 50000;
+      const validCost = typeof r.costPaid === 'number' && Number.isFinite(r.costPaid) && r.costPaid >= 0 && r.costPaid <= 5000;
       const validEffAge = typeof r.effectiveAgeAtStart === 'undefined' ||
         (typeof r.effectiveAgeAtStart === 'number' && Number.isFinite(r.effectiveAgeAtStart) && r.effectiveAgeAtStart >= 0);
       if (validCompletion && validCost && validEffAge) {

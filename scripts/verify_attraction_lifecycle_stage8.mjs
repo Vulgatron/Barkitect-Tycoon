@@ -1080,3 +1080,271 @@ test('S8A-09: Android app version in app/build.gradle.kts remains restored at ve
   assert.match(gradleSrc, /\bversionName\s*=\s*"28\.0"/, 'app/build.gradle.kts must keep versionName = "28.0"');
 });
 
+test('S8A-10: Refurbishment costPaid cap (0..5000) and invalid-cost rejection match across lifecycle-module and standalone fallback validators without overdue completion side effects', () => {
+  const currentDay = 60;
+  const acceptedCosts = [0, 5000];
+  const rejectedCosts = [
+    ['over-cap-5001', 5001],
+    ['legacy-cap-50000', 50000],
+    ['negative-1', -1],
+    ['negative-50', -50],
+    ['nan', Number.NaN],
+    ['pos-infinity', Number.POSITIVE_INFINITY],
+    ['neg-infinity', Number.NEGATIVE_INFINITY],
+    ['string-numeric', '500'],
+    ['null', null],
+    ['undefined', undefined],
+    ['object', { amount: 500 }]
+  ];
+
+  // 1. Direct unit check on AttractionLifecycle.sanitizeRefurbishmentState()
+  const standaloneWithAL = createStandaloneSandbox({ includeLifecycle: true });
+  const AL = standaloneWithAL.AttractionLifecycle;
+  for (const costPaid of acceptedCosts) {
+    const clean = AL.sanitizeRefurbishmentState(
+      { startedDay: 59, durationDays: 3, completionDay: 62, costPaid, effectiveAgeAtStart: 30 },
+      currentDay,
+      { builtDay: 10 }
+    );
+    assert.ok(clean, `sanitizeRefurbishmentState must accept costPaid=${costPaid}`);
+    assert.equal(clean.costPaid, costPaid);
+  }
+  for (const [label, costPaid] of rejectedCosts) {
+    const activeRes = AL.sanitizeRefurbishmentState(
+      { startedDay: 59, durationDays: 3, completionDay: 62, costPaid, effectiveAgeAtStart: 30 },
+      currentDay,
+      { builtDay: 10 }
+    );
+    assert.equal(activeRes, null, `sanitizeRefurbishmentState must reject active costPaid case "${label}"`);
+    const overdueRes = AL.sanitizeRefurbishmentState(
+      { startedDay: 52, durationDays: 3, completionDay: 55, costPaid, effectiveAgeAtStart: 30 },
+      currentDay,
+      { builtDay: 10 }
+    );
+    assert.equal(overdueRes, null, `sanitizeRefurbishmentState must reject overdue costPaid case "${label}"`);
+  }
+
+  // 2. Full save normalization check on both paths: includeLifecycle=true and includeLifecycle=false
+  function buildCostBoundaryPayload() {
+    const structures = [];
+    let col = 0;
+    const nextCoords = () => {
+      const x = 13 + (col % 6) * 2;
+      const y = 13 + Math.floor(col / 6) * 2;
+      col += 1;
+      return { x, y };
+    };
+
+    // Accepted future active records (costPaid = 0 and 5000)
+    for (const costPaid of acceptedCosts) {
+      const { x, y } = nextCoords();
+      structures.push({
+        id: `st_ok_active_${costPaid}`,
+        type: 'PAW_COASTER',
+        x,
+        y,
+        rotation: 0,
+        tier: 3,
+        condition: 52,
+        isBroken: true,
+        totalUses: 150,
+        totalRevenue: 2100,
+        builtDay: 10,
+        ageUnknown: false,
+        effectiveAgeOriginDay: 10,
+        refurbishmentCount: 0,
+        lastRefurbishedDay: null,
+        refurbishment: {
+          startedDay: 59,
+          durationDays: 3,
+          completionDay: 62,
+          costPaid,
+          effectiveAgeAtStart: 49
+        }
+      });
+    }
+
+    // Accepted overdue record at exact upper bound (costPaid = 5000)
+    {
+      const { x, y } = nextCoords();
+      structures.push({
+        id: 'st_ok_overdue_5000',
+        type: 'BARK_CAROUSEL',
+        x,
+        y,
+        rotation: 0,
+        tier: 2,
+        condition: 33,
+        isBroken: true,
+        totalUses: 180,
+        totalRevenue: 1620,
+        builtDay: 12,
+        ageUnknown: false,
+        effectiveAgeOriginDay: 12,
+        refurbishmentCount: 1,
+        lastRefurbishedDay: 35,
+        refurbishment: {
+          startedDay: 54,
+          durationDays: 3,
+          completionDay: 57,
+          costPaid: 5000,
+          effectiveAgeAtStart: 42
+        }
+      });
+    }
+
+    // Rejected future active records
+    for (const [label, costPaid] of rejectedCosts) {
+      const { x, y } = nextCoords();
+      structures.push({
+        id: `st_bad_active_${label}`,
+        type: 'PUPPY_SLIDE',
+        x,
+        y,
+        rotation: 0,
+        tier: 2,
+        condition: 44,
+        isBroken: true,
+        totalUses: 75,
+        totalRevenue: 600,
+        builtDay: 15,
+        ageUnknown: false,
+        effectiveAgeOriginDay: 15,
+        refurbishmentCount: 1,
+        lastRefurbishedDay: 30,
+        refurbishment: {
+          startedDay: 59,
+          durationDays: 3,
+          completionDay: 62,
+          costPaid,
+          effectiveAgeAtStart: 44
+        }
+      });
+    }
+
+    // Rejected overdue records — MUST NOT trigger completion side effects
+    for (const [label, costPaid] of rejectedCosts) {
+      const { x, y } = nextCoords();
+      structures.push({
+        id: `st_bad_overdue_${label}`,
+        type: 'SPLASH_FLUME',
+        x,
+        y,
+        rotation: 0,
+        tier: 2,
+        condition: 38,
+        isBroken: true,
+        totalUses: 95,
+        totalRevenue: 950,
+        builtDay: 15,
+        ageUnknown: false,
+        effectiveAgeOriginDay: 15,
+        refurbishmentCount: 1,
+        lastRefurbishedDay: 30,
+        refurbishment: {
+          startedDay: 52,
+          durationDays: 3,
+          completionDay: 55,
+          costPaid,
+          effectiveAgeAtStart: 37
+        }
+      });
+    }
+
+    return {
+      format: 'barkitect-tycoon-save',
+      schemaVersion: 2,
+      saveSeq: 30,
+      savedAt: '2026-03-01T12:00:00.000Z',
+      data: {
+        cash: 9000,
+        dayNumber: currentDay,
+        dayProgress: 0.5,
+        simSpeed: 1,
+        activeParkId: 'NEIGHBORHOOD_MEADOW',
+        tutorialStep: 12,
+        tutorialV2: true,
+        tutorialIntroConfirmed: true,
+        parks: {
+          NEIGHBORHOOD_MEADOW: makeBaseMeadowPark(structures)
+        }
+      }
+    };
+  }
+
+  const resultsByPath = {};
+  for (const includeLifecycle of [true, false]) {
+    const B = createStandaloneSandbox({ includeLifecycle });
+    const res = B.SaveCore.validateAndMigrateSavePayload(buildCostBoundaryPayload());
+    assert.equal(res.ok, true, `Validation failed (includeLifecycle=${includeLifecycle}): ${res.error}`);
+    const outStructs = res.stateData.parks.NEIGHBORHOOD_MEADOW.structures;
+    resultsByPath[includeLifecycle ? 'lifecycle' : 'fallback'] = JSON.parse(JSON.stringify(outStructs));
+
+    // Accepted active records (0 and 5000) remain active
+    for (const costPaid of acceptedCosts) {
+      const s = outStructs.find((item) => item.id === `st_ok_active_${costPaid}`);
+      assert.deepEqual(JSON.parse(JSON.stringify(s.refurbishment)), {
+        startedDay: 59,
+        durationDays: 3,
+        completionDay: 62,
+        costPaid,
+        effectiveAgeAtStart: 49
+      }, `includeLifecycle=${includeLifecycle}: costPaid=${costPaid} active record must be accepted`);
+      assert.equal(s.condition, 52);
+      assert.equal(s.isBroken, true);
+      assert.equal(s.effectiveAgeOriginDay, 10);
+      assert.equal(s.refurbishmentCount, 0);
+      assert.equal(s.lastRefurbishedDay, null);
+    }
+
+    // Accepted overdue record at exact upper bound (5000) completes cleanly
+    const okOverdue = outStructs.find((item) => item.id === 'st_ok_overdue_5000');
+    assert.equal(okOverdue.refurbishment, null);
+    assert.equal(okOverdue.condition, 100);
+    assert.equal(okOverdue.isBroken, false);
+    assert.equal(okOverdue.builtDay, 12);
+    assert.equal(okOverdue.ageUnknown, false);
+    assert.equal(okOverdue.effectiveAgeOriginDay, currentDay);
+    assert.equal(okOverdue.refurbishmentCount, 2);
+    assert.equal(okOverdue.lastRefurbishedDay, 57);
+    assert.equal(okOverdue.totalUses, 180);
+    assert.equal(okOverdue.totalRevenue, 1620);
+
+    // Rejected active records are cleared without side effects
+    for (const [label] of rejectedCosts) {
+      const s = outStructs.find((item) => item.id === `st_bad_active_${label}`);
+      const ctx = `includeLifecycle=${includeLifecycle} active case "${label}"`;
+      assert.equal(s.refurbishment, null, `${ctx}: must reject to null`);
+      assert.equal(s.condition, 44, `${ctx}: must not alter condition`);
+      assert.equal(s.isBroken, true, `${ctx}: must not alter isBroken`);
+      assert.equal(s.effectiveAgeOriginDay, 15, `${ctx}: must not alter effectiveAgeOriginDay`);
+      assert.equal(s.refurbishmentCount, 1, `${ctx}: must not alter refurbishmentCount`);
+      assert.equal(s.lastRefurbishedDay, 30, `${ctx}: must not alter lastRefurbishedDay`);
+      assert.equal(s.totalUses, 75);
+      assert.equal(s.totalRevenue, 600);
+    }
+
+    // Rejected overdue records are cleared WITHOUT triggering completion side effects
+    for (const [label] of rejectedCosts) {
+      const s = outStructs.find((item) => item.id === `st_bad_overdue_${label}`);
+      const ctx = `includeLifecycle=${includeLifecycle} overdue case "${label}"`;
+      assert.equal(s.refurbishment, null, `${ctx}: must reject to null`);
+      assert.equal(s.condition, 38, `${ctx}: must NOT restore condition`);
+      assert.equal(s.isBroken, true, `${ctx}: must NOT clear isBroken`);
+      assert.equal(s.effectiveAgeOriginDay, 15, `${ctx}: must NOT reset effectiveAgeOriginDay`);
+      assert.equal(s.refurbishmentCount, 1, `${ctx}: must NOT increment refurbishmentCount`);
+      assert.equal(s.lastRefurbishedDay, 30, `${ctx}: must NOT overwrite lastRefurbishedDay`);
+      assert.equal(s.totalUses, 95, `${ctx}: must preserve totalUses`);
+      assert.equal(s.totalRevenue, 950, `${ctx}: must preserve totalRevenue`);
+    }
+  }
+
+  // 3. Exact equivalence between lifecycle-module validator and standalone fallback validator
+  assert.deepEqual(
+    resultsByPath.fallback,
+    resultsByPath.lifecycle,
+    'Standalone fallback validator and lifecycle-module validator must produce identical results'
+  );
+});
+
+
