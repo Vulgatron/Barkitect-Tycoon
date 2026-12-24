@@ -4182,7 +4182,7 @@
     };
   }
 
-  function onNewDay(park) {
+  function onNewDay(park, opts = null) {
     const completedDay = state.dayNumber;
     state.dayNumber++;
     // Settle remaining unpaid quarter-day payroll installments (never double-charging!)
@@ -4319,6 +4319,19 @@
       if (!park.pendingBanEscalationProfileId) {
         pauseForDecisionModal('monthlySummary');
       }
+    }
+
+    // Stage 8B: Apply daily calendar wear and independent breakdown checks for the new day
+    // Runs after completedDay morale/summary snapshots and before saveState & same-frame Cleaner dispatch.
+    if (AttractionLifecycle && typeof AttractionLifecycle.processDailyParkLifecycle === 'function') {
+      const lifecycleRng = opts && typeof opts.lifecycleRng === 'function' ? opts.lifecycleRng : undefined;
+      AttractionLifecycle.processDailyParkLifecycle(park, state.dayNumber, {
+        catalog: CATALOG,
+        rng: lifecycleRng,
+        onBreakdown: (s) => {
+          releaseQueueForStructure(park, s.id, 'broken');
+        }
+      });
     }
 
     let cashNotice = null;

@@ -51,9 +51,31 @@
   const MAX_REFURB_COST = 5000;
   const MAX_REFURB_COUNT = 9999;
 
+  // Stage 8B: Calendar wear & independent daily breakdown constants.
+  const CALENDAR_WEAR_HORIZON_DAYS = 180;
+  const CALENDAR_WEAR_MAX_PER_DAY = 1.80;
+  const CALENDAR_WEAR_EXPONENT = 1.35;
+  const CALENDAR_WEAR_CONDITION_FLOOR = 15;
+
+  const MIN_BREAKDOWN_AGE_DAYS = 15;
+  const BREAKDOWN_AGE_SPAN_DAYS = 165;
+  const BREAKDOWN_SAFE_CONDITION = 75;
+  const BREAKDOWN_BASE_MAX = 0.004;
+  const BREAKDOWN_WEAR_MAX = 0.096;
+  const BREAKDOWN_HARD_CAP = 0.10;
+  const BREAKDOWN_CONDITION_CAP = 25;
+
   // ---------- 3. INTERNAL HELPERS ----------
   function isPlainObject(v) {
     return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function round2(v) {
+    return Math.round(v * 100) / 100;
   }
 
   function isPositiveIntDay(v) {
@@ -337,6 +359,232 @@
   }
 
   /**
+   * Returns true if an eligible structure holds a valid active refurbishment
+   * record whose scheduled completion day is still in the future.
+   */
+  function isActivelyRefurbishing(structure, currentDay, catalog) {
+    if (!isPlainObject(structure) || !isEligibleStructure(structure, catalog)) return false;
+    const day = normalizeDayNumber(currentDay, 1);
+    const knownBuiltDay = isPositiveIntDay(structure.builtDay) && structure.ageUnknown !== true ? structure.builtDay : null;
+    const validRefurb = sanitizeRefurbishmentState(structure.refurbishment, day, { builtDay: knownBuiltDay });
+    return validRefurb !== null && validRefurb.completionDay > day;
+  }
+
+  // ---------- 6. STAGE 8B: DAILY CALENDAR WEAR & RELIABILITY ----------
+  /**
+   * Computes daily potential calendar wear for a given effective age (in days),
+   * rounded to two decimal places.
+   */
+  function computeDailyCalendarWear(effectiveAgeDays) {
+    if (typeof effectiveAgeDays !== 'number' || !Number.isFinite(effectiveAgeDays) || effectiveAgeDays <= 0) {
+      return 0;
+    }
+    const ageRatio = Math.min(effectiveAgeDays / CALENDAR_WEAR_HORIZON_DAYS, 1);
+    return round2(CALENDAR_WEAR_MAX_PER_DAY * Math.pow(ageRatio, CALENDAR_WEAR_EXPONENT));
+  }
+
+  /**
+   * Evaluates one day's calendar wear against a starting condition, honoring
+   * the 15% floor and exact two-decimal rounding at each step.
+   */
+  function computeCalendarWearStep(condition, effectiveAgeDays) {
+    const startCondition = (typeof condition === 'number' && Number.isFinite(condition)) ? condition : 100;
+    const potentialWear = computeDailyCalendarWear(effectiveAgeDays);
+    const appliedWear = startCondition > CALENDAR_WEAR_CONDITION_FLOOR
+      ? round2(Math.min(potentialWear, startCondition - CALENDAR_WEAR_CONDITION_FLOOR))
+      : 0;
+    const preventedByFloor = round2(potentialWear - appliedWear);
+    const nextCondition = round2(startCondition - appliedWear);
+    return {
+      potentialWear,
+      appliedWear,
+      preventedByFloor,
+      nextCondition
+    };
+  }
+
+  /**
+   * Computes the independent daily breakdown probability (bounded in [0, 0.10])
+   * from effective age and post-calendar-wear condition.
+   */
+  function computeDailyBreakdownProbability(effectiveAgeDays, conditionAfterCalendarWear, opts) {
+    if (opts && (opts.isBroken || opts.isRefurbishing)) return 0;
+    if (typeof effectiveAgeDays !== 'number' || !Number.isFinite(effectiveAgeDays) || effectiveAgeDays < MIN_BREAKDOWN_AGE_DAYS) {
+      return 0;
+    }
+    const cond = (typeof conditionAfterCalendarWear === 'number' && Number.isFinite(conditionAfterCalendarWear))
+      ? conditionAfterCalendarWear
+      : 100;
+    const ageNorm = clamp((effectiveAgeDays - MIN_BREAKDOWN_AGE_DAYS) / BREAKDOWN_AGE_SPAN_DAYS, 0, 1);
+    const condDeficit = clamp((BREAKDOWN_SAFE_CONDITION - cond) / BREAKDOWN_SAFE_CONDITION, 0, 1);
+    return clamp(
+      BREAKDOWN_BASE_MAX * ageNorm +
+      BREAKDOWN_WEAR_MAX * Math.pow(ageNorm, 1.25) * Math.pow(condDeficit, 1.2),
+      0,
+      BREAKDOWN_HARD_CAP
+    );
+  }
+
+  /**
+   * Processes a single eligible structure for one in-game day rollover:
+   * 1. Skips ineligible, actively refurbishing, or already-broken structures.
+   * 2. Computes effective age for `currentDay` and applies daily calendar wear (15% floor).
+   * 3. Computes independent breakdown probability on post-wear condition and rolls at most
+   *    once using the local injectable `opts.rng` (defaulting to `Math.random`).
+   * 4. On breakdown, marks `isBroken = true`, caps `condition` at 25 without raising lower
+   *    values, and invokes `opts.onBreakdown(structure, result)` for queue release.
+   */
+  function processDailyStructureLifecycle(structure, currentDay, opts) {
+    const options = isPlainObject(opts) ? opts : {};
+    const catalog = options.catalog;
+    const rngFn = typeof options.rng === 'function' ? options.rng : Math.random;
+    const conditionBefore = (isPlainObject(structure) && typeof structure.condition === 'number' && Number.isFinite(structure.condition))
+      ? structure.condition
+      : 100;
+
+    if (!isPlainObject(structure) || !isEligibleStructure(structure, catalog)) {
+      return {
+        structureId: isPlainObject(structure) ? structure.id : null,
+        eligible: false,
+        skipped: true,
+        skipReason: 'ineligible',
+        effectiveAgeDays: 0,
+        potentialCalendarWear: 0,
+        appliedCalendarWear: 0,
+        preventedByFloor: 0,
+        conditionBefore,
+        conditionAfter: conditionBefore,
+        breakdownProbability: 0,
+        breakdownRolled: false,
+        breakdownRoll: null,
+        brokeDown: false
+      };
+    }
+
+    const day = normalizeDayNumber(currentDay, 1);
+    const effectiveAgeDays = getEffectiveAgeDays(structure, day, catalog);
+
+    if (isActivelyRefurbishing(structure, day, catalog)) {
+      return {
+        structureId: structure.id || null,
+        eligible: true,
+        skipped: true,
+        skipReason: 'refurbishing',
+        effectiveAgeDays,
+        potentialCalendarWear: 0,
+        appliedCalendarWear: 0,
+        preventedByFloor: 0,
+        conditionBefore,
+        conditionAfter: conditionBefore,
+        breakdownProbability: 0,
+        breakdownRolled: false,
+        breakdownRoll: null,
+        brokeDown: false
+      };
+    }
+
+    if (structure.isBroken) {
+      return {
+        structureId: structure.id || null,
+        eligible: true,
+        skipped: true,
+        skipReason: 'broken',
+        effectiveAgeDays,
+        potentialCalendarWear: 0,
+        appliedCalendarWear: 0,
+        preventedByFloor: 0,
+        conditionBefore,
+        conditionAfter: conditionBefore,
+        breakdownProbability: 0,
+        breakdownRolled: false,
+        breakdownRoll: null,
+        brokeDown: false
+      };
+    }
+
+    const wear = computeCalendarWearStep(conditionBefore, effectiveAgeDays);
+    structure.condition = wear.nextCondition;
+
+    const breakdownProbability = computeDailyBreakdownProbability(
+      effectiveAgeDays,
+      wear.nextCondition,
+      { isBroken: false, isRefurbishing: false }
+    );
+
+    let breakdownRolled = false;
+    let breakdownRoll = null;
+    let brokeDown = false;
+    if (effectiveAgeDays >= MIN_BREAKDOWN_AGE_DAYS) {
+      breakdownRolled = true;
+      breakdownRoll = rngFn();
+      if (typeof breakdownRoll === 'number' && Number.isFinite(breakdownRoll) && breakdownRoll < breakdownProbability) {
+        brokeDown = true;
+        structure.isBroken = true;
+        structure.condition = Math.min(structure.condition, BREAKDOWN_CONDITION_CAP);
+      }
+    }
+
+    const result = {
+      structureId: structure.id || null,
+      eligible: true,
+      skipped: false,
+      skipReason: null,
+      effectiveAgeDays,
+      potentialCalendarWear: wear.potentialWear,
+      appliedCalendarWear: wear.appliedWear,
+      preventedByFloor: wear.preventedByFloor,
+      conditionBefore,
+      conditionAfter: structure.condition,
+      breakdownProbability,
+      breakdownRolled,
+      breakdownRoll,
+      brokeDown
+    };
+
+    if (brokeDown && typeof options.onBreakdown === 'function') {
+      options.onBreakdown(structure, result);
+    }
+
+    return result;
+  }
+
+  /**
+   * Processes daily lifecycle updates across all structures in a park once per day rollover.
+   */
+  function processDailyParkLifecycle(park, currentDay, opts) {
+    const structures = (park && Array.isArray(park.structures)) ? park.structures : [];
+    const results = [];
+    const brokenIds = [];
+    let potentialCalendarWear = 0;
+    let appliedCalendarWear = 0;
+    let preventedByFloor = 0;
+    let processedCount = 0;
+
+    for (let i = 0; i < structures.length; i++) {
+      const res = processDailyStructureLifecycle(structures[i], currentDay, opts);
+      results.push(res);
+      if (res.eligible && !res.skipped) {
+        processedCount += 1;
+        potentialCalendarWear = round2(potentialCalendarWear + res.potentialCalendarWear);
+        appliedCalendarWear = round2(appliedCalendarWear + res.appliedCalendarWear);
+        preventedByFloor = round2(preventedByFloor + res.preventedByFloor);
+      }
+      if (res.brokeDown && res.structureId) {
+        brokenIds.push(res.structureId);
+      }
+    }
+
+    return {
+      processedCount,
+      potentialCalendarWear,
+      appliedCalendarWear,
+      preventedByFloor,
+      brokenIds,
+      results
+    };
+  }
+
+  /**
    * Pure read-only lifecycle snapshot for an eligible (or ineligible) structure.
    */
   function getLifecycleSummary(structure, currentDay, catalog) {
@@ -385,6 +633,17 @@
     AGE_BANDS,
     MIN_REFURB_DURATION_DAYS,
     MAX_REFURB_DURATION_DAYS,
+    CALENDAR_WEAR_HORIZON_DAYS,
+    CALENDAR_WEAR_MAX_PER_DAY,
+    CALENDAR_WEAR_EXPONENT,
+    CALENDAR_WEAR_CONDITION_FLOOR,
+    MIN_BREAKDOWN_AGE_DAYS,
+    BREAKDOWN_AGE_SPAN_DAYS,
+    BREAKDOWN_SAFE_CONDITION,
+    BREAKDOWN_BASE_MAX,
+    BREAKDOWN_WEAR_MAX,
+    BREAKDOWN_HARD_CAP,
+    BREAKDOWN_CONDITION_CAP,
     isEligibleStructure,
     getAgeBand,
     getChronologicalAgeDays,
@@ -393,6 +652,12 @@
     initializeNewStructureLifecycle,
     extractSanitizedLifecycleFields,
     sanitizeStructureLifecycle,
+    isActivelyRefurbishing,
+    computeDailyCalendarWear,
+    computeCalendarWearStep,
+    computeDailyBreakdownProbability,
+    processDailyStructureLifecycle,
+    processDailyParkLifecycle,
     getLifecycleSummary
   };
 })();

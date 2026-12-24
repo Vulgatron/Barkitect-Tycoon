@@ -81,6 +81,8 @@ function createGameEnv(htmlSource = docsHtml) {
         `  B.__s8aHooks = {
     getState: () => state,
     CATALOG,
+    ENFORCEMENT,
+    CLEANER_REPAIR_THRESHOLD,
     activePark: () => activePark(),
     setTool: (t) => setTool(t),
     tapTile: (tx, ty) => {
@@ -89,7 +91,15 @@ function createGameEnv(htmlSource = docsHtml) {
       handleCanvasTap(pt.x, pt.y, 1280, 720);
     },
     normalizeLoadedState: (loaded) => normalizeLoadedState(loaded),
-    onNewDay: (park) => onNewDay(park),
+    onNewDay: (park, opts) => onNewDay(park, opts),
+    simulateTick: (dt) => simulateTick(dt),
+    enterStructureNow: (v, s, park, opts) => enterStructureNow(v, s, park, opts),
+    structureNeedsRepair: (s) => structureNeedsRepair(s),
+    countActiveUsers: (park, structId) => countActiveUsers(park, structId),
+    releaseQueueForStructure: (park, structId, reason, opts) => releaseQueueForStructure(park, structId, reason, opts),
+    rebuildNavCache: () => rebuildNav(),
+    getNavCache: () => navCache,
+    recordStaffJobCompletion: (park, st, jobType, opts) => recordStaffJobCompletion(park, st, jobType, opts),
     saveState: (silent, opts) => saveState(silent, opts)
   };
   B.CrowdCapacity = {`
@@ -814,7 +824,7 @@ test('S8A-06: Malformed, impossible, future-started, pre-construction, or overla
   }
 });
 
-test('S8A-07: HTML script load order, root/docs parity, unchanged SW in Phase 8A, and zero Phase 8B-8D wear/breakdown side effects', () => {
+test('S8A-07: HTML script load order, root/docs parity, unchanged SW in Stage 8B, and Phase 8C/8D scope boundaries', () => {
   // 1. docs/index.html load order: staff_system.js -> attraction_lifecycle.js -> game.js
   const docsStaffIdx = docsHtml.indexOf('<script src="./staff_system.js"></script>');
   const docsLifeIdx = docsHtml.indexOf('<script src="./attraction_lifecycle.js"></script>');
@@ -831,50 +841,21 @@ test('S8A-07: HTML script load order, root/docs parity, unchanged SW in Phase 8A
   assert.ok(rootLifeIdx > rootStaffIdx, 'index.html must load ./docs/attraction_lifecycle.js after ./docs/staff_system.js');
   assert.ok(rootGameIdx > rootLifeIdx, 'index.html must load ./docs/attraction_lifecycle.js before ./docs/game.js');
 
-  // 3. Service worker cache version & precache remain untouched in Phase 8A
-  assert.ok(docsSw.includes("CACHE_NAME = 'barkitect-pwa-v56'"), 'docs/sw.js must remain at barkitect-pwa-v56 in Phase 8A');
-  assert.ok(rootSw.includes("CACHE_NAME = 'barkitect-pwa-v56'"), 'sw.js must remain at barkitect-pwa-v56 in Phase 8A');
-  assert.equal(docsSw.includes('attraction_lifecycle.js'), false, 'docs/sw.js precache must not change in Phase 8A');
-  assert.equal(rootSw.includes('attraction_lifecycle.js'), false, 'sw.js precache must not change in Phase 8A');
+  // 3. Service worker cache version & precache remain untouched through Stage 8B
+  assert.ok(docsSw.includes("CACHE_NAME = 'barkitect-pwa-v56'"), 'docs/sw.js must remain at barkitect-pwa-v56 in Stage 8B');
+  assert.ok(rootSw.includes("CACHE_NAME = 'barkitect-pwa-v56'"), 'sw.js must remain at barkitect-pwa-v56 in Stage 8B');
+  assert.equal(docsSw.includes('attraction_lifecycle.js'), false, 'docs/sw.js precache must not change in Stage 8B');
+  assert.equal(rootSw.includes('attraction_lifecycle.js'), false, 'sw.js precache must not change in Stage 8B');
 
-  // 4. Phase 8A scope guard: no calendar wear, breakdown probability, or refurbishment actions exposed or executed
+  // 4. Stage 8B scope guard: 8B daily wear & breakdown helpers exist; Phase 8C refurbishment actions remain unimplemented
   const env = createGameEnv();
   try {
-    const { AL, hooks, state, park } = env;
-    assert.equal(typeof AL.computeDailyCalendarWear, 'undefined', 'Phase 8B calendar wear must not exist in Phase 8A');
-    assert.equal(typeof AL.computeDailyBreakdownProbability, 'undefined', 'Phase 8B breakdown risk must not exist in Phase 8A');
-    assert.equal(typeof AL.computeRefurbishmentQuote, 'undefined', 'Phase 8C refurbishment quote must not exist in Phase 8A');
-
-    // Verify day rollover does not apply calendar wear or age breakdown in Phase 8A
-    state.dayNumber = 150;
-    park.structures.push({
-      id: 'st_old_idle',
-      type: 'PUPPY_SLIDE',
-      x: 13,
-      y: 13,
-      rotation: 0,
-      tier: 2,
-      waitingTier: 1,
-      condition: 100,
-      isBroken: false,
-      price: 7,
-      assignedAttendantId: null,
-      usesToday: 0,
-      revToday: 0,
-      queueAbandonmentsToday: 0,
-      totalUses: 0,
-      totalRevenue: 0,
-      builtDay: 1,
-      ageUnknown: false,
-      effectiveAgeOriginDay: 1,
-      refurbishmentCount: 0,
-      lastRefurbishedDay: null,
-      refurbishment: null
-    });
-    hooks.onNewDay(park);
-    const oldIdle = park.structures.find((s) => s.id === 'st_old_idle');
-    assert.equal(oldIdle.condition, 100, 'Phase 8A day rollover must NOT apply calendar wear');
-    assert.equal(oldIdle.isBroken, false, 'Phase 8A day rollover must NOT trigger age breakdowns');
+    const { AL } = env;
+    assert.equal(typeof AL.computeDailyCalendarWear, 'function', 'Stage 8B calendar wear helper must be defined');
+    assert.equal(typeof AL.computeDailyBreakdownProbability, 'function', 'Stage 8B breakdown risk helper must be defined');
+    assert.equal(typeof AL.processDailyParkLifecycle, 'function', 'Stage 8B daily park lifecycle processor must be defined');
+    assert.equal(typeof AL.computeRefurbishmentQuote, 'undefined', 'Phase 8C refurbishment quote must not exist in Stage 8B');
+    assert.equal(typeof AL.startRefurbishment, 'undefined', 'Phase 8C refurbishment start must not exist in Stage 8B');
   } finally {
     env.cleanup();
   }
@@ -1346,5 +1327,980 @@ test('S8A-10: Refurbishment costPaid cap (0..5000) and invalid-cost rejection ma
     'Standalone fallback validator and lifecycle-module validator must produce identical results'
   );
 });
+
+// =============================================================================
+// STAGE 8B — DAILY ATTRACTION AGEING, CALENDAR WEAR & RELIABILITY TESTS
+// =============================================================================
+
+function createSeededLcg(seed = 424242) {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function round2(v) {
+  return Math.round(v * 100) / 100;
+}
+
+test('S8B-01: Calendar wear formula, exact daily & cumulative reference values, 15% floor, eligibility, legacy & refurbishment origins', () => {
+  const B = createStandaloneSandbox({ includeLifecycle: true });
+  const AL = B.AttractionLifecycle;
+
+  // 1. Constants match approved specification
+  assert.equal(AL.CALENDAR_WEAR_HORIZON_DAYS, 180);
+  assert.equal(AL.CALENDAR_WEAR_MAX_PER_DAY, 1.80);
+  assert.equal(AL.CALENDAR_WEAR_EXPONENT, 1.35);
+  assert.equal(AL.CALENDAR_WEAR_CONDITION_FLOOR, 15);
+
+  // 2. Exact daily reference values
+  const dailyRefs = [
+    [-5, 0.00],
+    [0, 0.00],
+    [15, 0.06],
+    [35, 0.20],
+    [60, 0.41],
+    [90, 0.71],
+    [120, 1.04],
+    [180, 1.80],
+    [250, 1.80]
+  ];
+  for (const [age, expected] of dailyRefs) {
+    assert.equal(AL.computeDailyCalendarWear(age), expected, `Daily wear at effective age ${age} must equal ${expected}`);
+  }
+
+  // 3. Exact cumulative potential calendar wear (eff = 1..N with daily rounding)
+  const cumulativeRefs = new Map([
+    [15, 0.43],
+    [30, 2.13],
+    [35, 3.04],
+    [60, 10.63],
+    [90, 27.36],
+    [120, 53.66],
+    [180, 138.74]
+  ]);
+  let runningPotential = 0;
+  for (let eff = 1; eff <= 180; eff++) {
+    runningPotential = round2(runningPotential + AL.computeDailyCalendarWear(eff));
+    if (cumulativeRefs.has(eff)) {
+      assert.equal(
+        runningPotential,
+        cumulativeRefs.get(eff),
+        `Cumulative potential wear at eff=${eff} must equal ${cumulativeRefs.get(eff)}`
+      );
+    }
+  }
+
+  // 4. Floor clamping & prevented-wear accounting
+  const nearFloor = AL.computeCalendarWearStep(15.50, 120); // potential 1.04
+  assert.equal(nearFloor.potentialWear, 1.04);
+  assert.equal(nearFloor.appliedWear, 0.50);
+  assert.equal(nearFloor.preventedByFloor, 0.54);
+  assert.equal(nearFloor.nextCondition, 15);
+
+  const atFloor = AL.computeCalendarWearStep(15, 180); // potential 1.80
+  assert.equal(atFloor.potentialWear, 1.80);
+  assert.equal(atFloor.appliedWear, 0);
+  assert.equal(atFloor.preventedByFloor, 1.80);
+  assert.equal(atFloor.nextCondition, 15);
+
+  const belowFloorFromUsage = AL.computeCalendarWearStep(11.4, 180);
+  assert.equal(belowFloorFromUsage.appliedWear, 0);
+  assert.equal(belowFloorFromUsage.preventedByFloor, 1.80);
+  assert.equal(belowFloorFromUsage.nextCondition, 11.4);
+
+  // 5. All 11 eligible structures receive wear; 3 passive amenities, broken, and actively refurbishing structures receive 0 wear
+  const env = createGameEnv();
+  try {
+    const { AL: gameAL, hooks } = env;
+    const { CATALOG } = hooks;
+    const allEligible = [...gameAL.ATTRACTION_TYPES, ...gameAL.STAFFED_CONCESSION_TYPES];
+    assert.equal(allEligible.length, 11);
+
+    for (const type of allEligible) {
+      const s = {
+        id: `st_${type}`,
+        type,
+        condition: 100,
+        isBroken: false,
+        builtDay: 1,
+        ageUnknown: false,
+        effectiveAgeOriginDay: 1,
+        refurbishmentCount: 0,
+        lastRefurbishedDay: null,
+        refurbishment: null
+      };
+      const res = gameAL.processDailyStructureLifecycle(s, 61, { catalog: CATALOG, rng: () => 0.999 });
+      assert.equal(res.eligible, true);
+      assert.equal(res.skipped, false);
+      assert.equal(res.effectiveAgeDays, 60);
+      assert.equal(res.potentialCalendarWear, 0.41);
+      assert.equal(res.appliedCalendarWear, 0.41);
+      assert.equal(s.condition, 99.59, `${type} must apply 0.41 daily wear at eff=60`);
+    }
+
+    for (const type of gameAL.EXCLUDED_AMENITY_TYPES) {
+      const a = { id: `st_${type}`, type, condition: 88, isBroken: false };
+      const res = gameAL.processDailyStructureLifecycle(a, 181, { catalog: CATALOG, rng: () => 0 });
+      assert.equal(res.eligible, false);
+      assert.equal(res.skipped, true);
+      assert.equal(res.appliedCalendarWear, 0);
+      assert.equal(a.condition, 88, `Passive amenity ${type} must receive zero calendar wear`);
+      assert.equal(a.isBroken, false);
+    }
+
+    // Broken structure skipped
+    const broken = {
+      id: 'st_broken',
+      type: 'PUPPY_SLIDE',
+      condition: 22,
+      isBroken: true,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    const brokenRes = gameAL.processDailyStructureLifecycle(broken, 121, { catalog: CATALOG, rng: () => 0 });
+    assert.equal(brokenRes.skipped, true);
+    assert.equal(brokenRes.skipReason, 'broken');
+    assert.equal(brokenRes.potentialCalendarWear, 0);
+    assert.equal(broken.condition, 22);
+
+    // Actively refurbishing structure skipped
+    const refurb = {
+      id: 'st_refurb',
+      type: 'BARK_CAROUSEL',
+      condition: 50,
+      isBroken: false,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: { startedDay: 121, durationDays: 4, completionDay: 125, costPaid: 365, effectiveAgeAtStart: 120 }
+    };
+    const refurbRes = gameAL.processDailyStructureLifecycle(refurb, 122, { catalog: CATALOG, rng: () => 0 });
+    assert.equal(refurbRes.skipped, true);
+    assert.equal(refurbRes.skipReason, 'refurbishing');
+    assert.equal(refurbRes.potentialCalendarWear, 0);
+    assert.equal(refurbRes.breakdownRolled, false);
+    assert.equal(refurb.condition, 50);
+
+    // Legacy Stage 8A baseline & post-refurbishment origin
+    const legacy = {
+      id: 'st_leg',
+      type: 'TREAT_STAND',
+      condition: 100,
+      isBroken: false,
+      builtDay: null,
+      ageUnknown: true,
+      effectiveAgeOriginDay: 40,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    const legDay40 = gameAL.processDailyStructureLifecycle(legacy, 40, { catalog: CATALOG, rng: () => 0.999 });
+    assert.equal(legDay40.effectiveAgeDays, 0);
+    assert.equal(legDay40.appliedCalendarWear, 0);
+    const legDay100 = gameAL.processDailyStructureLifecycle(legacy, 100, { catalog: CATALOG, rng: () => 0.999 });
+    assert.equal(legDay100.effectiveAgeDays, 60);
+    assert.equal(legDay100.appliedCalendarWear, 0.41);
+    assert.equal(legacy.condition, 99.59);
+
+    const postRefurb = {
+      id: 'st_post_refurb',
+      type: 'PUPPY_SLIDE',
+      condition: 100,
+      isBroken: false,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 125,
+      refurbishmentCount: 1,
+      lastRefurbishedDay: 125,
+      refurbishment: null
+    };
+    const prDay125 = gameAL.processDailyStructureLifecycle(postRefurb, 125, { catalog: CATALOG, rng: () => 0.999 });
+    assert.equal(prDay125.effectiveAgeDays, 0);
+    assert.equal(prDay125.appliedCalendarWear, 0);
+    const prDay140 = gameAL.processDailyStructureLifecycle(postRefurb, 140, { catalog: CATALOG, rng: () => 0.999 });
+    assert.equal(prDay140.effectiveAgeDays, 15);
+    assert.equal(prDay140.appliedCalendarWear, 0.06);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('S8B-02: Breakdown probability formula, reference matrix, 10% hard cap, skip rules, and isolated injectable RNG', () => {
+  const B = createStandaloneSandbox({ includeLifecycle: true });
+  const AL = B.AttractionLifecycle;
+
+  // 1. Constants match approved specification
+  assert.equal(AL.MIN_BREAKDOWN_AGE_DAYS, 15);
+  assert.equal(AL.BREAKDOWN_AGE_SPAN_DAYS, 165);
+  assert.equal(AL.BREAKDOWN_SAFE_CONDITION, 75);
+  assert.equal(AL.BREAKDOWN_BASE_MAX, 0.004);
+  assert.equal(AL.BREAKDOWN_WEAR_MAX, 0.096);
+  assert.equal(AL.BREAKDOWN_HARD_CAP, 0.10);
+
+  // 2. Below age 15 returns 0 and never invokes RNG; age 15 starts at boundary (prob 0); age 180+ caps ageNorm at 1
+  for (let age = 0; age < 15; age++) {
+    assert.equal(AL.computeDailyBreakdownProbability(age, 15), 0);
+    let rngCalls = 0;
+    const s = { id: `u_${age}`, type: 'PUPPY_SLIDE', condition: 30, isBroken: false, builtDay: 1, ageUnknown: false, effectiveAgeOriginDay: 1 };
+    const res = AL.processDailyStructureLifecycle(s, 1 + age, { rng: () => { rngCalls++; return 0; } });
+    assert.equal(res.breakdownRolled, false, `Age ${age} must not perform a breakdown roll`);
+    assert.equal(rngCalls, 0, `Age ${age} must never call RNG`);
+    assert.equal(res.brokeDown, false);
+  }
+
+  assert.equal(AL.computeDailyBreakdownProbability(15, 0), 0, 'Age 15 has ageNorm = 0 so prob = 0');
+  assert.ok(AL.computeDailyBreakdownProbability(16, 75) > 0, 'Age 16 has positive baseline prob');
+  assert.equal(
+    AL.computeDailyBreakdownProbability(180, 50),
+    AL.computeDailyBreakdownProbability(260, 50),
+    'Age 180+ must cap ageNorm at 1'
+  );
+
+  // 3. Approved probability reference matrix (percent rounded to 2 decimal places)
+  const refTable = [
+    // [condition, { 60, 90, 120, 180 }] (in percent)
+    [100, { 60: 0.11, 90: 0.18, 120: 0.25, 180: 0.40 }],
+    [75,  { 60: 0.11, 90: 0.18, 120: 0.25, 180: 0.40 }],
+    [74,  { 60: 0.12, 90: 0.20, 120: 0.29, 180: 0.45 }],
+    [72,  { 60: 0.15, 90: 0.26, 120: 0.37, 180: 0.60 }],
+    [70,  { 60: 0.18, 90: 0.32, 120: 0.47, 180: 0.77 }],
+    [69,  { 60: 0.20, 90: 0.35, 120: 0.52, 180: 0.86 }]
+  ];
+  for (const [cond, byAge] of refTable) {
+    for (const [ageStr, expectedPct] of Object.entries(byAge)) {
+      const age = Number(ageStr);
+      const actualPct = round2(AL.computeDailyBreakdownProbability(age, cond) * 100);
+      assert.equal(actualPct, expectedPct, `Breakdown prob at cond=${cond}%, age=${age} must equal ${expectedPct}%`);
+    }
+  }
+
+  // 4. Lower condition strictly increases risk; hard cap is 10% (0.10)
+  assert.ok(AL.computeDailyBreakdownProbability(120, 40) > AL.computeDailyBreakdownProbability(120, 70));
+  assert.ok(AL.computeDailyBreakdownProbability(180, 15) > AL.computeDailyBreakdownProbability(180, 50));
+  assert.equal(AL.computeDailyBreakdownProbability(180, 0), 0.10);
+  assert.equal(AL.computeDailyBreakdownProbability(300, -10), 0.10);
+  assert.equal(AL.computeDailyBreakdownProbability(180, 15, { isBroken: true }), 0);
+  assert.equal(AL.computeDailyBreakdownProbability(180, 15, { isRefurbishing: true }), 0);
+
+  // 5. Post-calendar-wear condition is used for the breakdown probability & exact RNG boundary behavior
+  const sPostWear = { id: 'st_post', type: 'PAW_COASTER', condition: 75.5, isBroken: false, builtDay: 1, ageUnknown: false, effectiveAgeOriginDay: 1 };
+  const expectedPostCond = round2(75.5 - 1.80); // 73.70
+  const expectedProb = AL.computeDailyBreakdownProbability(180, expectedPostCond);
+  assert.ok(expectedProb > AL.computeDailyBreakdownProbability(180, 75.5), 'Post-wear condition 73.7 must have higher risk than pre-wear 75.5');
+
+  // Exact RNG equal to probability -> NO breakdown
+  const eqClone = structuredClone(sPostWear);
+  const eqRes = AL.processDailyStructureLifecycle(eqClone, 181, { rng: () => expectedProb });
+  assert.equal(eqRes.conditionAfter, expectedPostCond);
+  assert.equal(eqRes.breakdownProbability, expectedProb);
+  assert.equal(eqRes.breakdownRolled, true);
+  assert.equal(eqRes.brokeDown, false, 'RNG === probability must NOT trigger breakdown');
+  assert.equal(eqClone.isBroken, false);
+
+  // RNG strictly below probability -> breakdown
+  const ltClone = structuredClone(sPostWear);
+  const ltRes = AL.processDailyStructureLifecycle(ltClone, 181, { rng: () => expectedProb - 1e-9 });
+  assert.equal(ltRes.brokeDown, true, 'RNG < probability must trigger breakdown');
+  assert.equal(ltClone.isBroken, true);
+  assert.equal(ltClone.condition, 25);
+
+  // RNG 0.999 never triggers even at 10% hard cap
+  const highClone = { id: 'st_hi', type: 'PAW_COASTER', condition: 15, isBroken: false, builtDay: 1, ageUnknown: false, effectiveAgeOriginDay: 1 };
+  const highRes = AL.processDailyStructureLifecycle(highClone, 200, { rng: () => 0.999 });
+  assert.equal(highRes.brokeDown, false);
+  assert.equal(highClone.isBroken, false);
+
+  // Global Math.random is never mutated or replaced
+  const origRandom = Math.random;
+  AL.processDailyStructureLifecycle(structuredClone(sPostWear), 181, { rng: () => 0.5 });
+  assert.equal(Math.random, origRandom, 'Global Math.random must never be overridden');
+});
+
+test('S8B-03: Day-rollover frequency, single-day tick invariance, breakdown condition capping, queue release, and active-user protection', () => {
+  const env = createGameEnv();
+  try {
+    const { hooks, state, park } = env;
+    state.tutorialStep = 12;
+    state.tutorialIntroConfirmed = true;
+    state.cash = 10000;
+    state.dayNumber = 120;
+    state.dayProgress = 0.1;
+    state.simSpeed = 1;
+    park.rating = 5.0;
+
+    // Build two attractions and one staffed concession on valid meadow tiles
+    const slide = {
+      id: 'st_b3_slide',
+      type: 'PUPPY_SLIDE',
+      x: 13,
+      y: 13,
+      rotation: 0,
+      tier: 2,
+      waitingTier: 1,
+      condition: 60,
+      isBroken: false,
+      price: 7,
+      assignedAttendantId: null,
+      usesToday: 0,
+      revToday: 0,
+      queueAbandonmentsToday: 0,
+      totalUses: 50,
+      totalRevenue: 350,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    const lowCondRide = {
+      id: 'st_b3_low',
+      type: 'BARK_CAROUSEL',
+      x: 19,
+      y: 13,
+      rotation: 0,
+      tier: 2,
+      waitingTier: 1,
+      condition: 18,
+      isBroken: false,
+      price: 9,
+      assignedAttendantId: null,
+      usesToday: 0,
+      revToday: 0,
+      queueAbandonmentsToday: 0,
+      totalUses: 80,
+      totalRevenue: 720,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    const stand = {
+      id: 'st_b3_stand',
+      type: 'TREAT_STAND',
+      x: 15,
+      y: 19,
+      rotation: 0,
+      tier: 2,
+      condition: 62,
+      isBroken: false,
+      price: 8,
+      assignedAttendantId: null,
+      usesToday: 0,
+      revToday: 0,
+      queueAbandonmentsToday: 0,
+      totalUses: 40,
+      totalRevenue: 320,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    park.structures = [slide, lowCondRide, stand];
+    park.staff = [];
+    hooks.rebuildNavCache();
+
+    // Multiple simulation ticks within the same day (dayProgress < 1) must apply ZERO calendar wear
+    for (let i = 0; i < 10; i++) {
+      hooks.simulateTick(0.5);
+    }
+    assert.equal(state.dayNumber, 120);
+    assert.equal(slide.condition, 60, 'Intra-day ticks must not apply calendar wear');
+    assert.equal(lowCondRide.condition, 18, 'Intra-day ticks must not apply calendar wear');
+    assert.equal(stand.condition, 62, 'Intra-day ticks must not apply calendar wear');
+
+    // Add active users, queued users, and walking-to users for slide & concession
+    const vPlaying = {
+      id: 'v_play', dogName: 'Rex', ownerName: 'Sam', fx: 14.5, fy: 14.5, path: [],
+      activity: 'PLAYING', activeRideStructureId: 'st_b3_slide', targetStructId: 'st_b3_slide',
+      queueStructureId: null, queueSlotIndex: -1, queueWaitSec: 0, queueStallSec: 0,
+      stayTimer: 120, actionTimer: 6, happiness: 85, thirst: 10, dogBladder: 10, dogFun: 60, wallet: 40
+    };
+    const vQueuing = {
+      id: 'v_q', dogName: 'Milo', ownerName: 'Ada', fx: 14.5, fy: 16.5, path: [],
+      activity: 'QUEUING', activeRideStructureId: null, targetStructId: 'st_b3_slide',
+      queueStructureId: 'st_b3_slide', queueSlotIndex: 0, queueWaitSec: 5, queueStallSec: 0,
+      stayTimer: 120, actionTimer: 0, happiness: 80, thirst: 10, dogBladder: 10, dogFun: 60, wallet: 40
+    };
+    const vWalking = {
+      id: 'v_walk', dogName: 'Luna', ownerName: 'Eli', fx: 17.5, fy: 20.5, path: [{ x: 15, y: 16 }],
+      activity: 'WALKING_TO', activeRideStructureId: null, targetStructId: 'st_b3_slide',
+      queueStructureId: null, queueSlotIndex: -1, queueWaitSec: 0, queueStallSec: 0,
+      stayTimer: 120, actionTimer: 0, happiness: 80, thirst: 10, dogBladder: 10, dogFun: 60, wallet: 40
+    };
+    const vConcessionActive = {
+      id: 'v_rest', dogName: 'Coco', ownerName: 'Zoe', fx: 15.5, fy: 19.5, path: [],
+      activity: 'RESTING', activeRideStructureId: null, targetStructId: 'st_b3_stand',
+      queueStructureId: null, queueSlotIndex: -1, queueWaitSec: 0, queueStallSec: 0,
+      stayTimer: 120, actionTimer: 5, happiness: 85, thirst: 10, dogBladder: 10, dogFun: 60, wallet: 40
+    };
+    const vConcessionQueue = {
+      id: 'v_stand_q', dogName: 'Biscuit', ownerName: 'Kai', fx: 15.5, fy: 20.5, path: [],
+      activity: 'QUEUING', activeRideStructureId: null, targetStructId: 'st_b3_stand',
+      queueStructureId: 'st_b3_stand', queueSlotIndex: 0, queueWaitSec: 3, queueStallSec: 0,
+      stayTimer: 120, actionTimer: 0, happiness: 80, thirst: 10, dogBladder: 10, dogFun: 60, wallet: 40
+    };
+    park.visitors = [vPlaying, vQueuing, vWalking, vConcessionActive, vConcessionQueue];
+
+    assert.equal(hooks.countActiveUsers(park, 'st_b3_slide'), 1);
+    assert.equal(hooks.countActiveUsers(park, 'st_b3_stand'), 1);
+
+    // Trigger day rollover Day 120 -> Day 121 (eff = 120d, daily wear = 1.04) with forced breakdown (rng = 0)
+    hooks.onNewDay(park, { lifecycleRng: () => 0 });
+    assert.equal(state.dayNumber, 121);
+
+    // Breakdown effects: isBroken=true, condition capped at 25 without increasing lower condition
+    assert.equal(slide.isBroken, true);
+    assert.equal(slide.condition, 25, 'Condition 58.96 after wear must be capped at 25 on breakdown');
+
+    assert.equal(lowCondRide.isBroken, true);
+    assert.equal(lowCondRide.condition, 16.96, 'Condition 18 - 1.04 = 16.96 must NOT be raised to 25 on breakdown');
+
+    assert.equal(stand.isBroken, true);
+    assert.equal(stand.condition, 25);
+
+    // Queued & walking visitors released cleanly with zero stale queue/target references
+    assert.equal(vQueuing.activity, 'ROAMING');
+    assert.equal(vQueuing.queueStructureId, null);
+    assert.equal(vQueuing.targetStructId, null);
+    assert.equal(vWalking.activity, 'ROAMING');
+    assert.equal(vWalking.queueStructureId, null);
+    assert.equal(vWalking.targetStructId, null);
+    assert.equal(vConcessionQueue.activity, 'ROAMING');
+    assert.equal(vConcessionQueue.queueStructureId, null);
+    assert.equal(vConcessionQueue.targetStructId, null);
+
+    // Active users NOT ejected on either ride or staffed concession
+    assert.equal(vPlaying.activity, 'PLAYING');
+    assert.equal(vPlaying.activeRideStructureId, 'st_b3_slide');
+    assert.equal(hooks.countActiveUsers(park, 'st_b3_slide'), 1);
+    assert.equal(vConcessionActive.activity, 'RESTING');
+    assert.equal(vConcessionActive.targetStructId, 'st_b3_stand');
+    assert.equal(hooks.countActiveUsers(park, 'st_b3_stand'), 1);
+
+    // Broken structure rejects new guest entries
+    const entered = hooks.enterStructureNow(vQueuing, slide, park);
+    assert.equal(entered, false, 'Broken structure must reject new guest entries');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('S8B-04: Same-day Cleaner visibility (< 70 vs === 70), repair restoration to 100%, and zero duplicate XP/jobs', () => {
+  const env = createGameEnv();
+  try {
+    const { hooks, state, park } = env;
+    state.tutorialStep = 12;
+    state.tutorialIntroConfirmed = true;
+    state.cash = 10000;
+    state.simSpeed = 1;
+    park.rating = 5.0;
+
+    // 1. Exact threshold check: strictly < 70 (70 is NOT eligible; 69.99 IS eligible)
+    assert.equal(hooks.CLEANER_REPAIR_THRESHOLD, 70);
+    assert.equal(hooks.structureNeedsRepair({ isBroken: false, condition: 70 }), false);
+    assert.equal(hooks.structureNeedsRepair({ isBroken: false, condition: 69.99 }), true);
+    assert.equal(hooks.structureNeedsRepair({ isBroken: true, condition: 100 }), true);
+
+    // 2. Place an ageing Puppy Slide near path with a Park Ranger (CLEANER) standing on its interaction tile
+    state.dayNumber = 121;
+    park.structures = [{
+      id: 'st_cleaner_target',
+      type: 'PUPPY_SLIDE',
+      x: 13,
+      y: 13,
+      rotation: 0,
+      tier: 2,
+      waitingTier: 1,
+      condition: 70.50, // After Day 122 wear (1.05), drops to 69.45 (< 70)!
+      isBroken: false,
+      price: 7,
+      assignedAttendantId: null,
+      usesToday: 0,
+      revToday: 0,
+      queueAbandonmentsToday: 0,
+      totalUses: 10,
+      totalRevenue: 70,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    }];
+    park.litter = [];
+    park.visitors = [];
+    hooks.rebuildNavCache();
+    const interactionTiles = hooks.getNavCache().interactionTilesByStruct.get('st_cleaner_target');
+    assert.ok(interactionTiles && interactionTiles.length > 0, 'Target structure must have reachable interaction tiles');
+    const spot = interactionTiles[0];
+
+    // Place Cleaner directly on an actual interaction tile of st_cleaner_target
+    const cleaner = {
+      id: 'emp_ranger_1',
+      name: 'Taylor',
+      role: 'CLEANER',
+      duty: 'REPAIRS',
+      level: 1,
+      xp: 0,
+      morale: 85,
+      wage: 30,
+      jobsToday: 0,
+      totalJobs: 0,
+      fx: spot.x + 0.5,
+      fy: spot.y + 0.5,
+      path: [],
+      hiredDay: 1,
+      hiredDayUncertain: false
+    };
+    park.staff = [cleaner];
+
+    // Confirm before rollover: condition 70.50 is NOT eligible for repair
+    assert.equal(hooks.structureNeedsRepair(park.structures[0]), false);
+
+    // Advance one tick that crosses dayProgress >= 1 -> triggers onNewDay (calendar wear -> 69.45) AND Cleaner update in the SAME frame!
+    state.dayProgress = 0.999;
+    hooks.simulateTick(0.5);
+    assert.equal(state.dayNumber, 122, 'simulateTick must advance dayNumber to 122');
+    assert.equal(state.simSpeed, 1, 'Simulation must remain unpaused on non-month-end day rollover');
+
+    // Cleaner saw the newly worn (< 70) structure in the SAME simulation frame and repaired it to 100!
+    const target = park.structures[0];
+    assert.equal(target.condition, 100, 'Cleaner must repair newly worn (<70) structure to 100% on the same day');
+    assert.equal(target.isBroken, false);
+    assert.equal(cleaner.totalJobs, 1, 'Cleaner must record exactly 1 repair job');
+    assert.equal(cleaner.jobsToday, 1);
+    const xpAfterFirst = cleaner.xp;
+    assert.ok(xpAfterFirst > 0, 'Cleaner must receive repair XP once');
+
+    // Subsequent ticks on the same day must NOT duplicate repair, XP, or job completion
+    for (let i = 0; i < 5; i++) hooks.simulateTick(0.5);
+    assert.equal(cleaner.totalJobs, 1, 'No duplicate repair jobs on subsequent ticks');
+    assert.equal(cleaner.xp, xpAfterFirst, 'No duplicate repair XP on subsequent ticks');
+
+    // 3. Same-day Cleaner visibility for a newly broken structure via onNewDay + same-day ticks
+    state.dayNumber = 178;
+    state.dayProgress = 0.05;
+    target.condition = 55;
+    target.isBroken = false;
+    hooks.onNewDay(park, { lifecycleRng: () => 0 }); // Forced breakdown at Day 179
+    assert.equal(state.dayNumber, 179);
+    assert.equal(target.isBroken, true);
+    assert.equal(target.condition, 25);
+    assert.equal(hooks.structureNeedsRepair(target), true);
+
+    // Cleaner dispatches and completes the repair on the exact same in-game day (Day 179)
+    for (let tStep = 0; tStep < 30 && target.isBroken; tStep++) {
+      hooks.simulateTick(0.5);
+    }
+    assert.equal(state.dayNumber, 179, 'Repair must complete on the same in-game day');
+    assert.equal(target.isBroken, false, 'Cleaner must clear broken state on the same day');
+    assert.equal(target.condition, 100, 'Cleaner must restore condition to 100%');
+    assert.equal(cleaner.totalJobs, 2, 'Cleaner totalJobs must increment once for the breakdown repair');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('S8B-05: Existing gameplay preservation (usage wear 1.8/tier, revenue, passive amenities, schema v2, SW v56, Android 28/28.0)', () => {
+  const env = createGameEnv();
+  try {
+    const { hooks, state, park, SaveCore } = env;
+    state.tutorialStep = 12;
+    state.tutorialIntroConfirmed = true;
+    state.cash = 1000;
+    state.dayNumber = 30;
+
+    // Verify exact usage wear 1.8 / tier across Tiers 1..5 and exact revenue preservation
+    for (let tier = 1; tier <= 5; tier++) {
+      const s = {
+        id: `st_t${tier}`,
+        type: 'PUPPY_SLIDE',
+        x: 13,
+        y: 13,
+        rotation: 0,
+        tier,
+        waitingTier: 1,
+        condition: 100,
+        isBroken: false,
+        price: 10,
+        assignedAttendantId: null,
+        usesToday: 0,
+        revToday: 0,
+        queueAbandonmentsToday: 0,
+        totalUses: 0,
+        totalRevenue: 0,
+        builtDay: 1,
+        ageUnknown: false,
+        effectiveAgeOriginDay: 1,
+        refurbishmentCount: 0,
+        lastRefurbishedDay: null,
+        refurbishment: null
+      };
+      const v = {
+        id: `v_t${tier}`, dogName: 'Pip', ownerName: 'Bo', fx: 14, fy: 14, path: [],
+        activity: 'ROAMING', happiness: 80, thirst: 10, dogBladder: 10, dogFun: 50, wallet: 50, stayTimer: 100
+      };
+      const cashBefore = state.cash;
+      const ok = hooks.enterStructureNow(v, s, park);
+      assert.equal(ok, true);
+      const expectedCond = 100 - (1.8 / tier);
+      assert.ok(Math.abs(s.condition - expectedCond) < 1e-9, `Tier ${tier} usage wear must remain exact 1.8/${tier}`);
+      assert.equal(state.cash, cashBefore + 10, 'Ride revenue must remain unchanged');
+      assert.equal(s.totalUses, 1);
+      assert.equal(s.totalRevenue, 10);
+    }
+
+    // Schema v2, SW v56, Android 28 / 28.0 unchanged
+    assert.equal(SaveCore.SCHEMA_VERSION, 2);
+    assert.equal(SaveCore.MAX_SUPPORTED_SCHEMA_VERSION, 2);
+    assert.ok(docsSw.includes("CACHE_NAME = 'barkitect-pwa-v56'"));
+    assert.ok(rootSw.includes("CACHE_NAME = 'barkitect-pwa-v56'"));
+    const gradleSrc = fs.readFileSync(path.join(ROOT, 'app', 'build.gradle.kts'), 'utf8');
+    assert.match(gradleSrc, /\bversionCode\s*=\s*28\b/);
+    assert.match(gradleSrc, /\bversionName\s*=\s*"28\.0"/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('S8B-06: 180-Day Deterministic Simulation Benchmark (All 5 Scenarios, seed = 424242)', (t) => {
+  function runBenchmarkScenario({
+    name,
+    days = 180,
+    usesPerDay = 0,
+    withCleaner = false,
+    manualRepairAfterOneDownDay = false,
+    rngFactory = () => createSeededLcg(424242),
+    refurbishOnDay121 = false
+  }) {
+    const env = createGameEnv();
+    try {
+      const { hooks, state, park, AL } = env;
+      state.tutorialStep = 12;
+      state.tutorialIntroConfirmed = true;
+      state.cash = 50000;
+      state.dayNumber = 1;
+      state.dayProgress = 0;
+      state.simSpeed = 1;
+      park.rating = 5.0;
+
+      const slide = {
+        id: 'bench_slide',
+        type: 'PUPPY_SLIDE',
+        x: 13,
+        y: 13,
+        rotation: 0,
+        tier: 2,
+        waitingTier: 1,
+        condition: 100,
+        isBroken: false,
+        price: 7,
+        assignedAttendantId: null,
+        usesToday: 0,
+        revToday: 0,
+        queueAbandonmentsToday: 0,
+        totalUses: 0,
+        totalRevenue: 0,
+        builtDay: 1,
+        ageUnknown: false,
+        effectiveAgeOriginDay: 1,
+        refurbishmentCount: 0,
+        lastRefurbishedDay: null,
+        refurbishment: null
+      };
+      park.structures = [slide];
+      park.litter = [];
+      park.visitors = [];
+
+      const cleaner = withCleaner
+        ? {
+          id: 'bench_ranger',
+          name: 'Ranger Riley',
+          role: 'CLEANER',
+          duty: 'REPAIRS',
+          level: 1,
+          xp: 0,
+          morale: 90,
+          wage: 30,
+          jobsToday: 0,
+          totalJobs: 0,
+          fx: 13.5,
+          fy: 12.5,
+          path: [],
+          hiredDay: 1,
+          hiredDayUncertain: false
+        }
+        : null;
+      park.staff = cleaner ? [cleaner] : [];
+      hooks.rebuildNavCache();
+
+      const rng = rngFactory();
+      const counters = {
+        name,
+        potentialCalendarWear: 0,
+        actualCalendarWear: 0,
+        actualUsageWear: 0,
+        calendarWearPreventedByFloor: 0,
+        daysOperational: 0,
+        daysBroken: 0,
+        daysRefurbishing: 0,
+        ageBreakdownCount: 0,
+        cleanerRepairsFirstHalf: 0,
+        cleanerRepairsSecondHalf: 0,
+        conditionSamples: 0,
+        conditionSum: 0,
+        refurbQuoteCost: null,
+        postRefurbCheck: null
+      };
+
+      const dummyGuest = () => ({
+        id: 'bench_guest', dogName: 'Scout', ownerName: 'Pat', fx: 14, fy: 14, path: [],
+        activity: 'ROAMING', happiness: 85, thirst: 10, dogBladder: 10, dogFun: 60, wallet: 100, stayTimer: 100
+      });
+
+      let downDaysSinceBroken = 0;
+
+      for (let step = 1; step <= days; step++) {
+        // Day rollover advances state.dayNumber from step -> step + 1 (evaluates eff = step for Day-1 build)
+        const targetDay = state.dayNumber + 1;
+
+        // Scenario 5 compatibility: establish Stage 8A refurbishment record on Day 121 (start) and verify Stage 8A completion on Day 125
+        if (refurbishOnDay121 && targetDay === 121) {
+          const quoteCost = slide.isBroken ? 400 : 365;
+          counters.refurbQuoteCost = quoteCost;
+          slide.refurbishment = {
+            startedDay: 121,
+            durationDays: 4,
+            completionDay: 125,
+            costPaid: quoteCost,
+            effectiveAgeAtStart: AL.getEffectiveAgeDays(slide, 121, hooks.CATALOG)
+          };
+        }
+        if (refurbishOnDay121 && targetDay === 125) {
+          const usesBefore = slide.totalUses;
+          const revBefore = slide.totalRevenue;
+          // Exercise Stage 8A load-normalization completion path (no Phase 8C gameplay logic)
+          AL.sanitizeStructureLifecycle(slide, 125, hooks.CATALOG);
+          counters.postRefurbCheck = {
+            condition: slide.condition,
+            isBroken: slide.isBroken,
+            effectiveAge: AL.getEffectiveAgeDays(slide, 125, hooks.CATALOG),
+            builtDay: slide.builtDay,
+            chronologicalAge: AL.getChronologicalAgeDays(slide, 125, hooks.CATALOG),
+            refurbishmentCount: slide.refurbishmentCount,
+            lastRefurbishedDay: slide.lastRefurbishedDay,
+            refurbishment: slide.refurbishment,
+            usesPreserved: slide.totalUses === usesBefore,
+            revenuePreserved: slide.totalRevenue === revBefore
+          };
+        }
+
+        const wasBrokenBeforeRollover = slide.isBroken;
+        const wasRefurbishing = AL.isActivelyRefurbishing(slide, targetDay, hooks.CATALOG);
+        const condBeforeRollover = slide.condition;
+        const effBeforeRollover = AL.getEffectiveAgeDays(slide, targetDay, hooks.CATALOG);
+
+        // Compute expected wear step for telemetry before calling real onNewDay(park, { lifecycleRng: rng })
+        const expectedWear = (!wasBrokenBeforeRollover && !wasRefurbishing)
+          ? AL.computeCalendarWearStep(condBeforeRollover, effBeforeRollover)
+          : { potentialWear: 0, appliedWear: 0, preventedByFloor: 0, nextCondition: condBeforeRollover };
+
+        hooks.onNewDay(park, { lifecycleRng: rng });
+        assert.equal(state.dayNumber, targetDay);
+
+        if (!wasBrokenBeforeRollover && !wasRefurbishing) {
+          counters.potentialCalendarWear = round2(counters.potentialCalendarWear + expectedWear.potentialWear);
+          counters.actualCalendarWear = round2(counters.actualCalendarWear + expectedWear.appliedWear);
+          counters.calendarWearPreventedByFloor = round2(counters.calendarWearPreventedByFloor + expectedWear.preventedByFloor);
+        }
+
+        const brokeOnRollover = !wasBrokenBeforeRollover && !wasRefurbishing && slide.isBroken;
+        if (brokeOnRollover) {
+          counters.ageBreakdownCount += 1;
+        }
+
+        // Track operational / broken / refurbishing day status
+        if (wasRefurbishing) {
+          counters.daysRefurbishing += 1;
+          // Closed during refurbishment: 0 usage, 0 Cleaner repairs
+          continue;
+        }
+
+        if (slide.isBroken) {
+          counters.daysBroken += 1;
+          downDaysSinceBroken += 1;
+          counters.conditionSum += slide.condition;
+          counters.conditionSamples += 1;
+
+          if (withCleaner && cleaner && hooks.structureNeedsRepair(slide)) {
+            slide.condition = 100;
+            slide.isBroken = false;
+            downDaysSinceBroken = 0;
+            hooks.recordStaffJobCompletion(park, cleaner, 'REPAIR');
+            if (step <= 90) counters.cleanerRepairsFirstHalf += 1;
+            else counters.cleanerRepairsSecondHalf += 1;
+          } else if (manualRepairAfterOneDownDay && downDaysSinceBroken >= 1) {
+            // Manual repair after 1 down day
+            slide.condition = 100;
+            slide.isBroken = false;
+            downDaysSinceBroken = 0;
+          }
+          continue;
+        }
+
+        // Operational day
+        counters.daysOperational += 1;
+        downDaysSinceBroken = 0;
+
+        // Daytime visitor usage via real enterStructureNow
+        for (let u = 0; u < usesPerDay; u++) {
+          if (slide.isBroken) break;
+          const cBefore = slide.condition;
+          hooks.enterStructureNow(dummyGuest(), slide, park);
+          const delta = Math.max(0, cBefore - slide.condition);
+          counters.actualUsageWear = round2(counters.actualUsageWear + delta);
+        }
+
+        counters.conditionSum += slide.condition;
+        counters.conditionSamples += 1;
+
+        // Cleaner checks structureNeedsRepair (strictly < 70 or isBroken) during the day
+        if (withCleaner && cleaner && hooks.structureNeedsRepair(slide)) {
+          slide.condition = 100;
+          slide.isBroken = false;
+          hooks.recordStaffJobCompletion(park, cleaner, 'REPAIR');
+          if (step <= 90) counters.cleanerRepairsFirstHalf += 1;
+          else counters.cleanerRepairsSecondHalf += 1;
+        }
+      }
+
+      counters.endCondition = round2(slide.condition);
+      counters.endIsBroken = slide.isBroken;
+      counters.averageCondition = counters.conditionSamples > 0
+        ? round2(counters.conditionSum / counters.conditionSamples)
+        : 0;
+      counters.cleanerTotalJobs = cleaner ? cleaner.totalJobs : 0;
+      counters.cleanerXp = cleaner ? cleaner.xp : 0;
+      counters.totalUses = slide.totalUses;
+      counters.totalRevenue = slide.totalRevenue;
+      return counters;
+    } finally {
+      env.cleanup();
+    }
+  }
+
+  // Scenario 1 — Idle structure, no Cleaner (180d, rng = 0.999)
+  const s1 = runBenchmarkScenario({
+    name: 'Scenario 1 (180d Idle, No Cleaner)',
+    days: 180,
+    usesPerDay: 0,
+    withCleaner: false,
+    rngFactory: () => () => 0.999
+  });
+  t.diagnostic(JSON.stringify(s1));
+  assert.equal(s1.actualUsageWear, 0);
+  assert.equal(s1.potentialCalendarWear, 138.74);
+  assert.equal(s1.actualCalendarWear, 85.00);
+  assert.equal(s1.calendarWearPreventedByFloor, 53.74);
+  assert.equal(s1.endCondition, 15);
+  assert.equal(s1.daysOperational, 180);
+  assert.equal(s1.daysBroken, 0);
+  assert.equal(s1.daysRefurbishing, 0);
+  assert.equal(s1.ageBreakdownCount, 0);
+
+  // Scenario 2 — New structure, high usage, 14-day baseline
+  const s2 = runBenchmarkScenario({
+    name: 'Scenario 2 (14d Baseline, 4 uses/day, No Cleaner)',
+    days: 14,
+    usesPerDay: 4,
+    withCleaner: false
+  });
+  t.diagnostic(JSON.stringify(s2));
+  assert.equal(s2.actualUsageWear, 50.40);
+  assert.equal(s2.potentialCalendarWear, 0.37);
+  assert.equal(s2.actualCalendarWear, 0.37);
+  assert.equal(s2.calendarWearPreventedByFloor, 0);
+  assert.equal(s2.ageBreakdownCount, 0);
+  assert.equal(s2.daysOperational, 14);
+  assert.equal(s2.daysBroken, 0);
+  assert.ok(s2.actualUsageWear / (s2.actualUsageWear + s2.actualCalendarWear) > 0.99, 'Usage wear must exceed 99% of total applied wear in Days 1-14');
+
+  // Scenario 3 — Ageing structure, no Cleaner (180d, 4 uses/day, seeded 424242, manual repair after 1 down day)
+  const s3 = runBenchmarkScenario({
+    name: 'Scenario 3 (180d Ageing, 4 uses/day, No Cleaner, Seed 424242)',
+    days: 180,
+    usesPerDay: 4,
+    withCleaner: false,
+    manualRepairAfterOneDownDay: true
+  });
+  t.diagnostic(JSON.stringify(s3));
+  assert.ok(s3.potentialCalendarWear >= 120 && s3.potentialCalendarWear <= 140, `S3 potentialCalendarWear ${s3.potentialCalendarWear} out of [120, 140]`);
+  assert.ok(s3.actualCalendarWear >= 95 && s3.actualCalendarWear <= 130, `S3 actualCalendarWear ${s3.actualCalendarWear} out of [95, 130]`);
+  assert.ok(s3.calendarWearPreventedByFloor > 0, `S3 calendarWearPreventedByFloor ${s3.calendarWearPreventedByFloor} must be > 0`);
+  assert.ok(s3.actualUsageWear >= 550 && s3.actualUsageWear <= 650, `S3 actualUsageWear ${s3.actualUsageWear} out of [550, 650]`);
+  assert.ok(s3.daysOperational >= 165, `S3 daysOperational ${s3.daysOperational} must be >= 165`);
+  assert.ok(s3.daysBroken >= 5 && s3.daysBroken <= 15, `S3 daysBroken ${s3.daysBroken} out of [5, 15]`);
+  assert.ok(s3.ageBreakdownCount >= 1 && s3.ageBreakdownCount <= 6, `S3 ageBreakdownCount ${s3.ageBreakdownCount} out of [1, 6]`);
+
+  // Scenario 4 — Ageing structure with Cleaner (180d, 4 uses/day, 1 active Park Ranger, seeded 424242)
+  const s4 = runBenchmarkScenario({
+    name: 'Scenario 4 (180d Ageing, 4 uses/day, With Cleaner, Seed 424242)',
+    days: 180,
+    usesPerDay: 4,
+    withCleaner: true
+  });
+  t.diagnostic(JSON.stringify(s4));
+  assert.equal(s4.potentialCalendarWear, 138.74);
+  assert.equal(s4.actualCalendarWear, 138.74);
+  assert.equal(s4.calendarWearPreventedByFloor, 0);
+  assert.ok(s4.actualUsageWear >= 635 && s4.actualUsageWear <= 650, `S4 actualUsageWear ${s4.actualUsageWear} out of [635, 650]`);
+  assert.ok(s4.averageCondition >= 80, `S4 averageCondition ${s4.averageCondition} must be >= 80`);
+  assert.ok(s4.daysOperational >= 177, `S4 daysOperational ${s4.daysOperational} must be >= 177`);
+  assert.ok(s4.daysBroken <= 3, `S4 daysBroken ${s4.daysBroken} must be <= 3`);
+  assert.ok(s4.ageBreakdownCount <= 2, `S4 ageBreakdownCount ${s4.ageBreakdownCount} must be <= 2`);
+  assert.ok(s4.ageBreakdownCount < s3.ageBreakdownCount, `S4 breakdowns (${s4.ageBreakdownCount}) must be fewer than S3 (${s3.ageBreakdownCount})`);
+  assert.ok(s4.cleanerRepairsSecondHalf > s4.cleanerRepairsFirstHalf, `S4 second-half repairs (${s4.cleanerRepairsSecondHalf}) must exceed first-half (${s4.cleanerRepairsFirstHalf})`);
+  assert.ok(s4.cleanerRepairsSecondHalf <= s4.cleanerRepairsFirstHalf * 1.6, `S4 second-half repairs (${s4.cleanerRepairsSecondHalf}) must be <= 1.6x first-half (${s4.cleanerRepairsFirstHalf})`);
+  assert.equal(s4.cleanerTotalJobs, s4.cleanerRepairsFirstHalf + s4.cleanerRepairsSecondHalf, 'Cleaner totalJobs must match exact repair count (zero duplicate jobs/XP)');
+
+  // Scenario 5 — Refurbishment compatibility simulation (Stage 8A data model + Stage 8B processor compatibility; no Phase 8C gameplay)
+  const s5 = runBenchmarkScenario({
+    name: 'Scenario 5 (180d Refurbishment Compatibility on Days 121-125, With Cleaner, Seed 424242)',
+    days: 180,
+    usesPerDay: 4,
+    withCleaner: true,
+    refurbishOnDay121: true
+  });
+  t.diagnostic(JSON.stringify(s5));
+  assert.ok(s5.refurbQuoteCost === 365 || s5.refurbQuoteCost === 400);
+  assert.equal(s5.daysRefurbishing, 4, 'Must be closed for Days 121-124 (4 days)');
+  assert.ok(s5.postRefurbCheck, 'Day 125 Stage 8A completion normalization must execute');
+  assert.equal(s5.postRefurbCheck.condition, 100);
+  assert.equal(s5.postRefurbCheck.isBroken, false);
+  assert.equal(s5.postRefurbCheck.effectiveAge, 0);
+  assert.equal(s5.postRefurbCheck.builtDay, 1);
+  assert.equal(s5.postRefurbCheck.chronologicalAge, 124);
+  assert.equal(s5.postRefurbCheck.refurbishmentCount, 1);
+  assert.equal(s5.postRefurbCheck.lastRefurbishedDay, 125);
+  assert.equal(s5.postRefurbCheck.refurbishment, null);
+  assert.equal(s5.postRefurbCheck.usesPreserved, true);
+  assert.equal(s5.postRefurbCheck.revenuePreserved, true);
+  assert.ok(s5.potentialCalendarWear < s4.potentialCalendarWear * 0.5, `S5 potentialCalendarWear (${s5.potentialCalendarWear}) must be < 50% of S4 (${s4.potentialCalendarWear})`);
+  assert.equal(s5.calendarWearPreventedByFloor, 0);
+});
+
 
 
