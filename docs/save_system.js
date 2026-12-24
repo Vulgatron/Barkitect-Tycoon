@@ -588,7 +588,7 @@
           };
         } else {
           completedOverdueRefurbishment = true;
-          effectiveAgeOriginDay = day;
+          effectiveAgeOriginDay = r.completionDay;
           refurbishmentCount = Math.min(9999, refurbishmentCount + 1);
           lastRefurbishedDay = r.completionDay;
           refurbishment = null;

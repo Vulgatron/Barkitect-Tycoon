@@ -185,6 +185,132 @@
     return Math.floor((structureTierCost(type, tier) + spentWaiting) * 0.60);
   }
 
+  // ---------- STAGE 8C: PAID REFURBISHMENT RUNTIME HELPERS ----------
+  function isStructureRefurbishing(s, dayOverride) {
+    if (!s || !AttractionLifecycle || typeof AttractionLifecycle.isActivelyRefurbishing !== 'function') {
+      return false;
+    }
+    const day = (typeof dayOverride === 'number' && Number.isFinite(dayOverride))
+      ? Math.max(1, Math.floor(dayOverride))
+      : (state && typeof state.dayNumber === 'number' && Number.isFinite(state.dayNumber) ? state.dayNumber : 1);
+    return AttractionLifecycle.isActivelyRefurbishing(s, day, CATALOG);
+  }
+
+  function getStructureRefurbishmentQuote(park, structureId, currentDay) {
+    const targetPark = park || activePark();
+    if (!targetPark || !Array.isArray(targetPark.structures) || !structureId) return null;
+    if (!AttractionLifecycle || typeof AttractionLifecycle.computeRefurbishmentQuote !== 'function') return null;
+    const s = targetPark.structures.find((x) => x.id === structureId);
+    if (!s) return null;
+    const day = (typeof currentDay === 'number' && Number.isFinite(currentDay))
+      ? Math.max(1, Math.floor(currentDay))
+      : state.dayNumber;
+    return AttractionLifecycle.computeRefurbishmentQuote(s, day, {
+      catalog: CATALOG,
+      tierCostFn: structureTierCost
+    });
+  }
+
+  /**
+   * Atomically validates and starts a paid refurbishment for an eligible structure.
+   * - Single charge, duplicate-safe, zero mutation on any validation failure.
+   * - Releases queued & walking visitors while preserving active PLAYING/RESTING/BallLauncherFetch users.
+   * - Reconciles Attendants (unassigns refurbishing structure, frees attendant for other structures).
+   * - Persists state immediately via saveState(true).
+   */
+  function startStructureRefurbishment(park, structureId, currentDay, options) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const targetPark = park || activePark();
+    if (!targetPark || !Array.isArray(targetPark.structures)) {
+      return { ok: false, reason: 'no_active_park' };
+    }
+    const s = targetPark.structures.find((x) => x.id === structureId);
+    if (!s) {
+      return { ok: false, reason: 'not_found' };
+    }
+    if (!AttractionLifecycle || typeof AttractionLifecycle.createRefurbishmentRecord !== 'function') {
+      return { ok: false, reason: 'lifecycle_unavailable' };
+    }
+    if (!AttractionLifecycle.isEligibleStructure(s, CATALOG)) {
+      return { ok: false, reason: 'ineligible' };
+    }
+    if (!opts.ignoreTutorialLock && (isTutorialActive() || !TutorialGate.isInspectorActionAllowed('refurbish'))) {
+      return { ok: false, reason: 'tutorial_locked' };
+    }
+    const day = (typeof currentDay === 'number' && Number.isFinite(currentDay))
+      ? Math.max(1, Math.floor(currentDay))
+      : state.dayNumber;
+
+    if (isStructureRefurbishing(s, day)) {
+      return { ok: false, reason: 'already_refurbishing' };
+    }
+    // Reject corrupted/future lifecycle state conservatively before charging
+    if (
+      s.ageUnknown !== true &&
+      typeof s.builtDay !== 'undefined' &&
+      s.builtDay !== null &&
+      (typeof s.builtDay !== 'number' || !Number.isInteger(s.builtDay) || s.builtDay < 1 || s.builtDay > day)
+    ) {
+      return { ok: false, reason: 'invalid_lifecycle_state' };
+    }
+
+    const built = AttractionLifecycle.createRefurbishmentRecord(s, day, {
+      catalog: CATALOG,
+      tierCostFn: structureTierCost
+    });
+    if (!built || !built.ok || !built.quote || !built.record) {
+      return { ok: false, reason: (built && built.reason) || 'invalid_quote' };
+    }
+
+    const cost = built.quote.cost;
+    if (state.cash < cost) {
+      return { ok: false, reason: 'insufficient_funds', cost, cash: state.cash, quote: built.quote };
+    }
+
+    // Atomic commit: deduct cost once, attach record, release queues, unassign/reconcile attendants, persist
+    state.cash -= cost;
+    if (!targetPark.todayExpense) {
+      targetPark.todayExpense = { wages: 0, upkeep: 0, builds: 0 };
+    }
+    targetPark.todayExpense.builds = (targetPark.todayExpense.builds || 0) + cost;
+    s.refurbishment = built.record;
+
+    const releasedVisitors = releaseQueueForStructure(targetPark, s.id, 'refurbishing');
+    assignAttendants(targetPark);
+
+    // If a move or rotation tool was open on this structure, cancel it cleanly before saving
+    if (state.tool && state.tool.kind === 'relocate' && !state.tool.movingGate && state.tool.structureId === s.id) {
+      cancelMoveMode();
+    } else if (state.tool && state.tool.kind === 'rotate' && state.tool.structureId === s.id && rotationController) {
+      rotationController.cancel();
+    }
+
+    if (!opts.silent) {
+      const def = CATALOG.STRUCTURES[s.type];
+      const name = (def && def.name) || s.type;
+      triggerHaptic('medium');
+      showToast(`Refurbishing ${name} (${built.quote.durationDays}d, completes Day ${built.quote.completionDay}).`);
+      updateHud();
+      if (state.inspector && state.inspector.kind === 'structure' && state.inspector.id === s.id) {
+        renderInspector();
+      }
+      if (state.activeModal === 'inventory') {
+        openModal('inventory');
+      }
+    }
+    saveState(true);
+
+    return {
+      ok: true,
+      reason: 'ok',
+      structureId: s.id,
+      quote: built.quote,
+      refurbishment: { ...built.record },
+      releasedVisitors,
+      cashRemaining: state.cash
+    };
+  }
+
   /**
    * Evaluates hybrid built-in + adjacent build-menu waiting-area perks for any ride/attraction.
    * Returns null for non-ride structures so amenities/concessions remain unaffected.
@@ -344,6 +470,7 @@
     if (!park || !structId) return { ok: false, reason: 'not_found' };
     const s = (park.structures || []).find((x) => x.id === structId);
     if (!s) return { ok: false, reason: 'not_found' };
+    if (isStructureRefurbishing(s)) return { ok: false, reason: 'refurbishing' };
     const def = CATALOG.STRUCTURES[s.type];
     if (!def || !def.waitingArea) return { ok: false, reason: 'unsupported' };
     const curWt = Math.max(1, Math.min(3, Math.trunc(Number(s.waitingTier) || 1)));
@@ -1919,7 +2046,7 @@
   }
 
   function isStructureOpenForQueue(s, nav) {
-    if (!s || s.isBroken) return false;
+    if (!s || s.isBroken || isStructureRefurbishing(s)) return false;
     const def = CATALOG.STRUCTURES[s.type];
     if (!def) return false;
     if (def.requiresAttendant && !s.assignedAttendantId) return false;
@@ -2039,13 +2166,26 @@
   }
 
   function assignAttendants(park) {
-    const needStaff = park.structures.filter((s) => CATALOG.STRUCTURES[s.type].requiresAttendant);
-    const prevAssigned = new Map(needStaff.map((s) => [s.id, s.assignedAttendantId || null]));
+    const allStaffed = park.structures.filter((s) => CATALOG.STRUCTURES[s.type] && CATALOG.STRUCTURES[s.type].requiresAttendant);
+    const prevAssigned = new Map(allStaffed.map((s) => [s.id, s.assignedAttendantId || null]));
+    const needStaff = [];
+    for (const s of allStaffed) {
+      if (isStructureRefurbishing(s)) {
+        // Clear assignment on refurbishing structures so their attendant is immediately eligible for another structure
+        s.assignedAttendantId = null;
+      } else {
+        needStaff.push(s);
+      }
+    }
     const attendants = park.staff.filter((e) => e.role === 'ATTENDANT');
     const used = new Set();
     const assignedByAttendant = new Map();
     for (const s of needStaff) {
-      if (s.assignedAttendantId && attendants.some((a) => a.id === s.assignedAttendantId)) {
+      if (
+        s.assignedAttendantId &&
+        !used.has(s.assignedAttendantId) &&
+        attendants.some((a) => a.id === s.assignedAttendantId)
+      ) {
         used.add(s.assignedAttendantId);
         assignedByAttendant.set(s.assignedAttendantId, s.id);
       } else {
@@ -2065,14 +2205,19 @@
     for (const a of attendants) {
       a.assignedStructureId = assignedByAttendant.get(a.id) || null;
     }
-    for (const s of needStaff) {
+    for (const s of allStaffed) {
       if (prevAssigned.get(s.id) && !s.assignedAttendantId) {
-        releaseQueueForStructure(park, s.id, 'unstaffed', { repath: false });
+        releaseQueueForStructure(park, s.id, isStructureRefurbishing(s) ? 'refurbishing' : 'unstaffed', { repath: false });
       }
     }
   }
 
   function removeStructureAndCleanup(park, structId) {
+    if (!park || !Array.isArray(park.structures) || !structId) return false;
+    const target = park.structures.find((x) => x.id === structId);
+    if (!target) return false;
+    // Final-commit safeguard: never remove or bulldoze a structure while it is being refurbished
+    if (isStructureRefurbishing(target)) return false;
     if (BallLauncherFetch) BallLauncherFetch.cancelFetchForStructure(park, structId, navCache);
     park.structures = park.structures.filter((x) => x.id !== structId);
     for (const v of park.visitors || []) {
@@ -2101,6 +2246,7 @@
       }
     }
     rebuildNav();
+    return true;
   }
 
   function addPopup(park, fx, fy, text, color) {
@@ -2931,7 +3077,7 @@
     clearVisitorActiveService(v);
     const def = s ? CATALOG.STRUCTURES[s.type] : null;
     const enforceStaffing = !!(opts && opts.enforceStaffing);
-    if (!s || !def || s.isBroken || (enforceStaffing && def.requiresAttendant && !s.assignedAttendantId)) {
+    if (!s || !def || s.isBroken || isStructureRefurbishing(s) || (enforceStaffing && def.requiresAttendant && !s.assignedAttendantId)) {
       if (v) {
         v.queueStructureId = null;
         v.queueSlotIndex = -1;
@@ -3134,8 +3280,9 @@
         const t = navCache.interactionTilesByStruct.get(s.id);
         return !t || t.length === 0;
       })());
-      if (!s || s.isBroken || isBlocked) {
-        releaseQueueForStructure(park, structId, !s ? 'deleted' : s.isBroken ? 'broken' : 'blocked');
+      const isRefurb = !!(s && isStructureRefurbishing(s));
+      if (!s || s.isBroken || isRefurb || isBlocked) {
+        releaseQueueForStructure(park, structId, !s ? 'deleted' : s.isBroken ? 'broken' : isRefurb ? 'refurbishing' : 'blocked');
         continue;
       }
 
@@ -3160,8 +3307,8 @@
 
       let startIdx = 0;
 
-      // Board head-of-line visitors in strict FIFO order whenever staffed, unbroken & capacity opens up
-      while (!unstaffed && !s.isBroken && startIdx < list.length && activeCount < cap) {
+      // Board head-of-line visitors in strict FIFO order whenever staffed, unbroken, not refurbishing & capacity opens up
+      while (!unstaffed && !s.isBroken && !isStructureRefurbishing(s) && startIdx < list.length && activeCount < cap) {
         const head = list[startIdx];
         const headSlot = slots[0];
         const distHead = Math.hypot(head.fx - headSlot.fx, head.fy - headSlot.fy);
@@ -3781,7 +3928,8 @@
   }
 
   function structureNeedsRepair(s) {
-    return !!(s && (s.isBroken || (typeof s.condition === 'number' && s.condition < CLEANER_REPAIR_THRESHOLD)));
+    if (!s || isStructureRefurbishing(s)) return false;
+    return !!(s.isBroken || (typeof s.condition === 'number' && s.condition < CLEANER_REPAIR_THRESHOLD));
   }
 
   function findBestReachableRepairTarget(park, nav, st, sx, sy, claimedRepairIds, ownRepairId) {
@@ -4321,17 +4469,25 @@
       }
     }
 
-    // Stage 8B: Apply daily calendar wear and independent breakdown checks for the new day
+    // Stage 8B & 8C: Finalize due refurbishments, then apply daily calendar wear and independent breakdown checks.
     // Runs after completedDay morale/summary snapshots and before saveState & same-frame Cleaner dispatch.
+    let completedRefurbNames = [];
     if (AttractionLifecycle && typeof AttractionLifecycle.processDailyParkLifecycle === 'function') {
       const lifecycleRng = opts && typeof opts.lifecycleRng === 'function' ? opts.lifecycleRng : undefined;
-      AttractionLifecycle.processDailyParkLifecycle(park, state.dayNumber, {
+      const lifecycleResult = AttractionLifecycle.processDailyParkLifecycle(park, state.dayNumber, {
         catalog: CATALOG,
         rng: lifecycleRng,
         onBreakdown: (s) => {
           releaseQueueForStructure(park, s.id, 'broken');
+        },
+        onRefurbishmentComplete: (s) => {
+          const def = CATALOG.STRUCTURES[s.type];
+          completedRefurbNames.push((def && def.name) || s.type);
         }
       });
+      if (lifecycleResult && lifecycleResult.completedRefurbishmentCount > 0) {
+        assignAttendants(park);
+      }
     }
 
     let cashNotice = null;
@@ -4340,9 +4496,18 @@
     } else if (opExp > 0 && state.cash < Math.max(100, opExp) && cashBeforeRollover >= Math.max(100, opExp)) {
       cashNotice = `⚠ Low Cash (${formatHudCash(state.cash)}) — Day ${state.dayNumber} Payroll -$${wagesPaidTotal} • Upkeep -$${upkeep}`;
     }
-    showToast(cashNotice || staffEventNotice || `Day ${state.dayNumber} • Payroll -$${wagesPaidTotal} • Upkeep -$${upkeep}`);
+    const refurbNotice = completedRefurbNames.length === 1
+      ? `✨ Refurbishment complete: ${completedRefurbNames[0]} reopened at 100%!`
+      : completedRefurbNames.length > 1
+        ? `✨ ${completedRefurbNames.length} refurbishments completed and reopened at 100%!`
+        : null;
+    showToast(cashNotice || refurbNotice || staffEventNotice || `Day ${state.dayNumber} • Payroll -$${wagesPaidTotal} • Upkeep -$${upkeep}`);
     saveState(true);
     updateHud();
+    if (completedRefurbNames.length > 0) {
+      if (state.inspector && state.inspector.kind === 'structure') renderInspector();
+      if (state.activeModal === 'inventory') openModal('inventory');
+    }
   }
 
   // ---------- BUILDING & INTERACTION ----------
@@ -4362,6 +4527,15 @@
     if (isTutorialActive() && !TutorialGate.isToolAllowed(tool)) {
       tutorialLockNotice();
       return;
+    }
+    if (tool && tool.kind === 'relocate' && tool.structureId && !tool.movingGate) {
+      const pk = activePark();
+      const target = pk && Array.isArray(pk.structures) ? pk.structures.find((x) => x.id === tool.structureId) : null;
+      if (target && isStructureRefurbishing(target)) {
+        triggerHaptic('warning');
+        showToast('Cannot move a structure while it is being refurbished.');
+        return;
+      }
     }
     const prevTool = state.tool;
     if (abortActiveObjectDragRef && (!tool || tool.kind !== 'relocate' ||
@@ -4455,13 +4629,14 @@
       return state.moveSession;
     }
     if (state.tool.structureId) {
+      const s = park.structures.find((x) => x.id === state.tool.structureId);
+      if (!s || isStructureRefurbishing(s)) {
+        state.moveSession = null;
+        state.ghost = null;
+        return null;
+      }
       if (state.moveSession && state.moveSession.targetKind === 'structure' && state.moveSession.structureId === state.tool.structureId) {
         return state.moveSession;
-      }
-      const s = park.structures.find((x) => x.id === state.tool.structureId);
-      if (!s) {
-        state.moveSession = null;
-        return null;
       }
       const rot = RotationController.normalizeRotation(s.rotation);
       const orig = { x: s.x, y: s.y, rotation: rot };
@@ -4514,6 +4689,12 @@
       return check;
     }
     const normRot = RotationController.normalizeRotation(rot);
+    if (session.targetKind === 'structure') {
+      const orig = park.structures.find((x) => x.id === session.structureId);
+      if (!orig || isStructureRefurbishing(orig)) {
+        return { valid: false, reason: 'refurbishing' };
+      }
+    }
     const check = evaluateMoveCandidate(park, session, tx, ty, normRot);
     session.staged = { x: tx, y: ty, rotation: normRot, valid: !!check.valid, reason: check.reason || 'ok' };
     if (check.valid) {
@@ -4577,6 +4758,18 @@
       saveState(true);
       return true;
     }
+    // Final-commit safeguard: independently revalidate refurbishment state before committing move coordinates/rotation
+    const orig = park.structures.find((x) => x.id === session.structureId);
+    if (!orig) {
+      cancelMoveMode();
+      return false;
+    }
+    if (isStructureRefurbishing(orig)) {
+      cancelMoveMode();
+      triggerHaptic('warning');
+      showToast('Cannot move a structure while it is being refurbished.');
+      return false;
+    }
     const check = evaluateMoveCandidate(park, session, target.x, target.y, target.rotation);
     if (!check.valid) {
       session.staged.valid = false;
@@ -4585,11 +4778,6 @@
       triggerHaptic('warning');
       showToast(getMoveBlockedMessage(session, check.reason));
       updateHud();
-      return false;
-    }
-    const orig = park.structures.find((x) => x.id === session.structureId);
-    if (!orig) {
-      cancelMoveMode();
       return false;
     }
     if (orig.type === 'BALL_LAUNCHER' && BallLauncherFetch) {
@@ -4681,6 +4869,11 @@
     parkNav: ParkNav,
     canStartRotation: () => TutorialGate.isInspectorActionAllowed('rotate'),
     onBlockedStart: () => tutorialLockNotice(),
+    canRotateStructure: (s) => !isStructureRefurbishing(s),
+    onBlockedStructure: () => {
+      triggerHaptic('warning');
+      showToast('Cannot rotate a structure while it is being refurbished.');
+    },
     setTool,
     setInspector: (insp) => {
       state.inspector = insp;
@@ -4728,6 +4921,13 @@
     // If an object has been dragged to a staged location in Move mode, rotate right at the staged tile
     // using the exact same shared RotationController placement validator so the player can keep dragging or tap Done!
     if (tool.kind === 'relocate' && tool.structureId && !tool.movingGate) {
+      const orig = park && Array.isArray(park.structures) ? park.structures.find((x) => x.id === tool.structureId) : null;
+      if (orig && isStructureRefurbishing(orig)) {
+        cancelMoveMode();
+        triggerHaptic('warning');
+        showToast('Cannot rotate a structure while it is being refurbished.');
+        return false;
+      }
       const session = state.moveSession;
       if (session && session.targetKind === 'structure' && session.structureId === tool.structureId && (session.hasStagedDrop || session.isDragging)) {
         const nextRot = RotationController.normalizeRotation((session.staged.rotation || 0) + delta);
@@ -5099,6 +5299,11 @@
         }
         const s = navCache.structByTile.get(IsoMath.tileKey(tx, ty));
         if (s) {
+          if (isStructureRefurbishing(s)) {
+            triggerHaptic('warning');
+            showToast('Cannot move a structure while it is being refurbished.');
+            return;
+          }
           state.tool = { kind: 'relocate', movingGate: false, structureId: s.id };
           state.itemRotation = ((s.rotation || 0) % 4 + 4) % 4;
           state.moveSession = null;
@@ -5109,6 +5314,15 @@
         return;
       }
       const session = ensureMoveSession(park);
+      if (!session && !tool.movingGate && tool.structureId) {
+        const blockedOrig = park.structures.find((x) => x.id === tool.structureId);
+        if (blockedOrig && isStructureRefurbishing(blockedOrig)) {
+          cancelMoveMode();
+          triggerHaptic('warning');
+          showToast('Cannot move a structure while it is being refurbished.');
+          return;
+        }
+      }
       // If the player has already staged a drag placement, tapping repositions the staged preview
       // so they can continue adjusting and confirm with Done (or Cancel).
       if (session && session.hasStagedDrop) {
@@ -5149,7 +5363,14 @@
         saveState(true);
         return;
       }
+      // Final-commit safeguard: independently revalidate refurbishment state before direct tap relocation
       const orig = park.structures.find((x) => x.id === tool.structureId);
+      if (orig && isStructureRefurbishing(orig)) {
+        cancelMoveMode();
+        triggerHaptic('warning');
+        showToast('Cannot move a structure while it is being refurbished.');
+        return;
+      }
       const moveCheck = orig
         ? evaluateStructurePlacement(park, orig.type, tx, ty, state.itemRotation, orig.id)
         : { valid: false, reason: 'overlap' };
@@ -5182,8 +5403,17 @@
     if (tool.kind === 'bulldoze') {
       const s = navCache.structByTile.get(IsoMath.tileKey(tx, ty));
       if (s) {
-        const refund = structureSellRefund(s.type, s.tier);
-        removeStructureAndCleanup(park, s.id);
+        if (isStructureRefurbishing(s)) {
+          triggerHaptic('warning');
+          showToast('Cannot sell a structure while it is being refurbished.');
+          return;
+        }
+        const refund = structureSellRefund(s.type, s.tier, s.waitingTier || 1);
+        if (!removeStructureAndCleanup(park, s.id)) {
+          triggerHaptic('warning');
+          showToast('Cannot sell a structure while it is being refurbished.');
+          return;
+        }
         state.cash += refund;
         park.todayRefunds = (park.todayRefunds || 0) + refund;
         addPopup(park, tx + 0.5, ty + 0.5, `+$${refund}`, '#86efac');
@@ -6784,7 +7014,10 @@
         document.getElementById('insp-wa-upg').onclick = () => {
           if (!TutorialGate.isInspectorActionAllowed('upgrade')) return tutorialLockNotice();
           const res = upgradeWaitingArea(park, s.id);
-          if (!res.ok && res.reason === 'insufficient_funds') {
+          if (!res.ok && res.reason === 'refurbishing') {
+            triggerHaptic('warning');
+            showToast('Cannot upgrade waiting area while this structure is being refurbished.');
+          } else if (!res.ok && res.reason === 'insufficient_funds') {
             showToast(`Need $${res.cost} to upgrade Waiting Area!`);
           } else if (res.ok) {
             showToast(`Upgraded waiting area to ${waitingAreaTierName(res.waitingTier)}!`);
@@ -6811,6 +7044,10 @@
           if (!TutorialGate.isInspectorActionAllowed('repair')) return tutorialLockNotice();
           const live = park.structures.find((x) => x.id === s.id);
           if (!live || (!live.isBroken && live.condition >= 95)) return;
+          if (isStructureRefurbishing(live)) {
+            triggerHaptic('warning');
+            return showToast('Cannot repair a structure while it is being refurbished.');
+          }
           const liveRepCost = emergencyRepairCost(live);
           if (state.cash < liveRepCost) return showToast(`Need $${liveRepCost}!`);
           state.cash -= liveRepCost;
@@ -6830,6 +7067,10 @@
           if (!TutorialGate.isInspectorActionAllowed('upgrade')) return tutorialLockNotice();
           const live = park.structures.find((x) => x.id === s.id);
           if (!live || live.tier >= 5) return;
+          if (isStructureRefurbishing(live)) {
+            triggerHaptic('warning');
+            return showToast('Cannot upgrade a structure while it is being refurbished.');
+          }
           const liveUpgCost = structureUpgradeCost(live.type, live.tier);
           if (state.cash < liveUpgCost) return showToast(`Need $${liveUpgCost}!`);
           state.cash -= liveUpgCost;
@@ -6845,18 +7086,31 @@
       };
       document.getElementById('insp-move').onclick = () => {
         if (!TutorialGate.isInspectorActionAllowed('move')) return tutorialLockNotice();
+        const live = park.structures.find((x) => x.id === s.id);
+        if (!live) return;
+        if (isStructureRefurbishing(live)) {
+          triggerHaptic('warning');
+          return showToast('Cannot move a structure while it is being refurbished.');
+        }
         state.inspector = null; renderInspector();
-        state.itemRotation = RotationController.normalizeRotation(s.rotation);
-        setTool({ kind: 'relocate', movingGate: false, structureId: s.id });
-        state.ghost = { tile: { x: s.x, y: s.y }, edge: null, valid: true };
+        state.itemRotation = RotationController.normalizeRotation(live.rotation);
+        setTool({ kind: 'relocate', movingGate: false, structureId: live.id });
+        state.ghost = { tile: { x: live.x, y: live.y }, edge: null, valid: true };
         updateHud();
       };
       document.getElementById('insp-sell').onclick = () => {
         if (!TutorialGate.isInspectorActionAllowed('sell')) return tutorialLockNotice();
         const live = park.structures.find((x) => x.id === s.id);
         if (!live) return;
+        if (isStructureRefurbishing(live)) {
+          triggerHaptic('warning');
+          return showToast('Cannot sell a structure while it is being refurbished.');
+        }
         const liveRefund = structureSellRefund(live.type, live.tier, live.waitingTier || 1);
-        removeStructureAndCleanup(park, live.id);
+        if (!removeStructureAndCleanup(park, live.id)) {
+          triggerHaptic('warning');
+          return showToast('Cannot sell a structure while it is being refurbished.');
+        }
         state.cash += liveRefund;
         park.todayRefunds = (park.todayRefunds || 0) + liveRefund;
         state.inspector = null; updateHud(); renderInspector(); saveState(true);
@@ -7371,6 +7625,10 @@
         b.onclick = () => {
           const s = park.structures.find((x) => x.id === b.dataset.fixS);
           if (!s || (!s.isBroken && s.condition >= 95)) return;
+          if (isStructureRefurbishing(s)) {
+            triggerHaptic('warning');
+            return showToast('Cannot repair a structure while it is being refurbished.');
+          }
           const cost = emergencyRepairCost(s);
           if (state.cash < cost) return showToast(`Need $${cost}!`);
           state.cash -= cost;
@@ -7393,6 +7651,10 @@
           if (isTutorialActive()) return tutorialLockNotice();
           const s = park.structures.find((x) => x.id === b.dataset.upgS);
           if (!s || s.tier >= 5) return;
+          if (isStructureRefurbishing(s)) {
+            triggerHaptic('warning');
+            return showToast('Cannot upgrade a structure while it is being refurbished.');
+          }
           const cost = structureUpgradeCost(s.type, s.tier);
           if (state.cash < cost) return showToast(`Need $${cost}!`);
           state.cash -= cost;

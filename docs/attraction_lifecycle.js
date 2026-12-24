@@ -65,6 +65,18 @@
   const BREAKDOWN_HARD_CAP = 0.10;
   const BREAKDOWN_CONDITION_CAP = 25;
 
+  // Stage 8C: Paid refurbishment quote & duration constants.
+  const REFURB_COST_BASE_RATE = 0.14;
+  const REFURB_COST_AGE_RATE = 0.22;
+  const REFURB_COST_AGE_HORIZON = 120;
+  const REFURB_BROKEN_MULTIPLIER = 1.10;
+  const MIN_REFURB_COST = 60;
+  const REFURB_DURATION_TIER_STEP = 0.45;
+  const REFURB_DURATION_AGE_SPAN = 2.20;
+  const MIN_REFURB_DAYS = MIN_REFURB_DURATION_DAYS;
+  const MAX_REFURB_DAYS = MAX_REFURB_DURATION_DAYS;
+  const TIER_COST_MULTIPLIERS = Object.freeze([1.0, 2.1, 4.2, 8.5, 16.5]);
+
   // ---------- 3. INTERNAL HELPERS ----------
   function isPlainObject(v) {
     return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -318,8 +330,9 @@
         refurbishment = validRefurb;
       } else {
         // Valid overdue refurbishment (completionDay <= day): finalize completion exactly once
+        // Option A: preserve scheduled completionDay as effectiveAgeOriginDay so delayed recovery never grants extra age-free days
         completedOverdueRefurbishment = true;
-        effectiveAgeOriginDay = day;
+        effectiveAgeOriginDay = validRefurb.completionDay;
         refurbishmentCount = Math.min(MAX_REFURB_COUNT, refurbishmentCount + 1);
         lastRefurbishedDay = validRefurb.completionDay;
         refurbishment = null;
@@ -462,7 +475,34 @@
     }
 
     const day = normalizeDayNumber(currentDay, 1);
+
+    // Stage 8C: Check and finalize any due refurbishment before wear/breakdown processing.
+    const completion = completeRefurbishmentIfDue(structure, day, {
+      catalog,
+      onRefurbishmentComplete: options.onRefurbishmentComplete
+    });
     const effectiveAgeDays = getEffectiveAgeDays(structure, day, catalog);
+
+    if (completion.completed) {
+      return {
+        structureId: structure.id || null,
+        eligible: true,
+        skipped: true,
+        skipReason: 'refurbishment_completed',
+        refurbishmentCompleted: true,
+        completion,
+        effectiveAgeDays,
+        potentialCalendarWear: 0,
+        appliedCalendarWear: 0,
+        preventedByFloor: 0,
+        conditionBefore,
+        conditionAfter: structure.condition,
+        breakdownProbability: 0,
+        breakdownRolled: false,
+        breakdownRoll: null,
+        brokeDown: false
+      };
+    }
 
     if (isActivelyRefurbishing(structure, day, catalog)) {
       return {
@@ -559,10 +599,14 @@
     let appliedCalendarWear = 0;
     let preventedByFloor = 0;
     let processedCount = 0;
+    let completedRefurbishmentCount = 0;
 
     for (let i = 0; i < structures.length; i++) {
       const res = processDailyStructureLifecycle(structures[i], currentDay, opts);
       results.push(res);
+      if (res.refurbishmentCompleted) {
+        completedRefurbishmentCount += 1;
+      }
       if (res.eligible && !res.skipped) {
         processedCount += 1;
         potentialCalendarWear = round2(potentialCalendarWear + res.potentialCalendarWear);
@@ -576,12 +620,207 @@
 
     return {
       processedCount,
+      completedRefurbishmentCount,
       potentialCalendarWear,
       appliedCalendarWear,
       preventedByFloor,
       brokenIds,
       results
     };
+  }
+
+  // ---------- 7. STAGE 8C: PAID REFURBISHMENT QUOTE, PROGRESS & COMPLETION ----------
+  /**
+   * Pure, side-effect-free refurbishment quote calculation.
+   * Reuses structureTierCost(type, tier) via `opts.tierCostFn` (with exact catalog fallback)
+   * and Stage 8A effective age. Returns `null` for ineligible structures (including passive amenities).
+   */
+  function computeRefurbishmentQuote(structure, currentDay, opts) {
+    const options = isPlainObject(opts) ? opts : {};
+    const catalog = options.catalog || (isPlainObject(options.STRUCTURES) ? options : null);
+    if (!isPlainObject(structure) || !isEligibleStructure(structure, catalog)) {
+      return null;
+    }
+    const { type, def } = resolveCatalogDef(structure, catalog);
+    const resolvedType = type || (typeof structure.type === 'string' ? structure.type.trim().toUpperCase() : '');
+    if (!resolvedType) return null;
+
+    const rawTier = Number(structure.tier);
+    const tier = Number.isFinite(rawTier) ? clamp(Math.floor(rawTier), 1, 5) : 1;
+
+    let tierBasis = null;
+    if (typeof options.tierCostFn === 'function') {
+      const computed = options.tierCostFn(resolvedType, tier);
+      if (typeof computed === 'number' && Number.isFinite(computed) && computed > 0) {
+        tierBasis = computed;
+      }
+    }
+    if (tierBasis === null && def && typeof def.cost === 'number' && Number.isFinite(def.cost) && def.cost > 0) {
+      tierBasis = Math.floor(def.cost * TIER_COST_MULTIPLIERS[tier - 1]);
+    }
+    if (tierBasis === null) return null;
+
+    const day = normalizeDayNumber(currentDay, 1);
+    const effectiveAgeDays = getEffectiveAgeDays(structure, day, catalog);
+    const ageFactor = clamp(effectiveAgeDays / REFURB_COST_AGE_HORIZON, 0, 1);
+    const isBroken = Boolean(structure.isBroken);
+    const brokenMultiplier = isBroken ? REFURB_BROKEN_MULTIPLIER : 1.0;
+
+    const rawCost = tierBasis * (REFURB_COST_BASE_RATE + REFURB_COST_AGE_RATE * ageFactor) * brokenMultiplier;
+    const cost = clamp(Math.round(rawCost / 5) * 5, MIN_REFURB_COST, MAX_REFURB_COST);
+
+    const rawDuration = 1 + (tier - 1) * REFURB_DURATION_TIER_STEP + ageFactor * REFURB_DURATION_AGE_SPAN;
+    const durationDays = clamp(Math.round(rawDuration), MIN_REFURB_DAYS, MAX_REFURB_DAYS);
+    const completionDay = day + durationDays;
+
+    return {
+      structureId: structure.id || null,
+      type: resolvedType,
+      tier,
+      tierBasis,
+      startedDay: day,
+      effectiveAgeDays,
+      ageFactor,
+      isBroken,
+      brokenMultiplier,
+      cost,
+      durationDays,
+      completionDay
+    };
+  }
+
+  /**
+   * Pure read-only progress snapshot for an actively refurbishing eligible structure.
+   * Returns `null` when the structure is not actively refurbishing.
+   */
+  function getRefurbishmentProgress(structure, currentDay, catalog) {
+    if (!isPlainObject(structure) || !isEligibleStructure(structure, catalog)) return null;
+    const day = normalizeDayNumber(currentDay, 1);
+    const knownBuiltDay = isPositiveIntDay(structure.builtDay) && structure.ageUnknown !== true ? structure.builtDay : null;
+    const validRefurb = sanitizeRefurbishmentState(structure.refurbishment, day, { builtDay: knownBuiltDay });
+    if (!validRefurb || validRefurb.completionDay <= day) return null;
+    return {
+      active: true,
+      startedDay: validRefurb.startedDay,
+      durationDays: validRefurb.durationDays,
+      completionDay: validRefurb.completionDay,
+      daysElapsed: Math.max(0, day - validRefurb.startedDay),
+      daysRemaining: Math.max(0, validRefurb.completionDay - day),
+      costPaid: validRefurb.costPaid,
+      effectiveAgeAtStart: validRefurb.effectiveAgeAtStart
+    };
+  }
+
+  /**
+   * Pure builder for a validated refurbishment record ready to attach on start.
+   * Does not mutate the structure.
+   */
+  function createRefurbishmentRecord(structure, currentDay, opts) {
+    const options = isPlainObject(opts) ? opts : {};
+    const catalog = options.catalog || (isPlainObject(options.STRUCTURES) ? options : null);
+    if (!isPlainObject(structure) || !isEligibleStructure(structure, catalog)) {
+      return { ok: false, reason: 'ineligible', quote: null, record: null };
+    }
+    const day = normalizeDayNumber(currentDay, 1);
+    if (isActivelyRefurbishing(structure, day, catalog)) {
+      return { ok: false, reason: 'already_refurbishing', quote: null, record: null };
+    }
+    const quote = computeRefurbishmentQuote(structure, day, options);
+    if (!quote) {
+      return { ok: false, reason: 'invalid_quote', quote: null, record: null };
+    }
+    const knownBuiltDay = isPositiveIntDay(structure.builtDay) && structure.ageUnknown !== true ? structure.builtDay : null;
+    const rawRecord = {
+      startedDay: quote.startedDay,
+      durationDays: quote.durationDays,
+      completionDay: quote.completionDay,
+      costPaid: quote.cost,
+      effectiveAgeAtStart: quote.effectiveAgeDays
+    };
+    const record = sanitizeRefurbishmentState(rawRecord, day, { builtDay: knownBuiltDay });
+    if (!record || record.completionDay <= day) {
+      return { ok: false, reason: 'invalid_lifecycle_state', quote, record: null };
+    }
+    return { ok: true, reason: 'ok', quote, record };
+  }
+
+  /**
+   * Idempotently finalizes a due refurbishment (`currentDay >= completionDay`) on a structure.
+   * Uses only the approved structure fields (no extra persisted completion-ID lists):
+   * - Restores condition to 100 and clears isBroken
+   * - Sets effectiveAgeOriginDay to the scheduled completionDay (never a later recovery day)
+   * - Preserves builtDay, ageUnknown, totalUses, totalRevenue
+   * - Increments refurbishmentCount exactly once and records lastRefurbishedDay = completionDay
+   * - Clears structure.refurbishment = null
+   */
+  function completeRefurbishmentIfDue(structure, currentDay, opts) {
+    const options = isPlainObject(opts) ? opts : {};
+    const catalog = options.catalog || (isPlainObject(options.STRUCTURES) ? options : null);
+    if (!isPlainObject(structure) || !isEligibleStructure(structure, catalog)) {
+      return { completed: false, reason: 'ineligible' };
+    }
+    if (!structure.refurbishment) {
+      return { completed: false, reason: 'none' };
+    }
+    const day = normalizeDayNumber(currentDay, 1);
+    const knownBuiltDay = isPositiveIntDay(structure.builtDay) && structure.ageUnknown !== true ? structure.builtDay : null;
+    const validRefurb = sanitizeRefurbishmentState(structure.refurbishment, day, { builtDay: knownBuiltDay });
+    if (!validRefurb) {
+      // Conservative cleanup of corrupt/invalid record without completing refurbishment
+      structure.refurbishment = null;
+      return { completed: false, reason: 'invalid_cleared' };
+    }
+
+    const prevLastRefurb = isPositiveIntDay(structure.lastRefurbishedDay) ? structure.lastRefurbishedDay : null;
+    const overlapsRecordedHistory = prevLastRefurb !== null &&
+      (validRefurb.startedDay < prevLastRefurb || validRefurb.completionDay <= prevLastRefurb);
+    if (overlapsRecordedHistory) {
+      structure.refurbishment = null;
+      return { completed: false, reason: 'history_overlap_cleared' };
+    }
+
+    if (validRefurb.completionDay > day) {
+      return {
+        completed: false,
+        reason: 'in_progress',
+        daysRemaining: validRefurb.completionDay - day
+      };
+    }
+
+    const prevCount = (
+      typeof structure.refurbishmentCount === 'number' &&
+      Number.isFinite(structure.refurbishmentCount) &&
+      Number.isInteger(structure.refurbishmentCount) &&
+      structure.refurbishmentCount >= 0
+    )
+      ? structure.refurbishmentCount
+      : 0;
+
+    structure.condition = 100;
+    structure.isBroken = false;
+    structure.effectiveAgeOriginDay = validRefurb.completionDay;
+    structure.refurbishmentCount = Math.min(MAX_REFURB_COUNT, prevCount + 1);
+    structure.lastRefurbishedDay = validRefurb.completionDay;
+    structure.refurbishment = null;
+
+    const result = {
+      completed: true,
+      structureId: structure.id || null,
+      startedDay: validRefurb.startedDay,
+      durationDays: validRefurb.durationDays,
+      completionDay: validRefurb.completionDay,
+      completedOnDay: day,
+      costPaid: validRefurb.costPaid,
+      refurbishmentCount: structure.refurbishmentCount,
+      effectiveAgeOriginDay: structure.effectiveAgeOriginDay,
+      lastRefurbishedDay: structure.lastRefurbishedDay
+    };
+
+    if (typeof options.onRefurbishmentComplete === 'function') {
+      options.onRefurbishmentComplete(structure, result);
+    }
+
+    return result;
   }
 
   /**
@@ -633,6 +872,16 @@
     AGE_BANDS,
     MIN_REFURB_DURATION_DAYS,
     MAX_REFURB_DURATION_DAYS,
+    MIN_REFURB_DAYS,
+    MAX_REFURB_DAYS,
+    MIN_REFURB_COST,
+    MAX_REFURB_COST,
+    REFURB_COST_BASE_RATE,
+    REFURB_COST_AGE_RATE,
+    REFURB_COST_AGE_HORIZON,
+    REFURB_BROKEN_MULTIPLIER,
+    REFURB_DURATION_TIER_STEP,
+    REFURB_DURATION_AGE_SPAN,
     CALENDAR_WEAR_HORIZON_DAYS,
     CALENDAR_WEAR_MAX_PER_DAY,
     CALENDAR_WEAR_EXPONENT,
@@ -658,6 +907,10 @@
     computeDailyBreakdownProbability,
     processDailyStructureLifecycle,
     processDailyParkLifecycle,
+    computeRefurbishmentQuote,
+    getRefurbishmentProgress,
+    createRefurbishmentRecord,
+    completeRefurbishmentIfDue,
     getLifecycleSummary
   };
 })();

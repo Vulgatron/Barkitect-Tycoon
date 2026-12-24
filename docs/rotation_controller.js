@@ -71,6 +71,8 @@
       parkNav,
       canStartRotation,
       onBlockedStart,
+      canRotateStructure,
+      onBlockedStructure,
       setTool,
       setInspector,
       rebuildNav,
@@ -81,6 +83,46 @@
     } = deps;
 
     let session = null;
+
+    function checkStructureAllowed(s, park, state) {
+      if (!s) return { allowed: false, reason: 'not_found' };
+      if (typeof canRotateStructure === 'function') {
+        const res = canRotateStructure(s, park);
+        if (res === false) return { allowed: false, reason: 'refurbishing' };
+        if (res && typeof res === 'object' && res.allowed === false) {
+          return { allowed: false, reason: res.reason || 'refurbishing' };
+        }
+        return { allowed: true, reason: 'ok' };
+      }
+      if (
+        B.AttractionLifecycle &&
+        typeof B.AttractionLifecycle.isActivelyRefurbishing === 'function' &&
+        state &&
+        typeof state.dayNumber === 'number'
+      ) {
+        if (B.AttractionLifecycle.isActivelyRefurbishing(s, state.dayNumber, catalog)) {
+          return { allowed: false, reason: 'refurbishing' };
+        }
+      }
+      return { allowed: true, reason: 'ok' };
+    }
+
+    function abortBlockedSession(s, state, reason) {
+      const origRot = session ? normalizeRotation(session.originalRotation) : normalizeRotation(s ? s.rotation : 0);
+      session = null;
+      if (state) {
+        state.itemRotation = origRot;
+        state.ghost = null;
+      }
+      if (typeof setTool === 'function') setTool({ kind: 'inspect' });
+      if (typeof onBlockedStructure === 'function') {
+        onBlockedStructure(s, reason);
+      } else {
+        if (typeof triggerHaptic === 'function') triggerHaptic('warning');
+        if (typeof showToast === 'function') showToast('Cannot rotate while this structure is being refurbished.');
+      }
+      if (typeof updateHud === 'function') updateHud();
+    }
 
     function findStructure(park, structureId) {
       if (!park || !Array.isArray(park.structures) || !structureId) return null;
@@ -113,6 +155,16 @@
       if (typeof canStartRotation === 'function' && !canStartRotation()) {
         if (typeof onBlockedStart === 'function') onBlockedStart();
         return { ok: false, reason: 'tutorial_locked' };
+      }
+      const allowedCheck = checkStructureAllowed(s, park, state);
+      if (!allowedCheck.allowed) {
+        if (typeof onBlockedStructure === 'function') {
+          onBlockedStructure(s, allowedCheck.reason);
+        } else {
+          if (typeof triggerHaptic === 'function') triggerHaptic('warning');
+          if (typeof showToast === 'function') showToast('Cannot rotate while this structure is being refurbished.');
+        }
+        return { ok: false, reason: allowedCheck.reason };
       }
 
       const src = returnSource === 'move' ? 'move' : 'inspect';
@@ -170,6 +222,11 @@
         session = null;
         return { ok: false, valid: false, reason: 'not_found' };
       }
+      const allowedCheck = checkStructureAllowed(s, park, state);
+      if (!allowedCheck.allowed) {
+        abortBlockedSession(s, state, allowedCheck.reason);
+        return { ok: false, valid: false, reason: allowedCheck.reason };
+      }
 
       const stepDelta = typeof delta === 'number' ? delta : 1;
       const nextRot = normalizeRotation(session.previewRotation + stepDelta);
@@ -217,6 +274,12 @@
         session = null;
         setTool({ kind: 'inspect' });
         return { confirmed: false, reason: 'not_found' };
+      }
+      // Final-commit safeguard: independently revalidate before mutating s.rotation / s.x / s.y.
+      const allowedCheck = checkStructureAllowed(s, park, state);
+      if (!allowedCheck.allowed) {
+        abortBlockedSession(s, state, allowedCheck.reason);
+        return { confirmed: false, reason: allowedCheck.reason };
       }
 
       const targetRot = normalizeRotation(session.previewRotation);

@@ -100,7 +100,29 @@ function createGameEnv(htmlSource = docsHtml) {
     rebuildNavCache: () => rebuildNav(),
     getNavCache: () => navCache,
     recordStaffJobCompletion: (park, st, jobType, opts) => recordStaffJobCompletion(park, st, jobType, opts),
-    saveState: (silent, opts) => saveState(silent, opts)
+    saveState: (silent, opts) => saveState(silent, opts),
+    isStructureRefurbishing: (s, dayOverride) => isStructureRefurbishing(s, dayOverride),
+    getStructureRefurbishmentQuote: (park, id, day) => getStructureRefurbishmentQuote(park, id, day),
+    startStructureRefurbishment: (park, id, day, opts) => startStructureRefurbishment(park, id, day, opts),
+    assignAttendants: (park) => assignAttendants(park),
+    upgradeWaitingArea: (park, id) => upgradeWaitingArea(park, id),
+    removeStructureAndCleanup: (park, id) => removeStructureAndCleanup(park, id),
+    ensureMoveSession: (park) => ensureMoveSession(park),
+    applyMovePreview: (park, sess, tx, ty, rot, opts) => applyMovePreview(park, sess, tx, ty, rot, opts),
+    commitStagedMove: () => commitStagedMove(),
+    cancelMoveMode: () => cancelMoveMode(),
+    enterRotateMode: (id, src) => enterRotateMode(id, src),
+    stepRotateMode: (delta) => stepRotateMode(delta),
+    confirmRotateMode: () => confirmRotateMode(),
+    cancelRotateMode: () => cancelRotateMode(),
+    getRotationController: () => rotationController,
+    tryRotateActivePlacement: (delta) => tryRotateActivePlacement(delta),
+    renderInspector: () => renderInspector(),
+    openModal: (kind) => openModal(kind),
+    isStructureOpenForQueue: (s, nav) => isStructureOpenForQueue(s, nav),
+    advanceStructureQueues: (park, dt) => advanceStructureQueues(park, dt),
+    pickVisitorGoal: (v, park) => pickVisitorGoal(v, park),
+    structureTierCost: (type, tier) => structureTierCost(type, tier)
   };
   B.CrowdCapacity = {`
       );
@@ -824,7 +846,7 @@ test('S8A-06: Malformed, impossible, future-started, pre-construction, or overla
   }
 });
 
-test('S8A-07: HTML script load order, root/docs parity, unchanged SW in Stage 8B, and Phase 8C/8D scope boundaries', () => {
+test('S8A-07: HTML script load order, root/docs parity, unchanged SW in Stage 8C, and Stage 8D scope boundaries', () => {
   // 1. docs/index.html load order: staff_system.js -> attraction_lifecycle.js -> game.js
   const docsStaffIdx = docsHtml.indexOf('<script src="./staff_system.js"></script>');
   const docsLifeIdx = docsHtml.indexOf('<script src="./attraction_lifecycle.js"></script>');
@@ -841,21 +863,25 @@ test('S8A-07: HTML script load order, root/docs parity, unchanged SW in Stage 8B
   assert.ok(rootLifeIdx > rootStaffIdx, 'index.html must load ./docs/attraction_lifecycle.js after ./docs/staff_system.js');
   assert.ok(rootGameIdx > rootLifeIdx, 'index.html must load ./docs/attraction_lifecycle.js before ./docs/game.js');
 
-  // 3. Service worker cache version & precache remain untouched through Stage 8B
-  assert.ok(docsSw.includes("CACHE_NAME = 'barkitect-pwa-v56'"), 'docs/sw.js must remain at barkitect-pwa-v56 in Stage 8B');
-  assert.ok(rootSw.includes("CACHE_NAME = 'barkitect-pwa-v56'"), 'sw.js must remain at barkitect-pwa-v56 in Stage 8B');
-  assert.equal(docsSw.includes('attraction_lifecycle.js'), false, 'docs/sw.js precache must not change in Stage 8B');
-  assert.equal(rootSw.includes('attraction_lifecycle.js'), false, 'sw.js precache must not change in Stage 8B');
+  // 3. Service worker cache version & precache remain untouched through Stage 8C
+  assert.ok(docsSw.includes("CACHE_NAME = 'barkitect-pwa-v56'"), 'docs/sw.js must remain at barkitect-pwa-v56 in Stage 8C');
+  assert.ok(rootSw.includes("CACHE_NAME = 'barkitect-pwa-v56'"), 'sw.js must remain at barkitect-pwa-v56 in Stage 8C');
+  assert.equal(docsSw.includes('attraction_lifecycle.js'), false, 'docs/sw.js precache must not change in Stage 8C');
+  assert.equal(rootSw.includes('attraction_lifecycle.js'), false, 'sw.js precache must not change in Stage 8C');
 
-  // 4. Stage 8B scope guard: 8B daily wear & breakdown helpers exist; Phase 8C refurbishment actions remain unimplemented
+  // 4. Stage 8C scope guard: 8A/8B/8C helpers exist; Stage 8D UI confirmation banner remains out of scope
   const env = createGameEnv();
   try {
-    const { AL } = env;
+    const { AL, hooks } = env;
     assert.equal(typeof AL.computeDailyCalendarWear, 'function', 'Stage 8B calendar wear helper must be defined');
     assert.equal(typeof AL.computeDailyBreakdownProbability, 'function', 'Stage 8B breakdown risk helper must be defined');
     assert.equal(typeof AL.processDailyParkLifecycle, 'function', 'Stage 8B daily park lifecycle processor must be defined');
-    assert.equal(typeof AL.computeRefurbishmentQuote, 'undefined', 'Phase 8C refurbishment quote must not exist in Stage 8B');
-    assert.equal(typeof AL.startRefurbishment, 'undefined', 'Phase 8C refurbishment start must not exist in Stage 8B');
+    assert.equal(typeof AL.computeRefurbishmentQuote, 'function', 'Stage 8C refurbishment quote helper must be defined');
+    assert.equal(typeof AL.getRefurbishmentProgress, 'function', 'Stage 8C refurbishment progress helper must be defined');
+    assert.equal(typeof AL.createRefurbishmentRecord, 'function', 'Stage 8C refurbishment record builder must be defined');
+    assert.equal(typeof AL.completeRefurbishmentIfDue, 'function', 'Stage 8C refurbishment completion helper must be defined');
+    assert.equal(typeof hooks.startStructureRefurbishment, 'function', 'Stage 8C atomic refurbishment start helper must be defined');
+    assert.equal(typeof hooks.getStructureRefurbishmentQuote, 'function', 'Stage 8C game refurbishment quote helper must be defined');
   } finally {
     env.cleanup();
   }
@@ -981,7 +1007,7 @@ test('S8A-08: Overdue and exact-day active refurbishments complete exactly once 
     assert.equal(overdue.isBroken, false, `${contextLabel}: overdue refurbishment must clear isBroken`);
     assert.equal(overdue.builtDay, 10, `${contextLabel}: overdue refurbishment must preserve builtDay`);
     assert.equal(overdue.ageUnknown, false, `${contextLabel}: overdue refurbishment must preserve ageUnknown`);
-    assert.equal(overdue.effectiveAgeOriginDay, 55, `${contextLabel}: overdue refurbishment must reset effectiveAgeOriginDay to currentDay`);
+    assert.equal(overdue.effectiveAgeOriginDay, 48, `${contextLabel}: overdue refurbishment must set effectiveAgeOriginDay to scheduled completionDay (48)`);
     assert.equal(overdue.totalUses, 210, `${contextLabel}: overdue refurbishment must preserve totalUses`);
     assert.equal(overdue.totalRevenue, 2520, `${contextLabel}: overdue refurbishment must preserve totalRevenue`);
     assert.equal(overdue.refurbishmentCount, 2, `${contextLabel}: overdue refurbishment must increment refurbishmentCount exactly once`);
@@ -989,7 +1015,7 @@ test('S8A-08: Overdue and exact-day active refurbishments complete exactly once 
     assert.equal(overdue.refurbishment, null, `${contextLabel}: overdue refurbishment must clear active refurbishment`);
     assert.equal('completedOverdueRefurbishment' in overdue, false, `${contextLabel}: internal completion flag must never persist`);
     if (AL) {
-      assert.equal(AL.getEffectiveAgeDays(overdue, 55), 0);
+      assert.equal(AL.getEffectiveAgeDays(overdue, 55), 7, `${contextLabel}: overdue recovery must not grant extra age-free days (55 - 48 = 7)`);
       assert.equal(AL.getChronologicalAgeDays(overdue, 55), 45);
     }
 
@@ -1285,7 +1311,7 @@ test('S8A-10: Refurbishment costPaid cap (0..5000) and invalid-cost rejection ma
     assert.equal(okOverdue.isBroken, false);
     assert.equal(okOverdue.builtDay, 12);
     assert.equal(okOverdue.ageUnknown, false);
-    assert.equal(okOverdue.effectiveAgeOriginDay, currentDay);
+    assert.equal(okOverdue.effectiveAgeOriginDay, 57);
     assert.equal(okOverdue.refurbishmentCount, 2);
     assert.equal(okOverdue.lastRefurbishedDay, 57);
     assert.equal(okOverdue.totalUses, 180);
@@ -2301,6 +2327,863 @@ test('S8B-06: 180-Day Deterministic Simulation Benchmark (All 5 Scenarios, seed 
   assert.ok(s5.potentialCalendarWear < s4.potentialCalendarWear * 0.5, `S5 potentialCalendarWear (${s5.potentialCalendarWear}) must be < 50% of S4 (${s4.potentialCalendarWear})`);
   assert.equal(s5.calendarWearPreventedByFloor, 0);
 });
+
+// =============================================================================
+// STAGE 8C — PAID REFURBISHMENT & GAMEPLAY SAFEGUARDS
+// =============================================================================
+
+test('S8C-01: Pure refurbishment quote formula, Tier 2 PUPPY_SLIDE regression reference, bounds, rounding, and passive amenity exclusion', () => {
+  const env = createGameEnv();
+  try {
+    const { AL, hooks } = env;
+    const { CATALOG } = hooks;
+    const state = hooks.getState();
+    const park = hooks.activePark();
+    state.dayNumber = 121;
+    state.tutorialStep = 12;
+
+    // 1. Regression reference: Tier 2 PUPPY_SLIDE at 120 effective days (built Day 1, current Day 121)
+    assert.equal(hooks.structureTierCost('PUPPY_SLIDE', 2), 1008, 'Tier 2 PUPPY_SLIDE tierBasis must be 1008');
+
+    const opSlide = {
+      id: 'st_ref_slide_op',
+      type: 'PUPPY_SLIDE',
+      x: 13,
+      y: 13,
+      rotation: 0,
+      tier: 2,
+      condition: 68,
+      isBroken: false,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    const opBefore = JSON.stringify(opSlide);
+    const opQuote = AL.computeRefurbishmentQuote(opSlide, 121, { catalog: CATALOG, tierCostFn: hooks.structureTierCost });
+    assert.equal(JSON.stringify(opSlide), opBefore, 'computeRefurbishmentQuote must be side-effect-free');
+    assert.equal(opQuote.tierBasis, 1008);
+    assert.equal(opQuote.effectiveAgeDays, 120);
+    assert.equal(opQuote.cost, 365, 'Operational Tier 2 PUPPY_SLIDE at 120d must quote $365');
+    assert.equal(opQuote.durationDays, 4, 'Tier 2 PUPPY_SLIDE at 120d must quote 4 days');
+    assert.equal(opQuote.completionDay, 125, 'Started Day 121 + 4 days must complete Day 125');
+
+    const brokenSlide = { ...opSlide, id: 'st_ref_slide_br', isBroken: true, condition: 15 };
+    const brokenQuote = AL.computeRefurbishmentQuote(brokenSlide, 121, { catalog: CATALOG, tierCostFn: hooks.structureTierCost });
+    assert.equal(brokenQuote.cost, 400, 'Broken Tier 2 PUPPY_SLIDE at 120d must quote $400');
+    assert.equal(brokenQuote.durationDays, 4);
+    assert.equal(brokenQuote.completionDay, 125);
+
+    // 2. Minimum clamp ($60, 1 day) on cheap brand-new Tier 1 structure
+    const cheapNew = {
+      id: 'st_cheap_new',
+      type: 'AGILITY_RAMP',
+      tier: 1,
+      isBroken: false,
+      builtDay: 121,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 121
+    };
+    const minQuote = AL.computeRefurbishmentQuote(cheapNew, 121, { catalog: CATALOG, tierCostFn: hooks.structureTierCost });
+    assert.equal(minQuote.cost, 60, 'Minimum refurbishment cost must clamp to $60');
+    assert.equal(minQuote.durationDays, 1, 'Minimum refurbishment duration must clamp to 1 day');
+    assert.equal(minQuote.cost % 5, 0, 'Quoted cost must be a multiple of $5');
+
+    // 3. Maximum clamp ($5000, 5 days) on Tier 5 PAW_COASTER at 180 effective days broken
+    const maxOld = {
+      id: 'st_max_old',
+      type: 'PAW_COASTER',
+      tier: 5,
+      isBroken: true,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1
+    };
+    const maxQuote = AL.computeRefurbishmentQuote(maxOld, 181, { catalog: CATALOG, tierCostFn: hooks.structureTierCost });
+    assert.equal(maxQuote.cost, 5000, 'Maximum refurbishment cost must clamp to $5000');
+    assert.equal(maxQuote.durationDays, 5, 'Maximum refurbishment duration must clamp to 5 days');
+    assert.equal(maxQuote.completionDay, 186);
+
+    // 4. All 11 eligible structures quote cleanly; passive amenities return null
+    park.structures = [];
+    for (let i = 0; i < AL.ELIGIBLE_STRUCTURE_TYPES.length; i++) {
+      const type = AL.ELIGIBLE_STRUCTURE_TYPES[i];
+      const st = {
+        id: `st_elig_${i}`,
+        type,
+        x: 12,
+        y: 12,
+        rotation: 0,
+        tier: 1,
+        condition: 70,
+        isBroken: false,
+        builtDay: 1,
+        ageUnknown: false,
+        effectiveAgeOriginDay: 61
+      };
+      park.structures.push(st);
+      const q = hooks.getStructureRefurbishmentQuote(park, st.id, 121);
+      assert.ok(q && q.cost >= 60 && q.cost <= 5000 && q.cost % 5 === 0, `${type} must produce a valid $5-rounded quote`);
+      assert.ok(q.durationDays >= 1 && q.durationDays <= 5, `${type} duration must be within [1, 5]`);
+    }
+
+    for (const amenityType of AL.EXCLUDED_AMENITY_TYPES) {
+      const am = { id: `st_${amenityType}`, type: amenityType, x: 14, y: 14, rotation: 0, tier: 1, condition: 80 };
+      park.structures.push(am);
+      assert.equal(AL.computeRefurbishmentQuote(am, 121, { catalog: CATALOG }), null, `${amenityType} must return null quote`);
+      assert.equal(hooks.getStructureRefurbishmentQuote(park, am.id, 121), null, `game helper must return null quote for ${amenityType}`);
+    }
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('S8C-02: Atomic refurbishment start deducts once, rejects invalid/locked/duplicate starts with zero mutation', () => {
+  const env = createGameEnv();
+  try {
+    const { AL, hooks } = env;
+    const state = hooks.getState();
+    const park = hooks.activePark();
+    state.dayNumber = 121;
+    state.cash = 1000;
+    state.tutorialStep = 12;
+
+    const slide = {
+      id: 'st_atomic_slide',
+      type: 'PUPPY_SLIDE',
+      x: 13,
+      y: 13,
+      rotation: 0,
+      tier: 2,
+      waitingTier: 1,
+      condition: 55,
+      isBroken: false,
+      totalUses: 140,
+      totalRevenue: 1120,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    const bench = {
+      id: 'st_atomic_bench',
+      type: 'BENCH',
+      x: 18,
+      y: 13,
+      rotation: 0,
+      tier: 1,
+      condition: 60,
+      isBroken: false
+    };
+    const corrupt = {
+      id: 'st_atomic_corrupt',
+      type: 'TREAT_STAND',
+      x: 20,
+      y: 13,
+      rotation: 0,
+      tier: 1,
+      condition: 60,
+      isBroken: false,
+      builtDay: 999,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 999,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    park.structures = [slide, bench, corrupt];
+    park.todayExpense = { wages: 0, upkeep: 0, builds: 0 };
+    hooks.rebuildNavCache();
+
+    // 1. Passive amenity rejected with zero cash deduction
+    const resAmenity = hooks.startStructureRefurbishment(park, bench.id, 121);
+    assert.equal(resAmenity.ok, false);
+    assert.equal(resAmenity.reason, 'ineligible');
+    assert.equal(state.cash, 1000);
+    assert.equal('refurbishment' in bench, false);
+
+    // 2. Corrupt future builtDay rejected with zero cash deduction
+    const resCorrupt = hooks.startStructureRefurbishment(park, corrupt.id, 121);
+    assert.equal(resCorrupt.ok, false);
+    assert.equal(resCorrupt.reason, 'invalid_lifecycle_state');
+    assert.equal(state.cash, 1000);
+    assert.equal(corrupt.refurbishment, null);
+
+    // 3. Tutorial lock blocks refurbishment with zero cash deduction
+    state.tutorialStep = 4;
+    const resTut = hooks.startStructureRefurbishment(park, slide.id, 121);
+    assert.equal(resTut.ok, false);
+    assert.equal(resTut.reason, 'tutorial_locked');
+    assert.equal(state.cash, 1000);
+    assert.equal(slide.refurbishment, null);
+    state.tutorialStep = 12;
+
+    // 4. Insufficient funds blocks refurbishment with zero mutation
+    state.cash = 364;
+    const resPoor = hooks.startStructureRefurbishment(park, slide.id, 121);
+    assert.equal(resPoor.ok, false);
+    assert.equal(resPoor.reason, 'insufficient_funds');
+    assert.equal(resPoor.cost, 365);
+    assert.equal(state.cash, 364);
+    assert.equal(slide.refurbishment, null);
+
+    // 5. Valid atomic start deducts exact $365 once & writes clean record
+    state.cash = 1000;
+    const resOk = hooks.startStructureRefurbishment(park, slide.id, 121);
+    assert.equal(resOk.ok, true);
+    assert.equal(state.cash, 635, 'Cash must deduct exact $365');
+    assert.equal(park.todayExpense.builds, 365);
+    assert.deepEqual(JSON.parse(JSON.stringify(slide.refurbishment)), {
+      startedDay: 121,
+      durationDays: 4,
+      completionDay: 125,
+      costPaid: 365,
+      effectiveAgeAtStart: 120
+    });
+    assert.equal(hooks.isStructureRefurbishing(slide, 121), true);
+    const prog = AL.getRefurbishmentProgress(slide, 122, hooks.CATALOG);
+    assert.deepEqual(JSON.parse(JSON.stringify(prog)), {
+      active: true,
+      startedDay: 121,
+      durationDays: 4,
+      completionDay: 125,
+      daysElapsed: 1,
+      daysRemaining: 3,
+      costPaid: 365,
+      effectiveAgeAtStart: 120
+    });
+
+    // 6. Duplicate confirmation / second start attempt is rejected with zero double charge
+    const resDup = hooks.startStructureRefurbishment(park, slide.id, 121);
+    assert.equal(resDup.ok, false);
+    assert.equal(resDup.reason, 'already_refurbishing');
+    assert.equal(state.cash, 635, 'Duplicate start must never double-charge');
+    assert.equal(park.todayExpense.builds, 365);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('S8C-03: Visitors, active riders, concessions, and Ball Launcher fetch safeguards during refurbishment', () => {
+  const env = createGameEnv();
+  try {
+    const { B, hooks } = env;
+    const state = hooks.getState();
+    const park = hooks.activePark();
+    state.dayNumber = 50;
+    state.cash = 5000;
+    state.tutorialStep = 12;
+    state.simSpeed = 1;
+
+    const slide = {
+      id: 'st_vis_slide',
+      type: 'PUPPY_SLIDE',
+      x: 13,
+      y: 13,
+      rotation: 0,
+      tier: 1,
+      waitingTier: 1,
+      condition: 80,
+      isBroken: false,
+      price: 8,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    const stand = {
+      id: 'st_vis_stand',
+      type: 'TREAT_STAND',
+      x: 18,
+      y: 13,
+      rotation: 0,
+      tier: 1,
+      condition: 80,
+      isBroken: false,
+      price: 6,
+      assignedAttendantId: 'att_vis_1',
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    const launcher = {
+      id: 'st_vis_launcher',
+      type: 'BALL_LAUNCHER',
+      x: 13,
+      y: 18,
+      rotation: 0,
+      tier: 1,
+      waitingTier: 1,
+      condition: 85,
+      isBroken: false,
+      price: 5,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    park.structures = [slide, stand, launcher];
+    park.staff = [{
+      id: 'att_vis_1',
+      role: 'ATTENDANT',
+      name: 'Taylor',
+      level: 1,
+      fx: 18.5,
+      fy: 15.5,
+      yaw: 0,
+      assignedStructureId: stand.id,
+      morale: 85,
+      xp: 0,
+      totalJobs: 0
+    }];
+    hooks.rebuildNavCache();
+
+    // Seed active rider (PLAYING), queued visitor (QUEUING), walking visitor (WALKING_TO),
+    // active concession visitor (RESTING), and active Ball Launcher fetch visitor
+    const activeRider = {
+      id: 'v_playing', dogName: 'Buddy', ownerName: 'Sam', breed: 'Beagle', dogSize: 'Medium',
+      fx: 14.0, fy: 14.0, ownerFx: 14.0, ownerFy: 15.5, yaw: 0, ownerYaw: 0,
+      activity: 'PLAYING', activeRideStructureId: slide.id, targetStructId: null,
+      queueStructureId: null, queueSlotIndex: -1, actionTimer: 2.0, stayTimer: 60,
+      returnTile: { x: 14, y: 15 }, fun: 50, thirst: 10, happiness: 80, energy: 80, path: []
+    };
+    const queuedGuest = {
+      id: 'v_queued', dogName: 'Milo', ownerName: 'Alex', breed: 'Labrador', dogSize: 'Large',
+      fx: 14.0, fy: 15.5, ownerFx: 14.3, ownerFy: 15.5, yaw: 0, ownerYaw: 0,
+      activity: 'QUEUING', activeRideStructureId: null, targetStructId: slide.id,
+      queueStructureId: slide.id, queueSlotIndex: 0, queueWaitSec: 4, queueStallSec: 0,
+      actionTimer: 0, stayTimer: 60, fun: 50, thirst: 10, happiness: 80, energy: 80, path: []
+    };
+    const walkingGuest = {
+      id: 'v_walking', dogName: 'Luna', ownerName: 'Pat', breed: 'Shiba Inu', dogSize: 'Small',
+      fx: 16.5, fy: 16.5, ownerFx: 16.5, ownerFy: 16.8, yaw: 0, ownerYaw: 0,
+      activity: 'WALKING_TO', activeRideStructureId: null, targetStructId: slide.id,
+      queueStructureId: null, queueSlotIndex: -1, actionTimer: 0, stayTimer: 60,
+      fun: 50, thirst: 10, happiness: 80, energy: 80, path: [{ x: 15, y: 15 }]
+    };
+    const activeConcessionGuest = {
+      id: 'v_resting', dogName: 'Otis', ownerName: 'Jordan', breed: 'Pomeranian', dogSize: 'Small',
+      fx: 18.5, fy: 15.2, ownerFx: 18.5, ownerFy: 15.5, yaw: 0, ownerYaw: 0,
+      activity: 'RESTING', activeRideStructureId: null, targetStructId: stand.id,
+      queueStructureId: null, queueSlotIndex: -1, actionTimer: 1.5, stayTimer: 60,
+      fun: 60, thirst: 10, happiness: 80, energy: 80, path: []
+    };
+    const fetchGuest = {
+      id: 'v_fetch', dogName: 'Scout', ownerName: 'Jamie', breed: 'Border Collie', dogSize: 'Medium',
+      fx: 13.5, fy: 19.5, ownerFx: 13.5, ownerFy: 19.8, yaw: 0, ownerYaw: 0,
+      activity: 'ROAMING', activeRideStructureId: null, targetStructId: null,
+      queueStructureId: null, queueSlotIndex: -1, actionTimer: 0, stayTimer: 60,
+      fun: 50, thirst: 10, happiness: 80, energy: 80, path: []
+    };
+    const newApplicant = {
+      id: 'v_new', dogName: 'Coco', ownerName: 'Riley', breed: 'Beagle', dogSize: 'Medium',
+      fx: 15.5, fy: 15.5, ownerFx: 15.5, ownerFy: 15.8, yaw: 0, ownerYaw: 0,
+      activity: 'ROAMING', activeRideStructureId: null, targetStructId: null,
+      queueStructureId: null, queueSlotIndex: -1, actionTimer: 0, stayTimer: 60,
+      fun: 50, thirst: 10, happiness: 80, energy: 80, path: []
+    };
+    park.visitors = [activeRider, queuedGuest, walkingGuest, activeConcessionGuest, fetchGuest, newApplicant];
+
+    // Start a real Ball Launcher fetch session BEFORE refurbishing launcher
+    assert.equal(hooks.enterStructureNow(fetchGuest, launcher, park), true, 'Fetch guest must enter operational launcher');
+    assert.equal(fetchGuest.activity, 'PLAYING');
+    assert.ok(fetchGuest.fetchState, 'Active fetchState must exist before refurbishment');
+
+    // Start refurbishment on all 3 structures
+    assert.equal(hooks.startStructureRefurbishment(park, slide.id, 50).ok, true);
+    assert.equal(hooks.startStructureRefurbishment(park, stand.id, 50).ok, true);
+    assert.equal(hooks.startStructureRefurbishment(park, launcher.id, 50).ok, true);
+
+    // 1. Queued & walking visitors released immediately
+    assert.notEqual(queuedGuest.activity, 'QUEUING', 'Queued visitor must be released');
+    assert.equal(queuedGuest.queueStructureId, null);
+    assert.notEqual(walkingGuest.targetStructId, slide.id, 'Walking visitor must release refurbishing target');
+
+    // 2. Active PLAYING rider, active RESTING concession guest, and active Ball Launcher fetch preserved (NOT ejected)
+    assert.equal(activeRider.activity, 'PLAYING', 'Active rider must not be ejected');
+    assert.equal(activeRider.activeRideStructureId, slide.id);
+    assert.equal(activeConcessionGuest.activity, 'RESTING', 'Active concession guest must not be ejected');
+    assert.equal(activeConcessionGuest.targetStructId, stand.id);
+    assert.equal(fetchGuest.activity, 'PLAYING', 'Active Ball Launcher fetch must not be ejected');
+    assert.ok(fetchGuest.fetchState, 'Active Ball Launcher fetchState must survive refurbishment start');
+
+    // 3. New admissions, queues, and new Ball Launcher fetch starts are all blocked
+    const nav = hooks.getNavCache();
+    assert.equal(hooks.isStructureOpenForQueue(slide, nav), false);
+    assert.equal(hooks.isStructureOpenForQueue(stand, nav), false);
+    assert.equal(hooks.isStructureOpenForQueue(launcher, nav), false);
+    assert.equal(hooks.enterStructureNow(newApplicant, slide, park), false, 'New entry to refurbishing slide must fail');
+    assert.equal(hooks.enterStructureNow(newApplicant, stand, park), false, 'New entry to refurbishing concession must fail');
+    assert.equal(hooks.enterStructureNow(newApplicant, launcher, park), false, 'New Ball Launcher fetch start must fail');
+    assert.equal(newApplicant.fetchState || null, null, 'Blocked launcher entry must not start fetchState');
+
+    // If a stray visitor is somehow in QUEUING for a refurbishing structure, advanceStructureQueues releases them
+    newApplicant.activity = 'QUEUING';
+    newApplicant.queueStructureId = slide.id;
+    hooks.advanceStructureQueues(park, 0.5);
+    assert.notEqual(newApplicant.activity, 'QUEUING');
+    assert.equal(newApplicant.queueStructureId, null);
+
+    // 4. Advance simulation ticks so active PLAYING, RESTING, and BallLauncherFetch sessions finish cleanly
+    for (let i = 0; i < 120; i++) {
+      hooks.simulateTick(0.25);
+    }
+    assert.notEqual(activeRider.activeRideStructureId, slide.id, 'Active rider must finish cleanly');
+    assert.notEqual(activeConcessionGuest.targetStructId, stand.id, 'Active concession guest must finish cleanly');
+    assert.equal(fetchGuest.fetchState || null, null, 'Active Ball Launcher fetch must finish naturally');
+    assert.notEqual(fetchGuest.activeRideStructureId, launcher.id);
+    assert.equal(B.BallLauncherFetch ? (park.activeFetchBalls || []).length : 0, 0, 'Completed fetch must leave no dangling active balls');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('S8C-04: Attendant reassignment/restoration (1-to-1, zero duplicates) and Cleaner repair/claim/XP suppression', () => {
+  const env = createGameEnv();
+  try {
+    const { hooks } = env;
+    const state = hooks.getState();
+    const park = hooks.activePark();
+    state.dayNumber = 60;
+    state.cash = 5000;
+    state.tutorialStep = 12;
+    state.simSpeed = 1;
+
+    const standA = {
+      id: 'st_att_a',
+      type: 'TREAT_STAND',
+      x: 13,
+      y: 13,
+      rotation: 0,
+      tier: 1,
+      condition: 35,
+      isBroken: true,
+      assignedAttendantId: 'att_1',
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    const standB = {
+      id: 'st_att_b',
+      type: 'COFFEE_CART',
+      x: 17,
+      y: 13,
+      rotation: 0,
+      tier: 1,
+      condition: 90,
+      isBroken: false,
+      assignedAttendantId: null,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    const att1 = {
+      id: 'att_1',
+      role: 'ATTENDANT',
+      name: 'Casey',
+      level: 1,
+      fx: 13.5,
+      fy: 15.5,
+      yaw: 0,
+      assignedStructureId: standA.id,
+      morale: 85,
+      xp: 0,
+      totalJobs: 0
+    };
+    const cleaner = {
+      id: 'cln_1',
+      role: 'CLEANER',
+      name: 'Jordan',
+      level: 1,
+      fx: 13.5,
+      fy: 15.5,
+      yaw: 0,
+      morale: 85,
+      xp: 0,
+      totalJobs: 0,
+      actionTimer: 0,
+      path: []
+    };
+    park.structures = [standA, standB];
+    park.staff = [att1, cleaner];
+    hooks.rebuildNavCache();
+
+    // Before refurbishment: Cleaner wants to repair broken standA; att1 operates standA while standB is unstaffed
+    assert.equal(hooks.structureNeedsRepair(standA), true);
+    assert.equal(standA.assignedAttendantId, 'att_1');
+    assert.equal(standB.assignedAttendantId, null);
+
+    // Start refurbishment on standA
+    const startRes = hooks.startStructureRefurbishment(park, standA.id, 60);
+    assert.equal(startRes.ok, true);
+
+    // 1. Attendant immediately cleared from standA and reassigned to unstaffed standB (no duplicate)
+    assert.equal(standA.assignedAttendantId, null, 'Refurbishing structure must unassign its attendant');
+    assert.equal(standB.assignedAttendantId, 'att_1', 'Freed attendant must be eligible and reassigned to unstaffed standB');
+    assert.equal(att1.assignedStructureId, standB.id, 'Attendant assignedStructureId must sync to standB');
+
+    // 2. Cleaner ignores refurbishing broken standA across simulation ticks (zero repair, zero XP, zero job credit)
+    assert.equal(hooks.structureNeedsRepair(standA), false, 'structureNeedsRepair must return false while refurbishing');
+    const condBefore = standA.condition;
+    for (let i = 0; i < 40; i++) {
+      hooks.simulateTick(0.25);
+    }
+    assert.equal(standA.condition, condBefore, 'Cleaner must not repair refurbishing structure');
+    assert.equal(standA.isBroken, true, 'Cleaner must not clear isBroken while refurbishing');
+    assert.equal(cleaner.xp, 0, 'Cleaner must gain zero XP from refurbishing structure');
+    assert.equal(cleaner.totalJobs, 0, 'Cleaner must gain zero completed jobs from refurbishing structure');
+
+    // 3. Hire a second attendant so a free attendant is available when standA completes, then roll days to completion
+    const att2 = {
+      id: 'att_2',
+      role: 'ATTENDANT',
+      name: 'Morgan',
+      level: 1,
+      fx: 15.5,
+      fy: 15.5,
+      yaw: 0,
+      assignedStructureId: null,
+      morale: 85,
+      xp: 0,
+      totalJobs: 0
+    };
+    park.staff.push(att2);
+    hooks.assignAttendants(park);
+    assert.equal(standA.assignedAttendantId, null, 'Refurbishing standA must stay unassigned even with a free attendant');
+    assert.equal(att2.assignedStructureId, null);
+
+    const completionDay = standA.refurbishment.completionDay;
+    while (state.dayNumber < completionDay) {
+      hooks.onNewDay(park, { lifecycleRng: () => 0.99 });
+    }
+    assert.equal(standA.refurbishment, null, 'standA must complete refurbishment on completionDay');
+    assert.equal(standA.condition, 100);
+    assert.equal(standA.isBroken, false);
+    assert.equal(standA.assignedAttendantId, 'att_2', 'Free attendant must be assigned to reopened standA');
+    assert.equal(att2.assignedStructureId, standA.id);
+    assert.equal(standB.assignedAttendantId, 'att_1', 'Existing standB assignment must remain intact');
+    assert.equal(att1.assignedStructureId, standB.id);
+    assert.notEqual(standA.assignedAttendantId, standB.assignedAttendantId, 'Attendants must never be duplicated across structures');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('S8C-05: Manual repair, tier upgrade, and waiting-area upgrade are blocked in Inspector, Inventory, and direct helpers', () => {
+  const env = createGameEnv();
+  try {
+    const { document, hooks } = env;
+    const state = hooks.getState();
+    const park = hooks.activePark();
+    state.dayNumber = 70;
+    state.cash = 5000;
+    state.tutorialStep = 12;
+
+    const slide = {
+      id: 'st_safeguard_upg',
+      type: 'PUPPY_SLIDE',
+      x: 13,
+      y: 13,
+      rotation: 0,
+      tier: 2,
+      waitingTier: 1,
+      condition: 40,
+      isBroken: true,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    park.structures = [slide];
+    hooks.rebuildNavCache();
+
+    const startRes = hooks.startStructureRefurbishment(park, slide.id, 70);
+    assert.equal(startRes.ok, true);
+    const cashAfterStart = state.cash;
+
+    // 1. Direct upgradeWaitingArea() blocked
+    const waRes = hooks.upgradeWaitingArea(park, slide.id);
+    assert.equal(waRes.ok, false);
+    assert.equal(waRes.reason, 'refurbishing');
+    assert.equal(slide.waitingTier, 1);
+    assert.equal(state.cash, cashAfterStart);
+
+    // 2. Inspector repair, tier upgrade, and waiting-area upgrade clicks blocked with zero mutation
+    state.inspector = { kind: 'structure', id: slide.id };
+    hooks.renderInspector();
+    const inspRepair = document.getElementById('insp-repair');
+    const inspUpg = document.getElementById('insp-upg');
+    const inspWaUpg = document.getElementById('insp-wa-upg');
+    if (inspRepair) inspRepair.click();
+    if (inspUpg) inspUpg.click();
+    if (inspWaUpg) inspWaUpg.click();
+    assert.equal(state.cash, cashAfterStart, 'Inspector repair/upgrade clicks must deduct zero cash');
+    assert.equal(slide.condition, 40, 'Inspector repair must not change condition');
+    assert.equal(slide.isBroken, true, 'Inspector repair must not clear isBroken');
+    assert.equal(slide.tier, 2, 'Inspector upgrade must not increment tier');
+    assert.equal(slide.waitingTier, 1, 'Inspector waiting upgrade must not increment waitingTier');
+
+    // 3. Inventory repair and tier upgrade clicks blocked with zero mutation
+    hooks.openModal('inventory');
+    const invFix = document.querySelector(`[data-fix-s="${slide.id}"]`);
+    const invUpg = document.querySelector(`[data-upg-s="${slide.id}"]`);
+    if (invFix) invFix.click();
+    if (invUpg) invUpg.click();
+    assert.equal(state.cash, cashAfterStart, 'Inventory repair/upgrade clicks must deduct zero cash');
+    assert.equal(slide.condition, 40);
+    assert.equal(slide.isBroken, true);
+    assert.equal(slide.tier, 2);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('S8C-06: Final-commit safeguards block movement (including mid-move), rotation (including mid-rotation confirm), sale, and bulldoze', () => {
+  const env = createGameEnv();
+  try {
+    const { document, hooks } = env;
+    const state = hooks.getState();
+    const park = hooks.activePark();
+    state.dayNumber = 80;
+    state.cash = 5000;
+    state.tutorialStep = 12;
+
+    const slide = {
+      id: 'st_safeguard_geom',
+      type: 'PUPPY_SLIDE',
+      x: 13,
+      y: 13,
+      rotation: 0,
+      tier: 2,
+      waitingTier: 1,
+      condition: 65,
+      isBroken: false,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    park.structures = [slide];
+    hooks.rebuildNavCache();
+
+    // A. Mid-move final-commit revalidation: open staged move BEFORE refurbishment, then simulate active refurbishment and call commitStagedMove()
+    hooks.setTool({ kind: 'relocate', movingGate: false, structureId: slide.id });
+    const moveSess = hooks.ensureMoveSession(park);
+    assert.ok(moveSess, 'Move session must open on non-refurbishing structure');
+    hooks.applyMovePreview(park, moveSess, 17, 13, 1);
+    moveSess.hasStagedDrop = true;
+    // Inject active refurbishment record mid-move (bypassing tool cancellation) to prove commitStagedMove() independently revalidates!
+    slide.refurbishment = { startedDay: 80, durationDays: 3, completionDay: 83, costPaid: 300, effectiveAgeAtStart: 79 };
+    const committedMove = hooks.commitStagedMove();
+    assert.equal(committedMove, false, 'commitStagedMove() must reject structure refurbishing at commit time');
+    assert.equal(slide.x, 13, 'x coordinate must remain unchanged');
+    assert.equal(slide.y, 13, 'y coordinate must remain unchanged');
+    assert.equal(slide.rotation, 0, 'rotation must remain unchanged');
+
+    // Also prove direct tap-to-relocate final-commit check blocks even if tool state were forced
+    state.tool = { kind: 'relocate', movingGate: false, structureId: slide.id };
+    state.moveSession = null;
+    hooks.tapTile(18, 13);
+    assert.equal(slide.x, 13);
+    assert.equal(slide.y, 13);
+
+    // B. Mid-rotation final-commit revalidation: open rotation BEFORE refurbishment, step, inject refurbishment mid-rotation, test step() AND confirm()
+    slide.refurbishment = null;
+    assert.equal(hooks.enterRotateMode(slide.id, 'inspect'), true, 'Rotation must open on non-refurbishing structure');
+    assert.equal(hooks.stepRotateMode(1), true, 'Rotation step must preview next orientation');
+    slide.refurbishment = { startedDay: 80, durationDays: 3, completionDay: 83, costPaid: 300, effectiveAgeAtStart: 79 };
+    const rotCtrl = hooks.getRotationController();
+    const confirmRes = rotCtrl.confirm();
+    assert.equal(confirmRes.confirmed, false, 'RotationController.confirm() must reject refurbishing structure at commit time');
+    assert.equal(confirmRes.reason, 'refurbishing');
+    assert.equal(slide.rotation, 0, 's.rotation must never mutate on blocked confirm');
+
+    // Fresh open() & step() while refurbishing must also be blocked
+    const openRes = rotCtrl.open(slide.id, 'inspect');
+    assert.equal(openRes.ok, false);
+    assert.equal(openRes.reason, 'refurbishing');
+
+    // C. Entry checks while refurbishing: Inspector #insp-move, #insp-rotate, #insp-sell, bulldoze, and direct removeStructureAndCleanup
+    const cashBeforeSale = state.cash;
+    state.inspector = { kind: 'structure', id: slide.id };
+    hooks.renderInspector();
+    document.getElementById('insp-move').click();
+    assert.notEqual(state.tool.kind, 'relocate', '#insp-move must not enter relocate mode');
+    document.getElementById('insp-rotate').click();
+    assert.notEqual(state.tool.kind, 'rotate', '#insp-rotate must not enter rotate mode');
+    document.getElementById('insp-sell').click();
+    assert.equal(park.structures.length, 1, '#insp-sell must not remove refurbishing structure');
+    assert.equal(state.cash, cashBeforeSale, '#insp-sell must grant zero refund');
+
+    // Bulldoze canvas tap blocked
+    hooks.setTool({ kind: 'bulldoze' });
+    hooks.tapTile(13, 13);
+    assert.equal(park.structures.length, 1, 'Bulldoze must not remove refurbishing structure');
+    assert.equal(state.cash, cashBeforeSale, 'Bulldoze must grant zero refund');
+
+    // Direct removeStructureAndCleanup final-commit guard
+    assert.equal(hooks.removeStructureAndCleanup(park, slide.id), false, 'removeStructureAndCleanup must return false on refurbishing structure');
+    assert.equal(park.structures.length, 1);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('S8C-07: Multi-day rollover completion, idempotency, Option A overdue effectiveAgeOriginDay, reload persistence, and zero extra park fields', () => {
+  const env = createGameEnv();
+  try {
+    const { AL, SaveCore, hooks } = env;
+    const state = hooks.getState();
+    const park = hooks.activePark();
+    state.dayNumber = 121;
+    state.cash = 4000;
+    state.tutorialStep = 12;
+
+    const slide = {
+      id: 'st_complete_slide',
+      type: 'PUPPY_SLIDE',
+      x: 13,
+      y: 13,
+      rotation: 0,
+      tier: 2,
+      waitingTier: 1,
+      condition: 32,
+      isBroken: true,
+      totalUses: 512,
+      totalRevenue: 4096,
+      builtDay: 1,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 1,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: null
+    };
+    park.structures = [slide];
+    hooks.rebuildNavCache();
+
+    // Start refurbishment on Day 121 -> broken Tier 2 PUPPY_SLIDE at 120d = $400, 4d, completes Day 125
+    const startRes = hooks.startStructureRefurbishment(park, slide.id, 121);
+    assert.equal(startRes.ok, true);
+    assert.equal(startRes.quote.cost, 400);
+    assert.equal(startRes.quote.durationDays, 4);
+    assert.equal(startRes.quote.completionDay, 125);
+    assert.equal(state.cash, 3600);
+
+    // Days 122, 123, 124: still actively refurbishing; zero calendar wear & zero breakdown
+    for (const expectedDay of [122, 123, 124]) {
+      hooks.onNewDay(park, { lifecycleRng: () => 0.0 }); // 0.0 would break if breakdown rolled!
+      assert.equal(state.dayNumber, expectedDay);
+      assert.equal(hooks.isStructureRefurbishing(slide, expectedDay), true);
+      assert.equal(slide.condition, 32, `Day ${expectedDay}: condition must not change while refurbishing`);
+      assert.equal(slide.refurbishmentCount, 0);
+    }
+
+    // Mid-refurbishment save/reload persistence check on Day 124
+    const snapEnv = SaveCore.createCanonicalEnvelope(state, 5);
+    assert.equal(snapEnv.schemaVersion, 2);
+    const reloadedMid = SaveCore.validateAndMigrateSavePayload(JSON.stringify(snapEnv));
+    assert.equal(reloadedMid.ok, true, reloadedMid.error);
+    const midSlide = reloadedMid.stateData.parks.NEIGHBORHOOD_MEADOW.structures.find((x) => x.id === slide.id);
+    assert.deepEqual(JSON.parse(JSON.stringify(midSlide.refurbishment)), {
+      startedDay: 121,
+      durationDays: 4,
+      completionDay: 125,
+      costPaid: 400,
+      effectiveAgeAtStart: 120
+    });
+
+    // Day 125 rollover: refurbishment completes cleanly!
+    const parkKeysBefore = new Set(Object.keys(park));
+    hooks.onNewDay(park, { lifecycleRng: () => 0.0 });
+    assert.equal(state.dayNumber, 125);
+    assert.equal(slide.condition, 100);
+    assert.equal(slide.isBroken, false);
+    assert.equal(slide.effectiveAgeOriginDay, 125);
+    assert.equal(AL.getEffectiveAgeDays(slide, 125, hooks.CATALOG), 0);
+    assert.equal(AL.getChronologicalAgeDays(slide, 125, hooks.CATALOG), 124);
+    assert.equal(slide.builtDay, 1);
+    assert.equal(slide.ageUnknown, false);
+    assert.equal(slide.totalUses, 512);
+    assert.equal(slide.totalRevenue, 4096);
+    assert.equal(slide.refurbishmentCount, 1);
+    assert.equal(slide.lastRefurbishedDay, 125);
+    assert.equal(slide.refurbishment, null);
+    assert.equal(hooks.isStructureRefurbishing(slide, 125), false);
+
+    // Zero extra persisted completion-ID properties added onto park
+    assert.equal('completedRefurbishmentIds' in park, false, 'Must not add persisted completion-ID list to park');
+    for (const k of Object.keys(park)) {
+      if (!parkKeysBefore.has(k)) {
+        assert.notEqual(k.toLowerCase().includes('refurb'), true, `Unexpected persisted park field: ${k}`);
+      }
+    }
+
+    // Repeated completion call is strictly idempotent
+    const repeatRes = AL.completeRefurbishmentIfDue(slide, 125, { catalog: hooks.CATALOG });
+    assert.equal(repeatRes.completed, false);
+    assert.equal(repeatRes.reason, 'none');
+    assert.equal(slide.refurbishmentCount, 1);
+
+    // Direct overdue completion check (Option A): scheduled Day 135 recovered on Day 142 sets effectiveAgeOriginDay = 135 (effectiveAge = 7, NOT 0)
+    const overdueStruct = {
+      id: 'st_overdue_unit',
+      type: 'BARK_CAROUSEL',
+      tier: 2,
+      condition: 20,
+      isBroken: true,
+      totalUses: 90,
+      totalRevenue: 900,
+      builtDay: 10,
+      ageUnknown: false,
+      effectiveAgeOriginDay: 10,
+      refurbishmentCount: 0,
+      lastRefurbishedDay: null,
+      refurbishment: {
+        startedDay: 132,
+        durationDays: 3,
+        completionDay: 135,
+        costPaid: 310,
+        effectiveAgeAtStart: 122
+      }
+    };
+    const overdueRes = AL.completeRefurbishmentIfDue(overdueStruct, 142, { catalog: hooks.CATALOG });
+    assert.equal(overdueRes.completed, true);
+    assert.equal(overdueStruct.condition, 100);
+    assert.equal(overdueStruct.isBroken, false);
+    assert.equal(overdueStruct.effectiveAgeOriginDay, 135, 'Option A: overdue completion must set effectiveAgeOriginDay to scheduled completionDay (135)');
+    assert.equal(overdueStruct.lastRefurbishedDay, 135);
+    assert.equal(overdueStruct.refurbishmentCount, 1);
+    assert.equal(overdueStruct.refurbishment, null);
+    assert.equal(AL.getEffectiveAgeDays(overdueStruct, 142, hooks.CATALOG), 7, 'Overdue completion must not grant extra age-free days (142 - 135 = 7)');
+    assert.equal(overdueStruct.builtDay, 10);
+    assert.equal(overdueStruct.totalUses, 90);
+    assert.equal(overdueStruct.totalRevenue, 900);
+  } finally {
+    env.cleanup();
+  }
+});
+
 
 
 
